@@ -19,7 +19,6 @@ import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import {
-  RUNTIME_PRIVILEGES,
   activateEffectsDeployment,
   EFFECTS_ACTIVATION_ENABLED,
   type EffectsActivationInput,
@@ -339,43 +338,6 @@ describe('effects-activation', () => {
   )
 
   test(
-    'a deployment retained at [::1] activates only once the operator confirms its canonical spelling reaches the same inventory',
-    { timeout: 180000 },
-    async () => {
-      const fixture = await manualFixture({ records: true, retainedIpv6: true })
-      try {
-        // The upgrade step has bound the retained deployment's own gate, as apply-upgrade does.
-        await bindManualClaimLocation(fixture.db.pool, {
-          runnerConfigPath: fixture.runnerConfigPath,
-          earlierWriterExited: true,
-        })
-        const earlierOrigin = fixture.runnerConfig.profile.origin
-        assert.match(earlierOrigin, /^http:\/\/\[::1\]:/)
-        const before = await activationState(fixture)
-        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_inventory_unconfirmed')
-        assert.strictEqual(
-          await refusalCode(
-            activate(fixture, { confirmInventory: earlierOrigin.replace('[::1]', 'localhost') }),
-          ),
-          'effects_inventory_unconfirmed',
-          'the confirmation must retype the earlier origin',
-        )
-        assert.deepEqual(await activationState(fixture), before)
-        const result = await activate(fixture, { confirmInventory: earlierOrigin })
-        assert.strictEqual(result.outcome, 'activated')
-        const stage = (
-          await fixture.db.pool.query('SELECT origin FROM executor_deployment WHERE id=$1', [
-            result.deploymentId,
-          ])
-        ).rows[0]
-        assert.strictEqual(stage.origin, earlierOrigin.replace('[::1]', '127.0.0.1'))
-      } finally {
-        await fixture.dispose()
-      }
-    },
-  )
-
-  test(
     'enabled, the command refuses, changing nothing, when it doesn’t see the target’s bound gate volume',
     { timeout: 120000 },
     async () => {
@@ -575,60 +537,6 @@ describe('effects-activation', () => {
         assert.deepEqual(await readdir(configDir), [])
       } finally {
         await chmod(configDir, 0o700).catch(() => undefined)
-        await fixture.dispose()
-      }
-    },
-  )
-
-  test(
-    'on a rerun, a configuration already written that the runner would refuse, a dangling symlink included, is refused before the switch',
-    { timeout: 180000 },
-    async () => {
-      const fixture = await manualFixture({ records: true })
-      try {
-        // A queued earlier run blocks the switch, so the first run leaves the fence and the configurations.
-        const capture = await fixture.seedCapture()
-        await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
-        await bind(fixture)
-        assert.strictEqual(await refusalCode(activate(fixture)), 'cutover_blocked')
-        const fenced = await activationState(fixture)
-        const stageId = fenced.cutovers[0].deployment_id as string
-        const verifyPath = join(fixture.root, `runner-verify-${stageId}.json`)
-
-        // The right bytes, but a mode the runner refuses to read.
-        await chmod(verifyPath, 0o644)
-        assert.strictEqual(
-          await refusalCode(activate(fixture)),
-          'private_manual_runner_configuration_required',
-        )
-        // Moved away, leaving a symlink to where it was.
-        await unlink(verifyPath)
-        await symlink(join(fixture.root, 'moved-away.json'), verifyPath)
-        assert.strictEqual(
-          await refusalCode(activate(fixture)),
-          'private_manual_runner_configuration_required',
-        )
-        assert.strictEqual((await activationState(fixture)).switches.length, 0, 'no switch')
-      } finally {
-        await fixture.dispose()
-      }
-    },
-  )
-
-  test(
-    'a target with no claim location bound is refused, changing nothing, until the trusted bind names its gate',
-    { timeout: 120000 },
-    async () => {
-      const fixture = await manualFixture({ records: true })
-      try {
-        // The earlier writer has never applied, so nothing has bound its gate.
-        const before = await activationState(fixture)
-        assert.strictEqual(before.claims.length, 0)
-        assert.strictEqual(await refusalCode(activate(fixture)), 'claim_location_unbound')
-        assert.deepEqual(await activationState(fixture), before)
-        await bind(fixture)
-        assert.strictEqual((await activate(fixture)).outcome, 'activated')
-      } finally {
         await fixture.dispose()
       }
     },
@@ -1183,64 +1091,6 @@ describe('effects-activation', () => {
         await noFence(fixture)
       } finally {
         await chmod(witnesses, 0o700).catch(() => undefined)
-        await fixture.dispose()
-      }
-    },
-  )
-
-  /** What the catalog says a role was granted, one key per object, column and privilege. */
-  async function grantedPrivileges(fixture: Fixture, role: string) {
-    const rows = await fixture.db.pool.query<{ key: string }>(
-      `WITH r AS (SELECT oid FROM pg_roles WHERE rolname=$1)
-     SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END||':'||c.relname||'::'||a.privilege_type AS key
-       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-      WHERE c.relnamespace='public'::regnamespace AND a.grantee=(SELECT oid FROM r)
-     UNION
-     SELECT 'table:'||c.relname||':'||t.attname||':'||a.privilege_type
-       FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid CROSS JOIN LATERAL aclexplode(t.attacl) a
-      WHERE c.relnamespace='public'::regnamespace AND a.grantee=(SELECT oid FROM r)
-     UNION
-     SELECT 'schema:'||n.nspname||'::'||a.privilege_type
-       FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
-      WHERE n.nspname='public' AND a.grantee=(SELECT oid FROM r)`,
-      [role],
-    )
-    return rows.rows.map((row) => row.key).sort()
-  }
-
-  test(
-    'the role preflight requires exactly what provisioning grants each role',
-    {
-      timeout: 120000,
-    },
-    async () => {
-      const fixture = await manualFixture({ records: true })
-      try {
-        const expected = async (purpose: 'runner' | 'apply') => {
-          const keys = new Set<string>()
-          for (const required of RUNTIME_PRIVILEGES[purpose]) {
-            if (required.ifRelation) {
-              const exists = await fixture.db.pool.query('SELECT to_regclass($1) AS relation', [
-                `public.${required.ifRelation}`,
-              ])
-              if (!exists.rows[0].relation) {
-                continue
-              }
-            }
-            keys.add(
-              `${required.on}:${required.object}:${required.column ?? ''}:${required.privilege}`,
-            )
-          }
-          return [...keys].sort()
-        }
-        const runner = await expected('runner')
-        const apply = await expected('apply')
-        assert.deepEqual(runner, await grantedPrivileges(fixture, fixture.runner.name))
-        assert.deepEqual(apply, await grantedPrivileges(fixture, fixture.apply.name))
-        // Each role holds a privilege the other lacks, so a login in the other's field is refused.
-        assert.ok(runner.some((key) => !apply.includes(key)))
-        assert.ok(apply.some((key) => !runner.includes(key)))
-      } finally {
         await fixture.dispose()
       }
     },

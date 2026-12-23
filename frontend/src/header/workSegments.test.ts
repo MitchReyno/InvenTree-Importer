@@ -4,7 +4,6 @@ import {
   jobState,
   batchPaused,
   batchQuestions,
-  batchStages,
   stageLinkStep,
   stageSearching,
   mostPressing,
@@ -46,7 +45,6 @@ function counts(
       examine: { ...none, ...steps.examine },
       research: { ...none, ...steps.research },
       images: { ...none, ...steps.images },
-      inventory: { ...none, ...steps.inventory },
     },
   }
 }
@@ -77,12 +75,11 @@ describe('processingSegments', () => {
         // Working and failed jobs together: the failure is what needs the operator.
         research: { jobs: 12, running: 2, failed: 1, ready_lots: 7 },
         images: { jobs: 12, waiting: 1, queued: 2, ready_lots: 9 },
-        inventory: { jobs: 2, queued: 2 },
       }),
       false,
     )
 
-    expect(states(steps)).toEqual(['done', 'failed', 'waiting_for_you', 'queued'])
+    expect(states(steps)).toEqual(['done', 'failed', 'waiting_for_you'])
   })
 
   it('keeps a turn still running after the pause working, and pauses the unfinished rest', () => {
@@ -93,7 +90,6 @@ describe('processingSegments', () => {
           examine: { jobs: 1, ready: 1, ready_lots: 0 },
           research: { jobs: 12, running: 1, ready_lots: 7 },
           images: { jobs: 12, ready: 9, ready_lots: 9 },
-          inventory: none,
         },
         12,
         true,
@@ -101,14 +97,14 @@ describe('processingSegments', () => {
       true,
     )
 
-    expect(states(steps)).toEqual(['done', 'working', 'paused', 'paused'])
+    expect(states(steps)).toEqual(['done', 'working', 'paused'])
     // The paused stage keeps its ready share.
     expect(steps[2].fraction).toBe(0.75)
   })
 
   it('never calls a stage with no jobs yet done', () => {
     const empty = processingSegments([], counts({}, 12), false)
-    expect(states(empty)).toEqual(['not_started', 'not_started', 'not_started', 'not_started'])
+    expect(states(empty)).toEqual(['not_started', 'not_started', 'not_started'])
 
     const noLots = processingSegments([], counts({ research: { jobs: 1, ready: 1 } }, 0), false)
     expect(noLots[1].state).toBe('not_started')
@@ -125,7 +121,7 @@ describe('processingSegments', () => {
       false,
     )
 
-    expect(steps.map((step) => step.fraction)).toEqual([undefined, 7 / 12, 1, 0])
+    expect(steps.map((step) => step.fraction)).toEqual([undefined, 7 / 12, 1])
     expect(steps[2].state).toBe('done')
   })
 
@@ -136,7 +132,7 @@ describe('processingSegments', () => {
       false,
     )
 
-    expect(states(steps)).toEqual(['working', 'waiting_for_you', 'not_started', 'not_started'])
+    expect(states(steps)).toEqual(['working', 'waiting_for_you', 'not_started'])
     expect(steps.every((step) => step.fraction === undefined)).toBe(true)
   })
 
@@ -203,30 +199,23 @@ describe('stage rows', () => {
     examine: { jobs: 1, ready: 1, questions: 2 },
     research: { jobs: 12, running: 2, ready_lots: 7 },
     images: { jobs: 12, running: 1, ready_lots: 9 },
-    inventory: { jobs: 1, queued: 1 },
   })
 
   it('counts lots formed and questions for Examine, and ready lots after it', () => {
     expect(stageCountText('examine', working)).toBe('12 lots formed · 2 questions')
     expect(stageCountText('research', working)).toBe('7 of 12 lots')
-    expect(stageCountText('inventory', working)).toBe('0 of 12 lots')
     expect(stageCountText('research', undefined)).toBe('')
   })
 
   it('says how many are working, else the state word', () => {
     expect(stagePillWord('working', working.steps.research)).toBe('2 working')
     expect(stagePillWord('working', undefined)).toBe('Working')
-    expect(stagePillWord('queued', working.steps.inventory)).toBe('Queued')
+    expect(stagePillWord('queued', working.steps.images)).toBe('Queued')
     expect(stagePillWord('waiting_for_you', working.steps.examine)).toBe('Waiting for you')
   })
 
   it('gives a plain reason for a stage waiting on earlier ones', () => {
-    const noImages = counts({ research: { ready_lots: 7 }, inventory: { jobs: 1, queued: 1 } })
-    expect(stageReason('inventory', 'queued', noImages)).toBe(
-      'Starts when Research and Images finish a lot',
-    )
-    // A lot may be past both, so a queued Inventory job's blocker is unknown: no cause is given.
-    expect(stageReason('inventory', 'queued', working)).toBe('Waiting to start')
+    expect(stageReason('images', 'queued', working)).toBe('Waiting to start')
     expect(stageReason('research', 'not_started', counts({}, 0))).toBe(
       'Starts when Examine forms lots',
     )
@@ -466,15 +455,14 @@ describe('Match within Examine and Research', () => {
     expect(row(archived, 2).reason).toBe('1 lot waiting for Match')
   })
 
-  it('lists three stages for a Match batch and four for an earlier one', () => {
-    expect(batchStages(matchCounts({}))).toEqual(['examine', 'research', 'images'])
-    expect(batchStages(counts({}))).toEqual(['examine', 'research', 'images', 'inventory'])
-    expect(batchStages(undefined)).toEqual(['examine', 'research', 'images', 'inventory'])
-    expect(processingSegments([], matchCounts({}), false).map((step) => step.label)).toEqual([
-      'Examine',
-      'Research',
-      'Images',
-    ])
+  it('lists Examine, Research and Images, never Inventory', () => {
+    for (const read of [undefined, counts({}), matchCounts({})]) {
+      expect(processingSegments([], read, false).map((step) => step.label)).toEqual([
+        'Examine',
+        'Research',
+        'Images',
+      ])
+    }
   })
 
   it('shows a match question on Examine and holds Research and Images for the choice only', () => {
@@ -593,16 +581,6 @@ describe('Match within Examine and Research', () => {
     expect(row(matchCounts({ held: choice(1) }, readyLead), 2).reason).toBe(
       '1 lot held for a match choice',
     )
-  })
-
-  it('leaves an earlier batch’s rows and links as they were', () => {
-    const earlier = counts({ examine: { jobs: 1, ready: 1, questions: 1 } })
-    const steps = processingSegments([], earlier, false)
-
-    expect(steps[0].fraction).toBeUndefined()
-    expect(stageLinkStep('examine', steps[0])).toBe('examine')
-    expect(stageLinkStep('inventory', steps[3])).toBe('inventory')
-    expect(stageReason('examine', steps[0], earlier)).toBe('1 question waiting for your answer')
   })
 
   it('shows a question kept through a new search as the search, and still counts it in the heading', () => {

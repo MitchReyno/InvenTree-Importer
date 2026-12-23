@@ -7,8 +7,7 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
   batchQuestions,
-  isMatchBatch,
-  batchStages,
+  PLANNED,
   batchPaused,
   batchState,
   countedBatchState,
@@ -149,7 +148,6 @@ export function ActivityPopover({
             jobs={processing.filter((item) => item.batch_id === batch)}
             attention={ownCounts}
             counts={counts}
-            matchBatch={isMatchBatch(data, batch)}
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
@@ -212,7 +210,6 @@ function ProcessingJob({
   jobs,
   attention,
   counts,
-  matchBatch,
   paused,
   sessions,
   moving,
@@ -225,8 +222,6 @@ function ProcessingJob({
   jobs: WorkItem[]
   attention?: BatchAttentionDto
   counts: BatchCounts | undefined
-  /** The header lists the batch as going through Match, for when it is uncounted. */
-  matchBatch: boolean
   paused: boolean
   sessions: Session[]
   moving: boolean
@@ -235,7 +230,7 @@ function ProcessingJob({
   /** The open batch's counted display, whose rows and pill this job shows. */
   view?: OpenBatchView
 }) {
-  const steps = view?.rows ?? processingSegments(jobs, counts, paused, sessions, matchBatch)
+  const steps = view?.rows ?? processingSegments(jobs, counts, paused, sessions)
   // From the same read as the rows' counts, so the heading never disagrees with them.
   let questions = attention?.processing.questions ?? 0
   if (!attention && counts) {
@@ -284,7 +279,7 @@ function ProcessingJob({
       )}
       <ProgressSegments steps={steps} size="lg" still={!moving} />
       <StageRows aria-label="Stages">
-        {batchStages(counts, matchBatch).map((stage, index) => (
+        {PLANNED.map((stage, index) => (
           <StageRow
             key={stage}
             batch={batch}

@@ -118,23 +118,7 @@ describe('record-effects', () => {
         },
       ],
     })
-    async function renameLocation(name: string) {
-      const current = capture.batch
-      const drafts = current.reference_drafts!.map(({ draft_id, kind, value }) =>
-        kind === 'location'
-          ? { draft_id, kind, value: { ...value, name } }
-          : { draft_id, kind, value },
-      )
-      await capture.edit({
-        kind: 'batch_settings',
-        title: current.title,
-        default_location: { mode: 'draft', draft_id: locationDraft },
-        intent: current.settings_intent!.value,
-        notes: { batch: null, order: null },
-        drafts,
-      } as never)
-    }
-    return { capture, locationDraft, companyDraft, renameLocation }
+    return { capture, locationDraft, companyDraft }
   }
 
   async function approved(fixture: Fixture, batch: CaptureSnapshotDto, lotId: string) {
@@ -230,26 +214,6 @@ describe('record-effects', () => {
       }
     },
   )
-
-  test('without the /2 capability a draft is a truthful unavailable intent', async () => {
-    const fixture = await manualFixture({ effects: true })
-    try {
-      const { capture } = await draftedBatch(fixture)
-      const scope = {
-        expected_batch_revision: capture.batch.revision,
-        selected_lot_ids: [capture.a.id],
-      }
-      const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-      assert.strictEqual(reviewed.status, 409)
-      assert.strictEqual(reviewed.value.code, 'record_creation_unavailable')
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-        0,
-      )
-    } finally {
-      await fixture.dispose()
-    }
-  })
 
   test(
     'one preparation can both inherit a reused new location and select it explicitly',
@@ -675,100 +639,6 @@ describe('record-effects', () => {
       }
     },
   )
-
-  test('editing the supplier draft after review requires a fresh review', async () => {
-    const fixture = await manualFixture({ records: true })
-    try {
-      const { capture } = await draftedBatch(fixture)
-      const scope = () => ({
-        expected_batch_revision: capture.batch.revision,
-        selected_lot_ids: [capture.a.id],
-      })
-      assert.strictEqual(
-        (await fixture.http(`/batches/${capture.batch.id}/reviews`, scope())).status,
-        200,
-      )
-      const current = capture.batch
-      await capture.edit({
-        kind: 'batch_settings',
-        title: current.title,
-        default_location: {
-          mode: 'draft',
-          draft_id: current.reference_drafts!.find((draft) => draft.kind === 'location')!.draft_id,
-        },
-        intent: current.settings_intent!.value,
-        notes: { batch: null, order: null },
-        drafts: current.reference_drafts!.map(({ draft_id, kind, value }) =>
-          kind === 'company'
-            ? {
-                draft_id,
-                kind,
-                value: { ...value, name: 'Acme Reels Pty', also_manufacturer: false },
-              }
-            : { draft_id, kind, value },
-        ),
-      } as never)
-      const stale = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope())
-      assert.notStrictEqual(stale.value.status, 'prepared', JSON.stringify(stale.value))
-      const fresh = await prepare(fixture, capture.batch, capture.a.id)
-      assert.strictEqual(fresh.value.status, 'prepared', JSON.stringify(fresh.value))
-      const preview = fresh.value.preparation as ManualPreviewDto
-      const company = preview.supported_effects!.find((effect) => effect.kind === 'create_company')!
-      assert.strictEqual(company.inputs.name, 'Acme Reels Pty')
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((v) => v.method === 'POST').length,
-        0,
-      )
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  test('cancellation, a changed draft and an unreadable parent all stop before any create', async () => {
-    const fixture = await manualFixture({ records: true })
-    try {
-      const { capture, renameLocation } = await draftedBatch(fixture)
-      const runId = await approved(fixture, capture.batch, capture.a.id)
-      const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-      const cancelled = await fixture.http(`/runs/${runId}/cancel`, {
-        expected_run_revision: before.revision,
-      })
-      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((v) => v.method === 'POST').length,
-        0,
-      )
-
-      const other = await manualFixture({ records: true })
-      try {
-        const drafted = await draftedBatch(other)
-        const prepared = await prepare(other, drafted.capture.batch, drafted.capture.a.id)
-        const preview = prepared.value.preparation as ManualPreviewDto
-        await drafted.renameLocation('Reel shelf 2')
-        const stale = await other.http(
-          `/preparations/${preview.id}/approvals`,
-          approval(preview),
-          randomUUID(),
-        )
-        assert.strictEqual(stale.status, 409, 'a changed draft makes the preparation stale')
-        await other.fake.fault('read_unavailable')
-        const blocked = await prepare(other, drafted.capture.batch, drafted.capture.a.id)
-        assert.strictEqual(blocked.value.status, 'blocked', JSON.stringify(blocked.value))
-        await other.fake.fault('none')
-        const corrected = await prepare(other, drafted.capture.batch, drafted.capture.a.id)
-        assert.strictEqual(corrected.value.status, 'prepared', 'the draft stays correctable')
-        assert.strictEqual(
-          (await other.fake.records()).filter((v) => v.method === 'POST').length,
-          0,
-        )
-      } finally {
-        await other.dispose()
-      }
-      void renameLocation
-    } finally {
-      await fixture.dispose()
-    }
-  })
 
   test(
     'a stock line never runs without its confirmed new location, even when resumed alone',

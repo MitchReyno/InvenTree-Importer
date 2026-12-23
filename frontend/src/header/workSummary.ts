@@ -3,7 +3,6 @@ import type { WorkState } from '#/components/ui'
 import {
   type BatchCounts,
   batchPaused,
-  batchStages,
   batchStepCounts,
   capitalised,
   hasWorkUnderWay,
@@ -476,7 +475,7 @@ function countedSummary(
 ): WorkSummary {
   const { counts, scope } = input
   const segments = processingSegments(input.work, counts, counts.paused)
-  const rows = batchStages(counts).map((stage, index) => ({ stage, step: segments[index] }))
+  const rows = PLANNED.map((stage, index) => ({ stage, step: segments[index] }))
   const imports = listedImports(input.work, !input.data.work_truncated)
 
   const first = (cause: StageCause) => rows.find((row) => row.step.cause === cause)

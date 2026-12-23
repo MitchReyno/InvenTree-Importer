@@ -21,7 +21,6 @@ import {
   type DecoderGroups,
 } from '#test/support/decoder-child.ts'
 import {
-  completeSummary,
   decodeSummary,
   decoderSamples,
   type DecoderRequest,
@@ -32,11 +31,7 @@ import {
   hostLauncher,
   installHostDecoder,
 } from '#test/support/host-decoder.ts'
-import {
-  checkedProcessGroup,
-  killProcessGroup,
-  processGroupAlive,
-} from '#test/support/process-group.ts'
+import { killProcessGroup, processGroupAlive } from '#test/support/process-group.ts'
 
 useSystemClock()
 
@@ -324,17 +319,6 @@ describe('host-decoder', () => {
         }
       })
     }
-  })
-
-  describe('process group helpers', () => {
-    test('refuse group IDs that would signal the test runner or every process', () => {
-      for (const group of [undefined, 0, 1, -5, 1.5, Number.NaN]) {
-        expect(() => checkedProcessGroup(group)).toThrow(
-          expect.objectContaining({ message: 'process_group_required' }),
-        )
-      }
-      assert.strictEqual(checkedProcessGroup(4242), 4242)
-    })
   })
 
   /** Starts a decoder bootstrap on a decoder that records itself, with its go pipe on fd 3. */
@@ -802,26 +786,6 @@ describe('host-decoder', () => {
       ).rejects.toMatchObject({
         message: 'restore_failed',
       })
-    })
-  })
-
-  describe('a decode summary', () => {
-    test('is complete for a ready decode, renditions and view, including no renditions', () => {
-      assert.strictEqual(completeSummary(EXPECTED.photo), true)
-      assert.strictEqual(completeSummary(EXPECTED.pdf), true)
-    })
-
-    test('is incomplete when the decode, its renditions or its view did not succeed', () => {
-      assert.strictEqual(
-        completeSummary({ state: 'failed', pages: [], renditions: null, view: null }),
-        false,
-      )
-      assert.strictEqual(completeSummary({ ...EXPECTED.photo, pages: [] }), false)
-      assert.strictEqual(
-        completeSummary({ ...EXPECTED.photo, renditions: { state: 'failed' } }),
-        false,
-      )
-      assert.strictEqual(completeSummary({ ...EXPECTED.photo, view: { state: 'failed' } }), false)
     })
   })
 

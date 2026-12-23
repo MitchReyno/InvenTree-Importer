@@ -549,7 +549,6 @@ intake-server/src/operations/deployment-provision.service.ts integration-test
 intake-server/src/operations/deployment-provision.service.ts unit-test
 intake-server/src/operations/designate.service.ts integration-test
 intake-server/src/operations/designations.repository.ts integration-test
-intake-server/src/operations/effects-activation.service.ts integration-test
 intake-server/src/operations/grants.ts integration-test
 intake-server/src/operations/history-identity.repository.ts integration-test
 intake-server/src/operations/main.ts unit-test
@@ -601,7 +600,6 @@ intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/reader.service.ts unit-test
 intake-server/src/records/routes.ts integration-test
-intake-server/src/review/approve-preparation.service.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/grants.ts integration-test
 intake-server/src/review/manual.service.ts integration-test

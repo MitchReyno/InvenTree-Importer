@@ -250,19 +250,6 @@ test('a brief that can’t be read says so inside it and leaves the conversation
   expect(brief.querySelector('summary')).toHaveFocus()
 })
 
-test('a session from an earlier input, which had no brief, opens as before', async () => {
-  const processing = client(history([status(1, 5, 'Reading the batch')]))
-  mount(processing)
-  const list = await screen.findByRole('list', { name: 'Session conversation' })
-
-  expect(within(list).queryByText(/Started from/)).toBeNull()
-  expect(processing.brief).not.toHaveBeenCalled()
-  expect(([...list.children] as HTMLElement[]).map((row) => row.textContent)).toEqual([
-    expect.stringContaining('Attempt 1'),
-    expect.stringContaining('Reading the batch'),
-  ])
-})
-
 test('a lot group’s page names the lots its session serves and where each stands', async () => {
   const other = 'f6000000-0000-4000-8000-00000000000f'
   const lots = [

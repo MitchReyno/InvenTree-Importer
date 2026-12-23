@@ -27,7 +27,7 @@ export type ConversationRowProps = {
   rawOutput?: RawOutputReader
   /** Start fresh beside the current attempt's failure, where one is offered. */
   startFresh?: FreshAction
-  /** Reads a `/7` attempt's brief, on the session page; the drawer shows none. */
+  /** Reads an attempt's brief, on the session page; the drawer shows none. */
   loadBrief?: BriefLoader
   /** Names a lot, for the briefs of a session of several. */
   lotLabel?: (lotId: string) => string
