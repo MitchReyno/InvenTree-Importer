@@ -31,25 +31,37 @@ const row = (version: MediaInputVersion, fields: object = {}) =>
     ...fields,
   }) as MediaRows['versions'][number]
 
-/** Two photos, the first cropped, unless changed. */
+const preview = (version: MediaInputVersion, index: number) => ({
+  id: testId('e', index),
+  version_id: version.versionId,
+  page: 1,
+  width: 100,
+  height: 50,
+})
+
+const derivation = (version: MediaInputVersion, fields: object = {}) =>
+  ({
+    id: version.versionId,
+    evidence_id: version.evidenceId,
+    state: 'ready',
+    produced_version_id: version.versionId,
+    ...recipeOf(version),
+    ...fields,
+  }) as MediaRows['derivations'][number]
+
+/** Two decoded photos, the first cropped, unless changed. */
 function project(changes: Partial<MediaRows> = {}): MediaSnapshotDto {
   const snapshot = projectMediaSnapshot(BATCH, {
     revision: '4',
     evidence: photos.map((photo, index) => ({ id: photo.evidenceId, label: `Photo ${index}` })),
     versions: [row(photos[0]), row(crop), row(photos[1])],
-    previews: photos.map((photo, index) => ({
-      id: testId('e', index),
-      version_id: photo.versionId,
-      page: 1,
-      width: 100,
-      height: 50,
-    })),
+    previews: [...photos, crop].map(preview),
     groups: [],
     membership: [],
     links: [],
     observation_links: [],
     attachments: [],
-    derivations: [],
+    derivations: [derivation(crop)],
     removals: [],
     ...changes,
   })
@@ -65,7 +77,7 @@ describe('projection', () => {
       first!.versions.map((version) => [version.id, version.recipe, version.pages.length]),
       [
         [photos[0].versionId, null, 1],
-        [crop.versionId, crop.recipe, 0],
+        [crop.versionId, crop.recipe, 1],
       ],
     )
     assert.strictEqual(first!.versions[0]!.digest, photos[0].digest)
@@ -77,6 +89,8 @@ describe('projection', () => {
   test('a file with no decode result yet is queued', () => {
     const snapshot = project({
       versions: [row(photos[0], { state: null, decoder_build: null }), row(photos[1])],
+      previews: [preview(photos[1], 1)],
+      derivations: [],
     })
 
     assert.strictEqual(snapshot.evidence[0]!.versions[0]!.state, 'queued')
@@ -110,16 +124,11 @@ describe('projection', () => {
       revision: '3',
       created_at: new Date('2026-01-01T00:00:00.000Z'),
     })
-    const derivation = (photo: MediaInputVersion, id: string) => ({
-      id,
-      evidence_id: photo.evidenceId,
-      state: null,
-      produced_version_id: null,
-      ...(recipeOf(croppedFrom(photo, 3)) as { recipe_bytes: Buffer; recipe_digest: Buffer }),
-    })
+    const waiting = { state: null, produced_version_id: null }
+    const [kept, gone] = [croppedFrom(photos[0], 4), croppedFrom(photos[1], 5)]
     const snapshot = project({
       removals: [removal(photos[1].evidenceId, true), removal(photos[0].evidenceId, false)],
-      derivations: [derivation(photos[0], testId('e', 8)), derivation(photos[1], testId('e', 9))],
+      derivations: [derivation(kept, waiting), derivation(gone, waiting)],
     })
 
     assert.deepEqual(
@@ -138,7 +147,7 @@ describe('projection', () => {
     ])
     assert.deepEqual(
       snapshot.derivations.map((item) => [item.id, item.state]),
-      [[testId('e', 8), 'queued']],
+      [[kept.versionId, 'queued']],
     )
     assert.notProperty(project(), 'removed')
   })
@@ -149,7 +158,10 @@ describe('projection', () => {
     assert.deepEqual(retainedDerivedRecipe(bytes!, digest!), crop.recipe!)
     assert.throws(() => retainedDerivedRecipe(bytes!, sha256('other')), 'retained_bytes_corrupt')
     for (const half of [{ recipe_bytes: null }, { recipe_digest: null }]) {
-      assert.throws(() => project({ versions: [row(crop, half)] }), 'recipe_authority_missing')
+      assert.throws(
+        () => project({ versions: [row(photos[0]), row(crop, half)] }),
+        'recipe_authority_missing',
+      )
     }
     const other = Buffer.from('{"version":"bench-intake-view/2"}')
     assert.throws(() => retainedDerivedRecipe(other, sha256(other)), 'invalid_view_recipe')

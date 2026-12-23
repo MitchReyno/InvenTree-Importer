@@ -40,19 +40,18 @@ describe('selected-crop', () => {
 
   test('a crop that failed is not waited for', () => {
     for (const state of ['malformed', 'interrupted'] as const) {
-      assert.deepEqual(cropped(undefined, { state }), { problem: 'failed' }, state)
+      assert.deepEqual(cropped([shown(photo)], { state }), { problem: 'failed' }, state)
     }
   })
 
-  test('a crop or original not ready yet is', () => {
-    for (const versions of [
-      [],
-      [shown(photo)],
-      [shown(crop)],
-      [shown(photo), shown(crop, { state: 'queued' })],
-      [shown(photo, { state: 'queued' }), shown(crop)],
-    ]) {
-      assert.deepEqual(cropped(versions, { state: null }), { problem: 'not_ready' })
+  test('a crop still being made is', () => {
+    assert.deepEqual(cropped([shown(photo)], { state: null }), { problem: 'not_ready' })
+  })
+
+  // No write leaves these, so a snapshot holding one is damaged; the crop is never used.
+  test('a crop without its ready original is never used', () => {
+    for (const versions of [[shown(crop)], [shown(photo, { state: 'queued' }), shown(crop)]]) {
+      assert.deepEqual(cropped(versions), { problem: 'not_ready' })
     }
   })
 

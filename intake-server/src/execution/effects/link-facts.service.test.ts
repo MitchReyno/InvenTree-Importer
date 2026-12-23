@@ -3,6 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import { keyHash } from './stock-scan.ts'
@@ -40,11 +41,20 @@ const send = (fields: Partial<Intent> = {}): Intent => ({
 })
 const itemRead = (barcode_hash: string, status = 200): Intent => ({
   kind: 'read',
-  request: { kind: 'get_stock', pk: ITEM },
+  request: { kind: 'get_stock', step: 'before_link', pk: ITEM },
   reply: { status, body: { pk: Number(ITEM), barcode_hash } },
 })
 
-const itemCheck = (barcode_hash: string): Intent => ({ ...itemRead(barcode_hash), kind: 'verify' })
+/** A link's read-back: a scan of its own key, answered as InvenTree was recorded answering. */
+const readBack = (name: 'barcode_scan_hit' | 'barcode_scan_miss'): Intent => {
+  const { status, body } = caseNamed(name).response
+  const own = { barcode_data: BARCODE, barcode_hash: keyHash(BARCODE) }
+  return {
+    kind: 'verify',
+    request: { kind: 'scan_key', step: 'read_back', barcode: BARCODE, pk: ITEM },
+    reply: { status, body: { ...(body as object), ...own } },
+  }
+}
 
 /** The link's facts once `intents` have been journalled in this order, from sequence 1. */
 async function facts(intents: Intent[], receipts: { sequence: number; outcome: string }[] = []) {
@@ -118,13 +128,13 @@ describe('link-facts.service', () => {
     assert.isNull((await facts([send(), other, send()]))?.resendBlocked)
     // A read whose reply was lost, or of something else, says nothing.
     const lost: Intent = { ...other, reply: undefined }
-    const scan: Intent = { ...itemRead(''), request: { kind: 'scan_barcode' } }
+    const scan: Intent = { ...readBack('barcode_scan_miss'), kind: 'read' }
     assert.strictEqual((await facts([send(), other, lost, scan]))?.resendBlocked, 2)
   })
 
   test('another effect’s requests are not its own, and the last receipt is kept', async () => {
     const own = await facts(
-      [send(), send({ key: STOCK }), itemCheck(''), itemCheck(keyHash(BARCODE))],
+      [send(), send({ key: STOCK }), readBack('barcode_scan_miss'), readBack('barcode_scan_hit')],
       [
         { sequence: 3, outcome: 'missing_or_changed' },
         { sequence: 4, outcome: 'matches' },

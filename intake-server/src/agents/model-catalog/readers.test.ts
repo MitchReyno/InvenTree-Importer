@@ -78,14 +78,19 @@ describe('readers', () => {
     ).rejects.toMatchObject({ code: 'timeout' })
   })
 
-  test('an oversized reply is refused though its cancel never settles', async () => {
+  test('an oversized reply is cancelled and refused, though the cancel never settles', async () => {
     const chunk = new Uint8Array(64 * 1024).fill(0x20)
+    let cancelled = false
     const endless = new ReadableStream<Uint8Array>({
       pull: (controller) => controller.enqueue(chunk),
-      cancel: () => new Promise<void>(() => {}),
+      cancel: () => {
+        cancelled = true
+        return new Promise<void>(() => {})
+      },
     })
 
     await expect(pages(new Response(endless))).rejects.toMatchObject({ code: 'malformed' })
+    assert.isTrue(cancelled)
   })
 
   test('a key’s generation changes with it and never shows it', async () => {
