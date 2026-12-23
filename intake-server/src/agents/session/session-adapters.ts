@@ -1,16 +1,12 @@
+import { openClaudeTurn, openCodexTurn } from './turn/opening.ts'
+import { claudeLimits, codexLimits } from './turn/output-limits.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import {
-  AgentChild,
-  DEFAULT_LIMITS,
-  HOST_SESSION_LIMITS,
-  record,
-  TOOL_SESSION_LIMITS,
-} from '#/agents/child/child.ts'
+import { AgentChild, record } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
@@ -270,7 +266,7 @@ export async function runClaudeSession(
 
     const send = () => fromChild(child.send(userMessage(turn.text)))
 
-    await sendOpening(turn.sendGate, send, [() => reportEffort(turn, selection)])
+    await openClaudeTurn(turn, selection, send)
     while (true) {
       signal.throwIfAborted()
       const value = await fromChild(child.next())
@@ -348,13 +344,6 @@ export async function runClaudeSession(
   if (!ended.ok) {
     throw ended.error
   }
-}
-
-function claudeLimits(host: NativeAgentHost) {
-  if (!host.guest) {
-    return HOST_SESSION_LIMITS
-  }
-  return host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS
 }
 
 function turnRecorder(
@@ -447,8 +436,7 @@ export async function runCodexSession(
     childEnv,
     turnSignal,
     'lines',
-    // A VM tool session views its images by path; on the host they come back in the tool result.
-    host.guest ? DEFAULT_LIMITS : HOST_SESSION_LIMITS,
+    codexLimits(host),
     undefined,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -621,14 +609,7 @@ export async function runCodexSession(
         }),
       )
 
-    const reports = [() => reportEffort(turn, selection)]
-    if (turn.sendGate) {
-      // Only once sent: a turn the gate put back must not leave an empty thread to resume.
-      reports.push(() => turn.onStarted(started))
-    } else {
-      await turn.onStarted(started)
-    }
-    const turnStart = await sendOpening(turn.sendGate, start, reports)
+    const turnStart = await openCodexTurn(turn, selection, started, start)
     let turnId: string
     try {
       const reply = await result(turnStart.replied)
@@ -713,49 +694,6 @@ export async function runCodexSession(
   if (!ended.ok) {
     throw ended.error
   }
-}
-
-async function reportEffort(turn: SessionTurn, selection: AgentSelectionDto) {
-  if (selection.effort !== undefined) {
-    await turn.onEffortSent(selection.effort)
-  }
-}
-
-/**
- * Sends the opening, through the gate if there is one, and reports it. The CLI has it once the
- * write succeeds, so every report is then made even if the gate's commit or another report fails.
- * Throws the first failure.
- */
-async function sendOpening<T>(
-  gate: SessionTurn['sendGate'],
-  send: () => Promise<T>,
-  reports: readonly (() => Promise<void>)[],
-) {
-  let sent: { value: T } | undefined
-  const failures: unknown[] = []
-
-  const attempt = async (step: () => Promise<void>) => {
-    try {
-      await step()
-    } catch (error) {
-      failures.push(error)
-    }
-  }
-
-  const write = async () => {
-    sent = { value: await send() }
-  }
-
-  await attempt(() => (gate ? gate(write) : write()))
-  if (sent) {
-    for (const report of reports) {
-      await attempt(report)
-    }
-  }
-  if (failures.length) {
-    throw failures[0]
-  }
-  return sent!.value
 }
 
 /** Item types an app-tools session can produce; anything else, such as a command, is refused. */

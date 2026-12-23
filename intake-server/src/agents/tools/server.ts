@@ -192,11 +192,6 @@ function offered(name: string, principal: SessionPrincipal) {
   return true
 }
 
-/** The view of an image reply, which a citation needs released; undefined for any other reply. */
-function imageView({ result, images }: SessionToolOutput) {
-  return result.ok && images?.length ? result.view_seq : undefined
-}
-
 /** The definition a principal is offered: a `/7` session's stage versions where they differ. */
 function toolDefinition(
   name: string,
@@ -342,17 +337,9 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
       return undefined
     }
     res.setHeader(evidenceFormatHeader, currentEvidenceFormat)
-    /** The views this response carries, by request ID: the transport sends one reply for each. */
-    const views = new Map<string | number, string | undefined>()
-    if (hostStageInput(principal.manifest)) {
-      // `finish` means the whole reply was handed over; a client gone earlier gets no release.
-      res.once('finish', () => {
-        for (const view of views.values()) {
-          if (view) {
-            releases.release(principal.attemptId, view)
-          }
-        }
-      })
+    const host = hostStageInput(principal.manifest)
+    const replies = host ? releases.follow(principal.attemptId, res) : undefined
+    if (host) {
       await releases.hold(principal.attemptId)
     }
     const server = new McpServer({ name: 'intake', version: '1' })
@@ -369,7 +356,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
         async (args: unknown, call) => {
           try {
             const output = await tools[name as keyof typeof TOOLS](token, args)
-            views.set(call.mcpReq.id, name === 'fetch_evidence' ? imageView(output) : undefined)
+            replies?.answered(call.mcpReq.id, name, output)
             return toolResult(output)
           } catch (error) {
             // The call's transaction rolled back; answer instead of leaving the agent waiting.

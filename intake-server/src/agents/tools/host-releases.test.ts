@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events'
+import type { ServerResponse } from 'node:http'
+import type { SessionToolOutput } from './session-tool-context.ts'
 import { assert, test, describe } from 'vitest'
 import { setImmediate as turn } from 'node:timers/promises'
 import { manualClock, useClock } from '#test/support/clocks.ts'
@@ -70,5 +73,50 @@ describe('host-releases', () => {
     const done = holding('a')
     await turn()
     assert.strictEqual(done.over, true)
+  })
+
+  describe('a followed response', () => {
+    const photo = (view: string) =>
+      ({
+        result: { ok: true, view_seq: view, pending_inbox: 0 },
+        images: [{}],
+      }) as SessionToolOutput
+
+    function followed() {
+      const recorded: string[] = []
+      const releases = hostReleases(async (attempt, view) => {
+        recorded.push(`${attempt}:${view}`)
+      })
+      const response = new EventEmitter() as ServerResponse
+      return { recorded, response, replies: releases.follow('a', response) }
+    }
+
+    test('releases each fetched photo once the whole response has gone', () => {
+      const { recorded, response, replies } = followed()
+      replies.answered(1, 'fetch_evidence', photo('7'))
+      replies.answered(2, 'fetch_evidence', photo('8'))
+      assert.deepEqual(recorded, [])
+      response.emit('finish')
+      assert.deepEqual(recorded, ['a:7', 'a:8'])
+    })
+
+    test('releases nothing when the client went first', () => {
+      const { recorded, response, replies } = followed()
+      replies.answered(1, 'fetch_evidence', photo('7'))
+      response.emit('close')
+      assert.deepEqual(recorded, [])
+    })
+
+    test('releases no view but a fetched photo’s, and only the last reply to one request', () => {
+      const { recorded, response, replies } = followed()
+      const refused = { result: { ok: false, view_seq: '1' }, images: [{}] }
+      replies.answered(1, 'fetch_evidence', refused as unknown as SessionToolOutput)
+      replies.answered(2, 'fetch_evidence', { ...photo('2'), images: [] })
+      replies.answered(3, 'preview_images', photo('3'))
+      replies.answered(4, 'fetch_evidence', photo('4'))
+      replies.answered(4, 'fetch_evidence', photo('5'))
+      response.emit('finish')
+      assert.deepEqual(recorded, ['a:5'])
+    })
   })
 })

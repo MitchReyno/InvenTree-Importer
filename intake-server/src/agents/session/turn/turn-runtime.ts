@@ -1,6 +1,7 @@
 import type { SessionInputDto } from '@invimport/contracts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import type { SessionDriver } from '#/agents/session/session-runner.service.ts'
+import { withSendGate } from './opening.ts'
 import { runClaudeSession, runCodexSession } from '#/agents/session/session-adapters.ts'
 
 export function nativeDriver(
@@ -8,9 +9,7 @@ export function nativeDriver(
   selection: NonNullable<SessionInputDto['agent']>,
 ): SessionDriver {
   return async (ungated, context) => {
-    // Only a stage input has the Match state and opening brief the gate checks.
-    const stage = context.manifest.schema_version === 'bench-intake-input/7'
-    const turn = stage ? { ...ungated, sendGate: context.sendGate } : ungated
+    const turn = withSendGate(ungated, context)
     const env = agentEnvironment(host, selection, context.cwd)
     if (selection.provider === 'codex') {
       await privateDirectory(env.CODEX_HOME!)

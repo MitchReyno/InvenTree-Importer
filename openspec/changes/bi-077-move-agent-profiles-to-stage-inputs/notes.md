@@ -444,6 +444,19 @@ Nothing new blocking, 3 non-blocking, all fixed. It passed both merge resolution
 0 blocking, 1 non-blocking, fixed: four session turns in tests this change added were not owned, so a stalled one could outlive its database.
 
 **Search:** `git diff origin/main -- intake-server | grep "^+.*AbortController().signal"` lists those four and no others. The older tests with the same pattern are #726's.
+Round 9, on that fix alone (`ab568535`), found the seven gated-send cases unowned too: they use a timeout signal, which the search missed. Fixed.
+
+### 2026-12-23T18:21:20+11:00: The first full CI run fails the written-lines rule
+
+On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the change writes (35.4%). The behaviour was covered only by process and PostgreSQL tests.
+
+**Moves, with no change in behaviour:**
+
+- The opening's send and its reports go to `session/turn/opening.ts`, with the choice of which turns take the send gate.
+- Both CLIs' output limits go to `session/turn/output-limits.ts`.
+- `hostReleases` now follows a response itself, so `tools/server.ts` no longer keeps the views a reply carries.
+
+**Checked for the move:** the response's `finish` listener is still attached before the hold, and a session that isn't a host stage session still attaches none. An ungated Codex turn still records its start before anything is sent.
 
 ## Open items
 

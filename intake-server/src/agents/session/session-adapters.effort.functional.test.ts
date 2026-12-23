@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import {
   deliveryLoop,
@@ -245,6 +246,7 @@ describe('session-effort', () => {
       ...(provider === 'codex' ? ([['started', reports]] as const) : []),
     ] as const) {
       test(`${provider}: a gated turn whose ${failing} fails reports ${expected.join(' and ') || 'nothing'}`, async (t) => {
+        const own = ownedResources(t)
         const h = await harness(t)
         await h.useMode('normal')
         const { turn, reported } = sessionTurn(h)
@@ -272,9 +274,11 @@ describe('session-effort', () => {
             failAt('started')
           },
         }
-        await expect(run(h.host, selection('high'), gated, h.cwd, h.env, signal())).rejects.toThrow(
-          `${failing}_failed`,
-        )
+        await expect(
+          ownedTask(own, (stop) =>
+            run(h.host, selection('high'), gated, h.cwd, h.env, AbortSignal.any([stop, signal()])),
+          ),
+        ).rejects.toThrow(`${failing}_failed`)
         assert.deepEqual(reported.order, [...expected])
       })
     }

@@ -1,10 +1,14 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { createConnection, type Socket } from 'node:net'
 import { deferred, testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer, trackUnusedSockets } from '#/agents/tools/server.ts'
+import { stageLeadInputFixture } from '#test/support/processing-input.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import { sha256 } from '#/db/authority.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -34,7 +38,12 @@ describe('session tool server', () => {
     return { server, log }
   }
 
-  const post = (url: string, headers: Record<string, string> = {}) =>
+  const post = (
+    url: string,
+    headers: Record<string, string> = {},
+    method = 'tools/list',
+    params?: object,
+  ) =>
     fetch(url, {
       method: 'POST',
       headers: {
@@ -42,7 +51,7 @@ describe('session tool server', () => {
         accept: 'application/json, text/event-stream',
         ...headers,
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     })
 
   test('a failed capability lookup is logged with its cause and answered 500', async (t) => {
@@ -85,6 +94,73 @@ describe('session tool server', () => {
       'the failing lookup was not called',
     )
     assert.strictEqual(processRedactor().redact('tool_request_failed'), 'tool_request_failed')
+  })
+
+  /** A server holding one Examine lead session, which ends after `lookups` capability lookups. */
+  async function leadServer(
+    t: TestContext,
+    profileId: 'native-agent/3' | 'shared-vm-agent/4',
+    lookups = Infinity,
+  ) {
+    const manifest = stageLeadInputFixture(
+      { provider: 'codex', authentication: 'subscription', model: 'fixture-model' },
+      profileId,
+    )
+    const sealed = Buffer.from(canonicalMedia(manifest))
+    const job = randomUUID()
+    // In the order `selectCapabilitySession` selects them.
+    const session = [
+      randomUUID(),
+      job,
+      job,
+      manifest.batch_id,
+      null,
+      'examine',
+      profileId,
+      randomUUID(),
+      randomUUID(),
+      sealed,
+      sha256(sealed),
+    ]
+    let looked = 0
+    const { pool, unknown } = fakePool([
+      { match: '"capability_sha256" =', reply: () => (looked++ < lookups ? [session] : []) },
+      { match: 'lots_per_session', reply: () => [] },
+      { match: /^(BEGIN|ROLLBACK|COMMIT)/i, reply: () => [] },
+    ])
+    const server = await startSessionToolServer({
+      pool,
+      config: {} as ProcessingConfig,
+      statusIntervalMs: 0,
+    })
+    testCleanup(t).after(() => server.close())
+    const call = async (method: string, params?: object) => {
+      const response = await post(server.url, { authorization: `Bearer ${token}` }, method, params)
+      return ((await response.json()) as { result: Record<string, unknown> }).result
+    }
+    return { call, unknown }
+  }
+
+  test('only a session with web access is told how to cite a web page', async (t) => {
+    const offered = async (profileId: 'native-agent/3' | 'shared-vm-agent/4') => {
+      const { call, unknown } = await leadServer(t, profileId)
+      const { tools } = (await call('tools/list')) as {
+        tools: { name: string; description: string }[]
+      }
+      assert.deepEqual(unknown, [])
+      return tools.find((tool) => tool.name === 'propose')!.description
+    }
+    const host = await offered('native-agent/3')
+    assert.notInclude(host, 'web_page')
+    assert.include(host, 'may carry no web address')
+    assert.include(await offered('shared-vm-agent/4'), 'web_page')
+  })
+
+  test('a host session that ends before its tool runs is refused, not failed', async (t) => {
+    const { call, unknown } = await leadServer(t, 'native-agent/3', 1)
+    const reply = await call('tools/call', { name: 'read_guide', arguments: {} })
+    assert.include(JSON.stringify(reply), 'capability_refused')
+    assert.deepEqual(unknown, [])
   })
 
   async function listenHttp(t: TestContext, server: Server) {
