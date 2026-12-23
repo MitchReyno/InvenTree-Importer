@@ -12,15 +12,21 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 #### Scenario: An incomplete read
 
-- **GIVEN** a stale read, a failed read, or a fresh read whose work list is truncated with no failed or waiting step visible
+- **GIVEN** a stale read, a failed read, or a fresh read that doesn't count the batch's steps and whose work list is truncated with no failed or waiting step visible
 - **WHEN** the masthead summary renders
-- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". A fresh truncated read that shows a failed or waiting step names it without a count instead.
+- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". An uncounted, fresh truncated read that shows a failed or waiting step names it without a count instead.
 
 #### Scenario: A truncated work list
 
-- **GIVEN** the open batch with failed Research jobs, and a work list cut at its limit
+- **GIVEN** the open batch with failed Research jobs, in a read that doesn't count its steps and whose work list is cut at its limit
 - **WHEN** the masthead summary renders
 - **THEN** it reads "Research failed" without a count, and doesn't say "no agents working".
+
+#### Scenario: A truncated work list for a counted batch
+
+- **GIVEN** the open batch with its steps counted, and a work list cut at its limit
+- **WHEN** the masthead summary renders
+- **THEN** it names failed, waiting and working steps with their counts from the steps, which the cut list doesn't affect; with none, it reads "Status incomplete", because imports aren't counted.
 
 #### Scenario: A cancelled session still holding a lane
 

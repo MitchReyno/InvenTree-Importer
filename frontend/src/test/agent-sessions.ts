@@ -67,7 +67,7 @@ export type SessionNames = {
 
 /**
  * The list as the server sends it to a read with `include_display`: each batch with its title, and
- * each row with its batch's title and its lot's label and liveness (`sessionDto` in
+ * each row with its batch's title and its lot's label and liveness (`sessionRow` in
  * `intake-server/src/agents/session/sessions.service.ts`). A name already given stays.
  */
 export function withDisplay(

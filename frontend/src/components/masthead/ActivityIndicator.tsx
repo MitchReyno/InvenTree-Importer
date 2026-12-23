@@ -152,11 +152,15 @@ export function ActivityIndicator({
     counts: awayCounts,
     listed: hasActiveRow(processingSegments([], awayCounts, awayCounts.paused)),
   }
+  const shownBatch = batchId ?? summary.batchId
+  const heldBatches = (summary.heldSlot ? [] : (data?.active_sessions ?? []))
+    .filter((session) => session.occupies_lane && session.batch_id !== shownBatch)
+    .map((session) => session.batch_id)
   const more =
     fresh && data
       ? awayView
-        ? otherOpenWork(awayView, data.work, summary.batchId, preferred, matchOnly)
-        : otherOpenWork(view, data.work, batchId, preferred, matchOnly)
+        ? otherOpenWork(awayView, data.work, summary.batchId, preferred, matchOnly, heldBatches)
+        : otherOpenWork(view, data.work, batchId, preferred, matchOnly, heldBatches)
       : 0
   const compact = !fresh ? compactWord(unavailable, !!data) : compactSummaryWord(summary)
   const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'

@@ -61,8 +61,13 @@ const names = {
     [quiet]: 'Quiet',
     [archived]: 'Old batch',
   },
-  labels: { [S.lot(1)]: 'GE S2CN1 diodes', [S.lot(3)]: 'Spilled resistors' },
-  live: [S.lot(1)],
+  labels: {
+    [S.lot(1)]: 'GE S2CN1 diodes',
+    [S.lot(3)]: 'Spilled resistors',
+    [S.lot(4)]: 'Ferrite beads',
+    [S.lot(5)]: 'Old fuses',
+  },
+  live: [S.lot(1), S.lot(4)],
 }
 
 /** A list read as this page asks for it, with its batches and lots named. */
@@ -133,6 +138,7 @@ const doneImages = sessionRow({
   attempt_id: S.attempt(4),
   job_id: S.job(4),
   batch_id: quiet,
+  subject_id: S.lot(4),
   stage: 'images',
   state: 'ready',
   session_state: 'finished',
@@ -146,6 +152,7 @@ const archivedResearch = sessionRow({
   attempt_id: S.attempt(5),
   job_id: S.job(5),
   batch_id: archived,
+  subject_id: S.lot(5),
   state: 'failed',
   session_state: 'failed',
   archived: true,
@@ -396,6 +403,7 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
     attempt_id: S.attempt(50),
     job_id: S.job(50),
     batch_id: quiet,
+    subject_id: S.lot(4),
     state: 'ready',
     session_state: 'finished',
     attempt_number: 2,
@@ -437,6 +445,7 @@ test('an earlier profile’s attempt has no page to open, and a cancelled turn s
     attempt_id: S.attempt(60),
     job_id: S.job(60),
     batch_id: quiet,
+    subject_id: S.lot(4),
     state: 'ready',
     session_state: null,
   })
@@ -444,6 +453,7 @@ test('an earlier profile’s attempt has no page to open, and a cancelled turn s
     attempt_id: S.attempt(61),
     job_id: S.job(61),
     batch_id: quiet,
+    subject_id: S.lot(4),
     stage: 'images',
     state: 'cancelled',
     session_state: 'cancelled',
@@ -459,7 +469,7 @@ test('an earlier profile’s attempt has no page to open, and a cancelled turn s
   fireEvent.click(screen.getByRole('button', { name: /^All/ }))
   const group = await screen.findByRole('region', { name: 'Quiet' })
 
-  await within(group).findByText('Research · GE S2CN1 diodes')
+  await within(group).findByText('Research · Ferrite beads')
   expect(within(group).getAllByRole('link', { name: /^Open session:/ })).toHaveLength(1)
   expect(within(group).getByText("The Claude CLI refused this session's setup")).toBeVisible()
 })
@@ -892,7 +902,7 @@ test('a running batch’s Pause waits for a read started after the last live hin
   await waitFor(() => expect(api.pause).toHaveBeenCalledWith(heyyy, true))
 })
 
-test('enriched session pages render group titles, live/retired lots, shared Parts and missing subjects from the page read alone', async () => {
+test('enriched session pages render group titles, live and retired lots and missing subjects from the page read alone', async () => {
   vi.useRealTimers()
   const extraBatch = S.batch(9)
   const page1: AgentSessionListDto = sessionList({

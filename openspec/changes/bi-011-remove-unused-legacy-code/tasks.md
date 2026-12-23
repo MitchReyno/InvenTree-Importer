@@ -91,7 +91,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 2.4 Remove the reads, the field and the fallback, and the test-only version tests, keeping mixed tests' current parts and the required refusals.
 
-- [x] 2.5 Update docs; run the common gates and the files the derivation names.
+- [ ] 2.5 Update docs; run the common gates and the files the derivation names.
 
 ## 3. Outdated evidence format and lane offer by rule
 

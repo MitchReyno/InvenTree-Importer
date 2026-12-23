@@ -85,14 +85,17 @@ export function otherOpenWork(
   named: WorkItem | undefined,
   /** The chip shows the open batch's counted bars with no job of its own listed. */
   ownShown = false,
+  /** Batches other than the one shown with a session holding a slot. */
+  heldBatches: readonly string[] = [],
 ) {
   if (!batchId || !view.counts) {
-    return otherOpenJobs(work, named)
+    return otherOpenJobs(work, named, heldBatches)
   }
   const own = `processing:${batchId}`
   const others = otherOpenJobs(
     work.filter((item) => jobGroup(item) !== own),
     named,
+    heldBatches,
   )
   const ownNamed = ownShown || (!!named && jobGroup(named) === own)
 

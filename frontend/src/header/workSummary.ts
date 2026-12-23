@@ -35,6 +35,8 @@ export type WorkSummary = {
   subject?: 'processing' | 'import'
   /** The import run whose state the headline gives, when its subject is an import. */
   importId?: string
+  /** The headline is a held slot itself, whichever batch holds it. */
+  heldSlot?: true
 }
 
 export type WorkSummaryInput = {
@@ -313,7 +315,7 @@ export function workSummary({
     return { headline: active, state: 'working', idle: false, batchId: scope }
   }
   if (laneHeld) {
-    return { headline: 'Agent lane in use', state: 'working', idle: false }
+    return { headline: 'Agent lane in use', state: 'working', idle: false, heldSlot: true }
   }
   const queued = stepsIn('queued', work, sessions)[0]
   if (queued) {
@@ -417,7 +419,7 @@ function countedSummary(input: {
     return summary('Import working', 'working', imports.working)
   }
   if (input.laneHeld) {
-    return { headline: 'Agent lane in use', state: 'working', detail, idle: false }
+    return { headline: 'Agent lane in use', state: 'working', detail, idle: false, heldSlot: true }
   }
   const paused = first('paused')
   if (paused) {

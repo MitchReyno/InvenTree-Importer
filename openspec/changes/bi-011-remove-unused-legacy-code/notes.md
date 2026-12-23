@@ -528,24 +528,34 @@ Counts and outcomes per round are on the PR.
 
 Searched every package, the tooling, the guides, the main specs and the active deltas for the tables, `attempt_id` on the lane, `lane_occupied`, `occupies_lane`, the retired profile and stage names, and the `batches` prop.
 
-| Site                                                                                                                | Outcome                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `processing_dependency`, its order function, `research_receipt`, the three drain tables                             | Dropped with their grants and ownership entries. Nothing wrote them. Dispatch read the first one for predecessors that never existed         |
-| `processing_lane.attempt_id`                                                                                        | Dropped. The row stays as the lock, now immutable, with `UPDATE(actor_id)` granted to the API role                                           |
-| `lane_occupied` on the header and activity reads                                                                    | Removed                                                                                                                                      |
-| `occupies_lane` on **jobs** in both reads                                                                           | Removed too, which the plan did not name. It came only from the dead column, so it was always false. Sessions keep theirs, from `agent_slot` |
-| Six retired profile rows and the stages `reading` and `identifying`                                                 | Deleted, and refused by the two narrowed CHECKs. The Match state `identifying` is another field and stays                                    |
-| `AgentSessions`' `batches` prop                                                                                     | Removed. Fixtures carry the display names the server sends                                                                                   |
-| Refusals of earlier profiles, protocols and answers in `config.test.ts`, the brief, session and live contract tests | Keep: the specs require them                                                                                                                 |
-| Tests that only exercised retired versions                                                                          | Removed: the earlier proposal and answer versions, and the stored `/2` and `/3` profile rows                                                 |
+| Site                                                                                                                | Outcome                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `processing_dependency`, its order function, `research_receipt`, the three drain tables                             | Dropped with their grants and ownership entries. Nothing wrote them. Dispatch read the first one for predecessors that never existed                             |
+| `processing_lane.attempt_id`                                                                                        | Dropped. The row stays as the lock, now immutable, with `UPDATE(actor_id)` granted. Only the API role locks it, so the runner and agent writer lose their grants |
+| `lane_occupied` on the header and activity reads                                                                    | Removed                                                                                                                                                          |
+| `occupies_lane` on **jobs** in both reads                                                                           | Removed too, which the plan did not name. It came only from the dead column, so it was always false. Sessions keep theirs, from `agent_slot`                     |
+| Six retired profile rows and the stages `reading` and `identifying`                                                 | Deleted, and refused by the two narrowed CHECKs. The Match state `identifying` is another field and stays                                                        |
+| `AgentSessions`' `batches` prop                                                                                     | Removed. Fixtures carry the display names the server sends                                                                                                       |
+| Refusals of earlier profiles, protocols and answers in `config.test.ts`, the brief, session and live contract tests | Keep: the specs require them                                                                                                                                     |
+| Tests that only exercised retired versions                                                                          | Removed: the earlier proposal and answer versions, and the stored `/2` and `/3` profile rows                                                                     |
 
 - **Frontend.** With the job flag gone, the phone chip's "Slot held", the panel's "slot held" and the note about a lane with no listed session had no reachable cause, so they went. That fixes #590. A cancelled session that holds a slot still counts as working, from its session row.
 - **Wipe scope.** Batches go only if an attempt is bound to a retired profile or a job is at a removed stage; the migration refuses otherwise. The six profile rows and any drain-fence row go with the migration.
 - **Open tabs.** An older tab refuses these two reads until it reloads (D9). Nothing it writes changes, so the client write level stays.
-- **Wipe script.** `processing_lane` no longer links to batches, so it joins the kept tables; the drain fence leaves them.
+- **Wipe script.** Before `0087` the lane links to attempts, so the wipe empties it with them; afterwards nothing links it, so the wipe leaves it. The drain fence leaves the kept list.
 - **RED.** On the old code the contract refusals and all four migration cases failed. The lock test's three commands waited for the lane on the old code too; only its immutability case failed.
 - **Core flows: `processing-start`, `workflow-status`.** `routes.start.integration.test.ts` and `ProcessingShell.feature.test.tsx`, whose fixture now shows the slot on the session row.
 - **Pre-review pass.** Tried the migration on a database with a fence, a lane row and a current attempt; an attempt on a retired profile; a job at `reading`; then, once applied, a new job at each removed stage, a changed lane row and a deleted current profile. Tried another actor's lane, and each of Start, Cancel and Start fresh against a held one. Checked that every `lockLane` caller runs as the API role and that `pnpm dev` on a kept database migrates, then refreshes its grants. Nothing further found.
+
+### PR-B review findings that changed the work
+
+Counts and outcomes per round are on the PR.
+
+- **Wipe at `0086` (round 1).** The lane was first added to the kept tables, which blocked the very wipe `0087` can ask for. A test now plans at both schemas.
+- **Dispatch limit (round 1).** Each lot of a group returned its shared command, so a pass could send fewer than ten. The delta already promised the ten oldest. Older than this change.
+- **"+N more" (round 1).** It now counts another batch whose session holds a slot with every job settled, as the panel lists it, unless the headline is that slot. Older than this change.
+- **Truncated work list (round 1).** The delta repeated a main spec rule from before the header counted steps. It now separates counted and uncounted batches; the code is unchanged.
+- **Before round 2.** Searched every reader of `processing_lane`, `lockLane` callers, `otherOpenJobs` callers and lot-group attempts. Tried a slot held by another batch with no job, with a job, and as the headline itself, which counted twice until fixed; a grouped attempt against the limit; both schemas for the wipe; and a retained runner role, which now loses its lane grants.
 
 ## Open items
 

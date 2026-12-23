@@ -590,7 +590,6 @@ intake-server/src/operator-review/operator-review.service.ts unit-test
 intake-server/src/operator-review/projection.service.ts unit-test
 intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
-intake-server/src/processing/attempts/attempt-state.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
 intake-server/src/processing/brief/brief-removal.service.ts unit-test
@@ -600,7 +599,6 @@ intake-server/src/processing/delivery.service.ts unit-test
 intake-server/src/processing/examine-evidence.service.ts unit-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
 intake-server/src/processing/examine-trigger.service.ts unit-test
-intake-server/src/processing/grants.ts integration-test
 intake-server/src/processing/identity-basis.service.ts unit-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/images-review.service.ts unit-test

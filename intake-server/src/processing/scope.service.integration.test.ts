@@ -119,6 +119,8 @@ describe('the actor lane lock', () => {
         'development',
         `fixture-${other}`,
       ])
+      // The other lane is committed first, so a lock on every lane would find it held.
+      await lockLane(holder, other)
       await holder.query('BEGIN')
       await lockLane(holder, other)
 
@@ -147,7 +149,7 @@ describe('the actor lane lock', () => {
     const client = await fixture.api.pool.connect()
     try {
       await lockLane(client, fixture.identity.actor)
-      for (const pool of [fixture.api.pool, fixture.runner.pool, fixture.db.pool]) {
+      for (const pool of [fixture.api.pool, fixture.db.pool]) {
         await expect(
           pool.query('UPDATE processing_lane SET actor_id=actor_id'),
         ).rejects.toMatchObject({ code: '23000', message: 'immutable_authority' })

@@ -1810,6 +1810,52 @@ test('at phone width a read that is not current names its state, with no cached 
   expect(trigger).not.toHaveTextContent('3')
 })
 
+test('another batch’s cancelled session still holding its slot counts in +N, once with its other work', async () => {
+  const api = client()
+  const other = 'c0000000-0000-4000-8000-00000000000c'
+  const [running] = processingWork().active_sessions
+  const cancelled = { ...running, batch_id: other, state: 'cancelled', session_state: 'cancelled' }
+  const data = {
+    ...work(),
+    work: [job('research', 'running', 5)],
+    active_sessions: [running, cancelled],
+  } as HeaderWorkDto
+  vi.mocked(api.work).mockResolvedValue(data)
+  const view = render(<HeaderStatus client={api} batchId={batchId} />)
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
+  view.unmount()
+
+  vi.mocked(api.work).mockResolvedValue({
+    ...data,
+    work: [...data.work, { ...job('images', 'queued', 6), batch_id: other }],
+  } as HeaderWorkDto)
+  render(<HeaderStatus client={api} batchId={batchId} />)
+  const again = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(again).toHaveAccessibleDescription(/1 more job/))
+})
+
+test('a held slot the headline already names is not counted again as more work', async () => {
+  const api = client()
+  const [running] = processingWork().active_sessions
+  vi.mocked(api.work).mockResolvedValue({
+    ...work(),
+    active_sessions: [
+      {
+        ...running,
+        batch_id: 'c0000000-0000-4000-8000-00000000000c',
+        state: 'cancelled',
+        session_state: 'cancelled',
+      },
+    ],
+  } as HeaderWorkDto)
+  render(<HeaderStatus client={api} batchId={batchId} />)
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+
+  await waitFor(() => expect(trigger).toHaveTextContent('Agent lane in use'))
+  expect(trigger).not.toHaveAccessibleDescription(/more job/)
+})
+
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(processingWork())

@@ -1,5 +1,5 @@
 import { commands, outbox } from '#/db/schema.ts'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, exists, inArray, isNull, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -263,7 +263,6 @@ export function selectDispatchableCommands(
     queryDatabase(client)
       .select({ commandId: processingAttempts.commandId })
       .from(processingAttempts)
-      .innerJoin(processingJobs, eq(processingJobs.currentAttemptId, processingAttempts.id))
       .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
       .innerJoin(outbox, eq(outbox.commandId, commands.id))
       .where(
@@ -275,6 +274,13 @@ export function selectDispatchableCommands(
           eq(processingAttempts.state, 'queued'),
           isNull(outbox.ackedAt),
           isNull(outbox.conflictCode),
+          // Every lot of a group points at its one attempt, whose command counts once in the limit.
+          exists(
+            queryDatabase(client)
+              .select({ id: processingJobs.id })
+              .from(processingJobs)
+              .where(eq(processingJobs.currentAttemptId, processingAttempts.id)),
+          ),
         ),
       )
       .orderBy(commands.createdAt, commands.id)

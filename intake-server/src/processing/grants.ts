@@ -130,19 +130,21 @@ export async function grantProcessing(
     )
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,
-    processing_lane,processing_message,processing_proposal,processing_question,processing_answer,processing_transition TO ${role};
-    GRANT INSERT ON processing_lane,processing_message,processing_proposal,processing_question TO ${role};
+    processing_message,processing_proposal,processing_question,processing_answer,processing_transition TO ${role};
+    GRANT INSERT ON processing_message,processing_proposal,processing_question TO ${role};
     GRANT UPDATE(state,revision) ON processing_job TO ${role};
     GRANT UPDATE(state,last_sequence) ON processing_attempt TO ${role};
-    -- FOR UPDATE on the actor's lane row needs an UPDATE privilege; the row itself is immutable.
-    GRANT UPDATE(actor_id) ON processing_lane TO ${role};
     GRANT UPDATE(state,revision) ON processing_question TO ${role};`)
   if (purpose === 'api') {
     await grantMedia(pool, role, 'processing')
     await pool.query(`GRANT INSERT ON processing_input,processing_input_page,processing_job,processing_attempt,processing_answer TO ${role};
       GRANT UPDATE(current_attempt_id,unclaimed_since,queue_generation,retry_match,step_instructions) ON processing_job TO ${role};
-      GRANT INSERT ON processing_lot_restart TO ${role};`)
+      GRANT INSERT ON processing_lot_restart TO ${role};
+      -- FOR UPDATE on the actor's lane row needs an UPDATE privilege; the row itself is immutable.
+      GRANT SELECT, INSERT, UPDATE(actor_id) ON processing_lane TO ${role};`)
   } else {
+    // Only the API's commands take the lane lock; earlier builds granted it here too.
+    await pool.query(`REVOKE ALL ON processing_lane FROM ${role}`)
     await grantCaptureInputLocks(pool, role)
     await grantMedia(pool, role, 'processing-reader')
     // Reading the owning capture projection and publishing its stream grants no selection write.
@@ -189,9 +191,10 @@ export async function grantAgentWriter(pool: Pool, role: string) {
   await grantProjection(pool, role)
   await grantCaptureAgentWrites(pool, role)
   await grantMedia(pool, role, 'processing')
+  await pool.query(`REVOKE ALL ON processing_lane FROM ${role}`)
   await pool.query(`GRANT SELECT ON schema_migration,command,agent_settings,agent_provider_settings,agent_session,agent_session_outbox,
       agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,processing_proposal_stale,processing_profile,processing_input,
-      processing_job,processing_attempt,processing_lane,processing_message,processing_proposal,
+      processing_job,processing_attempt,processing_message,processing_proposal,
       processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
       processing_brief_view,agent_session_inbox_withdrawal,

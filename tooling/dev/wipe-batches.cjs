@@ -48,7 +48,6 @@ const KEPT_TABLES = [
   'public.executor_effects_switch',
   'public.executor_retained_deployment',
   'public.executor_target_claim',
-  'public.processing_lane',
   'public.processing_profile',
   'public.processing_stage_guide',
   'public.processing_stage_instructions',

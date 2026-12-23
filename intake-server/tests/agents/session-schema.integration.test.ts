@@ -94,13 +94,23 @@ describe('session-schema', () => {
         instruction_digest: Buffer
       }>('SELECT * FROM processing_profile ORDER BY id')
       assert.deepEqual(
-        rows.rows.map((row) => [row.id, row.qualification, row.tool_profile_version]),
+        rows.rows.map((row) => [
+          row.id,
+          row.handler_version,
+          row.qualification,
+          row.tool_profile_version,
+        ]),
         [
-          ['native-agent/2', 'native_unverified', 'native-session-tools/1'],
-          ['native-agent/3', 'native_unverified', 'native-session-stage-tools/1'],
-          ['shared-vm-agent/1', 'native_unverified', 'native-session-tools/1'],
-          ['shared-vm-agent/4', 'native_unverified', 'native-session-stage-tools/1'],
-          ['synthetic-session/1', 'fixture_only', 'native-session-tools/1'],
+          ['native-agent/2', 'processing/5', 'native_unverified', 'native-session-tools/1'],
+          ['native-agent/3', 'processing/5', 'native_unverified', 'native-session-stage-tools/1'],
+          ['shared-vm-agent/1', 'processing/5', 'native_unverified', 'native-session-tools/1'],
+          [
+            'shared-vm-agent/4',
+            'processing/5',
+            'native_unverified',
+            'native-session-stage-tools/1',
+          ],
+          ['synthetic-session/1', 'processing/5', 'fixture_only', 'native-session-tools/1'],
         ],
       )
       const byId = new Map(rows.rows.map((row) => [row.id, row]))

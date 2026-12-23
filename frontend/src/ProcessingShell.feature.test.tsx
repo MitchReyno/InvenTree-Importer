@@ -33,17 +33,23 @@ const snapshot: ProcessingSnapshotDto = {
   cursor: batch.cursor,
   jobs: [],
 }
-const activity = {
-  jobs: [
-    {
-      batch_id: batch.id,
-      job_id: '40000000-0000-4000-8000-000000000004',
-      attempt_id: '50000000-0000-4000-8000-000000000005',
-      state: 'running',
-      input_current: false,
-    },
-  ],
-  truncated: false,
+/** The lead's attempt: its input is no longer current, and its session still holds a slot. */
+const held = {
+  job_id: '40000000-0000-4000-8000-000000000004',
+  attempt_id: '50000000-0000-4000-8000-000000000005',
+}
+// A job whose input isn't current reads as superseded, which is not active work
+// (`currentJobState` in `processing/jobs/job-state.service.ts`, `processingActivity`).
+const activity = { jobs: [], truncated: false }
+const noJobs = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
 }
 validate('CaptureSnapshot', batch)
 validate('ProcessingSnapshot', snapshot)
@@ -96,33 +102,51 @@ function retainedApi(activityAvailable: boolean) {
         target_id: fixtureScope.targetId,
         target_context_id: fixtureScope.targetContextId,
         observed_at: new Date().toISOString(),
-        work: activity.jobs.map((job) => ({
-          kind: 'processing',
-          id: job.job_id,
-          batch_id: job.batch_id,
-          attempt_id: job.attempt_id,
-          stage: 'examine',
-          state: job.state,
-          input_current: job.input_current,
-          blocked_code: null,
-          steps: [{ stage: 'examine', state: job.state }],
-          steps_complete: false,
-        })),
-        // The attempt's session holds a slot until it settles, whatever its input's currency.
-        active_sessions: activity.jobs.map((job) => ({
-          attempt_id: job.attempt_id,
-          batch_id: job.batch_id,
-          job_id: job.job_id,
-          stage: 'examine',
-          state: job.state,
-          selection: null,
-          actual_model: null,
-          progress: 'responding',
-          occupies_lane: true,
-          session_state: 'running',
-          latest_status: null,
-          current: true,
-        })),
+        // The open batch lists its current jobs whatever their state, and counts them
+        // (`processingHeaderWork` in `header/processing.service.ts`).
+        work: [
+          {
+            kind: 'processing',
+            id: held.job_id,
+            batch_id: batch.id,
+            attempt_id: held.attempt_id,
+            stage: 'examine',
+            state: 'superseded',
+            input_current: null,
+            blocked_code: 'media_not_ready',
+            steps: [{ stage: 'examine', state: 'superseded' }],
+            steps_complete: false,
+          },
+        ],
+        batch_steps: [
+          {
+            batch_id: batch.id,
+            paused: false,
+            lots: 0,
+            steps: {
+              examine: { ...noJobs, jobs: 1 },
+              research: noJobs,
+              images: noJobs,
+              inventory: noJobs,
+            },
+          },
+        ],
+        active_sessions: [
+          {
+            attempt_id: held.attempt_id,
+            batch_id: batch.id,
+            job_id: held.job_id,
+            stage: 'examine',
+            state: 'running',
+            selection: null,
+            actual_model: null,
+            progress: 'responding',
+            occupies_lane: true,
+            session_state: 'running',
+            latest_status: null,
+            current: true,
+          },
+        ],
         paused_batches: [],
         paused_truncated: false,
         work_truncated: false,
@@ -152,7 +176,7 @@ beforeAll(async () => {
   const transport = retainedApi(true)
   try {
     render(<App />)
-    await screen.findByText('1 agent working', undefined, { timeout: 15_000 })
+    await screen.findByText('Agent lane in use', undefined, { timeout: 15_000 })
   } finally {
     cleanup()
     transport.mockRestore()
@@ -192,7 +216,7 @@ test(
       'aria-current',
       'page',
     )
-    expect(await screen.findByText('1 agent working')).toBeVisible()
+    expect(await screen.findByText('Agent lane in use')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
     // Lanes are diagnostics: each job keeps them in its Details.
     await user.click(within(screen.getByRole('dialog')).getAllByText('Details')[0])
