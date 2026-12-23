@@ -158,6 +158,31 @@ describe('identity.service', () => {
     ])
   })
 
+  test('an amendment alone identifies a lot that had no identity before it', () => {
+    const merged = mergeIdentity(
+      proposals(
+        undefined,
+        amendment({
+          mpn: '1N4148W-7-F',
+          manufacturer: 'Diodes Inc.',
+          aliases: [{ value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources }],
+        }),
+      ),
+      undefined,
+    )
+
+    assert.deepEqual(
+      merged.map(({ field, value, stage }) => [field, value, stage]),
+      [
+        ['mpn', '1N4148W-7-F', 'research'],
+        ['manufacturer', 'Diodes Inc.', 'research'],
+        ['alias', 'TK-1N4148', 'research'],
+      ],
+    )
+    assert.strictEqual(identifiedLabel(merged), '1N4148W-7-F diodes (TK-1N4148)')
+    assert.isUndefined(identifiedLabel([]))
+  })
+
   test('the label names the part, its maker and two of its other numbers', () => {
     const alias = (value: string) => ({
       field: 'alias' as const,

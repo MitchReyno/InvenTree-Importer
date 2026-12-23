@@ -96,7 +96,8 @@ function store() {
       },
     },
     {
-      // Keeps the attempt's latest `limit` views; reading one again makes it the latest.
+      // Keeps the latest `limit` by `read_at`, as `deleteOlderBriefViews` does
+      // (`brief-pages.repository.ts`). Each read here comes at its own time, so none tie.
       match: 'DELETE FROM public.processing_brief_view',
       reply: ([attempt, limit]) => {
         const own = [...views.keys()].filter((key) => key.startsWith(`${attempt}/`))

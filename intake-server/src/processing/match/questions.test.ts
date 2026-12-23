@@ -83,6 +83,7 @@ describe('questions', () => {
   })
 
   test('the title says how sure Match is, and of how many', () => {
+    const another = partCandidate({ part: { pk: '145', name: 'Another', has_image: true } })
     const title = (...args: Parameters<typeof question>) => question(...args).title
 
     assert.strictEqual(
@@ -94,7 +95,7 @@ describe('questions', () => {
       'This may be existing Part RES-0144',
     )
     assert.strictEqual(
-      title('candidates', [partCandidate(), partCandidate(), lotCandidate]),
+      title('candidates', [partCandidate(), another, lotCandidate]),
       'This may be one of 2 existing Parts',
     )
     assert.strictEqual(title('candidates', [lotCandidate]), 'Another batch has a lot like this one')
@@ -104,6 +105,7 @@ describe('questions', () => {
   })
 
   test('the reason lists what was found and what InvenTree lacks', () => {
+    const another = partCandidate({ part: { pk: '145', name: 'Another', has_image: true } })
     const lacking = partCandidate({
       missing: [
         { kind: 'datasheet' },
@@ -114,10 +116,10 @@ describe('questions', () => {
     })
 
     assert.deepEqual(
-      question('candidates', [lacking, partCandidate(), lotCandidate]).reason.split('\n').slice(1),
+      question('candidates', [lacking, another, lotCandidate]).reason.split('\n').slice(1),
       [
         'RES-0144 · 10k resistor 0603 — InvenTree is missing a datasheet, a supplier Part for this supplier, 2 key parameters.',
-        'RES-0144 · 10k resistor 0603',
+        'Another',
         'Reel in Other batch, not yet approved',
       ],
     )
