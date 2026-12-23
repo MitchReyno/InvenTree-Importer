@@ -38,6 +38,10 @@ const settings = fs.existsSync(settingsFile)
 // A test that cannot reach the session directory first may bake a mode into the executable.
 // eslint-disable-next-line no-undef
 const mode = settings.mode ?? (typeof FORCED_MODE === 'string' ? FORCED_MODE : 'normal')
+// Whether a guest tool session is reported whatever the mode; the controlled runner bakes it in.
+const toolProfile =
+  // eslint-disable-next-line no-undef
+  settings.toolProfile ?? (typeof FORCED_TOOL_PROFILE === 'boolean' && FORCED_TOOL_PROFILE)
 if (args.includes('--version')) {
   process.stdout.write(
     mode === 'unknown-version' ? '2.1.320 (Claude Code)\n' : '2.1.319 (Claude Code)\n',
@@ -156,7 +160,7 @@ const canary =
  * started with laid over the file's, as the real app-server's `config/read` reports them.
  */
 const withOverrides = (config) => {
-  if (mode !== 'guest-tools' && !settings.toolProfile) {
+  if (mode !== 'guest-tools' && !toolProfile) {
     return config
   }
   args.forEach((arg, index) => {
@@ -272,7 +276,7 @@ async function callTool(name, toolArgs) {
     },
     // The tool profile sends the same synthetic key with a JSON escape.
     body:
-      settings.toolProfile && mode === 'resume-only'
+      toolProfile && mode === 'resume-only'
         ? payload.replace('fixture-', '\\u0066ixture-')
         : payload,
   })
@@ -1131,7 +1135,7 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      settings.toolProfile ||
+      toolProfile ||
       mode === 'guest-tools' ||
       mode === 'guest-extra-tool' ||
       mode === 'guest-image-echo'

@@ -3,8 +3,14 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import type { manualFixture } from './manual.ts'
-import { attemptManualDispatch } from '#/review/runner/runner.service.ts'
+import type { Pool } from 'pg'
+import {
+  attemptManualDispatch,
+  settleRevokedDispatches,
+  type DispatchWork,
+} from '#/review/runner/runner.service.ts'
 import { applyInProcess } from './in-process-apply.ts'
+import { barrier } from './test-barrier.ts'
 
 // A started run's dispatch and the runner's attempts at it. The owned fixture has no designated
 // writer, so each attempt is given the writer check's outcome as `requireDesignatedWriter`
@@ -104,6 +110,35 @@ export async function selectRecovery(fixture: Fixture, runId: string, lotId: str
   return newestDispatch(fixture, runId)
 }
 
+/**
+ * One pass of the runner's loop over cancelled runs, which has listed its candidates when this
+ * resolves and decides them only in `finish`: the loop runs beside the worker (`runner-main.ts`),
+ * so a dispatch it listed as queued can be claimed before it is decided.
+ */
+export async function listedPass(fixture: Fixture) {
+  const { pool } = fixture.runner
+  const listed = barrier()
+  const resumed = barrier()
+  const connect = async () => {
+    listed.resolve()
+    await resumed.promise
+    return pool.connect()
+  }
+  const query = (...given: Parameters<Pool['query']>) => pool.query(...given)
+  const waiting = new Proxy(pool, {
+    get: (target, name) =>
+      name === 'connect' ? connect : name === 'query' ? query : Reflect.get(target, name, target),
+  })
+  const settled = settleRevokedDispatches(waiting, fixture.runnerConfig)
+  // A pass that lists nothing ends without connecting.
+  await Promise.race([listed.promise, settled])
+  const finish = () => {
+    resumed.resolve()
+    return settled
+  }
+  return { finish }
+}
+
 export type StartedDispatch = Awaited<ReturnType<typeof startedDispatch>>
 
 /** What an operator can choose for a barcode link whose reply was lost. */
@@ -122,9 +157,19 @@ export async function linkEffect(fixture: Fixture, runId: string) {
 export async function chooseLink(fixture: Fixture, runId: string, choice: LinkChoice) {
   const link = await linkEffect(fixture, runId)
   assert.strictEqual(link.recovery_action, choice)
+  return chooseEffect(fixture, runId, link)
+}
+
+/** Chooses the recovery the run offers for one effect, as the round's button does. */
+export async function chooseEffect(
+  fixture: Fixture,
+  runId: string,
+  effect: { operation_key: string; recovery_action?: string | null },
+) {
+  const keys = effect.recovery_action === 'verify_effect' ? 'assessment_keys' : 'effect_keys'
   const chosen = await fixture.http(`/runs/${runId}/recover`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
-    effect_keys: [link.operation_key],
+    [keys]: [effect.operation_key],
   })
   assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
   return newestDispatch(fixture, runId)
@@ -170,6 +215,7 @@ export function attemptDispatch(
   checkWriter: () => Promise<void>,
   pool = fixture.runner.pool,
   stopping = () => false,
+  work?: DispatchWork,
 ) {
   return attemptManualDispatch(
     pool,
@@ -178,6 +224,7 @@ export function attemptDispatch(
     dispatch.payload,
     checkWriter,
     stopping,
+    work,
   )
 }
 

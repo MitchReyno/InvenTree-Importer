@@ -182,6 +182,11 @@ class FakeJournal {
         throw new Error('executor_supported_intent_run_id_operation_key_kind_attempt_key')
       }
     }
+    // Migration 0010: a receipt references the effect of the create it looked for.
+    const held = this.#tables.effect.some((effect) => effect.intent_id === row.create_intent_id)
+    if (table === 'assessment' && !held) {
+      throw new Error('executor_supported_assessment_create_intent_id_fkey')
+    }
     this.#tables[table].push(row)
   }
 
@@ -263,6 +268,18 @@ class FakeJournal {
               (row) =>
                 row.kind === 'create' &&
                 (!text.includes('"operation_key" = ') || values.includes(row.operation_key)),
+            ),
+          ),
+      },
+      {
+        // `selectOpenWrites`: one operation's writes with no result.
+        match: /from "executor_supported_intent" left join .*"intent_id" is null/,
+        reply: ([, operationKey], text) =>
+          select(
+            text,
+            this.#joined().filter(
+              (row) =>
+                row.kind === 'create' && row.operation_key === operationKey && row.outcome === null,
             ),
           ),
       },
