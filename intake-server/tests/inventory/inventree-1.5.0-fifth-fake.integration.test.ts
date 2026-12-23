@@ -549,6 +549,19 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
+  test('a Part’s tags read back by name, and its create lists them as sent', async () => {
+    const tags = ['tag-order-b', 'Tag-order-c', 'tag-order-a']
+    const part = { name: 'Tagged', category: '81', tags, copy_category_parameters: false }
+    const created = (await send('POST', '/api/part/', part)).body as Json
+    assert.deepEqual(created.tags, tags)
+    const byName = ['Tag-order-c', 'tag-order-a', 'tag-order-b']
+    const path = `/api/part/${String(created.pk)}/`
+    const read = (await send('GET', `${path}?tags=true`)).body as Json
+    assert.deepEqual(read.tags, byName)
+    const patched = (await sendForm('PATCH', path, imageForm(PNG))).body as Json
+    assert.deepEqual(patched.tags, byName)
+  })
+
   test('a stock tag keeps the spelling another record holds', async () => {
     await fake.holdTag('held-Spelling')
     const item = await createItem()
@@ -855,7 +868,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['POST', '/api/part/category/', { name: 'Resistors' }],
       ['GET', '/api/part/category/?limit=100'],
       ['GET', '/api/part/category/?parent=3401&limit=100'],
-      ['GET', '/api/part/category/?parent=99999&ordering=name&limit=100'],
+      ['GET', '/api/part/category/?parent=3499&ordering=name&limit=100'],
       ['GET', '/api/part/category/?parent=3401&ordering=name'],
       ['GET', '/api/part/category/?search=Fine&limit=100'],
       ['GET', '/api/part/category/14999/'],
@@ -1411,10 +1424,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     await fake.seedMatch({
       manufacturerParts: [
-        { pk: 3961, part: 99999, mpn: 'U', manufacturer: 3960, manufacturer_name: 'Describer' },
+        { pk: 3961, part: 3962, mpn: 'U', manufacturer: 3960, manufacturer_name: 'Describer' },
       ],
     })
-    await refuses([['GET', `/api/company/part/manufacturer/?${MAKER_LIST}&part=99999&limit=100`]])
+    await refuses([['GET', `/api/company/part/manufacturer/?${MAKER_LIST}&part=3962&limit=100`]])
   })
 
   test('two requests for one unique record store it once', async () => {
@@ -1571,37 +1584,159 @@ describe('inventree-1.5.0-fifth-fake', () => {
     )
   })
 
-  test('faults: a catalogue list can miscount its rows or repeat one', async () => {
+  test('faults: every list can miscount its rows or repeat one', async () => {
+    const both = <T>(record: (pk: number, name: string) => T, first: number) => [
+      record(first, 'a'),
+      record(first + 1, 'b'),
+    ]
+    const maker = { manufacturer: 4506, manufacturer_name: 'M', part: 4510 }
+    const seller = { supplier: 4506, supplier_name: 'M', part: 4510 }
+    const attached = (model_type: string, first: number) =>
+      both((pk) => ({ pk, model_type, model_id: 4510 }), first)
     await fake.seedMatch({
       categories: [
         { pk: 4501, name: 'Miscounted' },
-        { pk: 4502, name: 'a', parent: 4501 },
-        { pk: 4503, name: 'b', parent: 4501 },
+        ...both((pk, name) => ({ pk, name, parent: 4501 }), 4502),
+      ],
+      categoryParameters: both((pk) => ({ pk, category: 4501, template: pk }), 4504),
+      parts: both((pk, name) => ({ pk, name: `Miscounted ${name}` }), 4510),
+      parameters: both(
+        (pk) => ({ pk, model_type: 'part', model_id: 4510, template: pk, data: 'x' }),
+        4504,
+      ),
+      manufacturerParts: both((pk, mpn) => ({ pk, mpn, ...maker }), 4512),
+      supplierParts: both((pk, sku) => ({ pk, sku, ...seller }), 4514),
+      stock: both((pk) => ({ pk, part: 4510, quantity: '1' }), 4516),
+      attachments: [
+        ...attached('part', 4518),
+        ...attached('manufacturerpart', 4520),
+        ...attached('stockitem', 4522),
       ],
     })
-    const seeds = { is_manufacturer: true, is_supplier: false }
+    const roles = { is_manufacturer: true, is_supplier: true }
     await fake.seedCatalogue({
-      templates: [4504, 4505].map((pk) => ({ pk, name: 'Miscounted' })),
-      companies: [4506, 4507].map((pk) => ({ pk, name: 'Miscounted', email: `${pk}`, ...seeds })),
+      templates: both((pk) => ({ pk, name: 'Miscounted' }), 4504),
+      companies: both((pk) => ({ pk, name: 'Miscounted', email: `${pk}`, ...roles }), 4506),
     })
-    for (const [path, first, second] of [
-      ['/api/part/category/?parent=4501&ordering=name', 4502, 4503],
-      ['/api/parameter/template/?name=Miscounted', 4504, 4505],
-      ['/api/company/?name=Miscounted&ordering=name', 4506, 4507],
-    ] as const) {
+    const stock = 'include_variants=false&part_detail=true&ordering=part'
+    const on = 'model_id=4510&ordering=upload_date'
+    const cases: Record<string, number> = {
+      '/api/part/?ordering=name&search=Miscounted': 4510,
+      '/api/part/category/?parent=4501&ordering=name': 4502,
+      '/api/part/category/parameters/?category=4501': 4504,
+      '/api/parameter/template/?name=Miscounted': 4504,
+      '/api/parameter/?model_type=part&model_id=4510&ordering=template': 4504,
+      '/api/company/?name=Miscounted&ordering=name': 4506,
+      [`/api/company/part/manufacturer/?${MAKER_LIST}&part=4510`]: 4512,
+      [`/api/company/part/?${SUPPLIER_LIST}&part=4510`]: 4514,
+      [`/api/stock/?${stock}&part=4510`]: 4516,
+      [`/api/attachment/?model_type=part&${on}`]: 4518,
+      [`/api/attachment/?model_type=manufacturerpart&${on}`]: 4520,
+      [`/api/attachment/?model_type=stockitem&${on}`]: 4522,
+    }
+    const pathOf = (path: string) => path.split('?')[0]!
+    for (const row of FRONT_DOOR.filter((each) => each.method === 'GET' && each.query)) {
+      const tested = Object.keys(cases).some((path) => row.path.test(pathOf(path)))
+      // A detail read takes a query too, `?tags=true`.
+      assert.ok(tested || row.path.source.includes('[1-9]'), String(row.path))
+    }
+    for (const [path, first] of Object.entries(cases)) {
       const listed = async (fault: string, limit = 100) => {
         await fake.fault(fault)
         const page = (await send('GET', `${path}&limit=${limit}`)).body as Json
         const pks = (page.results as Json[]).map((row) => row.pk)
         return { count: page.count, more: page.next !== null, pks }
       }
-      const both = { count: 2, more: false, pks: [first, second] }
-      assert.deepEqual(await listed('none'), both)
-      assert.deepEqual(await listed('list_count_ahead'), { ...both, count: 3 })
-      assert.deepEqual(await listed('list_count_ahead', 2), { ...both, count: 3, more: true })
-      assert.deepEqual(await listed('list_duplicate_first'), { ...both, pks: [first, first] })
+      const rows = { count: 2, more: false, pks: [first, first + 1] }
+      assert.deepEqual(await listed('none'), rows, path)
+      assert.deepEqual(await listed('list_count_ahead'), { ...rows, count: 3 }, path)
+      assert.deepEqual(await listed('list_count_ahead', 2), { ...rows, count: 3, more: true }, path)
+      assert.deepEqual(await listed('list_duplicate_first'), { ...rows, pks: [first, first] }, path)
+    }
+    // The connection probe's one Part has neither.
+    for (const fault of ['list_count_ahead', 'list_duplicate_first']) {
+      await fake.fault(fault)
+      const probe = (await send('GET', '/api/part/?limit=1')).body as Json
+      assert.strictEqual(probe.count, 1)
     }
     await fake.fault('none')
+  })
+
+  test('a list filter that names no such record is refused, not answered with no rows', async () => {
+    await fake.seedMatch({
+      parts: [{ pk: 4601, name: 'Doomed' }],
+      categories: [
+        { pk: 4602, name: 'Holds a link' },
+        { pk: 4603, name: 'Holds none' },
+      ],
+      categoryParameters: [{ pk: 4604, category: 4602, template: 4605 }],
+    })
+    const company = (pk: number, is_manufacturer: boolean) => ({
+      pk,
+      name: `Role ${pk}`,
+      is_manufacturer,
+      is_supplier: !is_manufacturer,
+    })
+    await fake.seedCatalogue({ companies: [company(4606, true), company(4607, false)] })
+    const lists: [string, string[]][] = [
+      [`/api/company/part/manufacturer/?${MAKER_LIST}`, ['part', 'manufacturer']],
+      [`/api/company/part/?${SUPPLIER_LIST}`, ['part', 'supplier']],
+      ['/api/stock/?include_variants=false&part_detail=true&ordering=part', ['part']],
+    ]
+    const get = (list: string, filters: string) => send('GET', `${list}&${filters}&limit=100`)
+    const none = { status: 200, body: { count: 0, next: null, previous: null, results: [] } }
+    const wording = ['Select a valid choice. That choice is not one of the available choices.']
+    const refusal = (...names: string[]) => ({
+      status: 400,
+      body: Object.fromEntries(names.map((name) => [name, wording])),
+    })
+    for (const [list] of lists) {
+      assert.deepEqual(await get(list, 'part=4601'), none, list)
+      // No test seeded this one, but its PK is below those a create gives out.
+      assert.deepEqual(await get(list, 'part=4699'), none, list)
+    }
+    await fake.deletePart('4601')
+    for (const [list] of lists) {
+      assert.deepEqual(await get(list, 'part=4601'), refusal('part'), list)
+      assert.deepEqual(await get(list, 'part=8999'), refusal('part'), list)
+    }
+    // 601 and 602 are unseeded companies whose detail reads give them one role each.
+    for (const [role, right, wrong] of [
+      ['manufacturer', [4606, 601], [4607, 602, 12999]],
+      ['supplier', [4607, 602], [4606, 601, 12999]],
+    ] as const) {
+      const [list] = lists.find(([, filters]) => filters.includes(role))!
+      for (const pk of right) {
+        assert.deepEqual(await get(list, `${role}=${pk}`), none, `${role} ${pk}`)
+      }
+      for (const pk of wrong) {
+        assert.deepEqual(await get(list, `${role}=${pk}`), refusal(role), `${role} ${pk}`)
+      }
+      const both = await get(list, `${role}=${wrong[0]}&part=4601`)
+      assert.deepEqual(both, refusal(role, 'part'))
+    }
+    const categories = '/api/part/category/?ordering=name'
+    assert.deepEqual(await get(categories, 'parent=4603'), none)
+    assert.deepEqual(await get(categories, 'parent=14999'), refusal('parent'))
+    // A link list isn't filtered by a category InvenTree doesn't have, so it holds every link.
+    const linked = async (category: number) => {
+      const page = await send(
+        'GET',
+        `/api/part/category/parameters/?category=${category}&limit=100`,
+      )
+      return (page.body as { results: Json[] }).results.map((row) => row.pk)
+    }
+    assert.deepEqual(await linked(4602), [4604])
+    assert.deepEqual(await linked(4603), [])
+    assert.deepEqual(await linked(4699), [])
+    assert.ok((await linked(14999)).includes(4604))
+    // A list by model and PK never looks its record up.
+    for (const list of [
+      '/api/parameter/?model_type=part&ordering=template',
+      '/api/attachment/?model_type=part&ordering=upload_date',
+    ]) {
+      assert.deepEqual(await get(list, 'model_id=8999'), none, list)
+    }
   })
 
   test('faults: the /5 lists and stored catalogue records can be unavailable', async () => {
@@ -2240,7 +2375,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       for (const variant of variants) {
         const reply = await send(method, path, variant)
         const label = `${method} ${path} ${JSON.stringify(variant).slice(0, 200)}`
-        assert.ok([400, 501].includes(reply.status), `${reply.status} ${label}`)
+        assert.strictEqual(reply.status, 501, label)
       }
       const reply = await send(method, path, body)
       assert.ok([200, 201].includes(reply.status), `${reply.status} ${method} ${path}`)

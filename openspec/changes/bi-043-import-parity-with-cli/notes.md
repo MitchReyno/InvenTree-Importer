@@ -529,3 +529,41 @@ Category and company reads were the only ones with a field InvenTree leaves out.
 - Undoing each fix in turn failed a test: the stock order, the price's spelling, both read shapes, the `PATCH`'s `tags` and `tests`, and the catalogue's list faults. The front door's refusal of a typed text field had no test, so one was added.
 - Readers of the category and company details: nothing in `intake-server/src/inventory` or `intake-server/src/execution` reads `path`, `subcategories` or `primary_address`, so no app code relied on the wrong shape.
 - `/4`'s stock list still sorts by the Part's PK, since its replies must not change. A test of Match on `/4` or earlier can't rely on the Part order across Parts.
+
+### Review round 4 (2026-12-24)
+
+Reviewed at `7c7bb756` (`6dfae0e6` merged with `main`): four blocking findings and six small ones, all accepted and fixed.
+
+1. **Refused list filters.** A list filter that names no such record now gets django-filter's 400, `{"<filter>": ["Select a valid choice. That choice is not one of the available choices."]}`, with every refused filter in one body. Read from the source, not recorded: `DjangoFilterBackend.filter_queryset` and `translate_validation` (django-filter 26.1), `ModelChoiceField.to_python` (Django 5.2.16) and InvenTree's `exception_handler`, which passes it on unchanged. `requirements.txt` in 1.5.0 pins both versions. The filters are listed below.
+2. **Part tag reads.** Ordered by name, as a stock item's. The image `PATCH` reply is too, since it writes no tags. A create's reply keeps the order sent.
+3. **Left-out table.** It now names the item in a barcode reply.
+4. **README rule 3.** It says only what holds for every model: lists and reads include the run's records, with numeric PKs. The catalogue fake's header now says which models read in another shape than they are created in, and why.
+5. **The connection probe** takes neither list fault. The README says so and a test checks it.
+6. **A seeded link** whose category or template isn't held is in the left-out table.
+7. **`fake_tag`** is also set by a deferred tags update when it lands.
+8. **The one-field-wrong test** expects 501 for every variant. None of them has a recorded or cited 400, so there are no exceptions.
+9. **The list-fault test** covers every `/5` list, and fails if the front door gains a list it doesn't try.
+10. **`takeFromItem`** leaving `tracking_items` as it was is under Approximations.
+
+**Every `/5` list filter that names a record.**
+
+| List                    | Filter         | In 1.5.0                                                                                           | A record it doesn't have            |
+| ----------------------- | -------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Manufacturer parts      | `part`         | Foreign key in `Meta.fields` (company/api.py), choices `purchaseable=True`                         | 400                                 |
+| Manufacturer parts      | `manufacturer` | Foreign key in `Meta.fields`, choices `is_manufacturer=True`                                       | 400                                 |
+| Supplier parts          | `part`         | Foreign key in `Meta.fields`, choices `purchaseable=True`                                          | 400                                 |
+| Supplier parts          | `supplier`     | Foreign key in `Meta.fields`, choices `is_supplier=True`                                           | 400                                 |
+| Stock                   | `part`         | `ModelChoiceFilter` over every Part (stock/api.py)                                                 | 400                                 |
+| Categories              | `parent`       | `ModelChoiceFilter` over every category (part/api.py)                                              | 400 (was 501)                       |
+| Category-template links | `category`     | Looked up in `CategoryParameterList.get_queryset` (part/api.py), which ignores one it doesn't find | Every link, unfiltered              |
+| Parameters              | `model_id`     | A number in `Meta.fields` (common/api.py)                                                          | The rows that name it, usually none |
+| Attachments             | `model_id`     | A number in `Meta.fields` (common/api.py)                                                          | The rows that name it, usually none |
+
+The link list had a fault of its own: a category no test seeded, which counts as existing, got every link. It now gets its own. The Part, template and company lists have no such filter.
+
+**Pre-review impact and adversarial pass.**
+
+- Undoing each of these failed a test: the refusal, the supplier role, an unseeded company's role, the tag order and the unseeded category's links.
+- Siblings: `FRONT_DOOR` is the search for list filters, since it holds every query `/5` takes. All lists go through `lists`, so a new one that filters by `part`, `manufacturer`, `supplier` or `parent` is checked without more code. A filter by another record needs a row in `CHOICES`.
+- Order: a token, then an injected read fault, is answered before the refusal, and the refusal before any list fault.
+- The earlier behaviours use none of this: they don't reach `lists`, and their link list still treats every unseeded category as unknown.

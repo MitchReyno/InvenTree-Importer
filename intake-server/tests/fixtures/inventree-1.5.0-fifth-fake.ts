@@ -32,6 +32,7 @@ import {
 } from './inventree-1.5.0-front-door.ts'
 import { createParameter, parameterDetail, patchParameter } from './inventree-1.5.0-parameters.ts'
 import {
+  choiceRefusal,
   companyPartDetail,
   createCompanyPart,
   createLocation,
@@ -129,8 +130,9 @@ const TAGS: QueryRule[] = [{ may: { tags: is('true') } }]
 
 type Handler = FrontDoorRow['answer']
 
-/** A list's `GET`, which always has a query. */
-function lists(path: string, query: QueryRule[], from: string, answer: Handler = recordList) {
+/** A list's `GET`, which always has a query. A filter that names no such record is refused. */
+function lists(path: string, query: QueryRule[], from: string, list: Handler = recordList) {
+  const answer: Handler = async (turn) => (await choiceRefusal(turn)) ?? list(turn)
   return { method: 'GET', path: new RegExp(`^/api/${path}/$`), query, from, answer } as const
 }
 

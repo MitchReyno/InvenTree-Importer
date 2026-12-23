@@ -17,6 +17,8 @@ export interface MatchTables {
   attachment: string
   /** What `ordering=part` sorts the stock list by. */
   stockOrder: string
+  /** Categories below this PK exist though no test seeded them. */
+  unseededCategories: number
 }
 
 const SEEDED_TABLES: MatchTables = {
@@ -27,6 +29,7 @@ const SEEDED_TABLES: MatchTables = {
   parameter: 'fake_match_parameter',
   attachment: 'fake_match_attachment',
   stockOrder: 'part',
+  unseededCategories: 0,
 }
 
 interface MatchPage {
@@ -174,11 +177,13 @@ function modelScoped(table: 'parameter' | 'attachment', order: string) {
 }
 
 /** An unknown category skips the filter; a known one includes its ancestors' mappings. */
-function categoryParameters(query: URLSearchParams): MatchPage {
+function categoryParameters(query: URLSearchParams, tables: MatchTables): MatchPage {
   return {
     sql: `
       WITH RECURSIVE lineage AS (
-        SELECT pk, parent FROM fake_match_category WHERE pk = $1::bigint
+        SELECT asked.pk, held.parent
+        FROM (SELECT $1::bigint AS pk) asked LEFT JOIN fake_match_category held USING (pk)
+        WHERE held.pk IS NOT NULL OR asked.pk < $2::bigint
         UNION
         SELECT category.pk, category.parent
         FROM fake_match_category category JOIN lineage ON category.pk = lineage.parent
@@ -187,7 +192,7 @@ function categoryParameters(query: URLSearchParams): MatchPage {
       WHERE NOT EXISTS (SELECT 1 FROM lineage)
          OR category IN (SELECT pk FROM lineage)
       ORDER BY pk`,
-    values: [idFilter(query, 'category')],
+    values: [idFilter(query, 'category'), tables.unseededCategories],
   }
 }
 

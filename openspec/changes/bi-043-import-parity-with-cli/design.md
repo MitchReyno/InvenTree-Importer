@@ -279,7 +279,7 @@ A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed
 
 - one table lists every request it answers, by method, path, content type and exact query, and refuses the rest before any handler runs. A new `/5` request needs a row there;
 - requests, and the changes a test makes, run one at a time in the order they arrive, so a fault that holds a request open is refused;
-- every reply has numeric IDs, and no plain read holds a field that 1.5.0 puts only in a write's. A Part, a parameter and a company part each have one serialiser for all their replies;
+- every reply has numeric IDs, and no plain read holds a field that 1.5.0 puts only in a write's;
 - a seed can't take a PK a create could be given.
 
 `intake-server/tests/fixtures/README.md` describes its seeds, faults and limits.

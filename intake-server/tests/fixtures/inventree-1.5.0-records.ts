@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import {
   categoryKnown,
+  companyChoice,
   companyWithRole,
   initializeCatalogueFake,
 } from './inventree-1.5.0-catalogue-fake.ts'
 import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
+  FIRST_PKS,
   generated,
   hasFields,
   notFoundAnswer,
@@ -38,6 +40,7 @@ export const FIFTH_TABLES: MatchTables = {
   attachment: 'fake_listed_attachment',
   // `StockList.ordering_field_aliases` (stock/api.py) sorts `part` by the Part's name.
   stockOrder: '(SELECT name FROM fake_listed_part listed WHERE listed.pk = part)',
+  unseededCategories: FIRST_PKS.catalogue,
 }
 
 /**
@@ -112,11 +115,18 @@ export async function recordReply(
   return row ?? null
 }
 
-/** `sequence_part_tag_writes.json`: a create answers a Part's tags, and a read when asked. */
-async function partReply(client: Client, pk: string, tags: boolean): Promise<Json | null> {
+/** A Part, with its tags in the order a stock item's are read (`stockTags`) if they are wanted. */
+async function partReply(client: Client, pk: string, tagged: boolean): Promise<Json | null> {
   const part = await recordReply(client, '/api/part/', pk)
-  const made = await client.query("SELECT body->'tags' AS tags FROM fake_part WHERE pk = $1", [pk])
-  return part && { ...part, ...(tags ? { tags: made.rows[0]?.tags ?? [] } : {}) }
+  if (!part || !tagged) {
+    return part
+  }
+  const made = await client.query(
+    `SELECT tag FROM fake_part, jsonb_array_elements_text(body->'tags') AS tag
+     WHERE pk = $1 ORDER BY tag COLLATE "C"`,
+    [pk],
+  )
+  return { ...part, tags: made.rows.map((row) => row.tag as string) }
 }
 
 /** The name a detail read gives a Part no test seeded, whose other fields nothing says. */
@@ -135,7 +145,8 @@ export async function partDetail({ client, pk, query, fault }: Turn): Promise<An
  * A Part create: the app's fields, with `sequence_part_tag_writes.json`'s `component`. InvenTree
  * refuses a Part whose name, IPN and revision another has (`unique_part`, part/models.py) in
  * words nobody recorded. Its tags share the server's spellings, recorded only for a stock item.
- * `fail_parameter_after_part` then makes template reads unavailable.
+ * The reply lists them in the order sent. `fail_parameter_after_part` then makes template reads
+ * unavailable.
  */
 export async function createPart({ client, body, fault, requestId }: Turn): Promise<Answer> {
   const { name, description = '', component = true } = body
@@ -172,8 +183,40 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
   if (fault === 'fail_parameter_after_part') {
     await client.query("UPDATE fake_control SET fault = 'parameter_read_unavailable' WHERE id = 1")
   }
-  const reply = await partReply(client, made.rows[0].pk as string, true)
-  return { status: 201, body: reply, stored: 'part_create' }
+  const part = await recordReply(client, '/api/part/', made.rows[0].pk as string)
+  return { status: 201, body: { ...part, tags }, stored: 'part_create' }
+}
+
+/**
+ * The list filters 1.5.0 looks up as a choice of records (`ModelChoiceFilter`), with whether it
+ * has the record. `part`, `manufacturer` and `supplier` are the company part lists' foreign keys
+ * (`Meta.fields`, company/api.py), whose choices are limited to the role (`limit_choices_to`,
+ * company/models.py). The stock list's `part` is any Part (stock/api.py), and `parent` any category
+ * (part/api.py). A company part's Part must also be purchaseable, as every Part here is taken to be.
+ */
+const CHOICES: Record<string, (client: Client, pk: string) => Promise<boolean>> = {
+  part: async (client, pk) => !(await partMissing(client, pk)),
+  manufacturer: (client, pk) => companyChoice(client, pk, 'manufacturer'),
+  supplier: (client, pk) => companyChoice(client, pk, 'supplier'),
+  parent: categoryKnown,
+}
+
+/**
+ * The refusal of a list whose filter names no such record, or null. Read from the source, not
+ * recorded: django-filter 26.1 raises the form's errors (`DjangoFilterBackend.filter_queryset`,
+ * `translate_validation`), here `ModelChoiceField`'s `invalid_choice` (django/forms/models.py in
+ * Django 5.2.16, which 1.5.0's requirements.txt pins too).
+ */
+export async function choiceRefusal({ client, query }: Turn): Promise<Answer | null> {
+  const refused: Json = {}
+  for (const [name, value] of query) {
+    if (Object.hasOwn(CHOICES, name) && !(await CHOICES[name]!(client, value))) {
+      refused[name] = [
+        'Select a valid choice. That choice is not one of the available choices.',
+      ]
+    }
+  }
+  return Object.keys(refused).length > 0 ? { status: 400, body: refused } : null
 }
 
 /** Whether the fake holds this Part, seeded or created, so a list can describe it. */

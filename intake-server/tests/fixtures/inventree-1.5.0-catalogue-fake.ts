@@ -25,10 +25,10 @@ import {
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links
 // through `fake.seedMatch`, templates and companies through `fake.seedCatalogue`.
 //
-// A write's reply holds every optional field, such as a category's `path`. A read's holds only those
+// No detail read was recorded. A write's reply holds every optional field, and a read's only those
 // asked for, or on by default (`FilterableSerializerMixin.is_field_included`,
-// InvenTree/serializers.py). So a detail read answers in the recorded list row's shape. No detail
-// read was recorded.
+// InvenTree/serializers.py). So a category or company reads in its recorded list row's shape. A
+// template has no optional field and both of a link's are on by default, so they read as created.
 
 const CATEGORY_CREATED = recorded('category_create_top_level')
 const CATEGORY_DUPLICATE = recorded('category_create_duplicate_under_parent')
@@ -546,7 +546,7 @@ async function linkReply(client: Client, pk: string): Promise<Json | null> {
   return (await linkFields(client, row)) ?? { ...own, template: Number(row.template) }
 }
 
-/** The catalogue models' detail replies. A template or link reads as its create answers. */
+/** The catalogue models' detail replies. */
 const DETAILS = {
   'part/category': categoryRead,
   'parameter/template': async (client: Client, pk: string) => {
@@ -599,6 +599,18 @@ export async function companyWithRole(
     pk,
   ])
   return Boolean(held.rowCount)
+}
+
+/** Whether InvenTree has a company of this role: a held one, or an unseeded one's placeholder. */
+export async function companyChoice(
+  client: Client,
+  pk: string,
+  role: 'manufacturer' | 'supplier',
+) {
+  if ((await companyHeld(client, pk)) || generated(pk, 'record')) {
+    return companyWithRole(client, pk, role)
+  }
+  return unseededCatalogue('company', pk)[`is_${role}`] === true
 }
 
 /** Whether a category is held, or is one a detail read answers for unseeded. */
