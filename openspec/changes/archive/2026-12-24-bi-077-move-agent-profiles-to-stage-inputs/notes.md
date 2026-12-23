@@ -802,6 +802,12 @@ PR-D merged as `de062065` (#1308). The four-session slot test passed on its seco
 
 **Impact and adversarial pass.** `git grep -n -i "bi-077"` over the active changes, with every match read for a condition this archive settles.
 
+### 2026-12-24T07:42:38+11:00: PR-Z review round 2 (Opus 5.6, on `26028d72`)
+
+0 blocking, 3 non-blocking, all fixed: BI-011's README named one of the two profiles that refuse a `/6` successor, its design still counted three holders of the VM connection wait, and the PR body's link count was out of date.
+
+**Impact and adversarial pass.** Both sentences were checked against `stageOnlyProfile` and the active deltas; nothing else counts those holders.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
