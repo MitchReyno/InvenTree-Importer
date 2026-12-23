@@ -219,7 +219,7 @@ export async function materializeWithMedia(
   const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
     mediaEnabled: true,
     lock,
-    mediaKinds: mediaKindsOf(media.evidence),
+    mediaKinds: mediaKindsOf(media),
   })
   const material = materialize(
     snapshot,

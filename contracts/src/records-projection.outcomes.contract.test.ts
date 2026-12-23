@@ -201,6 +201,27 @@ describe('a /7 lot’s stock facts', () => {
   })
 })
 
+test('a fact that fills its field shows the reason Examine gave', () => {
+  const facts = examineFacts({
+    ...quantity('high', { why: 'Every slot is full.' }),
+    condition: {
+      value: 'new, unused',
+      confidence: 'high',
+      sources: [photoRef],
+      why: 'The leads are bright.',
+    },
+  })
+  const record = stockRecord(facts)
+  assert.deepInclude(fieldOf(record, 'condition')!.origin, {
+    used: 'accepted',
+    stated_reason: 'The leads are bright.',
+  })
+  assert.deepInclude(fieldOf(record, 'quantity')!.origin, {
+    used: 'accepted',
+    stated_reason: 'Every slot is full.',
+  })
+})
+
 describe('a /7 lot’s identity', () => {
   test('before Match settles, an undetermined identity holds Research and Images and approval', () => {
     const record = stockRecord(
@@ -262,6 +283,28 @@ describe('a /7 lot’s identity', () => {
     assert.strictEqual(manufacturer?.confidence, 'low')
     assert.strictEqual(manufacturer?.sources?.count, 1)
   })
+})
+
+test('a lot’s identity keeps the reason its Examine candidate gave, before and after Match', () => {
+  const identity = examineIdentity({
+    candidates: [
+      {
+        mpn: 'LTST-C191KRKT',
+        manufacturer: 'Lite-On',
+        confidence: 'high',
+        reason: 'The reel label names both.',
+        sources: [photoRef],
+      },
+    ],
+  })
+  for (const outcome of [
+    { state: 'searching', settled: false },
+    { merged: merged('LTST-C191KRKT', 'Lite-On') },
+  ]) {
+    const record = stockRecord(examineFacts(quantity('high')), HOLDING, onPart(), identity, outcome)
+    assert.strictEqual(record.identity?.mpn?.stated_reason, 'The reel label names both.')
+    assert.strictEqual(record.identity?.manufacturer?.stated_reason, 'The reel label names both.')
+  }
 })
 
 describe('an earlier batch', () => {
@@ -372,6 +415,49 @@ function partRecords(
   validate('BatchRecords', result)
   return result.records
 }
+
+describe('a source kind', () => {
+  const KINDS = [
+    'label',
+    'packing_slip',
+    'handwriting',
+    'distributor_page',
+    'manufacturer_page',
+    'datasheet',
+  ] as const
+
+  /** What the operator is left to do for a parameter given as `confidence`, whatever its kind. */
+  const used = (confidence: string, said: object) => {
+    const given = output(confidence)
+    const [parameter] = (given as unknown as { parameters: object[] }).parameters
+    const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
+      researchJob(proposal(720, output(confidence, { parameters: [{ ...parameter, ...said }] }))),
+    ])
+    const filled = records.find((item) => item.type === 'parameter')?.fields[0].origin
+    const proposed = proposedOf(
+      records.find((item) => item.key === `part:${id(10)}`)!,
+      'parameter',
+    )
+    const from = filled ?? proposed
+    return {
+      filled: filled !== undefined,
+      used: from && 'used' in from ? from.used : undefined,
+      reasons: from && 'reasons' in from ? from.reasons : undefined,
+      kind: from && 'source_kind' in from ? from.source_kind : undefined,
+    }
+  }
+
+  test('is only said of the value: none changes how the app uses it', () => {
+    for (const confidence of ['high', 'medium', 'low']) {
+      const { kind: _none, ...bare } = used(confidence, {})
+      for (const kind of KINDS) {
+        assert.deepEqual(used(confidence, { source_kind: kind }), { ...bare, kind })
+      }
+    }
+    assert.strictEqual(used('high', {}).used, 'accepted')
+    assert.strictEqual(used('medium', { source_kind: 'manufacturer_page' }).used, 'provisional')
+  })
+})
 
 describe('a /7 Part’s values', () => {
   test('a High Research parameter fills a created Part’s spec and is no longer proposed', () => {

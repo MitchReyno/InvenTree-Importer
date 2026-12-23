@@ -157,6 +157,9 @@ export function heldQuantity(
 
 const same = (value: string) => value
 
+/** What the agent said of a value, as its record carries it. */
+type Said = Pick<RecordProposedValueDto, 'confidence' | 'sources' | 'stated_reason'>
+
 interface Candidate {
   field: StockField
   label: string
@@ -165,7 +168,7 @@ interface Candidate {
   steps: ProposingStep[]
   proposalId?: string
   /** The agent's level and sources summary; a value combining several steps has none. */
-  evidence?: Pick<RecordProposedValueDto, 'confidence' | 'sources'>
+  evidence?: Said
   /** The selection that confirms it alone, or why it can't be confirmed as it stands. */
   confirm: StockChange | { blocked: string }
   /** The quantity its confirm also accepts: the approximate mark is the estimate's. */
@@ -201,8 +204,7 @@ export function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_s
     : undefined
 }
 
-/** A fact's level and sources summary, its alternatives compared exactly (design D2). */
-// TODO(#1105): the fact's own `why` is dropped, so Review shows a generic reason.
+/** A fact's level, sources summary and reason, its alternatives compared exactly (design D2). */
 export function factEvidence(
   input: StockRecordInput,
   facts: Facts,
@@ -210,6 +212,7 @@ export function factEvidence(
     value: unknown
     confidence: RecordProposedValueDto['confidence']
     sources?: Parameters<typeof referencedEntries>[0]
+    why?: string
     alternatives?: {
       value: unknown
       confidence: NonNullable<RecordProposedValueDto['confidence']>
@@ -238,6 +241,7 @@ export function factEvidence(
       entries: referencedEntries(fact.sources, reliance, input.media),
       alternatives,
     }),
+    fact.why,
   )
 }
 
@@ -391,7 +395,7 @@ function examineCandidates(input: StockRecordInput, facts: Facts) {
 interface ReadTag {
   tag: string
   proposalId: string
-  evidence: Pick<RecordProposedValueDto, 'confidence' | 'sources'>
+  evidence: Said
 }
 
 /** The tags Examine read: NOS when its facts saw signs of new old stock, and its identity's NSN. */
@@ -450,7 +454,7 @@ function tagsOrigin(
   return { kind: 'step', step: 'examine', proposal_id: used[0].proposalId, ...joined(tags, used) }
 }
 
-/** Several read values' sources and conflicts together, at the lowest of their levels. */
+/** Several read values' sources and conflicts together, at the lowest level; no one reason fits. */
 function joined(tags: readonly string[], used: readonly ReadTag[]) {
   // One tag keeps its own summary, conflicts included.
   if (used.length === 1) {

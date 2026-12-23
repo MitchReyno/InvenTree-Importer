@@ -40,6 +40,8 @@ const SOURCE_PHRASE: Record<SourceKindDto, string> = {
   packing_slip: 'the packing slip',
   handwriting: 'the handwriting',
   distributor_page: 'a distributor page',
+  manufacturer_page: 'the manufacturer’s page',
+  datasheet: 'the datasheet',
 }
 
 /** "the label says 25 V; a distributor page says 35 V." */
@@ -145,7 +147,7 @@ export function ParameterMatrix({
                                 step={said.step}
                                 confidence={said.confidence}
                                 sources={said.sources}
-                                why={valueWhy(undefined, cell.outcome ?? {})}
+                                why={valueWhy(said.why, cell.outcome ?? {})}
                                 compact
                               />
                             )}

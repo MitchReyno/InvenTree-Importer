@@ -21,6 +21,7 @@ test('a lot waits for its flagged problem, then is approved and added to the inv
   await expect(held).toContainText(
     'Resolve the problem the agent flagged on this lot before approving it.',
   )
+  await expect(page.getByRole('button', { name: /need you$/ })).toBeVisible()
   await held.getByRole('link', { name: 'Resolve' }).click()
   const flagged = page.getByRole('region', { name: 'Flagged by agents' })
   await expect(flagged).toBeFocused()
@@ -36,6 +37,7 @@ test('a lot waits for its flagged problem, then is approved and added to the inv
   await flagged.getByLabel('How did you settle it?').fill('Counted again: 17 is right.')
   await settle.click()
   await expect(page.getByText('Problem resolved')).toBeVisible()
+  await expect(page.getByText('Nothing needs you')).toBeVisible()
   await expect(review).toBeEnabled()
 
   await review.click()

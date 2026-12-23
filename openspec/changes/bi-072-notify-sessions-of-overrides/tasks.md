@@ -151,7 +151,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.2 GREEN: the Review display, the operator actions, the migration and the digests.
 
-- [ ] 4.3 Verify the frontend gates, `pnpm test`, the journey and the impact analysis before commit.
+- [x] 4.3 Verify the frontend gates, `pnpm test`, the journey and the impact analysis before commit.
 
 ## 5. Tell the session that gave the value
 

@@ -13,9 +13,12 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * reads session continuations; level 2 reads Match work and parked jobs; level 3 reads whether a
  * model list is being read; level 4 reads who made a history entry's revision or reading, and the
  * observations a proposal relies on; level 5 reads what a refused Codex turn was refused for;
- * level 6 reads whether a question blocks approval.
+ * level 6 reads a manufacturer page or datasheet as a value's source kind, an agent's reason for a
+ * record's value, a removed file's versions, and why a waiting lot's own inputs hold it;
+ * level 7 reads whether a counted batch is archived, and whether more batches wait than are counted;
+ * level 8 reads whether a question blocks approval, and a flagged problem that needs the operator.
  */
-export const READ_LEVEL = 6
+export const READ_LEVEL = 8
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

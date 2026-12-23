@@ -205,6 +205,8 @@ Preparation and approval read open blocking questions and open problems in their
 
 A flag is advice to the operator; it never changes Capture or any proposal. Flags on a retired lot are not shown and block nothing, since a retired lot is not approved.
 
+An open problem on a lot neither excluded nor approved is listed in Needs you as its own group, routed to the problem on its lot, since it waits on the operator as an open question does. A suggestion isn't. A blocking question is listed once, as a question, before those that don't block.
+
 Rejected:
 
 - **A blocking question only.** A problem the agent cannot phrase as a question with steps (a crop that now shows the wrong item) would have nowhere to go.

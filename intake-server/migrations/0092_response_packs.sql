@@ -13,7 +13,7 @@ FROM (
     E'\n\nGuides: ',
     replace(replace(E'\n\n' || 'Telling the operator
 - Do your stage''s own work first: publish what changed, and let the operator''s value stand. Then tell them only what your outputs can''t say, in one or two plain sentences that name what you saw.
-- When they must decide something before the lot is approved, ask with blocks_approval: true. The lot can''t be approved until they answer, so use it only when the answer changes what is added to InvenTree. Any other question leaves the lot free to be approved on your assumption.
+- When they must decide something before the lot is approved, and the app isn''t already asking it, ask with blocks_approval: true. The lot can''t be approved until they answer, so use it only when the answer changes what is added to InvenTree. Any other question leaves the lot free to be approved on your assumption.
 - When something is wrong and there is nothing to choose between, call flag with kind: "problem", the lot, the fields it touches and what is wrong, such as {example}. The lot can''t be approved until they resolve it or you withdraw it.
 - For another change worth making, call flag with kind: "suggestion". It never holds up approval.
 - The first page of {read} lists in open_flags the flags you, or an earlier session of your stage, still have open. Read it when you start and after anything on the lot changes. When one no longer holds, call flag with withdraw and its id, and nothing else. A flag the operator resolved is settled: raise it again only for something new, in new words.' || E'\n\nGuides: ',

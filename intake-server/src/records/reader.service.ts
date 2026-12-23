@@ -22,6 +22,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
+import { openLotFlags } from '#/processing/flags/lot-flags.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 
 export interface RecordsReadOptions {
@@ -94,7 +95,7 @@ export function recordsReader(
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
         // Which cited versions are photos; without media every version counts as a document.
-        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot.evidence) } : {}),
+        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
         ...(match ? { match } : {}),
         partImages: media
           ? media.images.flatMap((selection) =>
@@ -117,16 +118,20 @@ export function recordsReader(
       })
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
-      // Attention counts field questions beside the agents' own; Records alone needs none.
+      // Attention lists field questions and flags beside the agents' questions; Records alone
+      // needs none.
       const fieldQuestions =
         requireProcessing && processing
           ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
           : []
+      const flags =
+        requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
       const stageWork = processing
         ? {
             lots: live.size,
+            archived: snapshot.archived,
             steps: countStageWork(jobs, live, fieldQuestions.length),
           }
         : undefined
@@ -144,7 +149,7 @@ export function recordsReader(
               snapshot.archived,
             )
           : undefined
-      return { records, processing, fieldQuestions, match, matchWork, stageWork }
+      return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
     })
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>

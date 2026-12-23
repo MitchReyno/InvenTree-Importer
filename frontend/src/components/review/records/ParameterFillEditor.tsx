@@ -4,6 +4,7 @@ import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { space } from '#/theme/generated/tokens'
+import { valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
@@ -85,6 +86,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
                 step="research"
                 confidence={proposed.confidence}
                 sources={proposed.sources}
+                why={valueWhy(proposed.stated_reason, {})}
               />{' '}
             </>
           )}

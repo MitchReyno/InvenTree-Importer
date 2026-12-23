@@ -815,7 +815,7 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 ### Decisions while building
 
 - **The operator's flags have their own read.** `GET /api/v1/batches/{id}/flags` lists the open flags on live lots, and `POST /api/v1/batches/{id}/flags/{flagId}/resolution` resolves a problem or dismisses a suggestion. The design named the command but no read. This follows the field questions' own read, and keeps up to 1,600 flags out of the Processing read and Review's bounded projection.
-- **A question shows its mark.** The Processing read gives `blocks_approval: true` on a question while it is open, for task 4's display. It is a new field on an existing read, so `READ_LEVEL` is now 6.
+- **A question shows its mark.** The Processing read gives `blocks_approval: true` on a question while it is open, for task 4's display. It is a new field on an existing read, so it takes a new `READ_LEVEL`, 8 after main's 6 and 7.
 - **"Approval refuses a preparation made before either was raised"** is read as: refused while the block stands, with the block's own code. Once it is withdrawn, resolved or closed with the plan unchanged, the same preparation can be approved. BI-071's `field_unanswered` behaves the same way.
 - **No review binds a flag or a question.** Putting them in a lot's review facts would ask for a new review each time one was raised or settled, though no fact changed.
 - **The answerable question decides.** A question blocks only while the Processing read shows it open. That read calls an open row superseded once its job's input is no longer current, and the operator could then never answer it.
@@ -825,7 +825,7 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 - **Session history doesn't list flags.** The design asks for none, and an outbox kind would be needed.
 - **The flow evidence is in `records-proposed.integration.test.ts`**, not `manual.functional.test.ts` as the plan had it. Only the former has a batch whose agent-made lot reaches approval through the real routes with its sessions still able to call tools.
 
-No stored row is incompatible with migration 0089. Existing questions read as not blocking.
+No stored row is incompatible with migration 0091. Existing questions read as not blocking.
 
 ### Who counts a lot's blocking issues
 
@@ -872,6 +872,13 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 - **A block nobody can lift.** A question no longer answerable doesn't block. A problem always can be resolved while its lot is live, and a retired lot is never approved.
 - **Found:** a later session can't see its lineage's open flags, though D12 promises that it can withdraw them. Fixed in this PR, below.
 
+### Coordinator's adversarial pass on task 4
+
+- **Losing what the operator typed.** A flag with an unsent reason stays shown when it is settled elsewhere, and says that the reason can't be sent.
+- **Settling twice.** An outcome that isn't known retries with the same key. A new attempt can't start until it is settled or discarded.
+- **Found by looking at the screens:** the header said "Nothing needs you" while a problem held a lot. An open problem is now listed in Needs you.
+- **Older builds.** They refuse an item group they don't know, so the server leaves those items out below read level 8.
+
 ### A later session sees its lineage's open flags
 
 - **Where:** `open_flags` on the first page of `read_lot`, and of a `/7` lead's `read_batch`. It is read live with the brief, so a flag settled a moment ago is gone. Only the caller's own lineage's flags on live lots are listed.
@@ -891,7 +898,7 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 ### Task 4: the packs
 
 - **One paragraph, "Telling the operator",** before each pack's guides line, in `/4` and in the host profile. The three stages differ only in the read they name and the example. It leaves out `override` and `value` items and `relies_on.values`, which later PRs build.
-- **Migration 0090** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
+- **Migration 0092** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
 - **Rows it makes incompatible:** `processing_input` rows sealed `/7` for those two profiles under the earlier pack digests. Their queued sessions are refused at claim (`agent_input_invalid`). Remove those test batches first.
 
 ### Task 4: the journey
@@ -919,6 +926,23 @@ Found and fixed:
 - A failed read of the flags showed nothing on a lot with none before, as though it were clear.
 - On a narrow window the buttons sat beside the label instead of at the line's end.
 - The shared words for an unknown outcome name a "key". The flag line uses its own.
+
+### An open problem needs the operator
+
+Decided by the coordinator: a problem belongs in Needs you by the rule the other items follow, since it waits on the operator.
+
+- **Which:** each open problem on a live lot neither excluded nor approved. Suggestions ask nothing, so they are left out.
+- **Where:** a new group, "Problems · Review", after the questions. Its row uses the existing mark and wording, with the flag's text, its lot and Resolve. The route carries `settle=problem`, so it opens the lot at the problem.
+- **Snapshot:** the flags are read in the transaction that reads Records, Processing and Match. Which lots are approved or excluded comes from the operator review, as for changed lots.
+- **The limit of 200:** cut at the end of one long list, 25 lots with 8 problems each would hide every failure, decision and result. Each group now gives an item in turn until the list is full, and each lot's oldest problem comes before any lot's second.
+- **Questions:** a blocking question was already listed once, as a question. It now comes before one that doesn't block.
+- **Older builds** refuse a group they don't know, and the item can't lose its group, so below level 8 the whole item is left out.
+- **What doesn't change:** the inbox already counts the lot as blocked. The header chip and its waiting batches are about work under way, which a problem isn't. The tab badges keep their counts.
+
+### Merged with main
+
+- Main's 0090 replaced Examine's and Research's packs, so 0092 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
+- Main took read levels 6 and 7.
 
 ## Open items
 
@@ -948,6 +972,6 @@ Found and fixed:
 
 - From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
 
-- From task 4: Needs you and the inbox don't count a flagged problem, so a batch can say "Nothing needs you" while one holds a lot. Changes, the lot and the Blocking filter all show it. Whether it should count is for Mitch.
+- For the sync: `processing-workspace`'s "Processing overview" is also changed by `bi-011-remove-unused-legacy-code`. Keep both changes, whichever syncs second.
 
 - From task 4: Records shows a lot's flags but not the agent's blocking question. The question shows on the lot in Lots, where the approval check's Answer goes.

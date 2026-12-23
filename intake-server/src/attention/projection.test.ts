@@ -5,6 +5,7 @@ import {
   type ManualWorkspaceDto,
   type OperatorReviewDto,
   type FieldQuestionDto,
+  type LotFlagDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { projectAttention } from '#/attention/projection.ts'
@@ -766,7 +767,7 @@ describe('projection', () => {
       review,
       manual,
       records,
-      stageWork: { lots: 2, steps },
+      stageWork: { lots: 2, archived: true, steps },
       matchWork: {
         examine: { ...quiet, searching: 2, unsettled: 2 },
         research: quiet,
@@ -778,5 +779,116 @@ describe('projection', () => {
     validate('BatchAttention', attention)
     assert.strictEqual(attention.processing.lots, 2)
     assert.deepEqual(attention.processing.steps, steps)
+    assert.strictEqual(attention.processing.batch_archived, true)
+  })
+
+  function flag(n: number, lotId: string, more: Partial<LotFlagDto> = {}): LotFlagDto {
+    return {
+      id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+      lot_id: lotId,
+      kind: 'problem',
+      fields: ['quantity'],
+      text: `Problem ${n}.`,
+      stage: 'research',
+      raised_at: '2026-12-20T03:00:00.000Z',
+      ...more,
+    }
+  }
+
+  const project = (sources: Partial<Parameters<typeof projectAttention>[0]>) => {
+    const attention = projectAttention({
+      batchId: batch,
+      processing,
+      review,
+      manual,
+      records,
+      ...sources,
+    })
+    validate('BatchAttention', attention)
+    return attention
+  }
+
+  const problems = (sources: Partial<Parameters<typeof projectAttention>[0]>) =>
+    project(sources).items.filter((item) => item.group === 'problem')
+
+  test('an open problem needs the operator on its lot, and a suggestion never does', () => {
+    const flags = [flag(1, lot(1)), flag(2, lot(1), { kind: 'suggestion' })]
+    assert.deepEqual(problems({ flags }), [
+      {
+        key: `problem:${flags[0].id}`,
+        group: 'problem',
+        tab: 'review',
+        title: 'Problem 1.',
+        detail: 'Lot 1',
+        route: `${batch}/review/lots/${lot(1)}?settle=problem`,
+      },
+    ])
+    assert.deepEqual(problems({}), [])
+  })
+
+  test('a problem on an approved, excluded or retired lot asks nothing', () => {
+    const settled = {
+      ...review,
+      lots: [
+        { ...operatorLot(1, 'reviewed'), approved: true },
+        {
+          ...operatorLot(2, 'reviewed'),
+          excluded: { reason: 'Bent leads', at: '2026-11-08T05:00:00.000Z' },
+        },
+        operatorLot(3, 'reviewed'),
+      ],
+    } as unknown as OperatorReviewDto
+    const flags = [1, 2, 3, 4].map((n) => flag(n, lot(n)))
+    assert.deepEqual(
+      problems({ review: settled, flags }).map((item) => item.detail),
+      ['Lot 3'],
+    )
+  })
+
+  test('a question that holds a lot is listed once, before an older one that does not', () => {
+    const holds = { ...question(2, 'open'), blocks_approval: true, asked_at: '2026-11-08T05:00Z' }
+    const older = { ...question(1, 'open'), asked_at: '2026-11-08T03:00Z' }
+    const { items } = project({
+      processing: {
+        ...processing,
+        jobs: [job(1, 'examine', [older, holds])],
+      } as unknown as ProcessingSnapshotDto,
+    })
+    assert.deepEqual(
+      items.filter((item) => item.group === 'question').map((item) => item.title),
+      ['Question 2?', 'Question 1?'],
+    )
+  })
+
+  test('eight problems on each of many lots hide no other group, nor any lot', () => {
+    const lots = Array.from({ length: 40 }, (_, n) => ({
+      ...operatorLot(1, 'reviewed'),
+      lot_id: `00000000-0000-4000-8000-0000000a00${String(n).padStart(2, '0')}`,
+      label: `Reel ${n}`,
+    }))
+    const flags = lots.flatMap((item, n) =>
+      Array.from({ length: 8 }, (_, k) => flag(n * 8 + k, item.lot_id)),
+    )
+    const attention = project({
+      review: { ...review, lots: [...review.lots, ...lots] } as unknown as OperatorReviewDto,
+      flags,
+    })
+    assert.strictEqual(attention.items.length, 200)
+    assert.strictEqual(attention.items_truncated, true)
+
+    const count = (group: string) => attention.items.filter((item) => item.group === group).length
+    assert.deepEqual(
+      ['question', 'changed_lot', 'decision', 'result'].map(count),
+      ['question', 'changed_lot', 'decision', 'result'].map(
+        (group) => project({}).items.filter((item) => item.group === group).length,
+      ),
+    )
+    const shown = attention.items.filter((item) => item.group === 'problem')
+    assert.strictEqual(new Set(shown.map((item) => item.detail)).size, 40)
+    // Each lot's oldest come first.
+    assert.deepEqual(
+      shown.slice(0, 2).map((item) => item.title),
+      ['Problem 0.', 'Problem 8.'],
+    )
   })
 })

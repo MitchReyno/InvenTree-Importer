@@ -18,6 +18,24 @@ function keyOf(reference: { pk: string } | { draft_id: string }) {
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 type Said = Pick<StepOrigin, 'source_kind' | 'confidence'>
 
+type AgentSaid = {
+  step: StepOrigin['step']
+  confidence: ConfidenceDto
+  sources: RecordSourcesDto
+  /** The agent's own reason. */
+  why?: string
+}
+
+/** What the step said of a value, for its chip, when it gave a level and sources. */
+function saidBy(origin: StepOrigin): { said?: AgentSaid } {
+  const { step, confidence, sources } = origin
+  const why = origin.chosen_because ?? origin.stated_reason
+
+  return confidence && sources
+    ? { said: { step, confidence, sources, ...(why ? { why } : {}) } }
+    : {}
+}
+
 /** A value its step's sources disagree on: what it used, the others and why. */
 export type MatrixConflict = {
   used: Said & { value: string }
@@ -45,7 +63,7 @@ export type MatrixCell = {
   reason?: string | null
   conflict?: MatrixConflict
   /** The step's level and sources summary, when it gave them. */
-  said?: { step: StepOrigin['step']; confidence: ConfidenceDto; sources: RecordSourcesDto }
+  said?: AgentSaid
   /** An agent's value that fills the Part itself: as accepted, or unconfirmed and why. */
   outcome?: Pick<StepOrigin, 'used' | 'reasons'>
 }
@@ -105,11 +123,7 @@ export function parameterMatrix(
         ...(origin?.kind === 'step' && differingAlternatives(origin).length
           ? { conflict: conflictOf(parameter, origin) }
           : {}),
-        ...(origin?.kind === 'step' && origin.confidence && origin.sources
-          ? {
-              said: { step: origin.step, confidence: origin.confidence, sources: origin.sources },
-            }
-          : {}),
+        ...(origin?.kind === 'step' ? saidBy(origin) : {}),
       }
     }
     const partRecord = records.find(
@@ -129,7 +143,7 @@ export function parameterMatrix(
         continue
       }
       const pk = target.template_pk
-      const { step, confidence, sources, used, reasons } = value.origin
+      const { used, reasons } = value.origin
       if (!group.templates.some((template) => template.pk === pk)) {
         const known = records.find(
           (item) => item.type === 'parameter_template' && item.mapped?.pk === pk,
@@ -143,7 +157,7 @@ export function parameterMatrix(
         recordKey: record.key,
         missing: false,
         added: false,
-        ...(confidence && sources ? { said: { step, confidence, sources } } : {}),
+        ...saidBy(value.origin),
         ...(used ? { outcome: { used, reasons } } : {}),
       }
     }

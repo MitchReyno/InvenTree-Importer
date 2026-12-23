@@ -1,4 +1,8 @@
 import { assert, describe, test, type TestContext } from 'vitest'
+import { validate } from '@invimport/contracts'
+import { attentionReader } from '#/attention/reader.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
 import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import type { Batch } from '#test/support/field-figures.ts'
@@ -137,5 +141,50 @@ describe('Review’s flags', () => {
     ])
     await edit(batch.fixture, batch.batchId, { kind: 'batch', archived: false })
     assert.strictEqual((await resolve(batch, raised[0].id, { reason: 'Done.' })).status, 200)
+  })
+
+  /** The batch's problems as the header's Needs you lists them. */
+  async function needsYou(batch: Batch) {
+    // This fixture's web role has no Review grants.
+    const { pool } = batch.fixture.db
+    const { config } = batch.fixture
+    const records = recordsReader(pool, config, config, false)
+    const read = attentionReader(
+      pool,
+      { ...config, origin: '', credentialRef: '' } as ManualConfig,
+      records.withProcessing,
+    )
+    const attention = await read(batch.batchId)
+    validate('BatchAttention', attention)
+    return attention.items
+      .filter((item) => item.group === 'problem')
+      .map((item) => [item.title, item.route])
+  }
+
+  test('Needs you lists an open problem until it is settled or its lot is out', async (t) => {
+    const first = (lotId: string) => problem(lotId, 'First.')
+    const second = (lotId: string) => problem(lotId, 'Second.')
+    const third = (lotId: string) => problem(lotId, 'Third.')
+    const { batch, lead, lot, raised } = await flagged(t, suggestion, first, second, third)
+    const route = `${batch.batchId}/review/lots/${lot.id}?settle=problem`
+    assert.deepEqual(await needsYou(batch), [
+      ['First.', route],
+      ['Second.', route],
+      ['Third.', route],
+    ])
+
+    assert.strictEqual((await resolve(batch, raised[1].id, { reason: 'Checked.' })).status, 200)
+    assert.ok((await result(tools(batch).flag(lead, { withdraw: raised[2].id }))).ok)
+    assert.deepEqual(await needsYou(batch), [['Third.', route]])
+
+    const exclusion = (reason: string | null) =>
+      edit(batch.fixture, batch.batchId, { kind: 'lot_exclusion', lot_id: lot.id, reason })
+    await exclusion('Bent leads')
+    assert.deepEqual(await needsYou(batch), [])
+    await exclusion(null)
+    assert.deepEqual(await needsYou(batch), [['Third.', route]])
+
+    await splitLot(batch, lot.id)
+    assert.deepEqual(await needsYou(batch), [])
   })
 })

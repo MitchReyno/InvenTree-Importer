@@ -7,6 +7,7 @@ import {
   type BatchAttentionDto,
   type BatchRecordsDto,
   type FieldQuestionDto,
+  type LotFlagDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
@@ -20,6 +21,8 @@ export type AttentionSources = {
   processing: ProcessingSnapshotDto | undefined
   /** Each asked field's question, from the same snapshot as `processing`. */
   fieldQuestions?: readonly FieldQuestionDto[]
+  /** The batch's open flags, oldest first, from the same snapshot as `processing`. */
+  flags?: readonly LotFlagDto[]
   review: OperatorReviewDto
   manual: ManualWorkspaceDto
   records: BatchRecordsDto
@@ -27,8 +30,8 @@ export type AttentionSources = {
   match?: BatchMatchDto
   /** The batch's Match work, counted in the same snapshot as `match`. */
   matchWork?: MatchWorkDto
-  /** Live lots and stage counts from the same snapshot as `processing` and `matchWork`. */
-  stageWork?: { lots: number; steps: ReturnType<typeof countStageWork> }
+  /** Live lots, stage counts and whether the batch is archived, from the same snapshot as `processing` and `matchWork`. */
+  stageWork?: { lots: number; archived: boolean; steps: ReturnType<typeof countStageWork> }
 }
 
 const STEP_LABEL: Record<string, string> = {
@@ -43,6 +46,7 @@ const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
 const FAILED_RUN_STATES = new Set(['recovery_required', 'settled_incomplete'])
 const UNCERTAIN_CERTAINTY = new Set(['unknown', 'mixed'])
 
+/** Open agent questions: those that hold a lot's approval first, then the oldest. */
 function questionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
   return (processing?.jobs ?? [])
     .flatMap((job) =>
@@ -50,7 +54,11 @@ function questionItems({ batchId, processing }: AttentionSources): AttentionItem
         .filter((question) => question.state === 'open')
         .map((question) => ({ job, question })),
     )
-    .sort((a, b) => oldestQuestionFirst(a.question, b.question))
+    .sort(
+      (a, b) =>
+        Number(b.question.blocks_approval ?? false) - Number(a.question.blocks_approval ?? false) ||
+        oldestQuestionFirst(a.question, b.question),
+    )
     .map(({ job, question }) => {
       const view = questionView(question)
       return {
@@ -103,6 +111,34 @@ function stepSummary(step: Pick<QuestionViewStep, 'answer' | 'assumption'>) {
     ...(step.answer.kind === 'choice' ? { options: step.answer.options.length } : {}),
     assumption: step.assumption,
   }
+}
+
+/**
+ * Each open problem an agent flagged on a lot still to approve, routed to its line there. Every
+ * lot's oldest comes before any lot's next, so a cut list leaves out no lot it has room for.
+ */
+function problemItems({ batchId, flags = [], review }: AttentionSources): AttentionItemDto[] {
+  const labels = new Map(openLots(review).map((lot) => [lot.lot_id, lot.label]))
+  const seen = new Map<string, number>()
+  return flags
+    .flatMap((flag) => {
+      const label = labels.get(flag.lot_id)
+      if (flag.kind !== 'problem' || label === undefined) {
+        return []
+      }
+      const turn = seen.get(flag.lot_id) ?? 0
+      seen.set(flag.lot_id, turn + 1)
+      return [{ flag, label, turn }]
+    })
+    .sort((a, b) => a.turn - b.turn)
+    .map(({ flag, label }) => ({
+      key: `problem:${flag.id}`,
+      group: 'problem' as const,
+      tab: 'review' as const,
+      title: flag.text,
+      detail: label,
+      route: `${batchId}/review/lots/${flag.lot_id}?settle=problem`,
+    }))
 }
 
 function failedJobItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
@@ -217,6 +253,24 @@ function withMatchWork(work: MatchWorkDto | undefined) {
   return work ? { match_work: work } : {}
 }
 
+/**
+ * The first items of every group, taking one from each in turn until the list is full, so a long
+ * group can't hide another.
+ */
+function withinLimit(groups: readonly AttentionItemDto[][]) {
+  const kept = groups.map(() => 0)
+  let room = MAX_ATTENTION_ITEMS
+  while (room > 0 && groups.some((group, index) => kept[index] < group.length)) {
+    for (const [index, group] of groups.entries()) {
+      if (room > 0 && kept[index] < group.length) {
+        kept[index] += 1
+        room -= 1
+      }
+    }
+  }
+  return groups.flatMap((group, index) => group.slice(0, kept[index]))
+}
+
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const questions = [
@@ -228,7 +282,8 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const changed = changedLotItems(sources)
   const decisions = decisionItems(sources)
   const results = resultItems(sources)
-  const items = [...questions, ...failedJobs, ...changed, ...decisions, ...results]
+  const groups = [questions, problemItems(sources), failedJobs, changed, decisions, results]
+  const items = withinLimit(groups)
   const approved = new Set(
     sources.review.lots.filter((lot) => lot.approved).map((lot) => lot.lot_id),
   )
@@ -243,6 +298,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       running: (sources.processing?.jobs ?? []).filter((job) => job.state === 'running').length,
       lots: sources.stageWork?.lots ?? sources.review.lots.length,
       paused: sources.processing?.paused === true,
+      ...(sources.stageWork?.archived ? { batch_archived: true as const } : {}),
       steps: sources.stageWork?.steps ?? stepWork(sources),
       ...(sources.match?.pipeline === 'match'
         ? {
@@ -270,7 +326,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       uncertain: results.length - failed,
       runs: sources.manual.runs.length,
     },
-    items: items.slice(0, MAX_ATTENTION_ITEMS),
-    items_truncated: items.length > MAX_ATTENTION_ITEMS,
+    items,
+    items_truncated: groups.flat().length > items.length,
   }
 }

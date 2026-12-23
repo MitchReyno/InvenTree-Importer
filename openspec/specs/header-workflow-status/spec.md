@@ -150,7 +150,7 @@ A batch whose effective pipeline version is `/7` SHALL show Examine, Research an
 
 ### Requirement: Stage bar states
 
-Each stage's bar SHALL show one of: done, working, waiting for you, paused, queued, not started or failed, each distinguishable without colour alone. A counted stage SHALL fill to its ready share; one in progress without a count SHALL tint its whole bar rather than show an invented share. A stage that has made progress but waits for the operator SHALL NOT look unstarted. A paused batch SHALL say Paused and offer Resume.
+Each stage's bar SHALL show one of: done, working, waiting for you, paused, queued, not started or failed, each distinguishable without colour alone. A counted stage SHALL fill to its ready share; one in progress without a count SHALL tint its whole bar rather than show an invented share. A stage that has made progress but waits for the operator SHALL NOT look unstarted. A paused batch SHALL say Paused and offer Resume. A paused batch that is archived, whatever its pipeline, SHALL instead say to resume the archived batch from its page first.
 
 #### Scenario: Examine waiting on questions
 
@@ -163,6 +163,12 @@ Each stage's bar SHALL show one of: done, working, waiting for you, paused, queu
 - **GIVEN** a batch paused while Research and Images were part-way, with Research's turn still running and no Images turn running
 - **WHEN** the workflow details render
 - **THEN** Images shows the paused hatching filled to its ready share without animation and its row says Paused, Research stays working until its turn finishes, and the batch offers Resume.
+
+#### Scenario: Paused, archived batch
+
+- **GIVEN** an earlier-pipeline batch whose agents were paused before it was archived
+- **WHEN** its workflow details render
+- **THEN** they say to resume the archived batch from its page and then its agents, and offer no Resume.
 
 ### Requirement: Only working stages animate
 
@@ -229,6 +235,48 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 - **GIVEN** no step working, waiting or failed, no listed session holding a lane, and the read's aggregate lane flag set because the holder belongs to another target
 - **WHEN** the masthead summary renders
 - **THEN** it doesn't say "no agents working", and shows that a lane is in use.
+
+### Requirement: The chip shows one subject
+
+The masthead chip SHALL be about one subject: one batch's Processing, or one import run. Its headline SHALL choose the subject, and its bars, spinner, progress and batch name SHALL be that subject's alone. Every other entry under way SHALL be in its "+N" count, never in its bars, and the workflow details SHALL list each of them. A headline that says only that an agent slot is in use is the one exception: it names no work, so it also stands for the slot's holder, which "+N" leaves out.
+
+- Inside a batch the subject SHALL be the open batch's most pressing work, or none when it has none and no agent slot is in use.
+- Outside a batch each batch SHALL be weighed by the headline it would have of its own, and the chip SHALL show the first that waits for the operator, else the first working, queued, then paused with work waiting behind the pause. A batch the read counts SHALL be weighed whether or not it lists a job or session for it. Failures SHALL be set aside in the headline and bars alike, so a stage's wait or running agent shows even when another of its jobs failed; the workflow details still show the failure. A paused batch's queued work and agents' questions SHALL read as paused in both, whether or not the read counts the batch.
+- A headline that says only that an agent slot is in use SHALL come before the open batch's queued or paused work. It SHALL show the open batch's own unfinished stages, else the slot's holder, and an import queued in the open batch is then in "+N".
+
+#### Scenario: Two imports in one batch
+
+- **GIVEN** an open batch with no unfinished Processing, one import run settled incomplete and a second running
+- **WHEN** the masthead chip renders
+- **THEN** it reads "Import failed · 1" over the first run's steps with no spinner, and counts the second as 1 more job.
+
+#### Scenario: An import beside queued Processing
+
+- **GIVEN** an open batch with Research queued and an import run working
+- **WHEN** the masthead chip renders
+- **THEN** it reads "Import working" over the run's own steps, and counts the batch's Processing as 1 more job.
+
+#### Scenario: Another batch works while the open one is idle
+
+- **GIVEN** an open batch with nothing working, waiting or failed, and another batch with queued work
+- **WHEN** the masthead chip renders
+- **THEN** it says no agents are working in the open batch, draws no bars and counts the other batch as 1 more job.
+
+#### Scenario: A failure beside a wait, outside a batch
+
+- **GIVEN** a batch whose Research failed for one lot and waits for the operator on another
+- **WHEN** the operator is on the Batches page
+- **THEN** the chip reads "Research waiting for you · 1" with Research's bar waiting for you.
+
+### Requirement: Batches waiting without an agent are found
+
+The header's read SHALL count, within its bound, the live batches whose work has no agent job to list: a lot whose Match is open, or a job waiting for a session to claim it. Batches with a match question or a failed search SHALL come first, then those with agent jobs, then the others waiting. When more batches wait than the read counts, the workflow details SHALL say so and link to Batches.
+
+#### Scenario: A match choice waits in another batch
+
+- **GIVEN** a `/7` batch, paused or not, whose only work is one lot's match question
+- **WHEN** the operator is on the Batches page
+- **THEN** the chip reads "Match waiting for you · 1" over that batch's stages, and the workflow details list the batch with "1 lot needs you to choose a match" and don't say that no active work is listed.
 
 ### Requirement: Outside a batch the summary claims no idle state
 

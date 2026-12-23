@@ -30,6 +30,7 @@ export const MAX_ATTENTION_ITEMS = 200
 
 export const AttentionGroup = choice([
   'question',
+  'problem',
   'failed_job',
   'changed_lot',
   'decision',
@@ -59,10 +60,14 @@ export const AttentionItem = object({
       ),
     }),
   ),
-  /** An in-app hash route under the batch, without the leading `#`. */
+  /**
+   * An in-app hash route under the batch, without the leading `#`. `settle` names what the operator
+   * settles on the lot, which Review opens it at.
+   */
   route: Type.String({
     maxLength: 512,
-    pattern: '^[0-9a-f-]{36}/(processing|review|changes)(/([A-Za-z0-9_-]|%[0-9A-F]{2})+)*$',
+    pattern:
+      '^[0-9a-f-]{36}/(processing|review|changes)(/([A-Za-z0-9_-]|%[0-9A-F]{2})+)*(\\?settle=problem)?$',
   }),
 })
 
@@ -78,6 +83,8 @@ export const BatchAttention = object({
     lots: count,
     /** The batch's agents are paused. */
     paused: Type.Boolean(),
+    /** The batch is archived: its agents can't resume until it is restored. */
+    batch_archived: Type.Optional(Type.Literal(true)),
     /** A `/7` batch's Match step: its open questions and lots being searched. */
     match: Type.Optional(object({ questions: count, searching: count })),
     /** The same batch's Match work as the header read counts it, for the activity popover. */

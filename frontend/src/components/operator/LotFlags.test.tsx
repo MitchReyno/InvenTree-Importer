@@ -147,13 +147,13 @@ describe('LotFlags', () => {
     expect(screen.getByText(problem.text)).toBeVisible()
   })
 
-  it('reads the lot’s approval again once a flag is settled', async () => {
+  it('reads the lot’s approval and Needs you again once a flag is settled', async () => {
     const user = userEvent.setup()
     const { cache } = show([suggestion])
     const invalidate = vi.spyOn(cache, 'invalidateQueries')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(screen.queryByText(suggestion.text)).toBeNull())
-    for (const read of ['processing', 'operator-review', 'manual']) {
+    for (const read of ['processing', 'operator-review', 'manual', 'attention']) {
       expect(invalidate).toHaveBeenCalledWith({
         queryKey: serverQueryKey(fixtureScope, read, batch.id),
       })

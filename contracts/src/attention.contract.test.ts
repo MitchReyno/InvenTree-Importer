@@ -130,3 +130,21 @@ test('batch attention says whether the batch is paused and counts its live lots 
     )
   }
 })
+
+test('batch attention lists a problem on a lot, whose route opens the lot at it', () => {
+  const problem = {
+    key: `problem:${question}`,
+    group: 'problem' as const,
+    tab: 'review' as const,
+    title: 'The label says 20 pieces, but 17 were counted.',
+    detail: 'Packet A',
+    route: `${batch}/review/lots/${question}?settle=problem`,
+  }
+  validate('BatchAttention', { ...attention, items: [problem] })
+  assert.throws(() =>
+    validate('BatchAttention', {
+      ...attention,
+      items: [{ ...problem, route: `${batch}/review/lots/${question}?next=elsewhere` }],
+    }),
+  )
+})
