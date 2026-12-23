@@ -16,6 +16,8 @@ x-inventree: &inventree
     INVENTREE_DB_USER: inventree
     INVENTREE_CACHE_ENABLED: "False"
     INVENTREE_PLUGINS_ENABLED: "False"
+    # The experimental OAuth2/OIDC provider, for signing in to the app with an InvenTree account.
+    INVENTREE_FLAGS: '{"OIDC": [{"condition": "boolean", "value": true}]}'
     INVENTREE_AUTO_UPDATE: "False"
     INVENTREE_LOG_LEVEL: WARNING
     INVENTREE_GUNICORN_WORKERS: "2"
