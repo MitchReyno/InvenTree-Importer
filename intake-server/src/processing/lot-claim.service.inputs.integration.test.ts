@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { runs } from '@invimport/test-kit'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto, MediaEditDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -100,11 +101,15 @@ async function readProcessing(fixture: Fixture, batchId: string) {
  * is one of Examine's lots, with no Part.
  */
 async function sharedPartBatch(t: TestContext, research: number) {
-  const batch = await formedBatch(t, {
-    stageInputs: true,
-    note: '16 MHz crystal',
-    lotsPerSession: { research, images: 8 },
-  })
+  const own = ownedResources(t)
+  const batch = await formedBatch(
+    { after: own },
+    {
+      stageInputs: true,
+      note: '16 MHz crystal',
+      lotsPerSession: { research, images: 8 },
+    },
+  )
   const { fixture, batchId } = batch
 
   const [other] = await researchJobs(fixture, batchId)
@@ -146,9 +151,8 @@ async function sharedPartBatch(t: TestContext, research: number) {
         ...pacing,
         slotsToSpare: async (client, config) => {
           if (!landing) {
-            landing = attach(mode)
-            // Awaited below; a claim that fails first must not leave its rejection unhandled.
-            landing.catch(() => undefined)
+            // Owned, so a test that times out joins the edit before its database goes.
+            landing = ownedTask(own, () => attach(mode))
             await observeAnyBlocked(fixture.db.pool, await backendPid(client))
           }
           return pacing.slotsToSpare(client, config)
@@ -204,7 +208,7 @@ describe('lot claim inputs', () => {
     assert.strictEqual(second.current_attempt_id, first.current_attempt_id)
   })
 
-  test('a lot with both stages waiting shows its reason on each', async (t) => {
+  test('a lot with both stages waiting shows its reason on each, and each is claimed once it is cleared', async (t) => {
     const batch = await sharedPartBatch(t, 5)
     const { fixture, batchId } = batch
     const [lot] = batch.linked
@@ -222,6 +226,7 @@ describe('lot claim inputs', () => {
     }
 
     await batch.attach('selected')
+    assert.strictEqual(await batch.claim(UNPACED), 0)
     assert.deepEqual(await shown(), [
       ['unclaimed', 'unsupported_processing_input'],
       ['unclaimed', 'unsupported_processing_input'],
@@ -230,6 +235,11 @@ describe('lot claim inputs', () => {
     assert.deepEqual(await shown(), [
       ['unclaimed', undefined],
       ['unclaimed', undefined],
+    ])
+    assert.strictEqual(await batch.claim(UNPACED), 2)
+    assert.deepEqual(await shown(), [
+      ['queued', undefined],
+      ['queued', undefined],
     ])
   })
 
