@@ -466,6 +466,10 @@ On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the 
 
 0 blocking, 1 non-blocking, fixed: the same fixtures left out fields the tools always send, which the contract makes optional and so did not catch. They now carry `id`, `pages`, `source` and `crops`.
 
+### 2026-12-23T19:08:41+11:00: Round 12 clean, then a merge of `main` at `e9e7f8e9`
+
+Round 12 (Codex, on `b5485d7d`) found nothing. #1242 then rewrote the `propose` description, which conflicted. `stagePropose` now builds both texts from `main`'s wording: the web one is character for character `main`'s, and the host one leaves out both mentions of a web page. A unit test checks the host text names none.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.

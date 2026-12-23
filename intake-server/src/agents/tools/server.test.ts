@@ -151,7 +151,7 @@ describe('session tool server', () => {
       return tools.find((tool) => tool.name === 'propose')!.description
     }
     const host = await offered('native-agent/3')
-    assert.notInclude(host, 'web_page')
+    assert.notMatch(host, /web[_ ]page/)
     assert.include(host, 'may carry no web address')
     assert.include(await offered('shared-vm-agent/4'), 'web_page')
   })

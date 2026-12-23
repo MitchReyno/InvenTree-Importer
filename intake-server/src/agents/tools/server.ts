@@ -126,10 +126,9 @@ const STAGE_READ_BATCH = {
     'Examine lead session only. Read your brief one page at a time: the batch with its lots, Parts and observations with full readings, including operator edits and suggestions. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief. The returned revision is the brief’s; pass it as base_revision, and read the current brief again before writing when a page’s newer is set.',
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
-const STAGE_PROPOSE =
-  'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources; Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names.'
-const STAGE_PROPOSE_REFUSAL =
-  'A refused kind or field is named in the result; correct it and retry.'
+/** The stage `propose` text, with what a session may say of a web page as a source. */
+const stagePropose = (web: { source: string; rule: string }) =>
+  `Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources. Write each entry there whole, from your current brief: {"kind":"observation_set","lot_id":...,"version":<observation_set_version>}, {"kind":"evidence_observation","evidence_observation_id":...,"revision":...}, {"kind":"media_version","evidence_id":...,"version_id":...,"sha256":...}, {"kind":"note","note_id":...,"text_sha256":...}, {"kind":"inbox_item","inbox_item_id":...} for an answer or message in your inbox, or {"kind":"proposal","proposal_id":...} for an earlier one of yours or, in Research, the identity in your brief. An Examine output cites its own lot’s observation_set and observations. No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all. An Examine value names one by kind and ID alone, but never an observation_set or proposal. Top-level sources needs at least one entry: a delivered photo or note, written the same way${web.source}. In examine-identity/2 a marking is {observation_id, text: [one string per printed line]}, a candidate names its mpn, manufacturer, type or description, and the maker has a name and method; in examine-facts/1 a field is {value, confidence, sources}, with a basis for quantity, or {determined: false, why}. Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. ${web.rule} A refused kind or field is named in the result; correct it and retry.`
 
 /** A `/7` session publishes its stage's typed output and asks with a duplicate check. */
 const STAGE_TOOLS = {
@@ -140,7 +139,10 @@ const STAGE_TOOLS = {
   },
   propose: {
     schema: 'SessionStageProposeArgs',
-    description: `${STAGE_PROPOSE} Research may add {"kind":"web_page","url":...} to top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources. ${STAGE_PROPOSE_REFUSAL}`,
+    description: stagePropose({
+      source: ', or for Research a web page',
+      rule: 'Research may list {"kind":"web_page","url":...} in top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources.',
+    }),
   },
   ask: {
     schema: 'SessionStageAskArgs',
@@ -151,7 +153,10 @@ const STAGE_TOOLS = {
 /** A host session has no web access, so its `propose` offers no web page source. */
 const HOST_PROPOSE = {
   schema: STAGE_TOOLS.propose.schema,
-  description: `${STAGE_PROPOSE} A proposal may carry no web address: a datasheet is a PDF of the batch. ${STAGE_PROPOSE_REFUSAL}`,
+  description: stagePropose({
+    source: '',
+    rule: 'A proposal may carry no web address: a datasheet is a PDF of the batch.',
+  }),
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
 const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'regroup'])
