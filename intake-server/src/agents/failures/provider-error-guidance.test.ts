@@ -63,6 +63,42 @@ const CATEGORIES: Record<Provider, Record<string, SessionFailureDto['category']>
   },
 }
 
+/** What each kind's summary must say; a kind left out takes its category's own words. */
+const SUMMARIES: Record<Provider, Record<string, RegExp>> = {
+  claude: {
+    oauth_org_not_allowed: /refused the signed-in account/,
+    account_on_hold: /refused the signed-in account/,
+    verification_required: /refused the signed-in account/,
+    billing_error: /billing problem/,
+    rate_limit: /limited the account's requests/,
+    overloaded: /had no capacity/,
+    invalid_request: /request as invalid/,
+    model_not_found: /doesn't offer the chosen model/,
+    server_error: /had a server error/,
+    unknown: /without naming its cause/,
+    max_output_tokens: /output limit/,
+  },
+  codex: {
+    contextWindowExceeded: /context window/,
+    sessionBudgetExceeded: /used up its budget/,
+    usageLimitExceeded: /usage limit/,
+    rateLimitExceeded: /limited the account's requests/,
+    flexUnavailable: /had no capacity/,
+    serverOverloaded: /had no capacity/,
+    modelNotFound: /doesn't offer the chosen model/,
+    policyCapacityUnavailable: /had no capacity/,
+    cyberPolicy: /under its own policy/,
+    misalignmentPolicyViolation: /under its own policy/,
+    tooManyDenials: /actions were refused/,
+    internalServerError: /had a server error/,
+    badRequest: /request as invalid/,
+    threadRollbackFailed: /couldn't change the conversation/,
+    sandboxError: /sandbox failed/,
+    other: /without naming its cause/,
+    activeTurnNotSteerable: /couldn't change the conversation/,
+  },
+}
+
 const CONNECTION_KINDS = [
   'httpConnectionFailed',
   'responseStreamConnectionFailed',
@@ -80,6 +116,12 @@ describe('provider-error-guidance', () => {
       for (const kind of kinds) {
         const given = guidance(provider, kind)
         assert.strictEqual(given.category, CATEGORIES[provider][kind], kind)
+        const says = SUMMARIES[provider][kind]
+        if (says) {
+          assert.match(given.summary ?? '', says, kind)
+        } else {
+          assert.isUndefined(given.summary, kind)
+        }
         if (given.category === 'provider_network') {
           // Without words of its own, a kind reads as the category: a failed connection.
           assert.strictEqual(given.summary === undefined, CONNECTION_KINDS.includes(kind), kind)
