@@ -1,4 +1,6 @@
+# check=skip=InvalidDefaultArgInFrom
 # supply the matching pair of local image IDs or immutable release references
+# neither has a default, so a build missing one fails
 ARG APP_IMAGE
 ARG PERSONAL_TOOLS_IMAGE
 FROM ${APP_IMAGE} AS app
