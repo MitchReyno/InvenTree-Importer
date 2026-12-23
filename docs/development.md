@@ -293,7 +293,7 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 ## Processing and native agents
 
 By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents.
-They perform no inference, image inspection or inventory research. The mock inventory supports local lookup and supervised apply; it is not a connection to a real inventory server.
+They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, Capture's location and supplier pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
 
 To use real agents for new work:
 

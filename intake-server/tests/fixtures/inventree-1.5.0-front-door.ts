@@ -60,7 +60,8 @@ export function filtered(must: Checks, filters: Checks): QueryRule {
   return { ...paged(must, filters), some: Object.keys(filters) }
 }
 
-function queryTaken({ must = {}, may = {}, some }: QueryRule, query: URLSearchParams) {
+/** Whether a query is one the rule describes. */
+export function queryTaken({ must = {}, may = {}, some }: QueryRule, query: URLSearchParams) {
   const names = [...query.keys()]
   const known: Checks = { ...must, ...may }
   return (

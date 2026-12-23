@@ -15,7 +15,7 @@ import {
 } from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
-import { operatorReading, readingSource } from '#/operator/value-evidence'
+import { operatorReading, readingLine, readingSource } from '#/operator/value-evidence'
 import { ReadingMark } from './ReadingMark'
 import { observationNames } from './observation-names'
 import type { CaptureEdit } from '#/capture/types'
@@ -31,8 +31,7 @@ interface Props {
 }
 
 function Reading({ observation, evidence }: { observation: Observation; evidence: ReactNode }) {
-  // TODO(#1112): a reading with only text shows "No markings read".
-  const markings = observation.readings.markings.join(' · ')
+  const words = readingLine(observation.readings)
   // Provenance shows when the reading said what it came from or how sure it is, or the operator
   // made or changed it.
   const said =
@@ -42,7 +41,7 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
     operatorReading(observation)
   return (
     <span>
-      {markings || 'No markings read'}
+      {words}
       {observation.visible_count !== null && <> · {observation.visible_count} visible</>}
       {observation.region.kind === 'lines' && (
         <>
@@ -60,7 +59,7 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
               <SourceChip
                 {...readingSource(observation)}
                 field="Reading"
-                value={markings || 'No markings read'}
+                value={words}
                 evidence={evidence}
               />
             }
@@ -227,6 +226,7 @@ const Estimate = styled.div`
 
 const List = styled.ul`
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: ${space[3]};
   margin: 0;
   padding: 0;
@@ -236,5 +236,7 @@ const List = styled.ul`
     flex-wrap: wrap;
     align-items: center;
     gap: ${space[4]};
+    /* A reading's text, and the names made from it, can hold a long unbroken run. */
+    overflow-wrap: anywhere;
   }
 `

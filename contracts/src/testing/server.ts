@@ -1,16 +1,18 @@
-import type { BootstrapDto } from '../index.ts'
-import { Bootstrap } from '../index.ts'
+import type { BootstrapDto, DevelopmentKeyBootstrapDto } from '../index.ts'
+import { DevelopmentKeyBootstrap } from '../index.ts'
 import { Type } from '@sinclair/typebox'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 
 /**
- * Why no server could send `reply`, or `undefined`: the token is sent exactly when credentials are
- * configured (`createServer` in `intake-server/src/api/server.ts`), and media needs the database
+ * Why no server could send `reply`, or `undefined`: a development-key server sends the token exactly
+ * when credentials are configured, and a sign-in one exactly when there is a session
+ * (`createServer` in `intake-server/src/api/server.ts`). Media needs the database
  * that also gives the history (`configuredMediaStore` in `main.ts`).
  */
 export function bootstrapProblem(reply: BootstrapDto): string | undefined {
-  if ((reply.csrf_token === null) !== (reply.status === 'setup_required')) {
+  const withoutToken = reply.status === 'setup_required' || reply.status === 'sign_in_required'
+  if ((reply.csrf_token === null) !== withoutToken) {
     return `csrf_token ${reply.csrf_token === null ? 'null' : 'set'} with status ${reply.status}`
   }
   if (reply.media_enabled && reply.history_id === undefined) {
@@ -29,22 +31,22 @@ const BootstrapOptions = Type.Object(
 )
 
 export function bootstrapReply(
-  overrides: Partial<BootstrapDto> = {},
+  overrides: Partial<DevelopmentKeyBootstrapDto> = {},
   options: { database?: boolean } = {},
-): BootstrapDto {
+): DevelopmentKeyBootstrapDto {
   checkedArgument('Bootstrap', overrides)
   checkedPart('BootstrapOptions', BootstrapOptions, options)
   const database = options.database ?? true
-  const reply: BootstrapDto = {
-    mode: Bootstrap.properties.mode.const,
-    banner: Bootstrap.properties.banner.const,
+  const reply: DevelopmentKeyBootstrapDto = {
+    mode: DevelopmentKeyBootstrap.properties.mode.const,
+    banner: DevelopmentKeyBootstrap.properties.banner.const,
     status: 'configured',
     actor_id: TEST_IDS.actor,
     target_id: TEST_IDS.target,
     target_context_id: TEST_IDS.targetContext,
     mutation_enabled: false,
     media_enabled: false,
-    permission_gate: 'deferred_T11',
+    permission_gate: 'not_checked',
     csrf_token: 'c'.repeat(64),
     // `bootstrap` in `intake-server/src/config.ts` sends it only when the server has a history.
     ...(database ? { history_id: TEST_IDS.history } : {}),

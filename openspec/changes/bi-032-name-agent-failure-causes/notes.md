@@ -1112,3 +1112,8 @@ Each copy runs one probe. No new event class was found.
 - **Fixed:** `diagnostics.md` said a frame the turn refuses for its contents is `invalid_runner_frame`; only an unknown kind is. The sequence test waits for the guest's close instead of a fixed time.
 - **Accepted:** a turn whose inbox read failed and whose worker then can't be confirmed gone stores no cause. It needs two faults, and `vm_inbox_read_failed` names the attempt.
 - **Impact of the fixes:** `FRAME_FAILURES` is read by `frameFailure` and the refusal table, and both follow the one row. `agent_truncated_frame` from a CLI's own output is unchanged.
+
+### Review round 3 (at 3ee569a0)
+
+- **Nothing blocking, and nothing to fix.**
+- **Accepted:** `invalid_runner_frame` is stored as `agent_protocol_invalid`, whose text blames the provider's reply. No registered code names a protocol fault between the app and the VM, and it needs mismatched builds or a guest bug.

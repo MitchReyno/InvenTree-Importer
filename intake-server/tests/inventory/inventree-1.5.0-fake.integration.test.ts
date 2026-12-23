@@ -395,6 +395,32 @@ describe('inventree-1.5.0-fake', () => {
     }
   })
 
+  test('a Part’s stock list holds a created item as recorded', async () => {
+    const recorded = recordedCase('stock_list_for_part')
+    const [row] = (recorded.response.body as { results: Json[] }).results
+    const pk = await createItem({ ...ITEM_BODY, part: 77, quantity: String(row!.quantity) })
+    const path = recorded.request.path.replace('part=1&', 'part=77&')
+    const listed = await send('GET', path, undefined, FAKE_READER_TOKEN)
+    assert.strictEqual(listed.status, 200)
+    const { results, ...page } = listed.body as { results: Json[] }
+    assert.deepEqual(page, without(recorded.response.body, ['results']))
+    assert.strictEqual(results.length, 1)
+    const { batch, quantity } = row!
+    assert.deepInclude(results[0], { pk, part: 77, batch, quantity })
+  })
+
+  test('a Part a run made reads with its PKs as numbers and every field Match reads', async () => {
+    const sent = { name: 'Made', category: '81', tags: ['made'], copy_category_parameters: false }
+    const made = await send('POST', '/api/part/?tags=true', sent)
+    const pk = Number((made.body as Json).pk)
+    const { status, body } = await send('GET', `/api/part/${pk}/`)
+    assert.strictEqual(status, 200)
+    const recorded = recordedCase('part_read').response.body as Json
+    const read = ['IPN', 'description', 'image', 'active', 'variant_of']
+    const defaults = Object.fromEntries(read.map((name) => [name, recorded[name]]))
+    assert.deepInclude(body, { ...defaults, pk, name: 'Made', category: 81 })
+  })
+
   test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmodelled', async () => {
     const item = await createItem()
     for (const [method, path, body, token] of [
