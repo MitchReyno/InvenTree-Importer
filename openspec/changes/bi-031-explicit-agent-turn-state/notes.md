@@ -535,7 +535,7 @@ Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `c
 | Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation`                                                                                                          | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment)           |
 | Process files: `sessions`, `shared-vm-tools`                                                                                                                                             | 47 tests: 45 passed, 2 skipped (paired subscriptions)                       |
 | `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests)                                                | passed                                                                      |
-| `pnpm test:known-issues`, `openspec validate bi-031-explicit-agent-turn-state --strict`, remark on the changed docs                                                                             | passed                                                                      |
+| `pnpm test:known-issues`, `openspec validate bi-031-explicit-agent-turn-state --strict`, remark on the changed docs                                                                      | passed                                                                      |
 
 Left to CI: the full intake PostgreSQL and process tiers.
 
@@ -1173,8 +1173,12 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 ## Folded in from BI-080
 
 - **2026-12-23, planning:** Mitch cancelled `bi-080-split-session-turn-and-worker-start` and folded what remained into this change as optional task 9 (PR-G). No delivered or in-progress task changed.
+
 - Task 7 still names a retired-profile claim branch that the current runner no longer has. PR-E re-traces it; task 9 must not restore that branch.
+
 - Carried over from PR #1143's review round 2 as task 9's known traps: the shared runner helpers, the wait's early `'queued'` return, the fence's `SupervisorLockLostError` and `devConfig`'s earlier refusals.
+
+- **2026-12-23T21:27+11:00, decision on task 9 (9.1):** Mitch approved it. It starts once PR-E and BI-077's host profile and bridge retirement PRs have merged; he chose to wait for them and not start early.
 
 ## Register rule pass
 
