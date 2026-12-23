@@ -15,7 +15,8 @@ x-planning:
   evidence: "In progress. The plan merged in #587. PR-A (InvenTree 1.5.0
     recordings for the new write kinds) merged in #611. PR-B (stock details in
     Capture and Review) merged in #624. PR-C (catalogue drafts in Capture and
-    Review) is in progress."
+    Review) merged in #667. PR-D (the owned fake's `/5` behaviour) is in
+    progress."
   prerequisites:
     - bi-042-write-to-real-inventree
     - bi-022-agent-stage-inputs-outputs
