@@ -1,0 +1,139 @@
+import type { PoolClient } from 'pg'
+import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { examineIdentity, testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, test } from 'vitest'
+import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
+import {
+  confirmedIdentifiers,
+  confirmsMergedIdentity,
+  correctedIdentity,
+  correctionStands,
+} from './correction.service.ts'
+
+const MAKER = { observation_id: 'maker', pk: '7' }
+const SHOP = { observation_id: 'shop', pk: '8' }
+const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
+const operator: MatchIdentityDto = { kind: 'operator', revision: '3' }
+
+/** A lot Examine made, on a draft Part with these identifiers. */
+function captured(
+  spec: object,
+  { mode = 'create', lot = {} }: { mode?: string; lot?: object } = {},
+) {
+  const snapshot = {
+    lots: [{ id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
+    parts: [{ id: 'part', choice: { mode, spec: { name: 'Op-amp', ...spec } } }],
+    observations: [
+      { id: 'maker', label: 'Texas Instruments' },
+      { id: 'shop', label: 'Mouser' },
+    ],
+    catalogue_drafts: [{ draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } }],
+  } as unknown as CaptureSnapshotDto
+  return [snapshot, snapshot.lots[0]!] as const
+}
+const ti = { manufacturer: { mpn: 'LM358', company: MAKER } }
+const key: MatchKeyDto = {
+  kind: 'mpn',
+  mpn: 'LM358',
+  manufacturer: 'Texas Instruments',
+  manufacturer_pk: '7',
+}
+
+/** A database whose lot was last searched with `keys` under `row`, from Examine's identity. */
+function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[]) {
+  const proposal = examineIdentity({
+    subject_id: LOT,
+    candidates: [
+      {
+        ...examineIdentity().candidates[0]!,
+        mpn: 'LM358',
+        manufacturer: 'Texas Instruments Inc',
+      },
+    ],
+  })
+  const request = {
+    schema_version: 'bench-intake-match-request/1',
+    batch_id: testId('c', 2),
+    lot_id: LOT,
+    generation: '1',
+    identity: examine,
+    keys,
+    reason: 'examine',
+  }
+  return fakePool([
+    {
+      match: /^select .* from "processing_match" where/,
+      reply: () => (row ? [Object.values(row)] : []),
+    },
+    {
+      match: 'processing_proposal',
+      reply: ([id]) =>
+        id === PROPOSAL ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }] : [],
+    },
+    {
+      match: 'SELECT request_bytes',
+      reply: () => [{ request_bytes: Buffer.from(canonicalRecord(request)) }],
+    },
+  ]).pool as unknown as PoolClient
+}
+
+describe('correction.service', () => {
+  test('only an identifier with the company the operator chose is confirmed', () => {
+    assert.deepEqual(
+      confirmedIdentifiers(...captured({ ...ti, supplier: { sku: 'S1', company: SHOP } })),
+      [key, { kind: 'sku', sku: 'S1', supplier: 'Mouser', supplier_pk: '8' }],
+    )
+    const drafted = { manufacturer: { mpn: 'LM358', company: { draft_id: 'draft' } } }
+    assert.deepEqual(confirmedIdentifiers(...captured(drafted)), [])
+    assert.deepEqual(confirmedIdentifiers(...captured({})), [])
+  })
+
+  test('a correction stands while the operator still confirms something', () => {
+    const row = matchRow(operator)
+
+    assert.isTrue(correctionStands(...captured(ti), row))
+    assert.isFalse(correctionStands(...captured({}), row))
+    assert.isFalse(correctionStands(...captured(ti), matchRow(examine)))
+    assert.isFalse(correctionStands(...captured(ti), undefined))
+    // The operator's own lot has no identity of Examine's to correct.
+    assert.isFalse(correctionStands(...captured(ti, { lot: { origin: undefined } }), row))
+  })
+
+  test("a draft that says what Examine's identity says corrects nothing", async () => {
+    const confirms = (spec: object, keys: MatchKeyDto[] = [key], row = matchRow(examine)) =>
+      confirmsMergedIdentity(client(row, keys), ...captured(spec))
+
+    assert.isTrue(await confirms(ti))
+    assert.isTrue(await confirms({}))
+    assert.isFalse(await confirms({ manufacturer: { mpn: 'LM324', company: MAKER } }))
+    // The same number from another maker, though Match already searched for it.
+    const other = { manufacturer: { mpn: 'LM358', company: SHOP } }
+    assert.isFalse(await confirms(other, confirmedIdentifiers(...captured(other))))
+    // The identity names no SKU, so confirming one says something new.
+    assert.isFalse(await confirms({ supplier: { sku: 'S1', company: SHOP } }))
+    assert.isFalse(await confirms(ti, [key], matchRow(operator)))
+    const [snapshot, lot] = captured(ti, { mode: 'set' })
+    assert.isFalse(await confirmsMergedIdentity(client(matchRow(examine), [key]), snapshot, lot))
+    assert.isFalse(await confirmsMergedIdentity(client(undefined, []), ...captured(ti)))
+  })
+
+  test('a correction’s revision moves only when what is confirmed changes', async () => {
+    const corrected = (identity: MatchIdentityDto, searched: MatchKeyDto[]) => {
+      const row = matchRow(identity)
+      return correctedIdentity(client(row, searched), ...captured(ti), row)
+    }
+
+    assert.deepEqual(await corrected(examine, [key]), {
+      identity: { kind: 'operator', revision: '1' },
+      changed: true,
+      keys: [key],
+      coreKeys: [key],
+    })
+    const standing = await corrected(operator, [key])
+    assert.deepEqual([standing.identity, standing.changed], [operator, false])
+    const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
+    assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
+  })
+})

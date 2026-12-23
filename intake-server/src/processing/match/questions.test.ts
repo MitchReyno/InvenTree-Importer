@@ -1,0 +1,146 @@
+import { validate, type MatchCandidateDto } from '@invimport/contracts'
+import { assert, describe, test } from 'vitest'
+import { lotCandidate, partCandidate } from '#test/support/match-results.ts'
+import { fillable, matchQuestion, questionOptions } from './questions.ts'
+
+type Kind = Parameters<typeof matchQuestion>[0]
+
+/** A question checked against the contract its step is stored and shown by. */
+function question(
+  kind: Kind,
+  candidates: MatchCandidateDto[] = [],
+  contribution?: Parameters<typeof matchQuestion>[2]['contribution'],
+  label = 'Packet A',
+) {
+  const content = matchQuestion(kind, label, { keys: [], candidates, notes: [], contribution })
+  validate('QuestionStep', content.steps[0])
+  return content
+}
+
+describe('questions', () => {
+  test('a missing supplier Part alone offers no fill, and another batch’s lot offers no add stock', () => {
+    const supplierOnly = partCandidate({ missing: [{ kind: 'supplier_part' }] })
+    assert.deepEqual(
+      questionOptions('candidates', [supplierOnly]).map((option) => option.id),
+      ['add_stock_1', 'new_part', 'already_imported'],
+    )
+    assert.deepEqual(
+      questionOptions('candidates', [lotCandidate]).map((option) => option.id),
+      ['new_part', 'already_imported'],
+    )
+    assert.deepEqual(
+      questionOptions('contribution', []).map((option) => option.id),
+      ['already_imported', 'keep_held'],
+    )
+  })
+
+  test('each option says which Part its decision is for', () => {
+    const second = partCandidate({
+      part: { pk: '145', name: 'Chip resistor', has_image: false },
+      missing: [{ kind: 'part_image' }],
+    })
+    const third = partCandidate({ part: { pk: '146', name: 'Another', has_image: true } })
+
+    assert.deepEqual(
+      questionOptions('candidates', [lotCandidate, partCandidate(), second, third]).map(
+        ({ id, label, effect }) => [id, label, 'partPk' in effect ? effect.partPk : null],
+      ),
+      [
+        ['add_stock_1', 'Add stock to RES-0144', '144'],
+        ['add_stock_2', 'Add stock to Chip resistor', '145'],
+        ['fill_gaps_2', "Add stock to Chip resistor, and fill what's missing", '145'],
+        ['new_part', "It's a new Part", null],
+        ['already_imported', 'Already imported', null],
+      ],
+    )
+  })
+
+  test('two choices for a Part with a long name still read differently', () => {
+    const long = partCandidate({
+      part: { pk: '1', name: 'R'.repeat(100), has_image: true },
+      missing: [{ kind: 'datasheet' }],
+    })
+    const labels = question('candidates', [long]).steps[0]!.answer
+    const [add, fill] = labels.kind === 'choice' ? labels.options.map(({ label }) => label) : []
+
+    assert.match(add!, /^Add stock to R+…$/)
+    assert.match(fill!, /^Add stock to R+…, and fill what's missing$/)
+  })
+
+  test('keeping a lot held decides nothing, and only that question refuses other words', () => {
+    const [, held] = questionOptions('contribution', [])
+    const other = (kind: Kind) => {
+      const { answer } = question(kind).steps[0]!
+      return answer.kind === 'choice' && answer.other
+    }
+
+    assert.deepEqual(held!.effect, { kind: 'held' })
+    assert.isFalse(other('contribution'))
+    for (const kind of ['candidates', 'unresolved', 'target_lost', 'conflict'] as const) {
+      assert.isTrue(other(kind), kind)
+    }
+  })
+
+  test('the title says how sure Match is, and of how many', () => {
+    const title = (...args: Parameters<typeof question>) => question(...args).title
+
+    assert.strictEqual(
+      title('candidates', [partCandidate()]),
+      'This looks like existing Part RES-0144',
+    )
+    assert.strictEqual(
+      title('candidates', [partCandidate({ verdict: 'possible' })]),
+      'This may be existing Part RES-0144',
+    )
+    assert.strictEqual(
+      title('candidates', [partCandidate(), partCandidate(), lotCandidate]),
+      'This may be one of 2 existing Parts',
+    )
+    assert.strictEqual(title('candidates', [lotCandidate]), 'Another batch has a lot like this one')
+    assert.strictEqual(title('unresolved'), 'What is Packet A?')
+    assert.strictEqual(title('conflict'), 'Research says Packet A is a different part')
+    assert.isAtMost(title('conflict', [], undefined, 'L'.repeat(256)).length, 120)
+  })
+
+  test('the reason lists what was found and what InvenTree lacks', () => {
+    const lacking = partCandidate({
+      missing: [
+        { kind: 'datasheet' },
+        { kind: 'supplier_part' },
+        { kind: 'parameter', template: '1' },
+        { kind: 'parameter', template: '2' },
+      ],
+    })
+
+    assert.deepEqual(
+      question('candidates', [lacking, partCandidate(), lotCandidate]).reason.split('\n').slice(1),
+      [
+        'RES-0144 · 10k resistor 0603 — InvenTree is missing a datasheet, a supplier Part for this supplier, 2 key parameters.',
+        'RES-0144 · 10k resistor 0603',
+        'Reel in Other batch, not yet approved',
+      ],
+    )
+  })
+
+  test('an earlier approval the operator may not open says so', () => {
+    const readable = { readable: true, batch_id: 'b', batch_title: 'B', stock: 'created' }
+
+    assert.include(
+      question('contribution', [], { readable: false }).reason,
+      'in a round you cannot open',
+    )
+    assert.include(
+      question('contribution', [], readable as never).reason,
+      'An earlier import round',
+    )
+  })
+
+  test('only what Research or Images can add counts as fillable', () => {
+    const lacks = (kind: 'datasheet' | 'part_image' | 'manufacturer_part' | 'supplier_part') =>
+      fillable(partCandidate({ missing: [{ kind }] }))
+
+    assert.isTrue(lacks('datasheet') && lacks('part_image'))
+    assert.isTrue(fillable(partCandidate({ missing: [{ kind: 'parameter', template: '1' }] })))
+    assert.isFalse(lacks('manufacturer_part') || lacks('supplier_part'))
+  })
+})

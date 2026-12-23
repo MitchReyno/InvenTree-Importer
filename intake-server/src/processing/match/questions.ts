@@ -13,6 +13,8 @@ import type {
 export const MATCH_STEP_ID = 'decision'
 /** Choice steps offer at most six options, so at most two Part candidates get their own. */
 const OPTION_PARTS = 2
+/** The longest option label a choice step may carry. */
+const OPTION_LABEL_CHARACTERS = 80
 
 /** The content a match question carries, before it is stored with its pins. */
 export interface MatchQuestionContent {
@@ -70,23 +72,31 @@ function partName(candidate: MatchPartCandidateDto) {
   return candidate.part.ipn ? `${candidate.part.ipn} · ${candidate.part.name}` : candidate.part.name
 }
 
+/** Names the Part, shortened so what follows it stays in the label. */
+function addStockLabel(candidate: MatchPartCandidateDto, ending = '') {
+  const start = 'Add stock to '
+  const name = [...(candidate.part.ipn ?? candidate.part.name)]
+  const room = OPTION_LABEL_CHARACTERS - start.length - ending.length
+  const shown = name.length > room ? `${name.slice(0, room - 1).join('')}…` : name.join('')
+  return `${start}${shown}${ending}`
+}
+
 /** The options a candidates question offers, each with what it does. */
 export function candidateOptions(candidates: readonly MatchCandidateDto[]) {
   const options: { id: string; label: string; detail?: string; effect: MatchOptionEffect }[] = []
   partCandidates(candidates)
     .slice(0, OPTION_PARTS)
     .forEach((candidate, index) => {
-      const name = candidate.part.ipn ?? candidate.part.name
       options.push({
         id: `add_stock_${index + 1}`,
-        label: `Add stock to ${name}`.slice(0, 80),
+        label: addStockLabel(candidate),
         detail: 'No research · a stock photo',
         effect: { kind: 'decision', decision: 'add_stock', partPk: candidate.part.pk },
       })
       if (fillable(candidate)) {
         options.push({
           id: `fill_gaps_${index + 1}`,
-          label: `Add stock to ${name}, and fill what's missing`.slice(0, 80),
+          label: addStockLabel(candidate, ", and fill what's missing"),
           detail: 'Research only what InvenTree lacks · a stock photo',
           effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
         })
