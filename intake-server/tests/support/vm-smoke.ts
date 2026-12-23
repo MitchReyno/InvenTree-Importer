@@ -136,8 +136,9 @@ export async function controlRequests(session: SessionKey, ms?: number) {
 }
 
 /**
- * The fake CLI's settings for `session`: always the `guest-tools` mode, so its `system/init`
- * reports the built-ins the sealed manifest passes, with the admission and hold options apart.
+ * The fake CLI's settings for `session`: the `guest-tools` mode unless another is given, so its
+ * `system/init` reports the built-ins the sealed manifest passes, with the admission and hold
+ * options apart. Another mode reports them too when `toolProfile` is set.
  * Its intake tools are what the session's tool server lists.
  */
 export function configureFakeCli(
@@ -155,6 +156,14 @@ export function configureFakeCli(
     /** Prints reasoning and the credentials it can see, those in `printFiles` included. */
     canary?: boolean
     printFiles?: string[]
+    mode?: 'ask-steps' | 'crash'
+    toolProfile?: true
+    /** The lot `ask-steps` asks about, which a stage opening does not name. */
+    subjectId?: string
+    /** The fields that question affects. */
+    fields?: string[]
+    /** The file, in the session's directory, the CLI logs its events to. */
+    log?: string
   },
 ) {
   return writeSessionFile(

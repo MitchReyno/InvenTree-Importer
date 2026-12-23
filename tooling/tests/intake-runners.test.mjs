@@ -86,14 +86,12 @@ test('every fixed smoke selector matches its expected case with and without a su
       .map(([, key, value]) => [key, value]),
   )
   const matches = [...script.matchAll(/--test-name-pattern='([^']+)' (\S+\.test\.ts)/g)]
-  assert.equal(matches.length, 6)
+  assert.equal(matches.length, 5)
   for (const [line, pattern, file] of matches) {
     const next = script.slice(script.indexOf(line) + line.length).split('\n')[1]
     const variable = next.match(/\$(\w+_case)/)?.[1]
-    const expected = variable
-      ? names[variable]
-      : 'the session worker runs a synthetic session, waits for an answer and resumes with it'
-    selects(file, pattern, expected)
+    assert.ok(variable, line)
+    selects(file, pattern, names[variable])
   }
 })
 

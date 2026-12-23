@@ -12,7 +12,8 @@ describe('turn-policy', () => {
     web = { public_pages: false, prefer_datasheets: false },
     profileId = 'shared-vm-agent/4',
   ) {
-    return { profile_id: profileId, web } as ProcessingInputV6Dto
+    const agent = { provider: 'claude', authentication: 'subscription' }
+    return { profile_id: profileId, web, agent } as ProcessingInputV6Dto
   }
 
   test('only shared-vm-agent/4 opens public pages, and only when its sealed setting says so', () => {
@@ -21,7 +22,7 @@ describe('turn-policy', () => {
       turnPolicy(manifest({ public_pages: true, prefer_datasheets: false }), hosts),
       {
         version: 2,
-        route: 'none',
+        route: 'claude',
         public_pages: true,
         protected_hosts: hosts,
       },
@@ -67,6 +68,11 @@ describe('turn-policy', () => {
     }
   })
 
+  test('a manifest with no provider has no policy', () => {
+    const { agent: _agent, ...unselected } = manifest()
+    assert.throws(() => turnPolicy(unselected as ProcessingInputV6Dto, []), /invalid_turn/)
+  })
+
   test('the policy file is replaced atomically and leaves no temporary file', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'turn-policy-'))
     testCleanup(t).after(() => rm(directory, { recursive: true, force: true }))
@@ -78,13 +84,13 @@ describe('turn-policy', () => {
     await writeTurnPolicy(path, turnPolicy(manifest(), ['203.0.113.10']))
     assert.deepEqual(JSON.parse(await earlier.readFile('utf8')), {
       version: 2,
-      route: 'none',
+      route: 'claude',
       public_pages: false,
       protected_hosts: ['inventory.example.com'],
     })
     assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
       version: 2,
-      route: 'none',
+      route: 'claude',
       public_pages: false,
       protected_hosts: ['203.0.113.10'],
     })

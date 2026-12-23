@@ -177,7 +177,7 @@ Traps a derivation would not surface on its own, by PR:
 - **PR-G.**
   - Proposal values are `processing_proposal.value_bytes` (`bytea`); SQL must decode them. A missing `schema_version` is a removed case (D6).
   - The failing Start test is `['research', 'inventory']` answered with 400 `invalid_request` and no jobs, not an Inventory-only request, which `/7` already refuses with 422.
-  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) go with `/6`; `processingFixture` and `manualFixture` move to `/7`.
+  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) and `tests/fixtures/web-bridge.ts` go with `/6`; `processingFixture` and `manualFixture` move to `/7`.
 - **PR-H.**
   - Digest pins (`review/model.vectors.test.ts`) need new expected values computed independently of `materialize`, for example from hand-built canonical bytes. Keep the dismissal, lineage and preparation cases.
   - Operator review assumes the review digest equals the fact digest for an unwrapped subject. Always wrapping breaks that; use the fact digest where the fact digest is meant.
@@ -348,7 +348,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 
 ## Effect on other changes
 
-- **BI-077:** PR-E, PR-F, PR-G and PR-O follow its PR-D (cutover and wipe). It retires the synthetic bridge (its D6, decided 2026-12-23), so no lane without a provider remains: PR-F refuses every plain lane offer. PR-G removes the test-only `bridge` value of `ProcessingConfig.syntheticRoute` and the claim's `bridge` wait, and moves `processingFixture` and `manualFixture` to `/7`. The deferred rows naming the synthetic route are gone with its PR-C.
+- **BI-077:** PR-E, PR-F, PR-G and PR-O follow its PR-D (cutover and wipe). It retires the synthetic bridge (its D6, decided 2026-12-23), so no lane without a provider remains: PR-F refuses every plain lane offer. PR-G removes the test-only `bridge` value of `ProcessingConfig.syntheticRoute`, the claim's `bridge` wait and `tests/fixtures/web-bridge.ts`, and moves `processingFixture` and `manualFixture` to `/7`. The deferred rows naming the synthetic route are gone with its PR-C.
 - **BI-078:** only the three guest services ([#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143), merged). It waits for nothing beyond PR-A, and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`, so PR-C and PR-F do not conflict with it (Q6).
 - **BI-079:** its later bundles wait for PR-G (and PR-F for `requirePreviewRelay`). `TODO(#386)` goes with PR-G.
 - **BI-031 task 9** (formerly BI-080): PR-G removes the `/6` opening branches in the runner; whichever lands second rebases.

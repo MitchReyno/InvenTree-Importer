@@ -34,11 +34,11 @@ limactl shell --workdir=/ "$vm" sudo bench-turn open "$digest"
 ```
 
 The smoke script starts disposable PostgreSQL and issues disposable pairing certificates. It calls the application's Processing HTTP route, lets DBOS deliver each command, and checks retained provider session IDs and MCP status events for Claude and Codex.
-A separate scripted session submits a proposal, asks a question and resumes after the answer. When testing from the checkout, it requires the pinned Node runtime and installed pnpm workspace dependencies.
+When testing from the checkout, it requires the pinned Node runtime and installed pnpm workspace dependencies.
 
-For the relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable.
+For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with none refuses to start.
 The operator-side relay requires Lima management access. Each relay carries up to `INTAKE_VM_RELAY_TURNS` turns at once (1–8, default 8), each in a bounded, network-disabled container in the shared VM reusing its guest session storage.
-The VM's turn keeper (below) creates and removes every turn container; the relay only asks it to. It starts no guest until a turn needs one: each lane connects to the coordinator and offers itself with a line naming its provider, sign-in method and kind (`bench-lane/2 claude subscription tools`, or `bench-lane/2 none none plain` for the general relay), and the coordinator answers with a start line when a turn or a check of that route needs a connection: `go default` for the route's guest default, `go <version>` for one credential version, or `go probe` for a guest that mounts no credential and only answers checks.
+The VM's turn keeper (below) creates and removes every turn container; the relay only asks it to. It starts no guest until a turn needs one: each lane connects to the coordinator and offers itself with a line naming its provider, sign-in method and kind (`bench-lane/2 claude subscription tools`), and the coordinator answers with a start line when a turn or a check of that route needs a connection: `go default` for the route's guest default, `go <version>` for one credential version, or `go probe` for a guest that mounts no credential and only answers checks.
 The relay reads the whole start line even when it spans packets. It refuses an invalid line and forwards any bytes following a valid line to the guest connection.
 It then starts the guest on that connection, passing the selector to the turn keeper, and offers its next lane, so an idle relay holds no containers.
 Each guest is started for one turn or check, which alone may use it. Each start is logged on standard error as `{"event":"guest_launch","run_id":…,"lane_port":…,"selector":…}`.
@@ -57,7 +57,7 @@ The guest directory contains `guest/` for the pairing files and `sessions/` writ
 `INTAKE_VM_STATUS_FORWARDING=0` stops a subscription relay carrying its provider's status, credential command and [catalogue connections](credentials.md#model-lists-from-the-guest), so it starts nothing in the provider's containers and the intake API's credential routes cannot reach the guest; the default, `1`, carries them.
 A status, command, catalogue or containerized coordinator pump that doesn't report its socket open within 15 seconds is stopped and retried.
 The relay logs the first of a run of like failures as `{"event":"relay_peer_start_failed","peer":…,"reason":"exited"|"timeout","detail":…}`, with the end of the command's own error output.
-The ordinary relay supports offline controlled execution. The [personal subscription](credentials.md) and [tool worker](#shared-vm-sessions-with-native-tools) instructions configure the selected account and guest egress services.
+An API-key relay with the fake CLI supports offline controlled execution. The [personal subscription](credentials.md) and [tool worker](#shared-vm-sessions-with-native-tools) instructions configure the selected account and guest egress services.
 
 To exercise the trusted app in its host Docker image as well, pass the app image as a third argument to the smoke script.
 It shares only the disposable database's isolated network namespace. For that topology the relay accepts a fifth argument, the coordinator container name, and uses a fixed loopback byte pump inside that container.
@@ -118,6 +118,8 @@ tooling/deployment/bridge/pair.sh "$vm" "$INTAKE_VM_PAIR" "$guest_directory"
 Start the coordinator with the VM profile and its pairing directory, then start the relay using the same port and guest directory.
 The standard dev launcher reads the two bridge variables for the session worker. For the packaged topology supply the coordinator container name to the relay.
 One relay per provider route carries that route's simultaneous turns, within the application's configured slot limit and the [agent VM's capacity](README.md#sizing-the-agent-vm).
+
+A build that changes the guest's or keeper's routes needs both replaced: rebuild and load the runner image, then reinstall the keeper with `turn-keeper.sh`. `pnpm vm:setup` does both. A coordinator closes an offer whose route it no longer has.
 
 For an already provisioned installation, layer `host-runner.compose.yaml` over `host.compose.yaml` with Docker Compose's two `-f` arguments.
 Supply the existing API's private runtime settings in `INTAKE_API_RUNTIME_ENV` and the session coordinator's separately provisioned runtime settings in `INTAKE_COORDINATOR_ENV`.

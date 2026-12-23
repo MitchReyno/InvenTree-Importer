@@ -83,7 +83,7 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
     throw new Error('unsupported_processing_profile')
   }
   const syntheticRoute = env.INTAKE_SYNTHETIC_ROUTE ?? 'local'
-  if (syntheticRoute !== 'local' && syntheticRoute !== 'bridge') {
+  if (syntheticRoute !== 'local') {
     throw new Error('unsupported_synthetic_route')
   }
   return Object.freeze({

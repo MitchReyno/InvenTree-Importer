@@ -186,14 +186,14 @@
     "why": "cases run raw SQL against the migrated session tables and assert constraints, triggers, role grants and seeded profiles; one replays the session migration on a database at the previous one"
   },
   {
-    "file": "tests/agents/session-worker.functional.test.ts",
-    "reason": "vm-mounted",
-    "why": "starts the real session worker and runs synthetic sessions through the queue; named by the VM smoke scripts"
-  },
-  {
     "file": "tests/agents/shared-vm-admission.functional.test.ts",
     "reason": "vm-mounted",
     "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-ask-resume.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for a question asked in one turn and answered before the next, run by the deployment smoke script"
   },
   {
     "file": "tests/agents/shared-vm-cancellation.functional.test.ts",
