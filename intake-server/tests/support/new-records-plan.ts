@@ -13,9 +13,14 @@ import {
   type PartBinding,
   type RecordPrior,
 } from '#/execution/effects/effects-plan.ts'
-import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
 import {
-  buildFourthEffectsPlan,
+  linkEffectKey,
+  stockAttachmentKey,
+  tagsEffectKey,
+} from '#/execution/effects/stock-steps.ts'
+import {
+  buildRealServerPlan,
   buildStageEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
@@ -36,8 +41,13 @@ export interface EarlierRecords {
 }
 
 export interface NewRecords {
-  /** `/3` sends one line's key with its create; `/4` links it after, and attaches its photo. */
-  version?: 3 | 4
+  /**
+   * `/3` sends one line's key with its create; `/4` links it after, and attaches its photo; `/5`
+   * also gives each line the `details` and `stockTags` it names.
+   */
+  version?: 3 | 4 | 5
+  details?: StockLineDetails
+  stockTags?: string[]
   /**
    * What the plan makes: every record, only the Part with its effects and stock, only a
    * bare Part with its file and stock, or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a smaller one is quicker.
@@ -66,6 +76,8 @@ export function newRecordsPlan({
   unplaced = false,
   earlier,
   lines = 0,
+  details = {},
+  stockTags = [],
 }: NewRecords = {}) {
   const plain = part(id(401), 'New Part', earlier?.part ?? null)
   const bare = makes === 'file' && { parameters: [], manufacturer: null, supplier: null }
@@ -98,6 +110,7 @@ export function newRecordsPlan({
     locationOperationKey: inNewLocation && !earlier ? locationCreateKey(id(601)) : null,
     quantity: '2.5',
     barcode: contributionBarcode(SOURCE, id(200 + n + lines)),
+    ...(version === 5 ? { details, tags: stockTags } : {}),
   })
   const every = <T>(records: T[]) => (makes === 'all' ? records : [])
   const photo = { ...image, artifactKey: id(304 + lines), stockOperationKey: id(101 + lines) }
@@ -123,14 +136,14 @@ export function newRecordsPlan({
     ]),
     operations: [line(1, makes !== 'stock', makes === 'all'), line(2, false)],
     evidence: [image],
-    attachments: version === 4 ? [{ ...photo, destination: 'stock_attachment' }] : [],
+    attachments: version >= 4 ? [{ ...photo, destination: 'stock_attachment' }] : [],
     partImages: [],
     gapsFills: [],
   }
   const { plan }: { plan: EffectsPlan } =
-    version === 4
-      ? buildFourthEffectsPlan(input, 'owned-fake-effects/4')
-      : buildStageEffectsPlan(input)
+    version === 3
+      ? buildStageEffectsPlan(input)
+      : buildRealServerPlan(input, `owned-fake-effects/${version}`)
   return {
     plan,
     transfer,
@@ -146,6 +159,8 @@ export function newRecordsPlan({
       stock: id(102 + lines),
       newLink: linkEffectKey(id(101 + lines)),
       link: linkEffectKey(id(102 + lines)),
+      newTags: tagsEffectKey(id(101 + lines)),
+      tags: tagsEffectKey(id(102 + lines)),
       photo: stockAttachmentKey(id(304 + lines)),
     },
   }

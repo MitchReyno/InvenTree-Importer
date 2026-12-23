@@ -13,7 +13,13 @@ import { evidenceRequest } from './evidence/evidence-request.ts'
 import { evidenceFormatHeader } from './evidence/evidence-release.ts'
 import { stageToolImage } from './evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { evidenceReplyLimit, guestEvidenceReplyLimit, protocol } from '#/agents/shared-vm/frames.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
+import {
+  evidenceReplyLimit,
+  guestEvidenceReplyLimit,
+  protocol,
+  RunnerFrameError,
+} from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
@@ -456,18 +462,20 @@ describe('shared-vm-tool-images', () => {
       { evidenceImage: 'preview', greeting: { ...CLAUDE_TOOL_GUEST, terminalProbe: false } },
     )
 
-    // TODO(#441): the turn should fail with the frame limit as its code, not an unconfirmed reap.
-    const refused = expect(running).rejects.toSatisfy(
-      (value) =>
-        ((error: Error) => {
-          assert.match(error.message, /research_reap_unconfirmed/)
-          assert.match(String(error.cause), /frame/i)
-          return true
-        })(value) === true,
+    // The worker isn't confirmed gone, so the turn stays unsettled, with the limit as its cause.
+    const settled = running.then(
+      () => assert.fail('the turn ended'),
+      (error: unknown) => error,
     )
 
     await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: evidenceId }) })
     await expect(frames.read(guestEvidenceReplyLimit)).rejects.toThrow(/runner_disconnected/)
-    await refused
+    const error = await settled
+    assert.ok(error instanceof ResearchReapPendingError, String(error))
+    assert.strictEqual(error.interruption?.code, 'agent_frame_capacity')
+    const { cause } = error
+    assert.ok(cause instanceof RunnerFrameError, String(cause))
+    assert.strictEqual(cause.code, 'runner_frame_limit')
+    assert.strictEqual(cause.context?.limit_bytes, evidenceReplyLimit)
   })
 })

@@ -13,6 +13,7 @@ import {
   selectScanReplies,
   selectSupportedCreateAttempts,
 } from './supported-journal.repository.ts'
+import { isRealServerVersion } from './effects-version.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import type { LinkFacts } from './link-recovery.ts'
 import {
@@ -21,6 +22,8 @@ import {
   withDeletedTargets,
   withUnconfirmedDependencies,
 } from './state-rules.ts'
+import { tagsFactsFor } from './tags-facts.service.ts'
+import type { TagsFacts } from './tags-recovery.ts'
 import { writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
@@ -36,9 +39,10 @@ export interface SupportedState {
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
-   * or key another barcode holds. Also an unknown Part attachment (`/1`–`/4`), Part image or gaps
-   * fill (`/3`, `/4`) or stock attachment (`/4`) that InvenTree said is deleted, with its Part or
-   * stock item, and any unknown create or upload whose own record it said is deleted.
+   * or key another barcode holds. Under `/5`, tags whose item held others. Also an unknown Part
+   * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
+   * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
+   * tags update whose own record it said is deleted.
    */
   conflict: SupportedConflictReason | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
@@ -47,8 +51,10 @@ export interface SupportedState {
   attributionUnreadable: boolean
   /** A `/4` link's recovery facts; null for every other kind. */
   linkFacts: LinkFacts | null
+  /** A `/5` tags step's recovery facts; null for every other kind. */
+  tagsFacts: TagsFacts | null
   /**
-   * A `/4` link or stock attachment whose line or link is not confirmed, or was inspected as
+   * A link, tags step or stock attachment whose line or link is not confirmed, or was inspected as
    * missing, changed or unreadable, so resuming it sends nothing.
    */
   dependencyUnconfirmed: boolean
@@ -80,10 +86,10 @@ export async function supportedStates(
   }
   const conflicts = await selectSupportedConflicts(client, runId)
   const linkFacts = await linkFactsFor(client, runId, plan)
-  const scans =
-    plan.version === 'bench-effects-plan/4'
-      ? await latestScans(client, runId)
-      : new Map<string, ScanOutcome>()
+  const tagsFacts = await tagsFactsFor(client, runId, plan)
+  const scans = isRealServerVersion(plan.version)
+    ? await latestScans(client, runId)
+    : new Map<string, ScanOutcome>()
   const assessments = await selectSupportedAssessments(client, runId)
   const deleted = await provenDeleted(client, runId)
   const states: SupportedState[] = [
@@ -115,12 +121,14 @@ export async function supportedStates(
 
     // One key names one item, so a read-back naming the item confirms every send of its link.
     const link = operation.kind === 'link_stock_barcode'
+    // Every send of a tags step sets the same tags, so its read-back confirms them all too.
+    const tags = operation.kind === 'stock_tags'
 
     const positiveReceipt = (row: (typeof rows)[number]) =>
       row.remotePks?.length === 1 &&
       receipts.some((receipt) => {
         if (
-          (!link && receipt.createIntentId !== row.id) ||
+          (!link && !tags && receipt.createIntentId !== row.id) ||
           receipt.remotePk !== row.remotePks?.[0] ||
           receipt.outcome !== 'matches'
         ) {
@@ -149,7 +157,8 @@ export async function supportedStates(
       conflict?.reason === 'attachment_parent_missing' ||
       conflict?.reason === 'part_missing' ||
       conflict?.reason === 'own_record_missing'
-    const settled = (link && conflict !== undefined) || provenGone
+    // A tags conflict is recorded only by a read that settles the step, sent or not.
+    const settled = ((link || tags) && conflict !== undefined) || provenGone
     const unresolved =
       !settled &&
       rows.some(
@@ -188,6 +197,7 @@ export async function supportedStates(
       createIntentId: rows.find((row) => row.certainty !== 'none')?.id ?? null,
       verification: receipts.at(-1)?.outcome ?? null,
       linkFacts: link ? (linkFacts.get(operation.operationKey) ?? null) : null,
+      tagsFacts: tags ? (tagsFacts.get(operation.operationKey) ?? null) : null,
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       targetDeleted: false,

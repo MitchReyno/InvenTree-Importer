@@ -20,7 +20,7 @@ import { canonical } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
 import { reserveApprovedStock } from '#/execution/authority.service.ts'
 import {
-  buildFourthEffectsPlan,
+  buildRealServerPlan,
   buildStageEffectsPlan,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
@@ -963,7 +963,7 @@ describe('designation', () => {
         )
       await expect(reserve(buildStageEffectsPlan(input))).rejects.toThrow(/unsupported_capability/)
       // A `/4` plan passes the capability check and stops only at the missing source.
-      await expect(reserve(buildFourthEffectsPlan(input, 'inventree-effects/1'))).rejects.toThrow(
+      await expect(reserve(buildRealServerPlan(input, 'inventree-effects/1'))).rejects.toThrow(
         /original_source_authority_missing/,
       )
       const runs = await fixture.db.pool.query('SELECT count(*)::int AS count FROM executor_run')
@@ -989,13 +989,23 @@ describe('designation', () => {
       assert.strictEqual(externalResult.outcome, 'designated')
       assert.deepEqual(
         await applyTarget(local.db.pool, localResult.deploymentId, local.identity.target),
-        { writes: 'local_inventree', label: 'Bench stock', writer: 'intake-writer' },
+        {
+          writes: 'local_inventree',
+          label: 'Bench stock',
+          writer: 'intake-writer',
+          stockDetails: false,
+        },
       )
       assert.deepEqual(
         await applyTarget(external.db.pool, externalResult.deploymentId, external.identity.target),
-        { writes: 'designated_server', label: 'Workshop InvenTree', writer: 'intake-writer' },
+        {
+          writes: 'designated_server',
+          label: 'Workshop InvenTree',
+          writer: 'intake-writer',
+          stockDetails: false,
+        },
       )
-      const none = { writes: 'none' as const, label: null, writer: null }
+      const none = { writes: 'none' as const, label: null, writer: null, stockDetails: false }
       // No deployment, an unknown one, or another target's.
       assert.deepEqual(await applyTarget(local.db.pool, undefined, local.identity.target), none)
       assert.deepEqual(await applyTarget(local.db.pool, randomUUID(), local.identity.target), none)
@@ -1020,6 +1030,7 @@ describe('designation', () => {
         writes: 'owned_test',
         label: null,
         writer: null,
+        stockDetails: false,
       })
     } finally {
       await local.close()

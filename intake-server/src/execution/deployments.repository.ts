@@ -176,7 +176,7 @@ export function selectTargetDeployment(
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ id: executorDeployments.id })
+      .select({ id: executorDeployments.id, capability: executorDeployments.capability })
       .from(executorDeployments)
       .where(
         and(eq(executorDeployments.id, deploymentId), eq(executorDeployments.targetId, targetId)),

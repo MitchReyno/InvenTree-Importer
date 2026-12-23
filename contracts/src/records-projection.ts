@@ -34,7 +34,6 @@ import {
   proposedLocations,
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
-import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import type { AgentDecisionSettingsDto } from './agents.ts'
 import { lotOutcomes, type FieldOutcome } from './value-outcome.ts'
 import { acceptedPartSpec, partLeadLot, shownPartSpec } from './lot-fields.ts'
@@ -850,7 +849,7 @@ export function projectRecords({
   datasheetSubjects = [],
   fillConfirmations = [],
   stageEffects = false,
-  stockDetails = STOCK_DETAILS_APPLIED,
+  stockDetails = false,
   catalogueCreation = false,
   mediaKinds = new Map(),
   settings,

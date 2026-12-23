@@ -78,6 +78,7 @@ const Section = styled.section`
 `
 
 const Detail = styled.span`
+  white-space: pre-line;
   color: ${color.muted};
   font-size: ${typeVar.small.size};
 `

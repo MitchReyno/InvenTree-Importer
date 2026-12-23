@@ -298,6 +298,7 @@ const connectionTarget: Required<ConnectionStatusDto['target']> = {
   writes: 'owned_test',
   write_label: null,
   writer_username: null,
+  stock_details: false,
   credential_source: 'environment',
   credential_saved_at: null,
 }

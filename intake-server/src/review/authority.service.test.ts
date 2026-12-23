@@ -7,9 +7,11 @@ import {
   currentReviews,
   deploymentBinding,
   requireReviews,
+  stockDetailsDeployed,
   stockPlan,
   type ManualConfig,
 } from './authority.service.ts'
+import { fakeManualBatch } from '#test/support/fake-manual-batch.ts'
 import type { ManualMaterial } from './model.ts'
 
 function subject(subjectId: string, facts: string) {
@@ -108,5 +110,19 @@ describe('authority.service', () => {
     assert.isNull(await deploymentBinding(client, { ...config, deploymentId: 'deployment' }))
     assert.isNull(await deploymentBinding(client, { ...config, readOrigin: 'http://127.0.0.1' }))
     assert.deepEqual(queries, [])
+  })
+
+  test('stock details are deployed only by a capability that applies them', async () => {
+    const batch = fakeManualBatch()
+    const deployed = () => stockDetailsDeployed(batch.config)(batch.client)
+
+    assert.isFalse(await deployed())
+    Object.assign(batch.tables.executor_deployment![0]!, {
+      capability: 'owned-fake-effects/5',
+      build: 'bench-effects/5',
+    })
+    assert.isTrue(await deployed())
+    batch.config.deploymentId = undefined
+    assert.isFalse(await deployed())
   })
 })

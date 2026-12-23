@@ -16,8 +16,8 @@ import { isUpdate, writeTarget } from './write-target.ts'
 /**
  * How a mutation's response is read: an update (PATCH) answers 200 and is attributed to the
  * record it was sent to; a file (attachment, datasheet or Part image) is confirmed only by a
- * later verified download; a `/4` barcode link is attributed to its item and confirmed only by
- * the read-back scan, never by its reply.
+ * later verified download; a barcode link or tags update is attributed to its item and
+ * confirmed only by its read-back, never by its reply.
  */
 function mutationShape(step: EffectStep, specification: unknown) {
   const kind = 'kind' in step ? step.kind : 'create_stock'
@@ -25,7 +25,7 @@ function mutationShape(step: EffectStep, specification: unknown) {
     kind,
     successStatus: isUpdate(specification) ? 200 : 201,
     updatedPk: writeTarget(specification),
-    replyConfirms: kind !== 'link_stock_barcode',
+    replyConfirms: kind !== 'link_stock_barcode' && kind !== 'stock_tags',
     fileConfirmation:
       kind === 'part_attachment' ||
       kind === 'datasheet_fill' ||

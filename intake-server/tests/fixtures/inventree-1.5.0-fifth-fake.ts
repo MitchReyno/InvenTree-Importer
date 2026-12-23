@@ -315,6 +315,8 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
     reply: ({ pk }) => [{ pk }, { pk: '7777' }, { pk: 'invalid' }],
   },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
+  manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
+  supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },
   record_malformed: { stored: 'record_create', reply: pkAlone },
   record_multiple: { stored: 'record_create', reply: ({ pk }) => [{ pk }, { pk: '7777' }] },
   record_without_image: {

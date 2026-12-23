@@ -34,7 +34,7 @@ import {
 } from '#/execution/verification-entry.service.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { selectedLinks } from '#/execution/effects/effects-recovery.service.ts'
+import { selectedChoices } from '#/execution/effects/effects-recovery.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
@@ -394,7 +394,7 @@ async function neverRuns(
   if (verificationOnly) {
     selection = 'checks'
   } else if (isEffectsPlan(authority.plan)) {
-    selection = await selectedLinks(client, row.run_id, authority.plan, recoveryIds)
+    selection = await selectedChoices(client, row.run_id, authority.plan, recoveryIds)
   }
   // The journal is read only when it decides: a cancellation waits for this lock.
   const offered =

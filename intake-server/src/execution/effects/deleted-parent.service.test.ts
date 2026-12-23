@@ -116,7 +116,7 @@ describe('deleted-parent', () => {
     }
   })
 
-  test('a create settles on its own model’s 404 alone, and only while unknown', async () => {
+  test('a create or tags update settles on its own model’s 404 alone, and only while unknown', async () => {
     const gone = (model: string) => ({
       intentId: 'own',
       status: 404,
@@ -136,6 +136,7 @@ describe('deleted-parent', () => {
       parameter: 'Parameter',
       manufacturer: 'ManufacturerPart',
       supplier: 'SupplierPart',
+      stock_tags: 'StockItem',
     }
     for (const [kind, model] of Object.entries(models)) {
       assert.deepEqual(

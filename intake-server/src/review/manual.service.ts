@@ -301,6 +301,7 @@ export function manualService(
           cursor: capture.snapshot.cursor,
         }
         validate('ManualWorkspace', result)
+        // TODO(#1363): a few large preparations pass this limit, and no read can then succeed.
         if (Buffer.byteLength(canonicalRecord(result)) > 245760) {
           fail('manual_workspace_capacity', 409)
         }

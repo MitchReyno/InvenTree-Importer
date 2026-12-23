@@ -14,6 +14,7 @@ import {
   type SessionContinuationDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { RunnerFrameError, type FrameFault } from '#/agents/shared-vm/frames.ts'
 import { providerErrorGuidance } from './provider-error-guidance.ts'
 
 type Category = SessionFailureDto['category']
@@ -387,4 +388,22 @@ export function retainedCause(value: unknown) {
   const registered =
     typeof value === 'string' && (value === 'agent_unknown' || Object.hasOwn(categories, value))
   return registered ? new NativeSessionError(value as string) : undefined
+}
+
+/**
+ * The failure code stored for each way a VM frame or its connection fails. A frame cut off is the
+ * connection's loss too: `agent_truncated_frame` would say the provider's own reply was cut off.
+ */
+export const FRAME_FAILURES: Record<FrameFault, SessionFailureCode> = {
+  runner_frame_limit: 'agent_frame_capacity',
+  invalid_runner_frame: 'agent_protocol_invalid',
+  runner_frame_truncated: 'agent_vm_unavailable',
+  runner_disconnected: 'agent_vm_unavailable',
+}
+
+/** A VM frame error as the cause a session stores, or undefined for any other error. */
+export function frameFailure(error: unknown) {
+  return error instanceof RunnerFrameError
+    ? new NativeSessionError(FRAME_FAILURES[error.code])
+    : undefined
 }

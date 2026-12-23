@@ -14,11 +14,11 @@ import {
   issuesToSettle,
   leftOutLots,
   locationTree,
+  nodeLines,
   overridingLocation,
   previewNodes,
   readyLotIds,
   STATE_LABELS,
-  changeLines,
   summary,
   withTicks,
 } from '#/changes/model'
@@ -347,8 +347,7 @@ export function ReadyToAdd({
                         {STATE_LABELS[node.state]}
                       </RecordStatePill>
                     ),
-                    detail:
-                      [node.detail, ...changeLines(node)].filter(Boolean).join(' · ') || undefined,
+                    detail: nodeLines(node).join(' · ') || undefined,
                   })),
                 }))}
               />

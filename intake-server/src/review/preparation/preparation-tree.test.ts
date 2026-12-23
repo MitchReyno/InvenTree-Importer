@@ -1,5 +1,10 @@
 import { assert, test, describe } from 'vitest'
-import { validate, type ManualPreviewDto, type InventoryPartSpecDto } from '@invimport/contracts'
+import {
+  validate,
+  type ManualPreviewDto,
+  type InventoryPartSpecDto,
+  type ManualStockDetailsDto,
+} from '@invimport/contracts'
 import { accountsForPlan, preparationTree } from './preparation-tree.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import {
@@ -7,6 +12,7 @@ import {
   partEffects,
   locationCreateKey,
 } from '#/execution/effects/effects-plan.ts'
+import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import {
   gapsFillKey,
   stageEffects,
@@ -681,5 +687,63 @@ describe('preparation-tree', () => {
       ),
       true,
     )
+  })
+
+  test('a /5 stock item shows its details, and counts as shown only with exactly the plan’s', () => {
+    const line = (details: object, tags: string[]) => {
+      const plan = effectsPlan('bench-effects-plan/2') as unknown as {
+        operations: object[]
+        effects: object[]
+      }
+      const operations = [{ ...plan.operations[0], details, tags }]
+      const steps = stockSteps(operations as never, [])
+      return {
+        ...plan,
+        version: 'bench-effects-plan/5',
+        operations,
+        effects: [...plan.effects, ...steps],
+      } as unknown as ExecutablePlan
+    }
+    const plan = line({ batch: '9402', status: '55' }, ['NOS'])
+    const details: ManualStockDetailsDto = {
+      batch: '9402',
+      condition: 'damaged',
+      tags: ['NOS'],
+      not_set: ['price'],
+    }
+    const tree = (stock_details?: ManualStockDetailsDto) =>
+      preparationTree(
+        plan,
+        preview([
+          newPartEffect({
+            location_id: null,
+            location_operation_key: locationCreateKey(id(30)),
+            ...(stock_details ? { stock_details } : {}),
+          }),
+        ]),
+        label,
+      )
+    const nodes = tree(details)
+
+    assert.deepEqual(nodes?.find((node) => node.kind === 'stock_item')?.stock_details, details)
+    validate('PreparationTree', {
+      preparation_id: id(50),
+      plan_version: plan.version,
+      nodes,
+      complete: accountsForPlan(plan, nodes),
+    })
+    assert.isTrue(accountsForPlan(plan, nodes))
+
+    const others: (ManualStockDetailsDto | undefined)[] = [
+      undefined,
+      { ...details, batch: '9403' },
+      { ...details, tags: ['NOS', 'extra'] },
+      { batch: '9402', condition: 'damaged' },
+      { ...details, notes: 'Bent lead' },
+    ]
+    for (const shown of others) {
+      assert.isFalse(accountsForPlan(plan, tree(shown)), JSON.stringify(shown))
+    }
+    assert.isTrue(accountsForPlan(line({}, []), tree()))
   })
 })
