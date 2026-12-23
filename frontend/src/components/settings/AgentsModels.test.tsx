@@ -8,7 +8,7 @@ import {
   type AgentSettingsUpdateDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
-import type { agentsClient } from '@invimport/contracts/client'
+import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 import { eventTimeText } from '#/components/ui'
 import { credentialClient, held } from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
@@ -614,6 +614,37 @@ test('a step’s open list reads its provider’s list again without going to th
     expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
   )
   expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+})
+
+test('a read the server refuses to start is said on the card, beside the action and in an open list', async () => {
+  const api = client()
+  api.refreshModelCatalog.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
+  await renderAgents(api)
+  const help = await listHelp('Codex')
+  fireEvent.click(help.getByRole('button', { name: 'Read again' }))
+
+  const reason =
+    'Couldn’t start the read. Intake refused the request. Reload the page, then try again.'
+  expect(await help.findByText(reason)).toBeVisible()
+  const codex = within(screen.getByRole('group', { name: 'Codex' }))
+  expect(codex.getByText('Couldn’t start the read')).toBeVisible()
+  expect(codex.getAllByRole('status').map((region) => region.textContent)).toContain(
+    `Codex: ${reason}`,
+  )
+  const claude = within(screen.getByRole('group', { name: 'Claude' }))
+  expect(claude.queryByText('Couldn’t start the read')).not.toBeInTheDocument()
+
+  // A step's list of that provider's models says it above its own action.
+  const research = screen.getByRole('combobox', { name: 'Research' })
+  fireEvent.focus(research)
+  fireEvent.keyDown(research, { key: 'ArrowDown' })
+  const rows = (await screen.findAllByRole('option')).map((option) => option.textContent)
+  const said = rows.indexOf(reason)
+  expect(said).toBeGreaterThan(-1)
+  expect(rows[said + 1]).toMatch(/Read again$/)
+  fireEvent.click(screen.getAllByRole('option')[said + 1]!)
+  await waitFor(() => expect(codex.queryByText('Couldn’t start the read')).not.toBeInTheDocument())
+  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(2)
 })
 
 test('a card does not clip what reaches past it, so an open model list shows whole', async () => {
