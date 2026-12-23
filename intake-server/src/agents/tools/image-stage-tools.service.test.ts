@@ -59,43 +59,81 @@ describe('image stage tools', () => {
     return { client: await pool.connect(), queries }
   }
 
-  const image = { width: 200, height: 150, bytes: Buffer.from('rendered') }
-  const header = {
+  /** A returned image; the fakes size each as the decoder does, and its bytes stand in for a PNG. */
+  const drawn = (width: number, height: number) => ({ width, height, bytes: Buffer.from('drawn') })
+
+  const headerOf = (image: ReturnType<typeof drawn>) => ({
     width: image.width,
     height: image.height,
     digest: sha256Hex(image.bytes),
     byte_size: image.bytes.length,
-  }
+  })
 
-  const grid = {
+  // What the decoder's `renderGrid` returns for this page and the two requests below.
+  const wholePageGrid = {
     region: { x: 0, y: 0, ...PAGE },
     scale: 1.5,
-    step: 50,
-    x_labels: [0, 50],
-    y_labels: [0, 50],
+    step: 100,
+    x_labels: [100, 200, 300, 400, 500, 600, 700],
+    y_labels: [100, 200, 300, 400, 500],
     boxes: [],
   }
-  const candidates = [
-    {
-      id: 'texas-1',
-      manufacturer: 'Texas Instruments',
-      family: 'shape',
-      page: 'grid-1',
-      score: 0.9,
-    },
-  ]
-  const rendered = [
-    {
-      state: 'rendered' as const,
-      label: 'Front',
-      width: 100,
-      height: 50,
-      flags: [],
-      white_balance_gains: null,
-    },
-  ]
+  const quarter = { x: 400, y: 300, width: 400, height: 300 }
+  const quarterGrid = {
+    region: quarter,
+    scale: 2.25,
+    step: 25,
+    x_labels: [425, 450, 475, 500, 525, 550, 575, 600, 625, 650, 675, 700, 725, 750, 775],
+    y_labels: [325, 350, 375, 400, 425, 450, 475, 500, 525, 550, 575],
+    boxes: [
+      {
+        name: 'Marking',
+        drawn_label: 'Marking',
+        box: { x: 460, y: 360, width: 20, height: 10 },
+        aspect: 2,
+        margins: { left: -10, right: -20, top: -10, bottom: -20 },
+        clips: true,
+        off_centre: [],
+      },
+    ],
+  }
 
-  /** Operations that check each input as the decoder does and answer in its output contract. */
+  // The logo set's best matches for one view, as `matchLogo` ranked them.
+  const ranked = [
+    ['gennum', 'Gennum', 'stripe', 'p11-stripe-1.png', 0.899],
+    ['sss', 'Solid State Scientific', 'pict', 'p12-pict-1.png', 0.817],
+    ['jetkey', 'Jetkey', 'mono', 'p01-mono-1.png', 0.725],
+    ['umc', 'UMC, United Microelectronics Corp.', 'circ', 'p05-circ-1.png', 0.724],
+    ['att', 'AT&T', 'circ', 'p05-circ-1.png', 0.707],
+    ['sames', 'Sames Pty Ltd.', 'circ', 'p05-circ-1.png', 0.702],
+    ['dynex', 'Dynex', 'circ', 'p05-circ-1.png', 0.69],
+    ['rectron', 'Rectron', 'quad', 'p09-quad-2.png', 0.68],
+    ['pretec', 'Pretec', 'quad', 'p09-quad-2.png', 0.675],
+    ['tundra', 'Tundra', 'circ', 'p07-circ-3.png', 0.671],
+  ].map(([id, manufacturer, family, page, score]) => ({
+    id: String(id),
+    manufacturer: String(manufacturer),
+    family: String(family),
+    page: String(page),
+    score: Number(score),
+  }))
+
+  /** The outcome of a crop of `view` below, which no light setting changed. */
+  const renderedCrop = (label: string) => ({
+    state: 'rendered' as const,
+    label,
+    width: 100,
+    height: 80,
+    flags: [],
+    white_balance_gains: null,
+  })
+
+  /**
+   * Operations that check each input as the decoder does and answer in its output contract: the
+   * grid of the region asked for, the best `top` logos on a sheet of four columns with the query
+   * first (`media-decoder/src/logo-match.ts`), and one outcome per crop, in order, on a montage
+   * of four columns (`media-decoder/src/preview.ts`).
+   */
   function operations(failure?: 'malformed' | 'limit_exceeded') {
     const inputs: { grid: GridInput[]; logo: LogoMatchInput[]; preview: PreviewInput[] } = {
       grid: [],
@@ -108,20 +146,26 @@ describe('image stage tools', () => {
       grid: async (input): Promise<GridResult> => {
         checkedGridInput(input)
         inputs.grid.push(input)
-        assertMediaGridOutputHeader(failed ?? { ...ready, ...grid, image: header })
+        const grid = input.region ? quarterGrid : wholePageGrid
+        const image = input.region ? drawn(900, 675) : drawn(1200, 900)
+        assertMediaGridOutputHeader(failed ?? { ...ready, ...grid, image: headerOf(image) })
         return failed ?? { ...ready, ...grid, image }
       },
       logo: async (input): Promise<LogoMatchResult> => {
         checkedLogoMatchInput(input)
         inputs.logo.push(input)
-        assertMediaLogoMatchOutputHeader(failed ?? { ...ready, candidates, sheet: header })
-        return failed ?? { ...ready, candidates, sheet: image }
+        const candidates = ranked.slice(0, input.top)
+        const sheet = drawn(1000, 140 * Math.ceil((candidates.length + 1) / 4))
+        assertMediaLogoMatchOutputHeader(failed ?? { ...ready, candidates, sheet: headerOf(sheet) })
+        return failed ?? { ...ready, candidates, sheet }
       },
       preview: async (input): Promise<PreviewResult> => {
         checkedPreviewInput(input)
         inputs.preview.push(input)
-        assertMediaPreviewOutputHeader(failed ?? { ...ready, crops: rendered, montage: header })
-        return failed ?? { ...ready, crops: rendered, montage: image }
+        const crops = input.crops.map((crop) => renderedCrop(crop.label))
+        const montage = drawn(1440, 382 * Math.ceil(crops.length / 4))
+        assertMediaPreviewOutputHeader(failed ?? { ...ready, crops, montage: headerOf(montage) })
+        return failed ?? { ...ready, crops, montage }
       },
     }
     return { run, inputs }
@@ -226,7 +270,11 @@ describe('image stage tools', () => {
       const { run, inputs } = operations()
       const plan = await planned(inspect(), 'images', run)
 
-      assert.deepEqual(await plan.run([bytes]), { kind: 'ready', fields: { grid }, image })
+      assert.deepEqual(await plan.run([bytes]), {
+        kind: 'ready',
+        fields: { grid: wholePageGrid },
+        image: drawn(1200, 900),
+      })
       assert.deepEqual(inputs.grid, [
         {
           version: 'media-grid/1',
@@ -244,15 +292,20 @@ describe('image stage tools', () => {
 
     test('what the agent asks for reaches the decoder', async () => {
       const { run, inputs } = operations()
-      const region = { x: 400, y: 300, width: 400, height: 300 }
       const asked = {
-        region,
+        region: quarter,
         preview_width: 900,
         step: 25,
         object: { x: 450, y: 350, width: 50, height: 40 },
         boxes: [{ name: 'Marking', box: { x: 460, y: 360, width: 20, height: 10 } }],
       }
-      await (await planned(inspect(asked), 'images', run)).run([bytes])
+      const plan = await planned(inspect(asked), 'images', run)
+
+      assert.deepEqual(await plan.run([bytes]), {
+        kind: 'ready',
+        fields: { grid: quarterGrid },
+        image: drawn(900, 675),
+      })
 
       const { region: sent, preview_width, step, object, boxes } = inputs.grid[0]
       assert.deepEqual({ region: sent, preview_width, step, object, boxes }, asked)
@@ -283,10 +336,14 @@ describe('image stage tools', () => {
 
       assert.deepEqual(await byDefault.run([bytes]), {
         kind: 'ready',
-        fields: { candidates },
-        image,
+        fields: { candidates: ranked },
+        image: drawn(1000, 420),
       })
-      await asked.run([bytes])
+      assert.deepEqual(await asked.run([bytes]), {
+        kind: 'ready',
+        fields: { candidates: ranked.slice(0, 3) },
+        image: drawn(1000, 140),
+      })
       assert.deepEqual(
         inputs.logo.map((input) => ({ view: input.view, top: input.top })),
         [
@@ -313,8 +370,8 @@ describe('image stage tools', () => {
 
       assert.deepEqual(await plan.run([bytes, bytes]), {
         kind: 'ready',
-        fields: { crops: rendered },
-        image,
+        fields: { crops: [renderedCrop('Front'), renderedCrop('Back'), renderedCrop('Marking')] },
+        image: drawn(1440, 382),
       })
       assert.deepEqual(
         inputs.preview[0].pages.map((page) => page.source_version_id),

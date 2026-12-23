@@ -3,7 +3,7 @@ import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { fakePool, type Route } from '@invimport/test-kit/fake-pool'
 import {
-  groupPrincipal,
+  groupedLots,
   pinnedCrop,
   pinnedOriginal,
   sessionPrincipal,
@@ -187,7 +187,11 @@ describe('evidence scope', () => {
       reply: ([, ids]) => [noticed].filter((row) => (ids as string[]).includes(row.id)),
     }
 
-    async function predicate(principal: SessionPrincipal, noticedVersions: string[] = []) {
+    /** `noticedBy` holds the versions sent to each lineage, as `selectEvidenceVersions` reads them. */
+    async function predicate(
+      principal: SessionPrincipal,
+      noticedBy: Record<string, string[]> = {},
+    ) {
       const { client: db } = await client([
         released([
           { version_id: pinned.versionId, page: 1 },
@@ -195,7 +199,8 @@ describe('evidence scope', () => {
         ]),
         {
           match: "kind='evidence'",
-          reply: () => noticedVersions.map((version_id) => ({ version_id })),
+          reply: ([lineage]) =>
+            (noticedBy[lineage as string] ?? []).map((version_id) => ({ version_id })),
         },
         digests,
       ])
@@ -233,12 +238,12 @@ describe('evidence scope', () => {
     })
 
     test("a lot of a group may cite only the notices sent to it, not a peer's", async () => {
-      const lot = sessionPrincipal({ versions: [pinned] })
-      const asLot = principalForLot(groupPrincipal([lot, sessionPrincipal()]), lot.subjectId)!
+      const { group, lot, peer } = groupedLots({ versions: [pinned] })
+      const asLot = principalForLot(group, lot.subjectId)!
       const source = cite(noticed.evidence_id, noticed.id, 'e'.repeat(64))
 
-      assert.isTrue((await predicate(asLot, [noticed.id]))(source))
-      assert.isFalse((await predicate(asLot))(source))
+      assert.isTrue((await predicate(asLot, { [lot.jobId]: [noticed.id] }))(source))
+      assert.isFalse((await predicate(asLot, { [peer.jobId]: [noticed.id] }))(source))
     })
   })
 })

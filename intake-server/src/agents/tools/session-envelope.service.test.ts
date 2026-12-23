@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
-import { groupPrincipal, sessionPrincipal } from '#test/support/session-principals.ts'
+import { groupedLots } from '#test/support/session-principals.ts'
 import { ToolRefusal } from './refusal.ts'
 import { publicationLot, validated } from './session-envelope.service.ts'
 
@@ -39,8 +39,7 @@ describe('session envelope', () => {
   })
 
   describe("a publication's lot", () => {
-    const [lot, peer] = [sessionPrincipal(), sessionPrincipal()]
-    const group = groupPrincipal([lot, peer])
+    const { group, lot, peer } = groupedLots()
     const issue = (path: string, rule: string) => ({
       code: 'validation_failed' as const,
       message: 'Choose the lot this call is about.',

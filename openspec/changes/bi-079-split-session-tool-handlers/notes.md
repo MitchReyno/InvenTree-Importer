@@ -77,6 +77,10 @@ None.
 
 ## Review rounds
 
+- **2026-12-23T16:58+11:00, PR-A round 1, Codex, on `13d1ab2d2`:** no behaviour change found. Two blocking findings, both valid, on fixtures the real system cannot produce: a preview reply with one outcome for three crops, and a lot group whose lots came from different batches.
+  - Fixed as one class. The decoder fakes now answer from their input with replies recorded from the real decoder, which also corrected the grid's step, labels and image sizes. `groupedLots` builds both lots from one capture, and evidence notices are keyed by lineage.
+  - Impact check: read every fixture in the five new files against its source. The rest are rows and limits the cited functions return.
+
 - **2026-12-23T16:50+11:00, PR-A, pass before round 1, by the coordinating agent:** compared every line of the old file with the seven files as a multiset. Only `requireRunningSession`'s signature differs, wrapped after gaining `export`.
   - One departure from verbatim, made afterwards: `deliverableVersions` had two stacked doc comments, and the stale first one is gone.
   - Order and state: `sessionTools` calls the same helpers at the same points, and the worker-wide state is still created in `tools/server.ts` and reached through `context`.

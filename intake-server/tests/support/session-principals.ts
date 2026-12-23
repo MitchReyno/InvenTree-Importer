@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { SessionBriefDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, SessionBriefDto } from '@invimport/contracts'
 import type { MediaInputManifestDto } from '@invimport/contracts/media'
 import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -72,14 +72,17 @@ export function sessionPrincipal({
   stage = 'research',
   input = 7,
   versions = [],
+  capture = manualInputFixture(),
+  lot = capture.lots[0],
 }: {
   stage?: 'examine' | 'research' | 'images'
   input?: 6 | 7
   versions?: PinnedVersion[]
+  capture?: CaptureSnapshotDto
+  lot?: CaptureSnapshotDto['lots'][number]
 } = {}): SessionPrincipal {
-  const capture = manualInputFixture()
   const lead = stage === 'examine'
-  const subjectId = lead ? null : capture.lots[0].id
+  const subjectId = lead ? null : lot.id
   const manifest = canonicalMedia({
     version: 'media-inputs/3',
     context: { groups: [], evidenceNotes: [] },
@@ -134,20 +137,26 @@ export function sessionPrincipal({
   }
 }
 
-/** The principal of a lot group's session, holding each of `lots` as an active member. */
-export function groupPrincipal(lots: readonly SessionPrincipal[]): SessionPrincipal {
-  const [anchor] = lots
+/**
+ * Two lots of one batch, as a group claim selects them (`claimGroup` in
+ * `src/processing/lot-claim.service.ts`), and the principal of the session that holds both. Each
+ * lot is also returned as its own session's principal.
+ */
+export function groupedLots({ versions = [] }: { versions?: PinnedVersion[] } = {}) {
+  const single = manualInputFixture()
+  const [packet] = single.lots
+  const second = { ...packet, id: randomUUID(), label: 'Packet B', contribution_key: randomUUID() }
+  const [note] = single.notes
+  const secondNote = { ...note, id: randomUUID(), subject_id: second.id }
+  const capture = { ...single, lots: [packet, second], notes: [note, secondNote] }
+  const anchor = sessionPrincipal({ capture, lot: packet, versions })
+  const peer = sessionPrincipal({ capture, lot: second })
   const lineageId = randomUUID()
-  return {
+  const group: SessionPrincipal = {
     ...anchor,
     lineageId,
-    group: {
-      attemptId: anchor.attemptId,
-      lineageId,
-      stage: 'research',
-      lotsPerSession: lots.length,
-    },
-    lots: lots.map((lot) => ({
+    group: { attemptId: anchor.attemptId, lineageId, stage: 'research', lotsPerSession: 2 },
+    lots: [anchor, peer].map((lot) => ({
       jobId: lot.jobId,
       lotId: lot.subjectId!,
       inputId: lot.inputId,
@@ -156,4 +165,5 @@ export function groupPrincipal(lots: readonly SessionPrincipal[]): SessionPrinci
       manifest: lot.manifest,
     })),
   }
+  return { group, lot: anchor, peer }
 }
