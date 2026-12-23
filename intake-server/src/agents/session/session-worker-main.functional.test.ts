@@ -335,7 +335,16 @@ describe('session-worker', () => {
       )
       assert.strictEqual(slots.rowCount, 3)
 
-      const releaseJob = (job: string) => writeFile(join(stateRoot, 'sessions', job, 'release'), '')
+      // A session is `running` before the worker has made its directory.
+      const releaseJob = async (job: string) => {
+        const directory = join(stateRoot, 'sessions', job)
+        await until(
+          async () => existsSync(directory),
+          (exists) => exists,
+          'the session has its directory',
+        )
+        await writeFile(join(directory, 'release'), '')
+      }
       const running = settled.filter((row) => row.session_state === 'running')
       await releaseJob(running[0].job)
       const waiting = settled.find((row) => row.session_state === 'queued')!

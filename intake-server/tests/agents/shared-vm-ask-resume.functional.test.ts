@@ -149,6 +149,20 @@ describe('shared-vm-ask-resume', () => {
       assert.equal(await journaled(session, 2), 'done')
       assert.equal(await pending(made, session), 0, 'the answer was acknowledged')
       assert.equal(made.commandsRecorded(session), 2)
+      const mounted = await made.pool.query<{ turn: string; provider: string; version: string }>(
+        `SELECT turn_count::text AS turn, provider || ' ' || authentication AS provider,
+           version_id::text AS version
+         FROM agent_attempt_credential WHERE attempt_id=$1 ORDER BY turn_count`,
+        [session.attempt],
+      )
+      assert.deepEqual(
+        mounted.rows.map((row) => [row.turn, row.provider]),
+        [
+          ['1', 'claude subscription'],
+          ['2', 'claude subscription'],
+        ],
+      )
+      assert.equal(mounted.rows[1].version, mounted.rows[0].version)
       assert.deepEqual(await failureCodes(made.pool, session.attempt), [])
       await made.noGuestLeft()
       assertionPassed(t.name)

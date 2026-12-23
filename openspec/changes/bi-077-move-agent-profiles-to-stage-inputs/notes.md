@@ -613,6 +613,17 @@ The written-lines rule found that unit tests ran 8 of the 39 lines this change w
 
 **Impact and adversarial pass.** `git grep -n "tool_worker_requires_selected_provider"` finds no reader of the removed code. Each relay test still passes, so no provider flag depended on it.
 
+### 2026-12-23T23:45:13+11:00: PR-C review round 3 (Codex gpt-6.2-sol, on `54d6bcc8`)
+
+0 blocking, 4 non-blocking, all in tests and all fixed. Three predate this change.
+
+- **The VM smoke dropped the mounted credential.** Its wrapper passed `recordChild` the command only, so no scenario mode recorded which credential a turn ran on. It passes both now, and `ask-resume` checks that both turns recorded the same version.
+- **The replacement test could not tell which entry the fixture ran**, because a replacement follows its lead's version. It now also starts Research on a batch without a lead: `/6` accepts it and `/7` answers `match_waiting`.
+- **The concurrency test** could release a session before its directory existed. It waits for the directory.
+- The fake keeper's description still named the `none` route.
+
+**Impact and adversarial pass.** `git grep -n "recordChild" -- intake-server/tests intake-server/src`: the smoke world is the only wrapper around the real recorder; the others are stand-ins. The new replacement check was run by hand on both routes, and `ask-resume` on the VM.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.

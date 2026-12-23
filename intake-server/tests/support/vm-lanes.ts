@@ -5,9 +5,8 @@
 // - it reads the start line whole, across reads, and takes only `go default`, `go probe` or
 //   `go <version_id>` (`relay.mjs`, `awaitStart` and `START_LINE`);
 // - the keeper resolves the selector once, when it journals the run: `default` to the route's
-//   default, a named version only while it exists and isn't retired, `probe` to nothing, and the
-//   `none` route to nothing; a version it can't mount is `credential_missing`
-//   (`keeper.mjs`, `resolveSelector`);
+//   default, a named version only while it exists and isn't retired, and `probe` to nothing; a
+//   version it can't mount is `credential_missing` (`keeper.mjs`, `resolveSelector`);
 // - each launch gets a new `run_id` (`relay.mjs`, `carryTurn`), which the keeper passes, with
 //   the selector and the version it mounted, to the guest (`container-specs.mjs`,
 //   `laneEnvironment`), and the guest greets with them (`guest-main.ts`);
