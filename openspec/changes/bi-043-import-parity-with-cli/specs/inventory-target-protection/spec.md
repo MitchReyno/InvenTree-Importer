@@ -2,7 +2,7 @@
 
 ### Requirement: Target effect capability gating
 
-Each mutation kind SHALL require a capability whose manifest admits that kind, held by the profile that sends it.
+Each effects send, and each stock attachment of the media plan, SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The stock plan's create, which predates capabilities, SHALL be sent only by an `owned-disposable` profile.
 
 - Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/5`) SHALL be held only by `owned-disposable` profiles.
 - `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
@@ -55,12 +55,14 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 ### Requirement: Target semantic read allowlist
 
-The transport SHALL accept only named semantic reads with a validated positive primary key no larger than the signed 64-bit maximum. The reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, Part parameter, company, manufacturer part, supplier part, and attachment metadata or file for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
+The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
 
+- an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
+- on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations` and `list_supplier_companies` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one manufacturer part, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - the Match search reads in "Match search reads";
-- the server identity reads (API root, current user and current user's roles) used to designate a server;
+- the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.
 
 It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any other value.
@@ -73,7 +75,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Non-semantic or malformed read
 
-- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page or an attachment path outside same-origin `/media/attachments/`
+- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page, an attachment path outside same-origin `/media/attachments/` or a Part image path outside same-origin `/media/part_images/`
 - **WHEN** the read is requested
 - **THEN** it is refused before any request is sent.
 
@@ -119,7 +121,7 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
-- **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/2`, and the runner starts.
+- **THEN** reads still use the reader token. The local writer token is used only to designate and in the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/2`, and the runner starts.
 
 #### Scenario: Mock takes precedence
 
@@ -165,7 +167,7 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 
 ### Requirement: Designation creates one bound deployment
 
-A successful designation SHALL create the deployment, the private external gate and its enabled activation in one step, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
+A successful designation SHALL create the deployment, the private external gate and then its enabled activation, published last, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
 
 A second designation for the same target SHALL be refused while a deployment for it still holds write authority.
 

@@ -37,9 +37,9 @@ export type LinkState = Pick<
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'
 
 /**
- * The one recovery an unknown `/4` link offers (design D4, "Link recovery"). Each sends something
- * new or settles the link, so a link never waits on a check that can't change anything. Review's
- * offer, recovery selection, the journal's resend check and apply's settle all ask this.
+ * The one recovery an unknown `/4` link offers (design D4, "Link recovery"). Once a check has
+ * found no owner, it offers a resend or a settle, never another check. Review's offer, recovery
+ * selection, the journal's resend check and apply's settle all ask this.
  */
 export function linkRecovery(state: LinkState, states: readonly LinkState[]): LinkRecovery | null {
   const facts = state.linkFacts

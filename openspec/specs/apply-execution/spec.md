@@ -13,13 +13,13 @@ The executor SHALL apply only plans whose version, build and capability match a 
 - the owned-fake capabilities `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`, `owned-fake-effects/2`, `owned-fake-effects/3` or `owned-fake-effects/4`;
 - the designated-server capability `inventree-effects/1`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`, and no earlier plan version SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation or any request.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`, and no earlier plan version SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the designated writer's identity read.
 
 #### Scenario: Unsupported plan
 
 - **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request.
+- **THEN** it refuses before any HTTP request except the designated writer's identity read.
 
 #### Scenario: Record drafts without the record-creation capability
 
@@ -29,7 +29,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Switch waits for retained runs
 
-- **GIVEN** a retained `bench-effects-plan/2` run that is queued, or recovery-required or settled incomplete with a write-capable recovery action such as `resume_effect` or `repair_attachment` offered
+- **GIVEN** a retained `bench-effects-plan/2` run that is queued, that is settled incomplete with `resume_effect` or `repair_attachment` offered, or that is recovery-required with unsent work its verification would unlock
 - **WHEN** the operator activates the `/3` deployment
 - **THEN** new earlier-version approvals are fenced under the target lock, and activation is refused until that run settles on its own runner, so one writer holds the target.
 
@@ -47,7 +47,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Verification alone doesn't block the switch
 
-- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK), with its child exit confirmed
+- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK) and has no unsent work the verification would unlock, with its child exit confirmed
 - **WHEN** the operator activates the `/3` deployment
 - **THEN** activation proceeds, and the verification stays available through the verify-only runner.
 
@@ -181,7 +181,7 @@ Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separate
 
 ### Requirement: Apply unknown outcomes block further creates
 
-An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode, except that a stock item MAY be attributed by scanning the run's own exact `bi1:` key as "Apply real stock attribution" describes. A key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
+An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode. A run MAY look up only its own exact keys: a `/4` link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and an owned-fake stock attachment of a media or `/1`–`/3` plan is found by its artifact key. A key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
 
 #### Scenario: Unknown create in round A
 
@@ -213,7 +213,7 @@ Cancellation SHALL be a durable, idempotent request on the run, checked before e
 
 ### Requirement: Apply original-run recovery
 
-Recovery SHALL be a selected action under the original run and approval: resume operations proven not sent, verify a known output, verify or repair a selected attachment, assess an attributed effect, or resend a sent request whose plan version marks it resendable. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent at most once, only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
+Recovery SHALL be a selected action under the original run and approval: resume an operation never sent, verify a known output or attributed effect, verify or repair a selected attachment, resend a sent request whose plan version marks it resendable, or settle a link as unlinked. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent at most once, only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
 
 #### Scenario: Resume proven-not-sent work
 
@@ -315,7 +315,7 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 
 ### Requirement: Apply real stock attribution
 
-Under `bench-effects-plan/4`, each stock line SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when that scan names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`.
+Under `bench-effects-plan/4`, each stock line SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when a scan after it names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`.
 
 #### Scenario: Attributed stock
 
@@ -337,13 +337,13 @@ Under `bench-effects-plan/4`, each stock line SHALL run four separately committe
 
 #### Scenario: Scan answer that proves nothing
 
-- **GIVEN** a key scan answering anything other than a 200 from the built-in `InvenTreeBarcode` plugin naming one stock item, or a 400 "No match found for barcode data" with `plugin` "None" and no model key, such as a 5xx, a match by another plugin, or a body naming several model kinds
+- **GIVEN** the key scan before a stock create answering anything other than a 200 from the built-in `InvenTreeBarcode` plugin naming one stock item, or a 400 "No match found for barcode data" with `plugin` "None" and no model key, such as a 5xx, a match by another plugin, or a body naming several model kinds
 - **WHEN** it is classified
 - **THEN** the read fails as `attribution_unreadable`, no create or link is sent, and the line waits for an explicit recovery.
 
 ### Requirement: Apply links only to unkeyed items
 
-Every stock barcode link and resend SHALL first read the item, and SHALL send only when the item has no barcode, because InvenTree replaces an item's existing barcode on link. A barcode found there SHALL settle the step as `attribution_conflict` only when this run has sent no link that could still commit; otherwise the step SHALL send nothing and wait for its read-back or verification.
+Every stock barcode link and resend SHALL first read the item, and SHALL send only when that read shows no barcode, because InvenTree replaces an item's existing barcode on link. A barcode added between that read and the link is still replaced. When this run has sent no link that could still commit, another barcode found there SHALL settle the step as `attribution_conflict`, and the run's own key as `attribution_key_unlinked`. Otherwise the step SHALL send nothing and wait for its read-back or verification.
 
 #### Scenario: Item keyed before the link
 
@@ -371,7 +371,13 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 ### Requirement: Every unsettled link can make progress
 
-Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that sends something new or settles it, and SHALL offer a resend only when apply would send it. When its one resend is spent or can't run, and a newer read-back found no owner, it SHALL offer `settle_without_link`. That recovery SHALL send no write, SHALL scan the key once more, and only on a scan finding no owner SHALL settle the link as `link_not_attributed`.
+Under `bench-effects-plan/4`, an unknown link SHALL offer one recovery whenever its run has no queued or running request:
+
+- `verify_effect`, until a read-back finds no owner after the latest link and after any item read that stopped a resend;
+- then `resend_link`, while its one resend is unused, no item read has stopped it, its stock line is confirmed and nothing else is unknown. The resend's own item read can still stop it;
+- otherwise `settle_without_link`.
+
+Settling SHALL send no write, SHALL scan the key once more, and only on a scan finding no owner SHALL settle the link as `link_not_attributed`.
 
 #### Scenario: Resent link lost again
 
@@ -423,13 +429,15 @@ Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that
 
 ### Requirement: Apply real response shapes
 
-Under `bench-effects-plan/4`, the executor SHALL confirm a create only from InvenTree 1.5.0's real reply shape:
+Under `bench-effects-plan/4`, a create's own reply SHALL confirm it only when it is HTTP 201 in InvenTree 1.5.0's real shape, names one primary key and matches the fields the plan sent:
 
-- a stock create answered with a one-element list;
-- quantities compared as decimals rather than as strings;
-- fields the server adds or normalises ignored unless the plan sent them.
+- a stock create answers with a one-element list;
+- quantities compare as decimals, whole numbers as text, and a sent `model_type` of `part` as `part.part`;
+- every approved tag is present, ignoring ASCII case, and other tags are allowed;
+- a company sent with a logo shows an image, whose content isn't checked;
+- `copy_category_parameters` and fields the plan didn't send aren't compared.
 
-A reply with no element, with several elements, or whose sent fields differ SHALL leave the effect unknown with every trustworthy primary key retained.
+Any other reply SHALL leave the effect unknown with every trustworthy primary key retained.
 
 #### Scenario: Stock create answered as a list
 
@@ -463,27 +471,27 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 - **GIVEN** a stock attachment not yet sent, whose stock line a verification finds `missing_or_changed` because someone used the lot
 - **WHEN** the operator verifies the line again and the lot is still changed
-- **THEN** the photo is never sent, no resume is offered for it, and the run settles `settled_incomplete`.
+- **THEN** the photo isn't sent and no resume is offered for it unless a later verification finds the lot as created, and the run settles `settled_incomplete`.
 
 ### Requirement: An effect on a deleted record settles
 
-When an unknown effect's Part or stock item was deleted, a verification SHALL confirm the effect if its own record reads back as sent. InvenTree's deleted-record 404 for both SHALL settle a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill or Part image (`/3`, `/4`; an image needs only the Part's 404) as `part_missing`. Any other answer SHALL leave it unknown and verifiable. No outcome SHALL send anything.
+When the Part or stock item of an unknown effect with one known primary key was deleted, a verification SHALL confirm the effect if its own record reads back as sent. InvenTree's deleted-record 404 for both SHALL settle a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill or Part image (`/3`, `/4`; an image needs only the Part's 404) as `part_missing`. Any other answer SHALL leave it unknown and verifiable. No outcome SHALL send anything.
 
 #### Scenario: Stock item deleted
 
-- **GIVEN** a stock attachment left unknown with its PK, whose stock item someone deletes
+- **GIVEN** a stock attachment left unknown with its PK, whose stock item someone deletes and whose own record is gone too
 - **WHEN** the operator verifies it
 - **THEN** the attachment's and the item's reads both answer their deleted-record 404, the attachment settles as `attachment_parent_missing`, the run is no longer blocked, and nothing is uploaded again.
 
 #### Scenario: Part deleted
 
-- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK in a `/3` or `/4` run, whose Part someone deletes
+- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK in a `/3` or `/4` run, whose Part someone deletes, with any attachment or parameter it made
 - **WHEN** the operator verifies it
 - **THEN** it settles as `part_missing` or `attachment_parent_missing`, nothing is sent again, and a later round of the same source is accepted.
 
 #### Scenario: Own record unreadable
 
-- **GIVEN** an attachment, datasheet or parameter left unknown with its PK, whose Part or stock item someone deletes
+- **GIVEN** an attachment, datasheet or parameter fill left unknown with its PK, whose Part or stock item someone deletes
 - **WHEN** the operator verifies it and the read of its own record answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name that deleted record
 - **THEN** it stays unknown with `verify_effect` offered, and settles on a later verification whose reads both answer their deleted-record 404.
 
@@ -495,7 +503,7 @@ When an unknown effect's Part or stock item was deleted, a verification SHALL co
 
 #### Scenario: Own record changed after its Part was deleted
 
-- **GIVEN** an attachment, datasheet or parameter left unknown with its PK, which InvenTree stored after its Part was deleted and has since been changed
+- **GIVEN** an attachment, datasheet or parameter fill left unknown with its PK, which InvenTree stored after its Part was deleted and has since been changed
 - **WHEN** the operator verifies it
 - **THEN** it stays unknown with `verify_effect` offered, and settles only on a verification after that record is deleted too.
 
@@ -513,7 +521,7 @@ When an unknown effect's Part or stock item was deleted, a verification SHALL co
 
 ### Requirement: A record proven deleted takes no more writes
 
-Once InvenTree answers any of a run's reads or checks with the deleted-record 404 for a Part or stock item, the run SHALL send no unsent effect to that record, offer no resume for it, and show the effect as never to be sent. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. Effects already sent SHALL still be verifiable.
+Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part or stock item, the run SHALL send no unsent effect to that record, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict.
 
 #### Scenario: Created Part deleted with effects unsent
 

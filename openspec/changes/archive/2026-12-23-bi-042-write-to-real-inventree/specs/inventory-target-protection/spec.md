@@ -46,7 +46,7 @@ A designated origin SHALL be either the local development InvenTree origin `http
 
 ### Requirement: Target effect capability gating
 
-Each mutation kind SHALL require a capability whose manifest admits that kind, held by the profile that sends it.
+Each effects send, and each stock attachment of the media plan, SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The stock plan's create, which predates capabilities, SHALL be sent only by an `owned-disposable` profile.
 
 - Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/4`) SHALL be held only by `owned-disposable` profiles.
 - `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
@@ -85,11 +85,13 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 ### Requirement: Target semantic read allowlist
 
-The transport SHALL accept only named semantic reads with a validated positive primary key no larger than the signed 64-bit maximum. The reads are Part, tagged Part, location, stock, category, parameter template, category parameter, company, and Part or stock attachment metadata or file. It SHALL also accept:
+The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and Part or stock attachment metadata. It SHALL also accept:
 
+- an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
+- on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations` and `list_supplier_companies` list reads;
 - the Match search reads in "Match search reads";
-- the server identity reads (API root, current user and current user's roles) used to designate a server;
+- the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.
 
 It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any other value.
@@ -102,7 +104,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Non-semantic or malformed read
 
-- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page or an attachment path outside same-origin `/media/attachments/`
+- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page, an attachment path outside same-origin `/media/attachments/` or a Part image path outside same-origin `/media/part_images/`
 - **WHEN** the read is requested
 - **THEN** it is refused before any request is sent.
 
@@ -164,7 +166,7 @@ The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Deve
 
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
-- **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
+- **THEN** reads still use the reader token. The local writer token is used only to designate and in the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
 
 #### Scenario: Mock takes precedence
 
@@ -216,9 +218,9 @@ An operator command SHALL designate an InvenTree server as writable for one targ
 
 - the server reports a supported API version;
 - the writer token authenticates as a user other than the read token's;
-- that user's roles grant add and change on parts, stock, stock locations, companies, parameters and attachments.
+- that user's roles grant add and change on parts, stock, stock locations and purchase orders, and view on Part categories. In InvenTree the part role covers parameters and the purchase order role covers companies.
 
-An external origin SHALL also require the operator to retype it. A designation refused by any of these checks MUST create nothing. If only its last step fails, publishing the activation, it SHALL refuse with `designation_gate_refused` and leave a deployment that can't write.
+An external origin SHALL also require the operator to retype it. A designation refused by any of these checks MUST create nothing. If it stops after recording the deployment, that deployment can't write until its activation is in place, and repeating the same designation finishes one that has none.
 
 #### Scenario: Token missing a permission
 
@@ -270,7 +272,7 @@ A second designation for the same target SHALL be refused while a deployment for
 
 ### Requirement: Runner write credential
 
-The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
+A designated server's writer token SHALL be used only by the designation command and by the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing but that identity check while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
 
 #### Scenario: Writer token replaced by another user's
 

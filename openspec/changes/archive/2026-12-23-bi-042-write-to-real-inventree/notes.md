@@ -1533,5 +1533,36 @@ GPT-6.3 Astra found six blocking points, no lost requirement among them. All are
 ### Coordinator's pre-review pass (archive, round 1 fixes), 2026-12-23
 
 - **Checked against the code.** `writeActivation` runs last in `designate`, after the deployment is recorded, and `designation.functional.test.ts` completes the same designation after a refused gate. `applyTarget` returns `none` with no deployment ID, which `stack.cjs` omits for any read-only target. `approvalDestination` falls back to "InvenTree".
-- **Siblings.** `git grep "owned_test"` in the specs: readiness's scenario already named the writable mock. `git grep "in one step\|create nothing"` in the target specs: no other claim about designation.
+- **Siblings.** `git grep "owned_test"` in the specs: readiness's scenario already named the writable mock. `git grep "in one step\|create nothing"` in the main target specs: no other claim about designation. It didn't cover BI-043's delta, which still had one (review round 2).
 - **Tried.** The block comparison again for all seven specs, and strict validation of BI-043 and BI-049. No finding.
+
+### Review round 2 (archive, reviewed `7767a88b..838b662f`), 2026-12-23
+
+GPT-6.3 Astra found five blocking points: spec text that says more than the code does, as in round 1. Two rounds of one class, so single sentences are no longer fixed one at a time. The rule: **every claim in a requirement this change synced has code that makes it true, or an open issue.** All 25 modified and added requirements were checked against `838b662f`, claim by claim: the coordinator took the target ones, and two agents who know the code took the rest, read-only.
+
+**Round 2's five points, all fixed:**
+1. A publish that fails after the activation is linked still reports a refusal. The requirement no longer promises otherwise, and \#1249 tracks the wrong report.
+2. BI-043's designation text still said "in one step". Corrected there.
+3. The read list left out reads the transport has.
+4. The stock plan's create checks for an owned target, not a capability.
+5. The reply comparison has exceptions the spec didn't name.
+
+**Also corrected by the check:**
+
+| Capability | Claims corrected | Evidence |
+| ---------- | ---------------- | -------- |
+| `inventory-target-protection` | The writer's roles as InvenTree names them; where the writer token is used; the identity check is itself a request; Part image paths; what the health and token checks read | `REQUIRED_ROLES`, `checkServer`, `requireDesignatedWriter`, `qualifiedMediaPath`, `verifyCandidate` |
+| `apply-execution` | What precedes a plan's refusal; which `/2` runs block the switch; what a run may look up by its own key; the list of recoveries; a scan before a create against one after a link; what an item read settles; the order of a link's recoveries; reply comparison; a photo after its lot is restored; effects with no known key; unsent effects that keep their offer | `runner.service.ts`, `cutover.service.ts`, `attachment-apply.service.ts`, `effects-recovery.service.ts`, `stock-attribution.service.ts`, `link-recovery.ts`, `effects-evidence.ts`, `deleted-parent.service.ts`, `state-rules.ts` |
+| `changes-commit` | The default ticks stop at 10 lots; which rows and records link; the test-target note's place; the server a lost create names | `ReadyToAdd.tsx`, `RoundOutcome.tsx`, `approval-target.ts` |
+| `app-settings`, `header-connection-status` | A stale token check reads Unavailable; nothing is said about writes before the connection is read | `ApiTokenRow.tsx`, `approvalSentence` |
+| `approval-preparation`, `operations-backup-restore` | None: every claim held | `stage-plan.service.ts`, `fourth-effects-scope.ts`, `readiness.ts` |
+
+`effects.md` and `linkRecovery`'s comment made the same claim about a link's recoveries, and are corrected.
+
+**Defects the check found, filed with a TODO at each site:** \#1249 (Low), \#1250 (Low, goes with BI-011's PR-K), \#1251 (Low, a lost create doesn't name the record to look for), \#1252 (Low, a refused gaps fill links to Capture), \#1253 (Medium, Dev mode always says approvals write only to the test InvenTree) and \#1254 (Low, a configured server reads as not configured until the connection is read). The spec states the intended behaviour for \#1251, \#1252 and \#1254.
+
+### Coordinator's pre-review pass (archive, round 2 fixes), 2026-12-23
+
+- **Checked.** The agents' main evidence was read again before their wording was used. One proposed sentence, that a reply never confirms a file, was left out: a company created with a logo is confirmed by its reply.
+- **Siblings.** BI-043 modifies five of these requirements, and its text has each correction that applies. `git grep "in one step\|reaches only\|sends something new"` over the specs, active changes, docs and packages leaves no other claim about these behaviours.
+- **Tried.** The block comparison (25 requirements, none different), strict validation, and the overlap check for BI-043. The code edits are comments only.

@@ -58,7 +58,7 @@ The server SHALL supply a sanitized configured target label and HTTP(S) navigati
 
 - the target state;
 - the last check;
-- one sentence on what approvals write to, naming the target class: the owned test inventory, the local development InvenTree, the designated server by its label, or nothing when the target is read-only;
+- once the connection is read, one sentence on what approvals write to, naming the target class: the owned test inventory, the local development InvenTree, the designated server by its label, or nothing when the target is read-only;
 - the development badge in development builds;
 - Open InvenTree.
 

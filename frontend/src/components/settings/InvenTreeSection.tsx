@@ -56,6 +56,7 @@ export function InvenTreeSection({
                   value: unavailable ? 'Current status unknown' : status.short,
                   state: 'plain',
                 },
+                // TODO(#1254): before the connection read answers, a configured server reads this too.
                 { label: 'Name', value: target?.label ?? 'No configured target', state: 'plain' },
                 {
                   label: 'Last check',

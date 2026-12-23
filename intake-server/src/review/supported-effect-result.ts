@@ -55,6 +55,7 @@ export function supportedEffectResultState(
     return { recovery_action: null, target_deleted: true }
   }
   // TODO(#1244): the operator can't settle one of these after inspecting it.
+  // TODO(#1251): the other creates don't say which record to look for.
   const unattributedUnknown = state.certainty === 'unknown' && state.remotePks.length === 0
   const inspection =
     unattributedUnknown &&

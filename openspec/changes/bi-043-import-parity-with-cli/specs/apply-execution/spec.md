@@ -8,13 +8,13 @@ The executor SHALL apply only plans whose version, build and capability match a 
 - the owned-fake capability `owned-fake-effects/5`;
 - the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation or any request.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the designated writer's identity read.
 
 #### Scenario: Unsupported plan
 
 - **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request.
+- **THEN** it refuses before any HTTP request except the designated writer's identity read.
 
 #### Scenario: Record drafts without the record-creation capability
 
@@ -24,7 +24,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Switch waits for retained runs
 
-- **GIVEN** a retained `bench-effects-plan/2` run that is queued, or recovery-required or settled incomplete with a write-capable recovery action such as `resume_effect` or `repair_attachment` offered
+- **GIVEN** a retained `bench-effects-plan/2` run that is queued, that is settled incomplete with `resume_effect` or `repair_attachment` offered, or that is recovery-required with unsent work its verification would unlock
 - **WHEN** the operator activates the `/3` deployment
 - **THEN** new earlier-version approvals are fenced under the target lock, and activation is refused until that run settles on its own runner, so one writer holds the target.
 
@@ -42,7 +42,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Verification alone doesn't block the switch
 
-- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK), with its child exit confirmed
+- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK) and has no unsent work the verification would unlock, with its child exit confirmed
 - **WHEN** the operator activates the `/3` deployment
 - **THEN** activation proceeds, and the verification stays available through the verify-only runner.
 
