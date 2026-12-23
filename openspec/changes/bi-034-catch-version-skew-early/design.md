@@ -243,12 +243,10 @@ Alternatives rejected:
 session worker ── driver(turn) ──▶ coordinator.runTurn
                                     │ schema unsupported? ─▶ agent_input_invalid (nothing claimed)
                                     ▼
-                               turnConnection (bounded wait)
-                                    │ this turn's guest greeted and is compatible? ─▶ claim it
-                                    │ no guest of this wait greeted yet? ─▶ demand one
-                                    │ wait ends: another waiter has a compatible connection? ─▶ requeue
-                                    │            a lower-revision greeting during it? ─▶ agent_vm_outdated
-                                    │            otherwise ─▶ requeue / agent_vm_unavailable, as today
+                               turnConnection (bounded wait), under the rules in
+                               "Claiming a compatible guest"
+                                    │ no guest claimed? ─▶ agent_vm_outdated, requeue or
+                                    │                      agent_vm_unavailable, by those rules
                                     ▼
                                recordChild(command) ─▶ send ─▶ guest validates (unchanged)
 ```

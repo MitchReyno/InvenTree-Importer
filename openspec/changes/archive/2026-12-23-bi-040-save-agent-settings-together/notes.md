@@ -3664,6 +3664,8 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 
 **Review round 3 (Codex, `9fb324594`).** Two blocking findings, one fact: when an unused guest closes. The rule from the code, now used in every live mention: when its waiter stops waiting, or 30 s after it greeted, whichever is first. "Unclaimed started guest" had kept the older "30 s after the waiter has gone" in the main spec and both deltas.
 
+**Review round 4 (Codex, `d2bee6cb9`).** Two blocking findings. BI-034's flowchart restated the claim rules and had drifted from them; it now refers to them. "A turn can't read holds" said the manifest names the credential version, but the start line selects it at dispatch. A search of the synced specs found no other place that said so.
+
 **Departures.**
 
 - Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.

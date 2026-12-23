@@ -839,7 +839,7 @@ The guest SHALL keep each checked Claude token, API key, or ChatGPT sign-in as a
 
 - **GIVEN** a held Claude token and a held ChatGPT sign-in
 - **WHEN** any Claude or Codex turn runs
-- **THEN** its container mounts only the version its manifest names, and neither hold
+- **THEN** its container mounts only the version its start line selected, and neither hold
 
 ### Requirement: Credentials are checked before they are held
 
