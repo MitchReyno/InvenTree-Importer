@@ -87,7 +87,6 @@ function work(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   }
 }
 
@@ -199,7 +198,6 @@ test('current batch work, retained steps and logically cancelled occupied agents
         stage: 'research',
         state: 'running',
         input_current: true,
-        occupies_lane: true,
         blocked_code: null,
         steps: [{ stage: 'research', state: 'running' }],
         steps_complete: false,
@@ -225,7 +223,6 @@ test('current batch work, retained steps and logically cancelled occupied agents
     paused_truncated: false,
     work_truncated: true,
     sessions_truncated: true,
-    lane_occupied: true,
   })
   render(
     <>
@@ -429,7 +426,6 @@ test('current-batch work takes priority over another running batch without losin
     stage: 'images' as const,
     state: 'running' as const,
     input_current: true,
-    occupies_lane: true,
     blocked_code: null,
     steps: [{ stage: 'images' as const, state: 'running' as const }],
     steps_complete: false,
@@ -445,7 +441,6 @@ test('current-batch work takes priority over another running batch without losin
         attempt_id: other,
         stage: 'research',
         state: 'waiting_for_user',
-        occupies_lane: false,
         steps: [{ stage: 'research', state: 'waiting_for_user' }],
       },
     ],
@@ -647,7 +642,6 @@ function processingWork(): HeaderWorkDto {
         stage: 'research',
         state: 'running',
         input_current: true,
-        occupies_lane: true,
         blocked_code: null,
         steps: [
           { stage: 'examine', state: 'ready' },
@@ -674,7 +668,6 @@ function processingWork(): HeaderWorkDto {
         session_state: 'waiting_input' as const,
       },
     ],
-    lane_occupied: true,
   }
 }
 
@@ -757,12 +750,10 @@ test('counts from a newer header read win over older attention counts, so a fini
     {
       ...finished.work[0],
       state: 'ready',
-      occupies_lane: false,
       steps: [{ stage: 'research', state: 'ready' }],
     } as HeaderWorkDto['work'][number],
   ]
   finished.active_sessions = []
-  finished.lane_occupied = false
   finished.batch_steps = [
     {
       batch_id: batchId,
@@ -909,7 +900,6 @@ test('inside a Match batch with no agent work, the pill draws its bars from Matc
     ...processingWork(),
     work: [],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1029,14 +1019,12 @@ test('an import of some of the open batch’s lots doesn’t take the pill from 
         stage: 'examine',
         state: 'ready',
         input_current: true,
-        occupies_lane: false,
         blocked_code: null,
         steps: [{ stage: 'examine', state: 'ready' }],
         steps_complete: true,
       },
     ],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1090,7 +1078,6 @@ function parkedSearchWork(): HeaderWorkDto {
         stage: 'research',
         state: 'waiting_for_user',
         input_current: true,
-        occupies_lane: false,
         blocked_code: null,
         parked: true,
         steps: [{ stage: 'research', state: 'waiting_for_user' }],
@@ -1098,7 +1085,6 @@ function parkedSearchWork(): HeaderWorkDto {
       },
     ],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1239,7 +1225,6 @@ function researchJob(index: number, extra: { parked?: true } = {}) {
     stage: 'research' as const,
     state: 'waiting_for_user' as const,
     input_current: true,
-    occupies_lane: false,
     blocked_code: null,
     ...extra,
     steps: [{ stage: 'research' as const, state: 'waiting_for_user' as const }],
@@ -1254,7 +1239,6 @@ test('a parked lot beside a real wait counts once in the headline and reads queu
     ...processingWork(),
     work: [researchJob(1, { parked: true }), researchJob(2)],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1294,7 +1278,6 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
     ...processingWork(),
     work: [],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1334,7 +1317,6 @@ for (const [name, examine, pill] of [
       ...processingWork(),
       work: [],
       active_sessions: [],
-      lane_occupied: false,
       batch_steps: [
         {
           batch_id: batchId,
@@ -1374,7 +1356,6 @@ function clearVerdict(extra: Partial<HeaderWorkDto> = {}, paused = false): Heade
     // An operator-entered lot: no Examine attempt, and its stages wait for a group claim.
     work: [],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [
       {
         batch_id: batchId,
@@ -1446,7 +1427,6 @@ test('once newer counts show Processing done, an older running job doesn’t tak
     ...processingWork(),
     work: [job('images', 'running', 5), failed],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [],
   })
   render(
@@ -1502,7 +1482,6 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
     ...processingWork(),
     work: [],
     active_sessions: [],
-    lane_occupied: false,
     batch_steps: [],
     match_batches: [batchId],
   })
@@ -1710,7 +1689,6 @@ test('at phone width a failed job still draws a word, never an empty pill', asyn
       {
         ...busy.work[0],
         state: 'failed',
-        occupies_lane: false,
         steps: [{ stage: 'research', state: 'failed' }],
       } as HeaderWorkDto['work'][number],
     ],
@@ -1735,7 +1713,6 @@ function job(stage: 'examine' | 'research' | 'images' | 'inventory', state: stri
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,
@@ -1833,63 +1810,6 @@ test('at phone width a read that is not current names its state, with no cached 
   expect(trigger).not.toHaveTextContent('3')
 })
 
-test('a cancelled attempt that still holds its slot says so, on the pill and in the panel', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      { ...job('research', 'cancelled', 4), occupies_lane: true } as HeaderWorkDto['work'][number],
-    ],
-    lane_occupied: true,
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-
-  await waitFor(() =>
-    expect(trigger.querySelector('[data-short]')).toHaveAttribute('data-short', 'Slot held'),
-  )
-  await user.click(trigger)
-  expect(within(screen.getByRole('dialog')).getByText('Working · slot held')).toBeInTheDocument()
-})
-
-test('another batch’s cancelled job still holding its slot counts in +N', async () => {
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      job('research', 'running', 5),
-      {
-        ...job('images', 'cancelled', 6),
-        batch_id: 'c0000000-0000-4000-8000-00000000000c',
-        occupies_lane: true,
-      } as HeaderWorkDto['work'][number],
-    ],
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-
-  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
-})
-
-test('on phones a held slot outranks the spinner of a merely queued sibling', async () => {
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      { ...job('research', 'cancelled', 7), occupies_lane: true } as HeaderWorkDto['work'][number],
-      job('images', 'queued', 8),
-    ],
-    lane_occupied: true,
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-
-  await waitFor(() =>
-    expect(trigger.querySelector('[data-short]')).toHaveAttribute('data-short', 'Slot held'),
-  )
-})
-
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(processingWork())
@@ -1932,7 +1852,6 @@ test('outside a batch the pill shows only the work of the batch its headline nam
       },
     ],
     work_truncated: true,
-    lane_occupied: true,
   })
   render(<HeaderStatus client={api} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -2015,7 +1934,6 @@ describe('at phone width', () => {
     vi.mocked(api.work).mockResolvedValue({
       ...work(),
       work: [job('research', 'running', 1), job('images', 'failed', 2)],
-      lane_occupied: true,
     })
     render(<HeaderStatus client={api} batchId={batchId} />)
     const status = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -2540,11 +2458,13 @@ describe('Resume on a quiet live channel', () => {
 })
 
 // TODO(#723): steps OCCUPANCY_VERIFY_MS of fake time and can pass Vitest's 5 s timeout under heavy load.
-test('a lane released in another target context shows after the next verification read, with no hint', async () => {
+test('a released slot shows after the next verification read, with no hint', async () => {
   vi.useFakeTimers()
   const api = client()
-  // A foreign claim: the lane is occupied but no scoped session holds it.
-  vi.mocked(api.work).mockImplementationOnce(async () => ({ ...work(), lane_occupied: true }))
+  vi.mocked(api.work).mockImplementationOnce(async () => ({
+    ...work(),
+    active_sessions: processingWork().active_sessions,
+  }))
   render(
     <RetainedPollIntervalContext.Provider value={false}>
       <HeaderStatus client={api} batchId={batchId} />
@@ -2555,11 +2475,11 @@ test('a lane released in another target context shows after the next verificatio
   })
   fireEvent.click(screen.getByRole('button', { name: 'Workflow activity' }))
   const panel = screen.getByRole('dialog', { name: 'Workflow details' })
-  expect(panel).toHaveTextContent('Processing lane occupied')
+  expect(panel).toHaveTextContent('Physical lane occupied')
   await act(async () => {
     await vi.advanceTimersByTimeAsync(OCCUPANCY_VERIFY_MS)
   })
-  expect(panel).not.toHaveTextContent('Processing lane occupied')
+  expect(panel).not.toHaveTextContent('Physical lane occupied')
 })
 
 test('with contact recovery pending, a reconnect, ready and reset send no further check', async () => {

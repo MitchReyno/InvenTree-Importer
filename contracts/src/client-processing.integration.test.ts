@@ -56,10 +56,8 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
         attempt_id: id,
         state: 'running',
         input_current: false,
-        occupies_lane: true,
       },
     ],
-    lane_occupied: true,
     truncated: false,
   }
   const answered = {
@@ -202,10 +200,14 @@ test('actual HTTP start returns a 202 receipt once with exact payload and proven
   }
 })
 
-test('Activity rejects missing occupancy flags and private cross-context facts', async () => {
+test('Activity rejects missing job facts, lane flags and private cross-context facts', async () => {
+  const job = { batch_id: id, job_id: id, attempt_id: id, state: 'running', input_current: true }
+  const { attempt_id: _attempt, ...withoutAttempt } = job
   for (const payload of [
-    { jobs: [{ batch_id: id, job_id: id, state: 'running' }], truncated: false },
-    { jobs: [], lane_occupied: true, truncated: false, other_context_job_id: id },
+    { jobs: [withoutAttempt], truncated: false },
+    { jobs: [{ ...job, occupies_lane: false }], truncated: false },
+    { jobs: [], lane_occupied: false, truncated: false },
+    { jobs: [], truncated: false, other_context_job_id: id },
   ]) {
     const client = processingClient('http://127.0.0.1:4310', '', async () => json(payload))
     await expect(client.activity()).rejects.toThrow(/invalid_contract/)

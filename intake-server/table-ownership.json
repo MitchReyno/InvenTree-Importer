@@ -16,19 +16,16 @@
         "agent_session",
         "agent_session_ack",
         "agent_session_cursor",
-        "agent_session_drain_turn",
         "agent_session_failure",
         "agent_session_inbox",
         "agent_session_inbox_release",
         "agent_session_inbox_withdrawal",
         "agent_session_outbox",
-        "agent_session_parked",
         "agent_session_raw_output",
         "agent_session_resume",
         "agent_settings",
         "agent_settings_save_receipt",
         "agent_slot",
-        "agent_vm_drain_fence",
         "processing_group_control_cursor"
       ],
       "decisions": {
@@ -183,7 +180,6 @@
         "processing_attempt",
         "processing_attempt_lot",
         "processing_brief_view",
-        "processing_dependency",
         "processing_identity_basis",
         "processing_input",
         "processing_input_page",
@@ -205,8 +201,7 @@
         "processing_question_replacement",
         "processing_stage_guide",
         "processing_stage_instructions",
-        "processing_transition",
-        "research_receipt"
+        "processing_transition"
       ],
       "decisions": {
         "agent_session_lineage": "Moved from agents: processing's lot-group claim creates every group lineage; agents only read it.",
@@ -215,8 +210,7 @@
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
         "processing_question_figure": "Kept: processing's question record; agents write it through processing's services.",
-        "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services.",
-        "research_receipt": "Moved from research, removed with the research broker: nothing reads or writes the table, and it stays until a migration drops it."
+        "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services."
       }
     },
     "processing/match": {
@@ -443,19 +437,19 @@
         {
           "file": "src/agents/session/session-list.repository.ts",
           "function": "selectSessionPage",
-          "fingerprint": "5fa4ff5aba2d71f1",
+          "fingerprint": "53aea386a30678e3",
           "count": 1
         },
         {
           "file": "src/agents/session/session-list.repository.ts",
           "function": "selectEarlierAttempts",
-          "fingerprint": "89f994c61c638caf",
+          "fingerprint": "a27df726c6e92d6d",
           "count": 1
         },
         {
           "file": "src/agents/session/session-list.repository.ts",
           "function": "selectSessionCounts",
-          "fingerprint": "ab3cc5d5ab48e0d2",
+          "fingerprint": "bd1441db0f37385e",
           "count": 1
         },
         {
@@ -1020,12 +1014,6 @@
           "function": "selectAttemptedJobs",
           "fingerprint": "08cb8285c2717cfa",
           "count": 1
-        },
-        {
-          "file": "src/processing/attempts/attempts.repository.ts",
-          "function": "selectOwnedAttemptJob",
-          "fingerprint": "fcca569fa383bfcf",
-          "count": 1
         }
       ]
     },
@@ -1334,14 +1322,14 @@
       "consumers": [
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "lockWorkflowDispatch",
-          "fingerprint": "331bd2629a88e83e",
+          "function": "selectWorkflowDispatch",
+          "fingerprint": "25dc6faee304726f",
           "count": 1
         },
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "selectWorkflowDispatch",
-          "fingerprint": "25dc6faee304726f",
+          "function": "lockWorkflowDispatch",
+          "fingerprint": "331bd2629a88e83e",
           "count": 1
         }
       ]
@@ -1471,38 +1459,28 @@
     },
     {
       "file": "src/agents/session/session-list.repository.ts",
-      "fingerprint": "89f994c61c638caf",
+      "fingerprint": "a27df726c6e92d6d",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session": "agents",
         "agent_slot": "agents",
-        "processing_lane": "processing",
         "processing_transition": "processing"
       },
-      "reason": "Reads the earlier attempts folded under each listed session row, with whether each holds a slot or lane and its latest transition, so the list's history and occupancy agree."
+      "reason": "Reads the earlier attempts folded under each listed session row, with whether each holds a slot and its latest transition, so the list's history and occupancy agree."
     },
     {
       "file": "src/agents/session/session-list.repository.ts",
-      "fingerprint": "5fa4ff5aba2d71f1",
+      "fingerprint": "53aea386a30678e3",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session": "agents",
         "agent_slot": "agents",
         "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_lane": "processing"
+        "processing_job": "processing"
       },
-      "reason": "Reads one page of classified sessions with their jobs, sealed inputs and slot or lane occupancy, so each row's chips, stage and occupancy come from one snapshot."
-    },
-    {
-      "file": "src/agents/session/session-list.repository.ts",
-      "fingerprint": "ab3cc5d5ab48e0d2",
-      "count": 1,
-      "access": "read",
-      "tables": { "agent_slot": "agents", "processing_lane": "processing" },
-      "reason": "Counts the classified sessions per chip and the slots and lanes in use, so the list's counts and its capacity figure agree."
+      "reason": "Reads one page of classified sessions with their jobs, sealed inputs and slot occupancy, so each row's chips, stage and occupancy come from one snapshot."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -2002,7 +1980,7 @@
     },
     {
       "file": "src/header/active-sessions.repository.ts",
-      "fingerprint": "c935a505899bedb8",
+      "fingerprint": "484e1175feabe0ff",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2011,8 +1989,7 @@
         "command": "db",
         "processing_attempt": "processing",
         "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_lane": "processing"
+        "processing_job": "processing"
       },
       "constants": [
         "agentSessions",
@@ -2020,10 +1997,9 @@
         "commands",
         "processingAttempts",
         "processingInputs",
-        "processingJobs",
-        "processingLanes"
+        "processingJobs"
       ],
-      "reason": "Reads the account's sessions that hold a lane or slot, are queued or running, or wait for an answer, with each one's attempt, job stage and sealed input, scoped through the attempt's command, so the header lists active work from one snapshot."
+      "reason": "Reads the account's sessions that hold a slot, are queued or running, or wait for an answer, with each one's attempt, job stage and sealed input, scoped through the attempt's command, so the header lists active work from one snapshot."
     },
     {
       "file": "src/live/projection.repository.ts",
@@ -2345,18 +2321,17 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "ad842b42b726d4a6",
+      "fingerprint": "ac6d08b41798eee6",
       "count": 1,
       "access": "read",
       "tables": {
         "command": "db",
         "outbox": "db",
         "processing_attempt": "processing",
-        "processing_dependency": "processing",
         "processing_job": "processing"
       },
       "constants": ["commands", "outbox"],
-      "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox and whose dependencies are all ready and current, so dispatch sends only commands that can run."
+      "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox, oldest first, so dispatch sends only commands that can run."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
@@ -2442,20 +2417,6 @@
       },
       "constants": ["commands"],
       "reason": "Reads the batches with active jobs whose current attempt's command belongs to the account, so the activity read lists only the account's own work."
-    },
-    {
-      "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "fcca569fa383bfcf",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "command": "db",
-        "processing_attempt": "processing",
-        "processing_input": "processing",
-        "processing_job": "processing"
-      },
-      "constants": ["commands"],
-      "reason": "Reads an attempt's job only when the attempt's command belongs to the account, so the activity read never shows another account's lane job."
     },
     {
       "file": "src/processing/inputs.repository.ts",

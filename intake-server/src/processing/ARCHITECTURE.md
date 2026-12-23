@@ -23,7 +23,7 @@ A logical job is unique by batch, subject and stage. Its selected attempt is an 
 
 Browser commands use the existing server-bound development actor/target/context and origin/CSRF checks. Idempotency compares the full normalized payload and retains the original response. The deployment must explicitly configure a persistent private processing-channel secret; no ephemeral fallback is generated. Missing configuration permits retained inspection and cancellation while blocking new starts/answers.
 
-DBOS delivers immutable commands through the existing complete workflow-name/class/config/queue/version/argument comparison. `dispatchProcessingCommands` (`delivery.service.ts`) delivers only commands of the session handler version. The session worker takes the retained command row, not the delivered payload, as the authority: it rechecks the queue, handler version, account binding, attempt and exact command bytes before a turn (`executeSessionCommand` in `agents/session/session-execution.service.ts`). The per-actor lane row serializes Processing starts and cancellations (`lockLane` in `scope.service.ts`); no attempt holds it.
+DBOS delivers immutable commands through the existing complete workflow-name/class/config/queue/version/argument comparison. `dispatchProcessingCommands` (`delivery.service.ts`) delivers only commands of the session handler version. The session worker takes the retained command row, not the delivered payload, as the authority: it rechecks the queue, handler version, account binding, attempt and exact command bytes before a turn (`executeSessionCommand` in `agents/session/session-execution.service.ts`). The per-actor lane row serializes Start, Cancel and Start fresh (`lockLane` in `scope.service.ts`).
 
 ## Questions and human edits
 
@@ -47,7 +47,7 @@ The original repository environment's InvenTree server remains strictly read-onl
 
 Ordinary reads, inserts and plain keyed updates use Drizzle on the existing checked-out client. Row locks, compare-and-set, revision increments, `public.`-qualified pool reads and transaction isolation stay explicit SQL. Reviewed migration SQL remains the schema authority. Snapshot authorization, input freshness and cursor share one repeatable-read transaction. Question/proposal projections validate the complete accepted producer envelope before returning displayed payloads.
 
-The actor lane row is only the start and cancellation lock. No attempt holds it, so the activity read reports `occupies_lane: false` for every job and `lane_occupied: false`. A session's held capacity is its slot (see the [agents architecture](../agents/ARCHITECTURE.md#held-capacity-at-startup)).
+The actor lane row is only the Start, Cancel and Start fresh lock; it names no attempt and never changes. A session's held capacity is its slot, reported on session rows, never on a job (see the [agents architecture](../agents/ARCHITECTURE.md#held-capacity-at-startup)).
 
 ## Media locking and retained provenance
 
@@ -88,7 +88,6 @@ Session proposals and questions are retained in `processing_message` as `bench-i
 - **Regrouping** (`regroup.service.ts`): every observation-set change (`bumpObservationSet`) supersedes the lot's Research and Images attempts that have not started and marks identities and facts relying on the set stale. Proposals relying on those identities, at any depth, are stale too (`cascadeStale`), and their sessions are told. After an operator regroup the lead is told to publish what went stale again (`lotRegroupedNotices`). The next stable identity queues fresh attempts and commands.
 - **The lot's facts** (`supersedeEarlierFacts`, `currentLotFacts`): a lead's `examine-facts/1` relies on `quantity`, its lot's current observation set (`requireOwnObservationSet`) and that lot's evidence only, never on a proposal, and nothing relies on it (`refuseExamineReliance`). Publishing one starts no successors, requests no search and tells no session: it marks the lot's earlier facts records stale (`source_superseded`) and becomes the lot's one current record, which Research's brief carries as its `facts` entry. A regroup stales it with the identity; an operator's quantity edit or an answered quantity question stales it alone, leaving the identity current.
 - **Claims**: a superseded or cancelled attempt settles its session as cancelled; a queued successor whose pinned identity went stale is superseded when claimed.
-- **Ordering**: successors record no `processing_dependency` rows.
 
 ## Match (`bench-intake-input/7`)
 

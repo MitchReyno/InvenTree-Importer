@@ -18410,8 +18410,7 @@
           "paused_batches",
           "paused_truncated",
           "work_truncated",
-          "sessions_truncated",
-          "lane_occupied"
+          "sessions_truncated"
         ],
         "properties": {
           "actor_id": {
@@ -18446,7 +18445,6 @@
                     "stage",
                     "state",
                     "input_current",
-                    "occupies_lane",
                     "blocked_code",
                     "steps",
                     "steps_complete"
@@ -18483,9 +18481,6 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "occupies_lane": {
-                      "type": "boolean"
                     },
                     "blocked_code": {
                       "anyOf": [
@@ -19079,9 +19074,6 @@
             "type": "boolean"
           },
           "sessions_truncated": {
-            "type": "boolean"
-          },
-          "lane_occupied": {
             "type": "boolean"
           }
         }
@@ -34874,7 +34866,6 @@
         "type": "object",
         "required": [
           "jobs",
-          "lane_occupied",
           "truncated"
         ],
         "properties": {
@@ -34889,8 +34880,7 @@
                 "job_id",
                 "attempt_id",
                 "state",
-                "input_current",
-                "occupies_lane"
+                "input_current"
               ],
               "properties": {
                 "batch_id": {
@@ -34911,9 +34901,6 @@
                 "input_current": {
                   "type": "boolean"
                 },
-                "occupies_lane": {
-                  "type": "boolean"
-                },
                 "blocked_code": {
                   "$ref": "#/components/schemas/ProcessingBlocker"
                 },
@@ -34923,9 +34910,6 @@
                 }
               }
             }
-          },
-          "lane_occupied": {
-            "type": "boolean"
           },
           "truncated": {
             "type": "boolean"

@@ -208,7 +208,6 @@ function listedJobs(snapshot: Server): Work[] {
         stage,
         state,
         input_current: true,
-        occupies_lane: outcome === 'running',
         blocked_code: null,
         steps: [],
         steps_complete: true,
@@ -274,7 +273,6 @@ function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
     active_sessions: sessions,
     work_truncated: rng.chance(0.15),
     sessions_truncated: rng.chance(0.1),
-    lane_occupied: rng.chance(0.1),
     paused_batches: [],
     paused_truncated: false,
     batch_steps: [{ batch_id: batch, ...counts, match_work: counts.match }],
@@ -350,8 +348,7 @@ describe('openBatchView over two reads in either order', () => {
       const imports = header.work
         .filter((item) => item.kind === 'import')
         .map((item) => workState(item.state))
-      const laneHeld =
-        header.lane_occupied || header.active_sessions.some((session) => session.occupies_lane)
+      const laneHeld = header.active_sessions.some((session) => session.occupies_lane)
       const states = [
         ...activeRows,
         ...imports.filter((state) => ACTIVE.includes(state)),

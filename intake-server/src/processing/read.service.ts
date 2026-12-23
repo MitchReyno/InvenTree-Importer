@@ -62,14 +62,12 @@ import {
   type SelectedJob,
 } from './jobs/job-state.service.ts'
 import {
-  selectOwnedAttemptJob,
   selectProposalsMovedOnMatch,
   selectActiveBatchIds,
   selectProposalCurrentnessFacts,
   selectCurrentProposalsByJob,
   selectQuestionsByJob,
 } from './attempts/attempts.repository.ts'
-import { selectActorLanes } from './lanes.repository.ts'
 import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
@@ -451,23 +449,11 @@ const activeStates = new Set<ProcessingStateDto>([
   'interrupted',
 ])
 
-async function heldLaneJob(client: PoolClient, config: ProcessingConfig, attemptId: string) {
-  const jobs = await selectOwnedAttemptJob(
-    client,
-    attemptId,
-    config.actorId,
-    config.targetId,
-    config.targetContextId,
-  )
-  return jobs[0]
-}
-
 function activityJob(
   job: SelectedJob,
   currency: InputCurrency,
-  occupiesLane: boolean,
 ): ProcessingActivityDto['jobs'][number] {
-  const state = occupiesLane ? job.attemptState : currentJobState(job, currency)
+  const state = currentJobState(job, currency)
   return {
     batch_id: job.batchId,
     job_id: job.id,
@@ -476,36 +462,15 @@ function activityJob(
     input_current: currency.current,
     ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
     ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-    occupies_lane: occupiesLane,
   }
 }
 
-/** A stale dependency never implies that the observed worker or its account claim has stopped. */
+/** The account's jobs under way, across its batches. A held slot is a session's fact, not a job's. */
 export async function processingActivity(
   client: PoolClient,
   config: ProcessingConfig,
 ): Promise<ProcessingActivityDto> {
-  const laneRows = await selectActorLanes(client, config.actorId)
-  const heldAttemptId = laneRows[0]?.attemptId ?? null
   const jobs: ProcessingActivityDto['jobs'] = []
-
-  // A job whose attempt holds the lane goes first, so truncation never hides it. A foreign
-  // target/context contributes only the safe aggregate busy flag, never its batch or attempt
-  // identifiers.
-  if (heldAttemptId) {
-    const held = await heldLaneJob(client, config, heldAttemptId)
-    if (held) {
-      const capture = await captureInTransaction(client, config, held.batchId)
-      const media = await readProcessingMediaScopes(
-        client,
-        config,
-        capture.snapshot,
-        lotSubjects([held]),
-      )
-      const currency = inputCurrency(config, held, capture.snapshot, jobMedia(media, held))
-      jobs.push(activityJob(held, currency, true))
-    }
-  }
 
   const batches = await selectActiveBatchIds(
     client,
@@ -527,12 +492,9 @@ export async function processingActivity(
       lotSubjects(retainedJobs),
     )
     for (const job of retainedJobs) {
-      if (job.attemptId === heldAttemptId) {
-        continue
-      }
       const currency = inputCurrency(config, job, capture.snapshot, jobMedia(media, job))
       if (activeStates.has(currentJobState(job, currency))) {
-        jobs.push(activityJob(job, currency, false))
+        jobs.push(activityJob(job, currency))
       }
     }
     if (jobs.length > MAX_JOBS_PER_BATCH) {
@@ -543,7 +505,6 @@ export async function processingActivity(
 
   const activity = {
     jobs: jobs.slice(0, MAX_JOBS_PER_BATCH),
-    lane_occupied: heldAttemptId !== null,
     truncated,
   }
   validate('ProcessingActivity', activity)

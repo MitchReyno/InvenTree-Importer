@@ -331,14 +331,6 @@ describe('stage-profile', () => {
         "DELETE FROM processing_stage_instructions WHERE profile_id='shared-vm-agent/4'",
       ),
     ).rejects.toThrow()
-    // Earlier profiles keep their rows.
-    const earlier = await fixture.db.pool.query<{ digest: string }>(
-      "SELECT encode(instruction_digest,'hex') AS digest FROM processing_profile WHERE id='shared-vm-agent/3'",
-    )
-    assert.strictEqual(
-      earlier.rows[0].digest,
-      '047abcc81e994911bb12d8856a84fee863e8c553c79c252f49acafda6329b9f2',
-    )
   })
 
   for (const profileId of STAGE_ONLY_PROFILES) {

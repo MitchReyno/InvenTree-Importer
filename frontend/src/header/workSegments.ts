@@ -219,7 +219,7 @@ export function mostPressing(states: WorkState[]): WorkState | undefined {
   return PRESSING.find((state) => states.includes(state))
 }
 
-/** A Processing job's state, counting a held slot as working. */
+/** A Processing job's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
   // A parked job waits for Match or its group's continuation, not for the operator.
   if (item.kind === 'processing' && item.parked) {
@@ -230,12 +230,7 @@ export function jobState(item: WorkItem): WorkState {
     return 'failed'
   }
 
-  return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
-}
-
-/** Whether a job holds its slot although its logical state has stopped working. */
-export function slotHeld(item: WorkItem) {
-  return item.kind === 'processing' && item.occupies_lane && workState(item.state) !== 'working'
+  return workState(item.state)
 }
 
 function plural(count: number, noun: string) {
@@ -769,12 +764,7 @@ export function jobGroup(item: WorkItem) {
 
 /** Other entries still under way, apart from the one the indicator names. */
 export function otherOpenJobs(work: WorkItem[], named: WorkItem | undefined) {
-  // A job still holding its slot is under way, whatever its logical state.
-  const open = work
-    .filter(
-      (item) => !SETTLED.includes(item.state) || (item.kind === 'processing' && item.occupies_lane),
-    )
-    .map(jobGroup)
+  const open = work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
   const others = new Set(open.filter((group) => !named || group !== jobGroup(named)))
   return others.size
 }

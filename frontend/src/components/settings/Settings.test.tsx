@@ -80,7 +80,6 @@ const header = {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   })),
 }
 

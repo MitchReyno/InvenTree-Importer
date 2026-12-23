@@ -24,6 +24,12 @@
     "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor, install/restore and decode summary from tests/support/host-decoder.ts, plus the process-group helpers; the src media modules only carry decodes through it"
   },
   {
+    "file": "tests/operations/dead-state-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0087_drop_dead_state.sql",
+    "why": "every case applies migration 0087 and asserts what it drops, narrows, keeps or refuses"
+  },
+  {
     "file": "tests/operations/migrate.integration.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/stale-allocations.ts",

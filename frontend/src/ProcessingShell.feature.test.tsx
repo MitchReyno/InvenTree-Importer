@@ -41,10 +41,8 @@ const activity = {
       attempt_id: '50000000-0000-4000-8000-000000000005',
       state: 'running',
       input_current: false,
-      occupies_lane: true,
     },
   ],
-  lane_occupied: true,
   truncated: false,
 }
 validate('CaptureSnapshot', batch)
@@ -106,17 +104,29 @@ function retainedApi(activityAvailable: boolean) {
           stage: 'examine',
           state: job.state,
           input_current: job.input_current,
-          occupies_lane: job.occupies_lane,
           blocked_code: null,
           steps: [{ stage: 'examine', state: job.state }],
           steps_complete: false,
         })),
-        active_sessions: [],
+        // The attempt's session holds a slot until it settles, whatever its input's currency.
+        active_sessions: activity.jobs.map((job) => ({
+          attempt_id: job.attempt_id,
+          batch_id: job.batch_id,
+          job_id: job.job_id,
+          stage: 'examine',
+          state: job.state,
+          selection: null,
+          actual_model: null,
+          progress: 'responding',
+          occupies_lane: true,
+          session_state: 'running',
+          latest_status: null,
+          current: true,
+        })),
         paused_batches: [],
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
-        lane_occupied: true,
       })
     }
     if (path.endsWith('/processing-activity')) {
@@ -142,7 +152,7 @@ beforeAll(async () => {
   const transport = retainedApi(true)
   try {
     render(<App />)
-    await screen.findByText('Examine working', undefined, { timeout: 15_000 })
+    await screen.findByText('1 agent working', undefined, { timeout: 15_000 })
   } finally {
     cleanup()
     transport.mockRestore()
@@ -182,7 +192,7 @@ test(
       'aria-current',
       'page',
     )
-    expect(await screen.findByText('Examine working')).toBeVisible()
+    expect(await screen.findByText('1 agent working')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
     // Lanes are diagnostics: each job keeps them in its Details.
     await user.click(within(screen.getByRole('dialog')).getAllByText('Details')[0])

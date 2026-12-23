@@ -92,34 +92,19 @@ describe('session-schema', () => {
         qualification: string
         instruction_bytes: Buffer
         instruction_digest: Buffer
-      }>("SELECT * FROM processing_profile WHERE handler_version='processing/5' ORDER BY id")
+      }>('SELECT * FROM processing_profile ORDER BY id')
       assert.deepEqual(
         rows.rows.map((row) => [row.id, row.qualification, row.tool_profile_version]),
         [
           ['native-agent/2', 'native_unverified', 'native-session-tools/1'],
           ['native-agent/3', 'native_unverified', 'native-session-stage-tools/1'],
           ['shared-vm-agent/1', 'native_unverified', 'native-session-tools/1'],
-          ['shared-vm-agent/2', 'native_unverified', 'native-session-tools/1'],
-          ['shared-vm-agent/3', 'native_unverified', 'native-session-web-tools/1'],
           ['shared-vm-agent/4', 'native_unverified', 'native-session-stage-tools/1'],
           ['synthetic-session/1', 'fixture_only', 'native-session-tools/1'],
         ],
       )
       const byId = new Map(rows.rows.map((row) => [row.id, row]))
-      // The stored `/2` and `/3` rows keep their sealed digests.
-      assert.strictEqual(
-        byId.get('shared-vm-agent/2')!.instruction_digest.toString('hex'),
-        '8695228770489604b189728dacca8822d6ec27a24f45ded88e7b5ed55b6d1b07',
-      )
-      assert.strictEqual(
-        byId.get('shared-vm-agent/3')!.instruction_digest.toString('hex'),
-        '047abcc81e994911bb12d8856a84fee863e8c553c79c252f49acafda6329b9f2',
-      )
       const instructions = (id: string) => byId.get(id)!.instruction_bytes.toString('utf8')
-      for (const line of ['web search', 'WebFetch', 'curl', 'Cite web facts by URL']) {
-        assert.ok(instructions('shared-vm-agent/3').includes(line), line)
-      }
-      assert.ok(!instructions('shared-vm-agent/3').includes('bench-web'))
       for (const word of ['web search', 'WebFetch', 'curl', 'bench-web']) {
         assert.ok(!instructions('native-agent/2').includes(word), word)
       }
@@ -138,7 +123,7 @@ describe('session-schema', () => {
           "INSERT INTO processing_profile VALUES('native-agent/3','native_unverified','processing/5','\\x00',decode(repeat('00',32),'hex'),'native-session-tools/1')",
         ),
       ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
-      // The web tool surface belongs to /3 alone.
+      // No remaining profile takes the retired web tool surface.
       await expect(
         fixture.db.pool.query(
           "INSERT INTO processing_profile VALUES('shared-vm-agent/4','native_unverified','processing/5','\\x00',decode(repeat('00',32),'hex'),'native-session-web-tools/1')",
@@ -166,14 +151,6 @@ describe('session-schema', () => {
       })
       const launchableIds = launchable.map((row) => row.id)
       assert.ok(launchableIds.includes('shared-vm-agent/4'))
-      // The `/2` and `/3` rows stay stored, and no worker starts under either.
-      for (const stored of ['shared-vm-agent/2', 'shared-vm-agent/3']) {
-        assert.ok(
-          rows.rows.some((row) => row.id === stored),
-          stored,
-        )
-        assert.ok(!launchableIds.includes(stored), stored)
-      }
       for (const row of launchable) {
         assert.strictEqual(
           row.instruction_bytes.toString('utf8').includes('bench-web'),
@@ -473,15 +450,20 @@ describe('session-schema', () => {
           ])
         }
       })
-      const before = await db.pool.query<{ count: string }>(
-        'SELECT count(*) FROM processing_profile',
-      )
       await migrate(db.pool)
       const after = await db.pool.query<{ id: string }>(
         'SELECT id FROM processing_profile ORDER BY id',
       )
-      // native-agent/2 and /3, shared-vm-agent/1 to /4, and synthetic-session/1.
-      assert.strictEqual(after.rows.length, Number(before.rows[0].count) + 7)
+      assert.deepEqual(
+        after.rows.map((row) => row.id),
+        [
+          'native-agent/2',
+          'native-agent/3',
+          'shared-vm-agent/1',
+          'shared-vm-agent/4',
+          'synthetic-session/1',
+        ],
+      )
       const nullable = await db.pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name='processing_job' AND column_name='subject_id'",
       )

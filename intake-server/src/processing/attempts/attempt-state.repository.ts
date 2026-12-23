@@ -1,6 +1,5 @@
 import { commands, outbox } from '#/db/schema.ts'
-import { alias } from 'drizzle-orm/pg-core'
-import { and, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -9,7 +8,6 @@ import type { Candidate } from '#/processing/model.ts'
 import {
   processingAttemptLots,
   processingAttempts,
-  processingDependencies,
   processingInputs,
   processingJobs,
   processingLotWork,
@@ -252,7 +250,7 @@ export function selectJobLiveAttempts(
   )
 }
 
-/** The queued attempts whose commands are ready to dispatch: every attempt they depend on is ready and current. */
+/** The commands of queued current attempts that are still to be dispatched, oldest first. */
 export function selectDispatchableCommands(
   client: PoolClient,
   actorId: string,
@@ -261,8 +259,6 @@ export function selectDispatchableCommands(
   handlerVersion: string,
   limit: number,
 ) {
-  const predecessorAttempts = alias(processingAttempts, 'predecessor')
-  const predecessorJobs = alias(processingJobs, 'predecessor_job')
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ commandId: processingAttempts.commandId })
@@ -279,25 +275,6 @@ export function selectDispatchableCommands(
           eq(processingAttempts.state, 'queued'),
           isNull(outbox.ackedAt),
           isNull(outbox.conflictCode),
-          notExists(
-            queryDatabase(client)
-              .select({ attemptId: processingDependencies.attemptId })
-              .from(processingDependencies)
-              .innerJoin(
-                predecessorAttempts,
-                eq(predecessorAttempts.id, processingDependencies.dependencyAttemptId),
-              )
-              .innerJoin(predecessorJobs, eq(predecessorJobs.id, predecessorAttempts.jobId))
-              .where(
-                and(
-                  eq(processingDependencies.attemptId, processingAttempts.id),
-                  or(
-                    ne(predecessorAttempts.state, 'ready'),
-                    ne(predecessorJobs.currentAttemptId, predecessorAttempts.id),
-                  ),
-                ),
-              ),
-          ),
         ),
       )
       .orderBy(commands.createdAt, commands.id)

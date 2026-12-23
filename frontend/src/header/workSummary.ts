@@ -284,9 +284,8 @@ export function workSummary({
   const scope = batchId ?? focusBatch(data)
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
-  // The holder can belong to another batch, target or context the read does not list.
-  const laneHeld =
-    data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
+  // The holder can belong to another batch of this target.
+  const laneHeld = data.active_sessions.some((session) => session.occupies_lane)
   const active = working(work, sessions, data.sessions_truncated)
   // Outside a batch, the headline's batch is counted in the same read when the header counts it,
   // so its headline and bars resolve from the same rows.

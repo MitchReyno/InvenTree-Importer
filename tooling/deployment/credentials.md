@@ -109,7 +109,8 @@ A worker that loses that connection while running, for example to an idle discon
 Reads still hide records past 14 days, but their rows stay in the database until a restarted worker's sweep deletes them, so restart the session worker after that event.
 Archives keep the table without its rows.
 
-Migration `0075` adds `agent_vm_drain_fence`, `agent_session_parked` and `agent_session_drain_turn`. No process reads or writes them, and no start needs a grant on them.
+Migration `0087` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
+Apply it, then refresh the API and coordinator roles' grants the way they were provisioned, before starting the new build: Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)`.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.
 The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all.

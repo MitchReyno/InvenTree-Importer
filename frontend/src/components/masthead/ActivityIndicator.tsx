@@ -16,7 +16,6 @@ import {
   hasActiveRow,
   processingSegments,
   segmentSteps,
-  slotHeld,
 } from '#/header/workSegments'
 import { type WorkSummary } from '#/header/workSummary'
 import { openBatchView, otherOpenWork } from '#/header/openBatch'
@@ -159,13 +158,7 @@ export function ActivityIndicator({
         ? otherOpenWork(awayView, data.work, summary.batchId, preferred, matchOnly)
         : otherOpenWork(view, data.work, batchId, preferred, matchOnly)
       : 0
-  const compact = !fresh
-    ? compactWord(unavailable, !!data)
-    : // A counted batch's rows say what it is doing; a held lane is said apart from them.
-      // TODO(#590): only the counted open batch is exempt; away from it a slot holder still relabels.
-      compactSummaryWord(summary, !ownCounted && !!preferred && slotHeld(preferred))
-  // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
-  const held = fresh && compact === 'Slot held'
+  const compact = !fresh ? compactWord(unavailable, !!data) : compactSummaryWord(summary)
   const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
@@ -198,8 +191,8 @@ export function ActivityIndicator({
             </Glyph>
           )}
           {running && (
-            // At phone width a held slot's or an urgent headline's word takes the spinner's place.
-            <SpinnerSlot data-held={held || (fresh && urgent(summary))}>
+            // At phone width an urgent headline's word takes the spinner's place.
+            <SpinnerSlot data-worded={fresh && urgent(summary)}>
               <Spinner />
             </SpinnerSlot>
           )}
@@ -221,7 +214,7 @@ export function ActivityIndicator({
               <Skeleton width={space[12]} height={space[4]} />
             </ShortSkeleton>
           ) : (
-            (!fresh || !running || held || urgent(summary)) && (
+            (!fresh || !running || urgent(summary)) && (
               <ShortText aria-hidden="true" data-short={compact} />
             )
           )}
@@ -329,13 +322,10 @@ function urgent(summary: WorkSummary) {
   )
 }
 
-/** One short word for the phone pill: the summary's state, or a held slot's. */
-function compactSummaryWord(summary: WorkSummary, held: boolean) {
+/** One short word for the phone pill: the summary's state. */
+function compactSummaryWord(summary: WorkSummary) {
   if (summary.idle) {
     return 'Idle'
-  }
-  if (held && !urgent(summary)) {
-    return 'Slot held'
   }
   // A failure or a wait names its step and count beside its glyph, as the full headline does.
   if (summary.short) {
@@ -434,12 +424,12 @@ const ShortText = styled.span`
   }
 `
 
-/** At phone width a held slot's word stands in for the spinner; the accent fill still marks running work. */
+/** At phone width an urgent headline's word stands in for the spinner; the accent fill still marks running work. */
 const SpinnerSlot = styled.span`
   display: contents;
   color: ${color.accent};
   ${media.compact} {
-    &[data-held='true'] {
+    &[data-worded='true'] {
       display: none;
     }
   }
