@@ -83,6 +83,7 @@ export async function startMcpProxy(
             // Only a fetched image is released for citation; the other kinds are staged alike.
             const citable = evidence && evidence.kind === 'fetch'
             if (evidence) {
+              // TODO(#1203): the image is written before the reply's release ID is checked.
               staging = stageReply(
                 evidence,
                 reply.body,

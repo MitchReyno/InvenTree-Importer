@@ -9,6 +9,8 @@ import { stagePreview, type EvidenceDelivery } from './evidence/stage-evidence.t
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 
 describe('shared-vm-preview', () => {
+  const evidenceId = '11111111-1111-4111-8111-111111111111'
+
   test('a duplicate argument cannot hide a reflected guest key from the proxy', async (t) => {
     let forwarded = false
     const proxy = await startMcpProxy(
@@ -46,7 +48,7 @@ describe('shared-vm-preview', () => {
     jsonrpc: '2.0',
     id: 1,
     method: 'tools/call',
-    params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
+    params: { name: 'fetch_evidence', arguments: { evidence_id: evidenceId } },
   }
 
   /** Posts one provider request through a proxy that records what it forwards. */
@@ -77,7 +79,10 @@ describe('shared-vm-preview', () => {
         'byte order mark': '\uFEFF' + JSON.stringify(fetchCall),
         'repeated key': JSON.stringify(fetchCall).replace('"id":1', '"id":2,"id":1'),
         // JSON.parse reads this as Infinity, which would be written out again as null.
-        'number out of range': JSON.stringify(fetchCall).replace('"e1"', '1e400'),
+        'number out of range': JSON.stringify(fetchCall).replace(
+          JSON.stringify(evidenceId),
+          '1e400',
+        ),
         text: 'not json',
         empty: '',
         string: '"text"',

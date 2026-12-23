@@ -43,8 +43,8 @@ export function evidenceRequest(
 
 /**
  * The one JSON-RPC message in a provider's request, written out again; undefined for a batch,
- * unreadable text, or text that could be read two ways, such as a repeated key or a number that
- * would change. Forwarding this rather than the provider's text means `evidenceRequest` and the
+ * unreadable text, or text that could be read two ways, such as a repeated key or a number out
+ * of range. Forwarding this rather than the provider's text means `evidenceRequest` and the
  * tool server read the same message, so no image is sent for a request the guest didn't recognise.
  */
 export function singleMessage(body: string, maxBytes: number): string | undefined {

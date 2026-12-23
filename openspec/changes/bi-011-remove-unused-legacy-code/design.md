@@ -74,7 +74,7 @@ PR-C folds the lane offer's `bench-lane/1` constant into the family rule PR-A ad
 PR-C also stops accepting the `legacy` evidence format. The format is a header set on each evidence reply by the session tool server (`agents/tools/server.ts`, always `current`), which is built with the coordinator; the coordinator passes it to release preparation and guest staging.
  The greeting check tests release support, not the format, so `legacy` is accepted today when a sender sets it; it has no producer in this build. PR-C keeps the header, with `current` as its only accepted value.
 
-The outdated reports stay (`noteOutdatedLane`, `runner_lane_outdated`): the main `shared-vm-execution` spec and BI-040's delta require them.
+The outdated reports stay (`noteOutdatedLane`, `runner_lane_outdated`): the main `shared-vm-execution` spec requires them for status connections. For relay lanes, BI-040's delta requires the refusal (the main spec still admits the older relay until BI-040 syncs), and naming the route in the log is this change's choice.
 
 ### D6. What each migration refuses, and the wipe
 

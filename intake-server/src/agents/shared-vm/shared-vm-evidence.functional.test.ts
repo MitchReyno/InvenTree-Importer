@@ -17,7 +17,7 @@ describe('shared-vm-evidence', () => {
   const evidenceId = '11111111-1111-4111-8111-111111111111'
   const versionId = '22222222-2222-4222-8222-222222222222'
 
-  test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {
+  test('a fetch and an ask preview negotiate a larger reply, and a fetch stages an 8 MiB delivery', async (t) => {
     const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'fetch_evidence' }, id: 1 }
     assert.deepEqual(evidenceRequest(JSON.stringify(call)), { id: 1, kind: 'fetch' })
     assert.strictEqual(

@@ -191,7 +191,7 @@ describe('shared-vm-policy', () => {
       const evidence = randomUUID()
       const version = randomUUID()
       const waiting = [...replies]
-      const responses: { status: number; released: string[]; staged?: Buffer }[] = []
+      const responses: { status: number; released: string[]; staged: Buffer | string }[] = []
       const released: string[] = []
       let views = 0
 
@@ -262,7 +262,7 @@ describe('shared-vm-policy', () => {
             const staged =
               response.status === 200
                 ? await readFile(JSON.parse(body).result.structuredContent.local_file.path)
-                : undefined
+                : body
             await proxy.flush()
             responses.push({ status: response.status, released: [...released], staged })
           }
@@ -298,7 +298,7 @@ describe('shared-vm-policy', () => {
           { format: 'current', delivered },
         ])
         assert.deepEqual(responses, [
-          { status: 502, released: [], staged: undefined },
+          { status: 502, released: [], staged: '' },
           { status: 200, released: ['2'], staged: bytes },
         ])
         assert.strictEqual(turn.status === 'fulfilled' && turn.value.outcome, 'done')
@@ -310,7 +310,7 @@ describe('shared-vm-policy', () => {
       { timeout: 60000 },
       async (t) => {
         const { turn, responses } = await fetchPhotos(t, [{ format: 'legacy', delivered }])
-        assert.deepEqual(responses, [{ status: 502, released: [], staged: undefined }])
+        assert.deepEqual(responses, [{ status: 502, released: [], staged: '' }])
         // The coordinator drops the guest of a turn sent a format it refuses.
         assert.strictEqual(turn.status === 'rejected' && turn.reason.name, 'AbortError')
       },
