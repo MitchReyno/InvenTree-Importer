@@ -17,10 +17,10 @@ interface Pattern {
 }
 
 /**
- * Credential shapes caught without knowing the value. Every token the app accepts matches the
- * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it. No
- * pattern needs a word boundary before it, so no preceding character can hide a credential; a
- * rare word that happens to end in one is redacted too.
+ * Credential shapes caught without knowing the value. Every Claude token the app accepts matches
+ * the `sk-ant-` rule, which is all that catches one saved during a turn. No pattern needs a word
+ * boundary before it, so no preceding character can hide a credential; a rare word that happens to
+ * end in one is redacted too.
  */
 const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
@@ -468,45 +468,21 @@ function printedForms(value: string) {
  * Counts each replacement. Overlapping matches, of any kind, are replaced as one span.
  */
 export class Redactor {
-  private secrets: KnownSecret[] = []
-  private labels = new Map<string, string>()
+  private readonly labels = new Map<string, string>()
   replacements = 0
   private pieces: Set<string> | undefined
 
   private readonly homes: RegExp[]
 
   constructor(secrets: readonly KnownSecret[], homes: readonly string[] = []) {
-    this.add(secrets)
     this.homes = homePrefixes(homes)
-  }
-
-  /** Adds values learned later, such as a token read from the credential store at the end. */
-  add(secrets: readonly KnownSecret[]) {
-    this.pieces = undefined
-    this.hashes = undefined
     for (const secret of secrets) {
-      if (secret.value.length && !this.labels.has(secret.value)) {
-        this.secrets.push(secret)
-      }
       for (const form of printedForms(secret.value)) {
         if (form.length && !this.labels.has(form)) {
           this.labels.set(form, secret.label)
         }
       }
     }
-  }
-
-  /** Every printed form of every known value, for checks against partial endings. */
-  knownForms(): readonly string[] {
-    return [...this.labels.keys()]
-  }
-
-  /**
-   * Known values only, in plain and JSON-escaped form. Used again on text already kept, once a
-   * value learned later is known.
-   */
-  redactValues(text: string): string {
-    return edited(text, this.placeholders(mergeSpans(this.knownValueSpans(text))))
   }
 
   /**
@@ -649,7 +625,7 @@ export class Redactor {
     return [...this.labels.keys()].some((form) => form.length < LEAK_WINDOW && text.includes(form))
   }
 
-  /** The leak pieces' hashes, rebuilt with them when a value is added. */
+  /** The leak pieces' hashes, built once with them. */
   private hashes: Set<number> | undefined
 
   private pieceHashes() {

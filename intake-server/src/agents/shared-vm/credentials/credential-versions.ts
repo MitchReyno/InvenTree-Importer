@@ -21,7 +21,8 @@ export const LOGIN_ID_PATTERN = /^[a-fA-F0-9-]{36}$/
 const STORE_FILE = 'store.json'
 /** Round 1's rollback marker; `store.json`'s `rolled_back` replaces it on the next write. */
 const LEGACY_ROLLED_BACK_FILE = 'rolled-back'
-const SECRET_FILE = 'secret'
+/** The file a token or key version keeps its secret in; a turn reads it from the mounted version. */
+export const SECRET_FILE = 'secret'
 const INCOMING_PREFIX = '.incoming-'
 
 /** How a version was checked; `unchecked` is a token an earlier build stored without a check. */
