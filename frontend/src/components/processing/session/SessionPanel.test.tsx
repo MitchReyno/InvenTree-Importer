@@ -595,6 +595,31 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
   expect(second).toEqual(first)
 })
 
+test('a stopped group’s drawer says Start fresh moves only this lot’s messages', async () => {
+  const lots = [H.job, H.otherJob].map((id) => ({
+    job_id: id,
+    lot_id: id === H.job ? H.lot : H.otherLot,
+    state: 'failed' as const,
+    membership: 'active' as const,
+    held: false,
+  }))
+  mount(() =>
+    Promise.resolve(
+      history([status(1, 5, 'Stopped')], {
+        attempts: [
+          attemptHeader({
+            lots,
+            session_state: 'resume_unavailable',
+            continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+          }),
+        ],
+      }),
+    ),
+  )
+
+  expect(await screen.findByText(/messages sent through this lot that/)).toBeVisible()
+})
+
 test('a send the session refuses says it wasn’t sent', async () => {
   mount(
     () => Promise.resolve(history([status(1, 5, 'Reading')])),

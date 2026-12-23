@@ -41,6 +41,8 @@ interface Props {
   continuation?: SessionContinuationDto
   /** A lot's label, so advice to message another lot can name it. */
   lotLabel?: (lotId: string) => string | undefined
+  /** Whether the session has other lots, whose messages Start fresh on this one leaves. */
+  grouped?: boolean
   /** The session every send names; `send` must name the same one. */
   attemptId: string
   /**
@@ -173,6 +175,7 @@ export function SessionChatPanel({
   state,
   continuation,
   lotLabel,
+  grouped = false,
   send,
   refresh,
   newestInboxSeq = 0,
@@ -186,8 +189,11 @@ export function SessionChatPanel({
 }: Props) {
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
-  const [message, setMessage] = useState('')
-  const [refused, setRefused] = useState<Pick<PendingSend, 'text' | 'jobId'> | null>(null)
+  // Both name the session they are about: a link to another one can keep this panel mounted.
+  const [message, setMessage] = useState<{ text: string; storeKey: string } | null>(null)
+  const [refused, setRefused] = useState<
+    (Pick<PendingSend, 'text' | 'jobId'> & { storeKey: string }) | null
+  >(null)
   const draftKey = chatDraftKey(storeKey, jobId)
   const draft = usePendingMessage(draftKey)
 
@@ -209,9 +215,9 @@ export function SessionChatPanel({
     item: Pick<PendingSend, 'text' | 'jobId'>,
     outcome: Awaited<ReturnType<typeof deliver>>,
   ) => {
-    setRefused(outcome === 'refused' ? item : null)
+    setRefused(outcome === 'refused' ? { ...item, storeKey } : null)
     if (outcome === 'saved') {
-      setMessage(CHAT_CONFIRMATION)
+      setMessage({ text: CHAT_CONFIRMATION, storeKey })
     }
   }
 
@@ -224,7 +230,7 @@ export function SessionChatPanel({
     ) {
       return false
     }
-    setMessage('')
+    setMessage(null)
     void deliver(
       session,
       { text, key: crypto.randomUUID(), jobId, after: newestInboxSeq },
@@ -250,7 +256,8 @@ export function SessionChatPanel({
           {next.fresh && (
             <>
               {' '}
-              History is kept, and messages this session wasn’t given move to the new one.{' '}
+              History is kept, and messages {grouped && 'sent through this lot '}that this session
+              wasn’t given move to the new one.{' '}
               <Button
                 type="button"
                 onClick={startFresh}
@@ -290,7 +297,7 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       )}
-      {refused !== null && (
+      {refused?.storeKey === storeKey && (
         <Small role="alert">
           “{refused.text}” wasn’t sent: this session isn’t reading{' '}
           {refused.jobId === jobId
@@ -321,7 +328,7 @@ export function SessionChatPanel({
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {!closed && message && <Small role="status">{message}</Small>}
+      {!closed && message?.storeKey === storeKey && <Small role="status">{message.text}</Small>}
     </Panel>
   )
 }

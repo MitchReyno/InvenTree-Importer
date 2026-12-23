@@ -46,7 +46,6 @@ const MOVED_ON =
   'This lot has moved on from this session. Open its newest session to send a message.'
 /** Before a verified read pins it, the drawer doesn't know which session it would message. */
 const UNPINNED = 'Waiting for this session’s read before sending.'
-/** The store a drawer not yet pinned shows: no session's sends. */
 
 /**
  * The drawer's session: the newest page of its history, messages and answers in their place,
@@ -135,6 +134,7 @@ export function SessionPanel({
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         continuation={current?.continuation}
+        grouped={(current?.lots?.length ?? 0) > 1}
         newestInboxSeq={newestInboxSeq(history.data, job.id)}
         sendUnavailable={sendUnavailable ?? sendReason(attemptId, live, session)}
         retryUnavailable={sendUnavailable ?? (attemptId ? undefined : UNPINNED)}

@@ -12,9 +12,10 @@ export function sessionSpans(jobs: string) {
 }
 
 /**
- * Holds when a lot's own inbox item naming no session, created at `created`, belongs to session `attempt`: it came
- * before that session's part ended and after every earlier part of the lot ended, so an item sent
- * while the lot waited belongs to the next session. `spans` names a relation of `sessionSpans`.
+ * Holds when a lot's own inbox item naming no session, created at `created`, belongs to session
+ * `attempt`: it came before that session's part ended and after every earlier part of the lot
+ * ended, so an item sent while the lot waited belongs to the next session. `spans` names a relation
+ * of `sessionSpans`.
  */
 export function ownItemInSession(spans: string, job: string, attempt: string, created: string) {
   return `EXISTS (

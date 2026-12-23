@@ -224,12 +224,65 @@ test('offers explicit replacement for an incompatible conversation without losin
     screen.getByRole('textbox', { name: 'Message this session' }),
     'Keep my draft',
   )
-  expect(screen.getByText(/messages this session wasn’t given move to the new one/)).toBeVisible()
+  expect(
+    screen.getByText(/kept, and messages that this session wasn’t given move to the new one/),
+  ).toBeVisible()
   expect(startFresh).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Start a fresh session' }))
   expect(startFresh).toHaveBeenCalledOnce()
   expect(send).not.toHaveBeenCalled()
   expect(screen.getByRole('textbox', { name: 'Message this session' })).toHaveValue('Keep my draft')
+})
+
+test('Start fresh on one lot of a group says only that lot’s messages move', () => {
+  render(
+    <SessionChat
+      storeKey="batch:grouped"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="resume_unavailable"
+      continuation={{ action: 'fresh', needs: [], stopped: 'resume_unavailable' }}
+      grouped
+      send={vi.fn()}
+      startFresh={vi.fn()}
+    />,
+  )
+
+  expect(screen.getByText(/messages sent through this lot that this session wasn’t/)).toBeVisible()
+})
+
+test('what became of a send stays with the session it was to', async () => {
+  const refusal = new IntakeRequestError(409, 'session_not_reading', 'Not reading')
+  const send = vi.fn().mockResolvedValueOnce({ seq: '1' }).mockRejectedValue(refusal)
+
+  const panel = (session: string) => (
+    <SessionChat
+      storeKey={`batch:${session}`}
+      batchId="batch"
+      jobId="job"
+      attemptId={session}
+      state="finished"
+      send={send}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const say = (text: string) => {
+    fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  }
+
+  const view = render(panel('notice-first'))
+  say('Hello')
+  await screen.findByText('Queued.')
+  view.rerender(panel('notice-second'))
+  expect(screen.queryByText('Queued.')).toBeNull()
+
+  say('Back label?')
+  await screen.findByText(/wasn’t sent/)
+  view.rerender(panel('notice-third'))
+  expect(screen.queryByText(/wasn’t sent/)).toBeNull()
 })
 
 test('a cancelled session takes no messages', () => {

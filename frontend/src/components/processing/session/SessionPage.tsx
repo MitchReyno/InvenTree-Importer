@@ -219,6 +219,7 @@ export function SessionPage(props: Props) {
             state={sessionState}
             continuation={continuation}
             lotLabel={(lotId) => props.subjectLabel(lotId)}
+            grouped={(lots?.length ?? 0) > 1}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(held, jobId)}
             send={(text, key, lotJobId) =>
