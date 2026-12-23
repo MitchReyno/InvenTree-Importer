@@ -90,7 +90,7 @@ export const CODEX_ITEM_TYPES = [
   'contextCompaction',
 ] as const
 
-/** codex-cli 0.166.0's `ServerRequest` methods, from its app-server JSON schema. */
+/** codex-cli 0.166.0's `ServerRequest` methods, from its app-server's stable JSON schema. */
 export const CODEX_REQUEST_METHODS = [
   'item/commandExecution/requestApproval',
   'item/fileChange/requestApproval',
@@ -243,7 +243,7 @@ export const SessionFailure = Type.Object(
      * Absent from failures retained before it existed and from turns settled from a journal.
      */
     provider_error: Type.Optional(SessionProviderError),
-    /** What a Codex turn was refused for; absent from other failures and from journal settlements. */
+    /** What a Codex turn was refused for; absent when admission refused it or the journal settled it. */
     refused_tool: Type.Optional(SessionRefusedTool),
   },
   { additionalProperties: false },

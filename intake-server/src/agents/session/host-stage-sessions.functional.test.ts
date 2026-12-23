@@ -9,7 +9,8 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { leadSession } from '#test/support/sessions.ts'
-import { citations, inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
+import { citations, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { checkMatches } from '#/processing/match/match.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -135,7 +136,15 @@ describe('host-stage-sessions', () => {
     async (t) => {
       const { batch, turn } = await hostBatch(t, 'codex')
       const research = await stageJob(batch, '16 mhz crystal', 'research')
-      const { manifest } = await inputOf(batch.fixture, research.attemptId)
+      // The lot's own input: the attempt's is the first lot of its group.
+      const sealed = await batch.fixture.db.pool.query<{ bytes: Buffer; digest: Buffer }>(
+        `SELECT i.manifest_bytes AS bytes, i.manifest_digest AS digest
+         FROM processing_attempt_lot m JOIN processing_input i ON i.id=m.input_id
+         WHERE m.attempt_id=$1 AND m.job_id=$2`,
+        [research.attemptId, research.jobId],
+      )
+      const manifest = decodeSessionInput(sealed.rows[0].bytes, sealed.rows[0].digest)
+      assert.ok(manifest.schema_version === 'bench-intake-input/7')
       const { note } = citations(manifest)
       const proposal = researchOutput(research.lot.id, manifest, {
         description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },

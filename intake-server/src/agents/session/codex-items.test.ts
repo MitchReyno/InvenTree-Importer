@@ -175,6 +175,7 @@ describe('codex-items', () => {
   test("admission needs the app's server alone, with exactly its tools and no resources", () => {
     const app = {
       name: 'intake',
+      serverCapabilities: { tools: { listChanged: true } },
       tools: { status: {}, propose: {} },
       resources: [],
       resourceTemplates: [],
@@ -183,9 +184,12 @@ describe('codex-items', () => {
       refusal(() => requireOnlyAppServer(configured, { data: servers }, host))
 
     assert.isUndefined(admit([app]))
+    // Codex gives null while it has no capabilities to report.
+    assert.isUndefined(admit([{ ...app, serverCapabilities: null }]))
     for (const [name, servers, configured] of [
       ['a resource', [{ ...app, resources: [{ uri: 'x://y', name: 'y' }] }]],
       ['a template', [{ ...app, resourceTemplates: [{ uriTemplate: 'x://{y}', name: 'y' }] }]],
+      ['a resources capability', [{ ...app, serverCapabilities: { tools: {}, resources: {} } }]],
       ['no resource list', [{ ...app, resources: undefined }]],
       ['no template list', [{ ...app, resourceTemplates: undefined }]],
       ['an extra tool', [{ ...app, tools: { ...app.tools, shell: {} } }]],

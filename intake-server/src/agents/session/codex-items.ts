@@ -84,6 +84,12 @@ export function codexRequestRefused(method: unknown) {
   })
 }
 
+/** Codex reports empty lists for a server it failed to read, so its capabilities are checked too. */
+function declaresResources(app: Record<string, unknown> | undefined) {
+  const capabilities = app?.serverCapabilities
+  return typeof capabilities === 'object' && capabilities !== null && 'resources' in capabilities
+}
+
 function isEmptyList(value: unknown) {
   return Array.isArray(value) && value.length === 0
 }
@@ -104,7 +110,8 @@ export function requireOnlyAppServer(
   const onlyServer =
     servers.length === 1 && servers[0] === policy.server && listed.length === 1 && Boolean(app)
   const exactTools = JSON.stringify(tools) === JSON.stringify([...policy.tools].sort())
-  const noResources = isEmptyList(app?.resources) && isEmptyList(app?.resourceTemplates)
+  const noResources =
+    isEmptyList(app?.resources) && isEmptyList(app?.resourceTemplates) && !declaresResources(app)
   if (!onlyServer || !exactTools || !noResources) {
     throw new NativeSessionError('agent_tool_refused')
   }

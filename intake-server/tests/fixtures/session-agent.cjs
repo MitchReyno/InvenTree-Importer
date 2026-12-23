@@ -869,7 +869,10 @@ if (args[0] === 'app-server') {
       const tools = Object.fromEntries(intake.tools.map((name) => [name, {}]))
       // Codex 0.166.0 gives both lists for every server (app-server-protocol `McpServerStatus`).
       const resources = mode === 'served-resource' ? [{ uri: 'x://y', name: 'y' }] : []
-      reply({ data: [{ name: 'intake', tools, resources, resourceTemplates: [] }] })
+      const serverCapabilities = { tools: { listChanged: true } }
+      reply({
+        data: [{ name: 'intake', serverCapabilities, tools, resources, resourceTemplates: [] }],
+      })
     }
     if (frame.method === 'turn/start') {
       if (mode === 'server-request')
