@@ -20253,7 +20253,7 @@ export interface components {
             attempt_id: string;
             input_id: string;
             input_sha256: string;
-            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/4" | "synthetic-session/1";
+            profile_id: "native-agent/2" | "native-agent/3" | "shared-vm-agent/1" | "shared-vm-agent/4" | "synthetic-session/1";
             /** @constant */
             handler_version: "processing/5";
             command_id: string;
@@ -61941,7 +61941,7 @@ export interface components {
             to: string;
             fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
         };
-        SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable";
+        SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable" | "web_source_unavailable";
         SessionToolResult: {
             /** @constant */
             ok: true;
@@ -64463,7 +64463,7 @@ export interface components {
         } | {
             /** @constant */
             ok: false;
-            error: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable";
+            error: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable" | "web_source_unavailable";
             issues?: {
                 path: string;
                 rule: string;
@@ -79960,6 +79960,4552 @@ export interface components {
             profile_id: "shared-vm-agent/4";
             /** @constant */
             instruction_version: "shared-vm-agent/4";
+            agent: {
+                provider: "codex" | "claude";
+                authentication: "api_key" | "subscription";
+                model: string;
+                effort?: string;
+            };
+            /** Format: int64 */
+            settings_revision: string;
+            /** @constant */
+            tool_profile_version: "native-session-stage-tools/1";
+            stage_instructions_sha256: string;
+            brief: {
+                /** @constant */
+                schema_version: "bench-intake-brief/1";
+                stage: "examine" | "research" | "images";
+                lot_id: string | null;
+                /** Format: int64 */
+                revision: string;
+                sections: {
+                    name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
+                    count: number;
+                }[];
+                sha256: string;
+                pages: {
+                    index: number;
+                    sha256: string;
+                    entry_count: number;
+                    entries?: ({
+                        /** @constant */
+                        kind: "batch";
+                        batch_id: string;
+                        title: string;
+                        defaults: {
+                            quantity: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: string;
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            location: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    model: "part" | "location";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                        };
+                        web: {
+                            public_pages: boolean;
+                            prefer_datasheets: boolean;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "instruction";
+                        instruction_id: string;
+                        group_id: string | null;
+                        text: string;
+                    } | {
+                        /** @constant */
+                        kind: "note";
+                        /** @constant */
+                        source: "human";
+                        note_id: string;
+                        subject_id: string | null;
+                        evidence_id: string | null;
+                        group_id: string | null;
+                        text: string;
+                        text_sha256: string;
+                        actor_id: string;
+                        created_at: string;
+                    } | {
+                        /** @constant */
+                        kind: "setting_note";
+                        /** @constant */
+                        source: "human";
+                        scope: "batch" | "order";
+                        /** Format: int64 */
+                        version: string;
+                        text: string;
+                        text_sha256: string;
+                        actor_id: string;
+                        created_at: string;
+                    } | {
+                        /** @constant */
+                        kind: "step_guidance";
+                        /** @constant */
+                        source: "human";
+                        stage: "examine" | "research" | "images";
+                        text: string;
+                    } | {
+                        /** @constant */
+                        kind: "answer";
+                        /** @constant */
+                        source: "human";
+                        question_id: string;
+                        answer_id: string;
+                        subject_id: string | null;
+                        actor_id: string;
+                        answered_at: string;
+                        steps: {
+                            step_id: string;
+                            prompt: string;
+                            value: string;
+                        }[];
+                    } | {
+                        /** @constant */
+                        kind: "correction";
+                        source: "human" | "agent";
+                        observation_id: string;
+                        lot_id: string | null;
+                        before: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        } | null;
+                        after: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        };
+                        earlier_known: boolean;
+                        actor_id: string | null;
+                        corrected_at: string | null;
+                        revision: string | null;
+                    } | {
+                        /** @constant */
+                        kind: "lot_edit";
+                        /** @constant */
+                        source: "human";
+                        edit_id: string;
+                        lot_id: string;
+                        /** Format: int64 */
+                        lot_revision: string;
+                        label: string;
+                        quantity: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        part_subject_id: string | null;
+                        excluded: {
+                            reason: string;
+                            at: string;
+                        } | null;
+                    } | {
+                        /** @constant */
+                        kind: "question";
+                        question_id: string;
+                        job_id: string;
+                        subject_id: string | null;
+                        fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                        state: "open" | "answered" | "superseded";
+                        title: string;
+                        steps: {
+                            id: string;
+                            prompt: string;
+                            assumption: string;
+                        }[];
+                        answer_id: string | null;
+                    } | {
+                        /** @constant */
+                        kind: "evidence";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                        media_type: string;
+                        label: string | null;
+                        regions: {
+                            observation_id: string;
+                            page: number;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            lot_id: string | null;
+                        }[];
+                    } | {
+                        /** @constant */
+                        kind: "observation";
+                        observation: {
+                            id: string;
+                            evidence_version_id: string;
+                            page: number;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            readings: {
+                                markings: string[];
+                                text?: string;
+                                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                            };
+                            visible_count: number | null;
+                            status: "active" | "suggested";
+                            supersedes_observation_id: string | null;
+                            origin: "agent" | "operator";
+                            agent_session_id: string | null;
+                            operator_edited: boolean;
+                            /** Format: int64 */
+                            revision: string;
+                            lot_id: string | null;
+                            suggested_lot_ids: string[];
+                            same_item_as?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "lot";
+                        lot_id: string;
+                        label: string;
+                        origin: "agent" | "operator";
+                        operator_edited: boolean;
+                        retired: boolean;
+                        excluded: {
+                            reason: string;
+                            at: string;
+                        } | null;
+                        reexamine: boolean;
+                        reexamine_reasons: {
+                            reason: "observation_edited" | "same_item_changed";
+                            observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        }[];
+                        reexamine_reasons_omitted: number;
+                        part_subject_id: string | null;
+                        estimated_quantity: string | null;
+                        quantity_basis: string | null;
+                        observation_set_version: string | null;
+                        observation_ids: string[];
+                        suggested_observation_ids: string[];
+                    } | {
+                        /** @constant */
+                        kind: "part";
+                        part_subject_id: string;
+                        label: string;
+                        /** Format: int64 */
+                        revision: string;
+                    } | {
+                        /** @constant */
+                        kind: "identity";
+                        proposal_id: string;
+                        stale: boolean;
+                        proposal: {
+                            /** @constant */
+                            schema_version: "examine-identity/2";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            })[];
+                            markings: {
+                                observation_id: string;
+                                text: string[];
+                            }[];
+                            candidates: {
+                                mpn?: string;
+                                manufacturer?: string;
+                                type?: string;
+                                description?: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                reason?: string;
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            }[];
+                            maker?: {
+                                name: string;
+                                logo_id?: string;
+                                method: "text" | "logo" | "logo_match" | "inferred";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            };
+                            nsn?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            };
+                            undetermined?: {
+                                mpn?: {
+                                    why: string;
+                                };
+                                manufacturer?: {
+                                    why: string;
+                                };
+                            };
+                            questions?: {
+                                mpn?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                                manufacturer?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            match_notes?: {
+                                kind: "alias" | "relation" | "negative";
+                                text: string;
+                                key?: {
+                                    kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                    value: string;
+                                };
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                })[];
+                            }[];
+                        } | {
+                            /** @constant */
+                            schema_version: "research-identity/1";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
+                            })[];
+                            resolution: "resolved" | "unresolved";
+                            mpn?: string;
+                            mpn_evidence?: {
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                            };
+                            manufacturer?: string;
+                            manufacturer_evidence?: {
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                            };
+                            aliases?: {
+                                value: string;
+                                kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                            }[];
+                            cross_references?: {
+                                mpn: string;
+                                manufacturer?: string;
+                                relation: "equivalent" | "replacement" | "similar";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                            }[];
+                            tried?: string[];
+                            match_notes?: {
+                                kind: "alias" | "relation" | "negative";
+                                text: string;
+                                key?: {
+                                    kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                    value: string;
+                                };
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                })[];
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "facts";
+                        proposal_id: string;
+                        stale: boolean;
+                        proposal: {
+                            /** @constant */
+                            schema_version: "examine-facts/1";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            })[];
+                            quantity?: {
+                                value: string;
+                                basis: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            packaging?: {
+                                value: {
+                                    kind: string;
+                                    seal: "sealed" | "opened" | "unknown";
+                                };
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: {
+                                        kind: string;
+                                        seal: "sealed" | "opened" | "unknown";
+                                    };
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            date_code?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            condition?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            nos_signals?: {
+                                value: string[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string[];
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "vocabulary";
+                        reference: {
+                            observation_id: string;
+                            target_context_id: string;
+                            model: "category" | "parameter_template" | "category_parameter" | "company";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                        label: string;
+                        mapping?: {
+                            /** @constant */
+                            kind: "category";
+                        } | {
+                            /** @constant */
+                            kind: "parameter_template";
+                            model_type: "part.part" | null;
+                            enabled: boolean;
+                        } | {
+                            /** @constant */
+                            kind: "category_parameter";
+                            /** Format: int64 */
+                            category_id: string;
+                            /** Format: int64 */
+                            template_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "company";
+                            manufacturer: boolean;
+                            supplier: boolean;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "keep_out";
+                        observation_id: string;
+                        lot_id: string | null;
+                        evidence_version_id: string;
+                        page: number;
+                        region: {
+                            /** @constant */
+                            kind: "pixels";
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                            source_width: number;
+                            source_height: number;
+                        } | {
+                            /** @constant */
+                            kind: "lines";
+                            from_line: number;
+                            to_line: number;
+                        };
+                        markings: string[];
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                        match: {
+                            lot_id: string;
+                            identity: {
+                                /** @constant */
+                                kind: "examine";
+                                proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
+                            } | {
+                                /** @constant */
+                                kind: "operator";
+                                /** Format: int64 */
+                                revision: string;
+                                amendments?: string[];
+                                notes?: string[];
+                            };
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
+                            /** Format: int64 */
+                            generation: string;
+                            settled_generation: string | "0";
+                            keys: ({
+                                /** @constant */
+                                kind: "mpn";
+                                mpn: string;
+                                manufacturer?: string;
+                                /** Format: int64 */
+                                manufacturer_pk?: string;
+                            } | {
+                                /** @constant */
+                                kind: "type";
+                                type: string;
+                                manufacturer: string;
+                            } | {
+                                /** @constant */
+                                kind: "nsn";
+                                nsn: string;
+                            } | {
+                                /** @constant */
+                                kind: "ipn";
+                                ipn: string;
+                            } | {
+                                /** @constant */
+                                kind: "sku";
+                                sku: string;
+                                supplier?: string;
+                                /** Format: int64 */
+                                supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
+                            } | {
+                                /** @constant */
+                                kind: "batch_code";
+                                batch_code: string;
+                            })[];
+                            searchable: boolean;
+                            verdict?: "none" | "exact" | "possible" | "duplicate";
+                            candidates: ({
+                                /** @constant */
+                                kind: "part";
+                                part: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                    name: string;
+                                    ipn?: string;
+                                    has_image: boolean;
+                                };
+                                verdict: "exact" | "possible" | "duplicate";
+                                matched_by: {
+                                    key: {
+                                        /** @constant */
+                                        kind: "mpn";
+                                        mpn: string;
+                                        manufacturer?: string;
+                                        /** Format: int64 */
+                                        manufacturer_pk?: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "type";
+                                        type: string;
+                                        manufacturer: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "nsn";
+                                        nsn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "ipn";
+                                        ipn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "sku";
+                                        sku: string;
+                                        supplier?: string;
+                                        /** Format: int64 */
+                                        supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
+                                    } | {
+                                        /** @constant */
+                                        kind: "batch_code";
+                                        batch_code: string;
+                                    };
+                                    reason: "mpn_and_manufacturer" | "mpn_only" | "type_and_manufacturer" | "nsn_stock_tag" | "ipn" | "sku" | "batch_code" | "name";
+                                }[];
+                                missing: ({
+                                    /** @constant */
+                                    kind: "datasheet";
+                                } | {
+                                    /** @constant */
+                                    kind: "part_image";
+                                } | {
+                                    /** @constant */
+                                    kind: "manufacturer_part";
+                                } | {
+                                    /** @constant */
+                                    kind: "supplier_part";
+                                } | {
+                                    /** @constant */
+                                    kind: "parameter";
+                                    /** Format: int64 */
+                                    template: string;
+                                    name?: string;
+                                })[];
+                                parameters_known: boolean;
+                                stock: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                    batch: string;
+                                    quantity: string | "0";
+                                }[];
+                                stock_locations?: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                }[];
+                            } | {
+                                /** @constant */
+                                kind: "lot";
+                                batch_id: string;
+                                batch_title: string;
+                                lot_id: string;
+                                lot_label: string;
+                                matched_by: {
+                                    key: {
+                                        /** @constant */
+                                        kind: "mpn";
+                                        mpn: string;
+                                        manufacturer?: string;
+                                        /** Format: int64 */
+                                        manufacturer_pk?: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "type";
+                                        type: string;
+                                        manufacturer: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "nsn";
+                                        nsn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "ipn";
+                                        ipn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "sku";
+                                        sku: string;
+                                        supplier?: string;
+                                        /** Format: int64 */
+                                        supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
+                                    } | {
+                                        /** @constant */
+                                        kind: "batch_code";
+                                        batch_code: string;
+                                    };
+                                    reason: "mpn_and_manufacturer" | "mpn_only" | "type_and_manufacturer" | "nsn_stock_tag" | "ipn" | "sku" | "batch_code" | "name";
+                                }[];
+                            })[];
+                            contribution?: {
+                                /** @constant */
+                                readable: true;
+                                run_id: string;
+                                batch_id: string;
+                                stock: "created" | "not_created" | "uncertain" | "deleted" | "unavailable";
+                            } | {
+                                /** @constant */
+                                readable: false;
+                            };
+                            outcome?: {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "clear";
+                                } | {
+                                    /** @constant */
+                                    kind: "decision";
+                                    decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "full";
+                                } | {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "gaps";
+                                    fields: ("datasheet" | "parameters")[];
+                                } | {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "skipped";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "full";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "stock";
+                                    part_image: boolean;
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
+                                };
+                            };
+                            target?: {
+                                /** Format: int64 */
+                                part_pk: string;
+                                name: string;
+                            };
+                            waits: ("research" | "images")[];
+                            question_id?: string;
+                            label_suggestion?: {
+                                label: string;
+                                proposal_id: string;
+                            };
+                            searched_at?: string;
+                            decided_at?: string;
+                        };
+                    })[];
+                }[];
+            };
+            stage: "research" | "images";
+            subject_id: string;
+            subject: {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                contribution_key: string;
+                part_subject_id: string | null;
+                quantity: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                location: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                /** @constant */
+                retired?: true;
+                /** @constant */
+                origin?: "agent";
+                agent_session_id?: string;
+                /** @constant */
+                operator_edited?: true;
+                /** @constant */
+                reexamine?: true;
+                excluded?: {
+                    reason: string;
+                    at: string;
+                };
+                formed_at?: string;
+                estimated_quantity?: string;
+                quantity_basis?: string;
+                evidence_observation_ids?: string[];
+                /** Format: int64 */
+                observation_set_version?: string;
+            } | {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                choice: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "create";
+                    spec: {
+                        name: string;
+                        description?: string;
+                        category: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category";
+                        };
+                        parameters: {
+                            template: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "parameter_template";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "parameter_template";
+                            };
+                            category_mapping: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "category_parameter";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "category_parameter";
+                            };
+                            value: string;
+                        }[];
+                        manufacturer: null | {
+                            company: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "company";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "manufacturer";
+                            };
+                            mpn: string;
+                        };
+                        supplier: null | {
+                            company: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "company";
+                                /** Format: int64 */
+                                pk: string;
+                            };
+                            sku: string;
+                        };
+                        tags: string[];
+                    };
+                };
+                location?: {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                };
+            };
+            linked_part: {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                choice: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "create";
+                    spec: {
+                        name: string;
+                        description?: string;
+                        category: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category";
+                        };
+                        parameters: {
+                            template: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "parameter_template";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "parameter_template";
+                            };
+                            category_mapping: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "category_parameter";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "category_parameter";
+                            };
+                            value: string;
+                        }[];
+                        manufacturer: null | {
+                            company: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "company";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "manufacturer";
+                            };
+                            mpn: string;
+                        };
+                        supplier: null | {
+                            company: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "company";
+                                /** Format: int64 */
+                                pk: string;
+                            };
+                            sku: string;
+                        };
+                        tags: string[];
+                    };
+                };
+                location?: {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                };
+            } | null;
+            match: {
+                outcome: {
+                    /** Format: int64 */
+                    revision: string;
+                    basis: {
+                        /** @constant */
+                        kind: "clear";
+                    } | {
+                        /** @constant */
+                        kind: "decision";
+                        decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                    } | {
+                        /** @constant */
+                        kind: "identify";
+                    };
+                } | null;
+                mode: {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "identify";
+                } | {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "full";
+                } | {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "gaps";
+                    fields: ("datasheet" | "parameters")[];
+                } | {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
+                    mode: "full";
+                } | {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
+                    mode: "stock";
+                    part_image: boolean;
+                };
+                binding?: {
+                    part_subject_id: string | null;
+                    part_pk: string | null;
+                    operator: boolean;
+                    draft: string | null;
+                };
+                /** Format: int64 */
+                identity_revision?: string;
+            };
+            group?: {
+                lot_ids: string[];
+                lots_per_session: number;
+            };
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-input/7";
+            batch_id: string;
+            source_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            defaults: {
+                quantity: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                location: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+            };
+            notes: {
+                id: string;
+                subject_id: string | null;
+                text: string;
+                actor_id: string;
+                created_at: string;
+                /** @constant */
+                producer: "human";
+            }[];
+            observations: {
+                id: string;
+                model: "part" | "location" | "category" | "parameter_template" | "category_parameter" | "company";
+                mapping?: {
+                    /** @constant */
+                    kind: "category";
+                } | {
+                    /** @constant */
+                    kind: "parameter_template";
+                    model_type: "part.part" | null;
+                    enabled: boolean;
+                } | {
+                    /** @constant */
+                    kind: "category_parameter";
+                    /** Format: int64 */
+                    category_id: string;
+                    /** Format: int64 */
+                    template_id: string;
+                } | {
+                    /** @constant */
+                    kind: "company";
+                    manufacturer: boolean;
+                    supplier: boolean;
+                };
+                /** Format: int64 */
+                pk: string;
+                target_context_id: string;
+                label: string;
+                observed_at: string;
+            }[];
+            instruction_sha256: string;
+            media: {
+                manifest: string;
+                sha256: string;
+            };
+            pinned_proposal_ids: string[];
+            web: {
+                public_pages: boolean;
+                prefer_datasheets: boolean;
+            };
+            part_description_style?: string;
+            stage_instructions?: string;
+            /** @constant */
+            session_route: "local";
+            /** @constant */
+            profile_id: "native-agent/3";
+            /** @constant */
+            instruction_version: "native-agent/3";
+            agent: {
+                provider: "codex" | "claude";
+                authentication: "api_key" | "subscription";
+                model: string;
+                effort?: string;
+            };
+            /** Format: int64 */
+            settings_revision: string;
+            /** @constant */
+            tool_profile_version: "native-session-stage-tools/1";
+            stage_instructions_sha256: string;
+            brief: {
+                /** @constant */
+                schema_version: "bench-intake-brief/1";
+                stage: "examine" | "research" | "images";
+                lot_id: string | null;
+                /** Format: int64 */
+                revision: string;
+                sections: {
+                    name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
+                    count: number;
+                }[];
+                sha256: string;
+                pages: {
+                    index: number;
+                    sha256: string;
+                    entry_count: number;
+                    entries?: ({
+                        /** @constant */
+                        kind: "batch";
+                        batch_id: string;
+                        title: string;
+                        defaults: {
+                            quantity: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: string;
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                            location: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "unknown";
+                            } | {
+                                /** @constant */
+                                mode: "clear";
+                            } | {
+                                /** @constant */
+                                mode: "set";
+                                value: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    model: "part" | "location";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "inherit";
+                            };
+                        };
+                        web: {
+                            public_pages: boolean;
+                            prefer_datasheets: boolean;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "instruction";
+                        instruction_id: string;
+                        group_id: string | null;
+                        text: string;
+                    } | {
+                        /** @constant */
+                        kind: "note";
+                        /** @constant */
+                        source: "human";
+                        note_id: string;
+                        subject_id: string | null;
+                        evidence_id: string | null;
+                        group_id: string | null;
+                        text: string;
+                        text_sha256: string;
+                        actor_id: string;
+                        created_at: string;
+                    } | {
+                        /** @constant */
+                        kind: "setting_note";
+                        /** @constant */
+                        source: "human";
+                        scope: "batch" | "order";
+                        /** Format: int64 */
+                        version: string;
+                        text: string;
+                        text_sha256: string;
+                        actor_id: string;
+                        created_at: string;
+                    } | {
+                        /** @constant */
+                        kind: "step_guidance";
+                        /** @constant */
+                        source: "human";
+                        stage: "examine" | "research" | "images";
+                        text: string;
+                    } | {
+                        /** @constant */
+                        kind: "answer";
+                        /** @constant */
+                        source: "human";
+                        question_id: string;
+                        answer_id: string;
+                        subject_id: string | null;
+                        actor_id: string;
+                        answered_at: string;
+                        steps: {
+                            step_id: string;
+                            prompt: string;
+                            value: string;
+                        }[];
+                    } | {
+                        /** @constant */
+                        kind: "correction";
+                        source: "human" | "agent";
+                        observation_id: string;
+                        lot_id: string | null;
+                        before: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        } | null;
+                        after: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        };
+                        earlier_known: boolean;
+                        actor_id: string | null;
+                        corrected_at: string | null;
+                        revision: string | null;
+                    } | {
+                        /** @constant */
+                        kind: "lot_edit";
+                        /** @constant */
+                        source: "human";
+                        edit_id: string;
+                        lot_id: string;
+                        /** Format: int64 */
+                        lot_revision: string;
+                        label: string;
+                        quantity: {
+                            /** @constant */
+                            mode: "unset";
+                        } | {
+                            /** @constant */
+                            mode: "unknown";
+                        } | {
+                            /** @constant */
+                            mode: "clear";
+                        } | {
+                            /** @constant */
+                            mode: "set";
+                            value: string;
+                        } | {
+                            /** @constant */
+                            mode: "inherit";
+                        };
+                        part_subject_id: string | null;
+                        excluded: {
+                            reason: string;
+                            at: string;
+                        } | null;
+                    } | {
+                        /** @constant */
+                        kind: "question";
+                        question_id: string;
+                        job_id: string;
+                        subject_id: string | null;
+                        fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                        state: "open" | "answered" | "superseded";
+                        title: string;
+                        steps: {
+                            id: string;
+                            prompt: string;
+                            assumption: string;
+                        }[];
+                        answer_id: string | null;
+                    } | {
+                        /** @constant */
+                        kind: "evidence";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                        media_type: string;
+                        label: string | null;
+                        regions: {
+                            observation_id: string;
+                            page: number;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            lot_id: string | null;
+                        }[];
+                    } | {
+                        /** @constant */
+                        kind: "observation";
+                        observation: {
+                            id: string;
+                            evidence_version_id: string;
+                            page: number;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            readings: {
+                                markings: string[];
+                                text?: string;
+                                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                            };
+                            visible_count: number | null;
+                            status: "active" | "suggested";
+                            supersedes_observation_id: string | null;
+                            origin: "agent" | "operator";
+                            agent_session_id: string | null;
+                            operator_edited: boolean;
+                            /** Format: int64 */
+                            revision: string;
+                            lot_id: string | null;
+                            suggested_lot_ids: string[];
+                            same_item_as?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "lot";
+                        lot_id: string;
+                        label: string;
+                        origin: "agent" | "operator";
+                        operator_edited: boolean;
+                        retired: boolean;
+                        excluded: {
+                            reason: string;
+                            at: string;
+                        } | null;
+                        reexamine: boolean;
+                        reexamine_reasons: {
+                            reason: "observation_edited" | "same_item_changed";
+                            observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        }[];
+                        reexamine_reasons_omitted: number;
+                        part_subject_id: string | null;
+                        estimated_quantity: string | null;
+                        quantity_basis: string | null;
+                        observation_set_version: string | null;
+                        observation_ids: string[];
+                        suggested_observation_ids: string[];
+                    } | {
+                        /** @constant */
+                        kind: "part";
+                        part_subject_id: string;
+                        label: string;
+                        /** Format: int64 */
+                        revision: string;
+                    } | {
+                        /** @constant */
+                        kind: "identity";
+                        proposal_id: string;
+                        stale: boolean;
+                        proposal: {
+                            /** @constant */
+                            schema_version: "examine-identity/2";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            })[];
+                            markings: {
+                                observation_id: string;
+                                text: string[];
+                            }[];
+                            candidates: {
+                                mpn?: string;
+                                manufacturer?: string;
+                                type?: string;
+                                description?: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                reason?: string;
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            }[];
+                            maker?: {
+                                name: string;
+                                logo_id?: string;
+                                method: "text" | "logo" | "logo_match" | "inferred";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            };
+                            nsn?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                            };
+                            undetermined?: {
+                                mpn?: {
+                                    why: string;
+                                };
+                                manufacturer?: {
+                                    why: string;
+                                };
+                            };
+                            questions?: {
+                                mpn?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                                manufacturer?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            match_notes?: {
+                                kind: "alias" | "relation" | "negative";
+                                text: string;
+                                key?: {
+                                    kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                    value: string;
+                                };
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                })[];
+                            }[];
+                        } | {
+                            /** @constant */
+                            schema_version: "research-identity/1";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
+                            })[];
+                            resolution: "resolved" | "unresolved";
+                            mpn?: string;
+                            mpn_evidence?: {
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                            };
+                            manufacturer?: string;
+                            manufacturer_evidence?: {
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                            };
+                            aliases?: {
+                                value: string;
+                                kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                            }[];
+                            cross_references?: {
+                                mpn: string;
+                                manufacturer?: string;
+                                relation: "equivalent" | "replacement" | "similar";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
+                                })[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                            }[];
+                            tried?: string[];
+                            match_notes?: {
+                                kind: "alias" | "relation" | "negative";
+                                text: string;
+                                key?: {
+                                    kind: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                    value: string;
+                                };
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                })[];
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "facts";
+                        proposal_id: string;
+                        stale: boolean;
+                        proposal: {
+                            /** @constant */
+                            schema_version: "examine-facts/1";
+                            subject_id: string;
+                            summary: string;
+                            relies_on: {
+                                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                                sources: ({
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                    text_sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    evidence_id: string;
+                                    version_id: string;
+                                    sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "observation_set";
+                                    lot_id: string;
+                                    /** Format: int64 */
+                                    version: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "proposal";
+                                    proposal_id: string;
+                                })[];
+                            };
+                            sources: ({
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                                text_sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "media_version";
+                                evidence_id: string;
+                                version_id: string;
+                                sha256: string;
+                            })[];
+                            quantity?: {
+                                value: string;
+                                basis: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            packaging?: {
+                                value: {
+                                    kind: string;
+                                    seal: "sealed" | "opened" | "unknown";
+                                };
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: {
+                                        kind: string;
+                                        seal: "sealed" | "opened" | "unknown";
+                                    };
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            date_code?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            condition?: {
+                                value: string;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                            nos_signals?: {
+                                value: string[];
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence: "high" | "medium" | "low";
+                                sources?: ({
+                                    /** @constant */
+                                    kind: "evidence_observation";
+                                    evidence_observation_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "media_version";
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "inbox_item";
+                                    inbox_item_id: string;
+                                })[];
+                                alternatives?: {
+                                    value: string[];
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "evidence_observation";
+                                        evidence_observation_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "media_version";
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "inbox_item";
+                                        inbox_item_id: string;
+                                    })[];
+                                }[];
+                                why?: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            } | {
+                                /** @constant */
+                                determined: false;
+                                why: string;
+                                question?: {
+                                    prompt: string;
+                                    figures?: {
+                                        source: {
+                                            /** @constant */
+                                            kind: "evidence_page";
+                                            evidence_id: string;
+                                            version_id: string;
+                                            page: number;
+                                        };
+                                        view: {
+                                            region: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            quarter_turns: number;
+                                            straighten_millidegrees: number;
+                                        };
+                                        marks?: ({
+                                            kind: "circle" | "ellipse" | "box" | "highlight";
+                                            geometry: {
+                                                x: number;
+                                                y: number;
+                                                width: number;
+                                                height: number;
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "arrow";
+                                            geometry: {
+                                                from: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                                to: {
+                                                    x: number;
+                                                    y: number;
+                                                };
+                                            };
+                                            label?: string;
+                                        } | {
+                                            /** @constant */
+                                            kind: "label";
+                                            at: {
+                                                x: number;
+                                                y: number;
+                                            };
+                                            label: string;
+                                        })[];
+                                        caption: string;
+                                        why: string;
+                                    }[];
+                                    free_text: boolean;
+                                };
+                            };
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "vocabulary";
+                        reference: {
+                            observation_id: string;
+                            target_context_id: string;
+                            model: "category" | "parameter_template" | "category_parameter" | "company";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                        label: string;
+                        mapping?: {
+                            /** @constant */
+                            kind: "category";
+                        } | {
+                            /** @constant */
+                            kind: "parameter_template";
+                            model_type: "part.part" | null;
+                            enabled: boolean;
+                        } | {
+                            /** @constant */
+                            kind: "category_parameter";
+                            /** Format: int64 */
+                            category_id: string;
+                            /** Format: int64 */
+                            template_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "company";
+                            manufacturer: boolean;
+                            supplier: boolean;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "keep_out";
+                        observation_id: string;
+                        lot_id: string | null;
+                        evidence_version_id: string;
+                        page: number;
+                        region: {
+                            /** @constant */
+                            kind: "pixels";
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                            source_width: number;
+                            source_height: number;
+                        } | {
+                            /** @constant */
+                            kind: "lines";
+                            from_line: number;
+                            to_line: number;
+                        };
+                        markings: string[];
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                        match: {
+                            lot_id: string;
+                            identity: {
+                                /** @constant */
+                                kind: "examine";
+                                proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
+                            } | {
+                                /** @constant */
+                                kind: "operator";
+                                /** Format: int64 */
+                                revision: string;
+                                amendments?: string[];
+                                notes?: string[];
+                            };
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
+                            /** Format: int64 */
+                            generation: string;
+                            settled_generation: string | "0";
+                            keys: ({
+                                /** @constant */
+                                kind: "mpn";
+                                mpn: string;
+                                manufacturer?: string;
+                                /** Format: int64 */
+                                manufacturer_pk?: string;
+                            } | {
+                                /** @constant */
+                                kind: "type";
+                                type: string;
+                                manufacturer: string;
+                            } | {
+                                /** @constant */
+                                kind: "nsn";
+                                nsn: string;
+                            } | {
+                                /** @constant */
+                                kind: "ipn";
+                                ipn: string;
+                            } | {
+                                /** @constant */
+                                kind: "sku";
+                                sku: string;
+                                supplier?: string;
+                                /** Format: int64 */
+                                supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
+                            } | {
+                                /** @constant */
+                                kind: "batch_code";
+                                batch_code: string;
+                            })[];
+                            searchable: boolean;
+                            verdict?: "none" | "exact" | "possible" | "duplicate";
+                            candidates: ({
+                                /** @constant */
+                                kind: "part";
+                                part: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                    name: string;
+                                    ipn?: string;
+                                    has_image: boolean;
+                                };
+                                verdict: "exact" | "possible" | "duplicate";
+                                matched_by: {
+                                    key: {
+                                        /** @constant */
+                                        kind: "mpn";
+                                        mpn: string;
+                                        manufacturer?: string;
+                                        /** Format: int64 */
+                                        manufacturer_pk?: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "type";
+                                        type: string;
+                                        manufacturer: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "nsn";
+                                        nsn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "ipn";
+                                        ipn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "sku";
+                                        sku: string;
+                                        supplier?: string;
+                                        /** Format: int64 */
+                                        supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
+                                    } | {
+                                        /** @constant */
+                                        kind: "batch_code";
+                                        batch_code: string;
+                                    };
+                                    reason: "mpn_and_manufacturer" | "mpn_only" | "type_and_manufacturer" | "nsn_stock_tag" | "ipn" | "sku" | "batch_code" | "name";
+                                }[];
+                                missing: ({
+                                    /** @constant */
+                                    kind: "datasheet";
+                                } | {
+                                    /** @constant */
+                                    kind: "part_image";
+                                } | {
+                                    /** @constant */
+                                    kind: "manufacturer_part";
+                                } | {
+                                    /** @constant */
+                                    kind: "supplier_part";
+                                } | {
+                                    /** @constant */
+                                    kind: "parameter";
+                                    /** Format: int64 */
+                                    template: string;
+                                    name?: string;
+                                })[];
+                                parameters_known: boolean;
+                                stock: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                    batch: string;
+                                    quantity: string | "0";
+                                }[];
+                                stock_locations?: {
+                                    /** Format: int64 */
+                                    pk: string;
+                                }[];
+                            } | {
+                                /** @constant */
+                                kind: "lot";
+                                batch_id: string;
+                                batch_title: string;
+                                lot_id: string;
+                                lot_label: string;
+                                matched_by: {
+                                    key: {
+                                        /** @constant */
+                                        kind: "mpn";
+                                        mpn: string;
+                                        manufacturer?: string;
+                                        /** Format: int64 */
+                                        manufacturer_pk?: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "type";
+                                        type: string;
+                                        manufacturer: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "nsn";
+                                        nsn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "ipn";
+                                        ipn: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "sku";
+                                        sku: string;
+                                        supplier?: string;
+                                        /** Format: int64 */
+                                        supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
+                                    } | {
+                                        /** @constant */
+                                        kind: "batch_code";
+                                        batch_code: string;
+                                    };
+                                    reason: "mpn_and_manufacturer" | "mpn_only" | "type_and_manufacturer" | "nsn_stock_tag" | "ipn" | "sku" | "batch_code" | "name";
+                                }[];
+                            })[];
+                            contribution?: {
+                                /** @constant */
+                                readable: true;
+                                run_id: string;
+                                batch_id: string;
+                                stock: "created" | "not_created" | "uncertain" | "deleted" | "unavailable";
+                            } | {
+                                /** @constant */
+                                readable: false;
+                            };
+                            outcome?: {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "clear";
+                                } | {
+                                    /** @constant */
+                                    kind: "decision";
+                                    decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "full";
+                                } | {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "gaps";
+                                    fields: ("datasheet" | "parameters")[];
+                                } | {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "skipped";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "full";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "stock";
+                                    part_image: boolean;
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
+                                };
+                            };
+                            target?: {
+                                /** Format: int64 */
+                                part_pk: string;
+                                name: string;
+                            };
+                            waits: ("research" | "images")[];
+                            question_id?: string;
+                            label_suggestion?: {
+                                label: string;
+                                proposal_id: string;
+                            };
+                            searched_at?: string;
+                            decided_at?: string;
+                        };
+                    })[];
+                }[];
+            };
+            /** @constant */
+            stage: "examine";
+            subject_id: null;
+            subject: null;
+            linked_part: null;
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-input/7";
+            batch_id: string;
+            source_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            defaults: {
+                quantity: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: string;
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+                location: {
+                    /** @constant */
+                    mode: "unset";
+                } | {
+                    /** @constant */
+                    mode: "unknown";
+                } | {
+                    /** @constant */
+                    mode: "clear";
+                } | {
+                    /** @constant */
+                    mode: "set";
+                    value: {
+                        observation_id: string;
+                        target_context_id: string;
+                        model: "part" | "location";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                } | {
+                    /** @constant */
+                    mode: "inherit";
+                };
+            };
+            notes: {
+                id: string;
+                subject_id: string | null;
+                text: string;
+                actor_id: string;
+                created_at: string;
+                /** @constant */
+                producer: "human";
+            }[];
+            observations: {
+                id: string;
+                model: "part" | "location" | "category" | "parameter_template" | "category_parameter" | "company";
+                mapping?: {
+                    /** @constant */
+                    kind: "category";
+                } | {
+                    /** @constant */
+                    kind: "parameter_template";
+                    model_type: "part.part" | null;
+                    enabled: boolean;
+                } | {
+                    /** @constant */
+                    kind: "category_parameter";
+                    /** Format: int64 */
+                    category_id: string;
+                    /** Format: int64 */
+                    template_id: string;
+                } | {
+                    /** @constant */
+                    kind: "company";
+                    manufacturer: boolean;
+                    supplier: boolean;
+                };
+                /** Format: int64 */
+                pk: string;
+                target_context_id: string;
+                label: string;
+                observed_at: string;
+            }[];
+            instruction_sha256: string;
+            media: {
+                manifest: string;
+                sha256: string;
+            };
+            pinned_proposal_ids: string[];
+            web: {
+                public_pages: boolean;
+                prefer_datasheets: boolean;
+            };
+            part_description_style?: string;
+            stage_instructions?: string;
+            /** @constant */
+            session_route: "local";
+            /** @constant */
+            profile_id: "native-agent/3";
+            /** @constant */
+            instruction_version: "native-agent/3";
             agent: {
                 provider: "codex" | "claude";
                 authentication: "api_key" | "subscription";

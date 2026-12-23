@@ -1,6 +1,6 @@
 # Notes: move agent profiles to stage inputs
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions, where planning departs from the brief, the adversarial pass on the plan, and open items.
+PR-B (tasks 2 and 3) is implemented; PR-C, PR-D and PR-Z are not started. This file holds Mitch's decisions, where planning departs from the brief, the adversarial pass on the plan, and open items.
 
 ## Decisions
 
@@ -283,6 +283,58 @@ The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked ag
 **Requirement comparison (2026-12-22 14:19 UTC).** Diffed the MODIFIED "Authoritative citations for fetched evidence" against main clause by clause. Main's paragraph 1 is unchanged. Main's paragraph 2 had three clauses: authority by a recorded release (replaced by the citation rule), survival across a restart (restored), and refetch for a view without one (restated as "MAY be fetched again to obtain one"). The scenarios keep main's names; each GIVEN now states lot scope and the release condition at validation time.
 
 **Adversarial pass (2026-12-22 14:19 UTC).** Tried rule 1 with a batched POST of two image fetches and one text call: two attempts on one `finish`; with the client closing before `finish`: none. Tried the restored durability against a restart between commit and acknowledgement: the release is persisted, so it survives and the citation follows rule 3. Tried BI-079 PR-A landing before PR-B: PR-B's D5b edit follows the moved helper, and its release helper sits in `server.ts`, which PR-A does not move.
+
+## PR-B: host stage profile and photo release
+
+### 2026-12-23T14:00:12+11:00: departures and decisions
+
+- **Order.** Task 2 asked for failing tests before the contract, policy and migration. Those three were written first, so the contract, config, admission, parity and seal tests were never seen failing. The D5b refusals, the release cases and the sequence test were: each failed for its expected reason before the code they cover existed.
+- **Task 2.0's run also included the wiring of 2.3 to 2.5**, not the contract literal alone. Of the 40 files its search finds, 21 integration files ran with one failure: `tests/agents/session-schema.integration.test.ts`, whose profile list and row count the plan expected to change (updated). All 19 functional files passed, apart from their cases that need a VM, which skipped.
+- **D5b's call site.** `refuseHostWebSources` runs first in `publish` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`: the listed-page check runs earlier than that function, so a host proposal would have got its refusal instead. It uses `proposalCitations`, as planned.
+- **A cited web page that isn't listed** needs no host case: the contract refuses it as `validation_failed` before any handler runs.
+- **`recordRelease` and `releaseHoldMs`** are options of the tool server for tests. Holding a real release at its commit would hold the session row's lock and block the very call under test, so the tests delay the write itself.
+- **Admission needed no code.** `src/agents/session/host-stage-sessions.functional.test.ts` runs a lead, a two-lot Research group and an Images session on each provider's adapter against the real tool server, then one whose CLI reports a tool the server never offered. Built-in web search on Codex is refused by `requireCodexSessionConfig`, which `session-admission.test.ts` already covers for host sessions.
+- **Migration number.** `main` took `0082` (#1155), so the host profile is `0083`. #1138 is open with `/4` pack changes and its own numbers; whichever merges second renumbers, and adds the host rows (task 2.8).
+
+### Host text edits (tasks 2.1 and 2.4)
+
+`/4`'s texts come from migrations `0044` and `0079`, read back from a migrated database. The edit list is `intake-server/tests/fixtures/host-stage-texts.ts`: 17 replacements and one dropped section (`guide/research/nsn-and-data-books`, whose every source is a web site). Unchanged: the Images pack and every Examine and Images guide section.
+
+### Consumer search (task 2.5.1)
+
+`git grep -n "native-agent/2\|'shared-vm-agent/4'\|stageOnlyProfile\|packCarriesRules\|vmAgentProfile\|ProcessingInputV7"` over `contracts/src`, `intake-server/src`, `frontend/src` and `tooling`, tests aside.
+
+| Match | Covers `native-agent/3` |
+| ----- | ----------------------- |
+| `contracts/src/processing.ts`, `stage-input.ts` | Yes: command literal and the two host `/7` variants |
+| `session-policy.ts`, `stage-policy.service.ts`, `session-input.ts`, `session-attempts.service.ts` | Yes: profile entry, packs, guides, `stageOnlyProfile`; route from `vmToolProfile` |
+| `session-runner.service.ts` (`builtInDriver`, `packCarriesRules`) | Yes: `hostAgentProfile` and `stageOnlyProfile` |
+| `read.service.ts` (2), `agent-readiness.service.ts`, `agents/routes.ts`, `model-catalog/readers.ts`, `session-worker-main.ts` | Yes: `hostAgentProfile` |
+| `vmAgentProfile` in `credential-cleanup.service.ts`, `model-catalog/api.service.ts`, `provider-check.service.ts`, `provider-status.service.ts`, `coordinator.ts`, `guest-turn.ts`; `worker-profiles.ts`; the VM driver entry in `session-worker-main.ts` | Rightly not: VM only |
+| `group-turn.service.ts`, `synthetic-turn.ts`, `brief-read.service.ts`, `stage-outputs.ts`, `stage-reads.service.ts`, `identity-work.service.ts`, `handlers.service.ts`, `session-manifest.ts` | Yes: they use the `/7` type or validator, not a profile |
+| `tooling/dev/settings.cjs`, `frontend` fixtures, `contracts/src/testing/session.ts` | Not yet: PR-D moves the dev default (task 5); the fixtures are examples of other profiles |
+
+### Release writers and hold readers (task 3.4)
+
+`git grep -n "photo_release\|recordPhotoRelease\|holdForReleases\|RELEASE_HOLD_MS" -- intake-server/src`. `recordPhotoRelease` is the only writer; it has three callers: the synthetic driver and the coordinator, through `releaseView` in `session-runner.service.ts`, and the tool server for host sessions. `holdForReleases` has two callers: the coordinator, with the same bound, race and unreferenced timer as before the move, and `host-releases.ts`. The host rule asks for a host profile and a `/7` input, so no principal has two writers.
+
+### Seeds
+
+The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 to 24. `HOST_RELEASE_FIRST_SEED` and `HOST_RELEASE_SEEDS` choose others.
+
+### Scope and bar for PR-B's review
+
+- **Scope:** a server on `native-agent/3` seals, claims and runs `/7` lead, Research and Images sessions on the host; its texts; the D5 release, hold and citation rules under any order of fetch, reply, disconnect, abort and restart; the D5b refusal.
+- **Not in scope:** retiring `native-agent/2` or the dev default (PR-D), the synthetic bridge (PR-C), a live provider run (task 5.8), web access for host sessions.
+- **Blocking:** a defect an operator or a session can reach in normal use on `native-agent/3`, or any change to how the VM, synthetic or `native-agent/2` routes behave.
+
+### 2026-12-23T14:00:12+11:00: adversarial pass before round 1
+
+- **Release:** two fetches in one batched POST release both views on one `finish`; a reply cut before `finish` releases none, which is also what an aborted turn looks like to the server; by reading `imageView`, a refused fetch and a text-only reply release none either; a release that fails logs and leaves the photo refetchable; a second request waits only for releases under way at its check.
+- **Principals:** VM, synthetic and `native-agent/2` (`/6`) requests never enter the host path, so their latency and authority are unchanged.
+- **D5b:** a web page in the top-level sources only, in a value only via a listed page, in identity evidence, and a datasheet address are each refused; notes-only provenance and a batch PDF are accepted; a synthetic session keeps citing pages.
+- **Texts:** a `/4` pack change without host rows fails the parity test with the rule in its message; an edit whose text no longer occurs exactly once fails too.
+- **Found:** the design's `worker.md` limit (inline image budget) and the writer connection a `/7` host worker needs were not documented. Both are now.
 
 ## Open items
 

@@ -120,6 +120,27 @@ test('input /7 seals the stage pack digest, the stage tool profile and the brief
   assert.throws(() => validate('ProcessingInputV7', { ...input, profile_id: 'shared-vm-agent/3' }))
 })
 
+test('a host /7 input runs on the local route with a provider selection', () => {
+  const host = {
+    profile_id: 'native-agent/3',
+    instruction_version: 'native-agent/3',
+    agent: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+    settings_revision: '1',
+  }
+  for (const scope of [input, leadInput]) {
+    const sealed = { ...scope, ...host }
+    validate('ProcessingInputV7', sealed)
+    for (const change of [
+      { agent: null },
+      { settings_revision: null },
+      { session_route: 'bridge' },
+      { instruction_version: 'shared-vm-agent/4' },
+    ]) {
+      assert.throws(() => validate('ProcessingInputV7', { ...sealed, ...change }))
+    }
+  }
+})
+
 test('a /7 Research or Images input seals its Match outcome and mode; the Examine lead has none', () => {
   validate('ProcessingInputV7', input)
   validate('ProcessingInputV7', imagesInput)

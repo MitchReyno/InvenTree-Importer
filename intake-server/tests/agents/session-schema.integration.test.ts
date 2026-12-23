@@ -97,6 +97,7 @@ describe('session-schema', () => {
         rows.rows.map((row) => [row.id, row.qualification, row.tool_profile_version]),
         [
           ['native-agent/2', 'native_unverified', 'native-session-tools/1'],
+          ['native-agent/3', 'native_unverified', 'native-session-stage-tools/1'],
           ['shared-vm-agent/1', 'native_unverified', 'native-session-tools/1'],
           ['shared-vm-agent/2', 'native_unverified', 'native-session-tools/1'],
           ['shared-vm-agent/3', 'native_unverified', 'native-session-web-tools/1'],
@@ -480,7 +481,7 @@ describe('session-schema', () => {
         'SELECT id FROM processing_profile ORDER BY id',
       )
       // native-agent/2, shared-vm-agent/1 to /4, and synthetic-session/1.
-      assert.strictEqual(after.rows.length, Number(before.rows[0].count) + 6)
+      assert.strictEqual(after.rows.length, Number(before.rows[0].count) + 7)
       const nullable = await db.pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name='processing_job' AND column_name='subject_id'",
       )

@@ -1,4 +1,5 @@
 import type { DefaultFact } from './credentials/credential-versions.ts'
+import { holdForReleases } from '#/agents/tools/release-hold.ts'
 import { armDeadline, clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import {
   evidenceFormatHeader,
@@ -149,12 +150,6 @@ export type BridgeCommandAnswer =
 
 /** Time a guest's answer needs to arrive once its read has ended. */
 const GUEST_ANSWER_MARGIN_MS = 100
-/**
- * Bounds the wait for a released photo view's commit before the turn's next tool request goes
- * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
- */
-const RELEASE_HOLD_MS = 5_000
-
 /** Under the API's 2 s request, leaving it time to answer. */
 const STATUS_TIMING: StatusTiming = { deadlineMs: 1800, peerWaitMs: 500 }
 
@@ -1600,18 +1595,7 @@ export async function startSessionBridge(
             // So a citation right after a fetch finds the view released, unless the commit is slow.
             const held = releaseCommit
             releaseCommit = undefined
-            const holdStop = new AbortController()
-            try {
-              await Promise.race([
-                held,
-                sleep(options?.releaseHoldMs ?? RELEASE_HOLD_MS, {
-                  signal: holdStop.signal,
-                  unref: true,
-                }).catch(() => {}),
-              ])
-            } finally {
-              holdStop.abort()
-            }
+            await holdForReleases(held, options?.releaseHoldMs)
           }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',

@@ -90,6 +90,7 @@ import {
   resolveSessionCapability,
   type SessionPrincipal,
 } from './capability.service.ts'
+import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
@@ -1525,6 +1526,28 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
 }
 
 /**
+ * A host session has no web access, so an address it publishes is one it never read: any web page
+ * source, and the datasheet's address.
+ */
+function refuseHostWebSources(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
+  if (!hostStageInput(principal.manifest)) {
+    return
+  }
+  if (proposalCitations(proposal).some((source) => source.kind === 'web_page')) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot cite a web page. Remove every web_page source, and leave out a value nothing else supports.',
+    )
+  }
+  if (proposal.schema_version === 'research/1' && proposal.datasheet?.url !== undefined) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot give a datasheet URL. Give a PDF of the batch as its version, or leave the datasheet out.',
+    )
+  }
+}
+
+/**
  * The pages of each version this session was given. A `/7` session's are the views whose release
  * was recorded on its current attempt, which a worker restart keeps; an earlier session's are what
  * this worker delivered to its job, with the pages its current attempt was shown.
@@ -2954,6 +2977,7 @@ export function sessionTools(context: SessionToolContext) {
     onWriter: boolean,
     proposal: RetainedSessionProposalDto,
   ) => {
+    refuseHostWebSources(principal, proposal)
     refuseUnacceptedWebPages(proposal)
     // The lead session proposes for any live lot of its batch; a lot session for its own lot.
     const lots = capture.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)

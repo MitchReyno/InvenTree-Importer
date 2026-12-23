@@ -243,6 +243,8 @@ export const SessionToolError = Type.Union(
       'brief_revision_unavailable',
       /** This worker has no image tools, such as when no decoder image is configured. */
       'tool_unavailable',
+      /** A host session has no web access, so its publication may carry no web address. */
+      'web_source_unavailable',
     ] as const
   ).map((code) => Type.Literal(code)),
 )

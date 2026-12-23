@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, StageProfileId } from '@invimport/contracts'
 import { takeFormedTemplate } from './formed-batch-template.ts'
 import { processingFixture, type FormedBatchSource } from './processing.ts'
 import { seedPhoto } from './sessions.ts'
@@ -133,7 +133,7 @@ interface FormedBatchOptions {
   identify?: boolean
   /** The photo's note, which scripts what the synthetic sessions find. */
   note?: string
-  profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
+  profileId?: StageProfileId
   /** Runs after the batch is created and before its lead seals, such as to observe records. */
   beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
   /** Runs after the lead seals its identities and before Match queues successors. */
@@ -192,7 +192,7 @@ function sealedSource(fixture: Fixture, databaseName: string): FormedBatchSource
 /**
  * A batch whose lead session has formed lots, with the tool server and runner wired up. With
  * `stageInputs`, the test-only switch is on from the start, so the lead and its successors seal
- * `/7`. A `shared-vm-agent/4` batch runs its sessions with the synthetic driver. With `images`,
+ * `/7`. A provider profile's batch runs its sessions with the synthetic driver. With `images`,
  * the photo has real bytes in a blob store the tool server reads, so a fetch gives the session
  * its image.
  *
