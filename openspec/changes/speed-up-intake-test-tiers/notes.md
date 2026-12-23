@@ -185,6 +185,8 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 
 - \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
 - \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
+- \#1313: `Static placement check skips test files placed under tests/support/` (found during PR #1309 review).
+- \#1314: `Extract duplicated test helpers across three split shared-VM test pairs` (Tech Debt, PR #1309).
 
 ## PR-A review
 
@@ -237,4 +239,17 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Moved `shared-vm-raw-output.functional.test.ts` to `shared-vm-raw-output.test.ts` (31/31 passing in `unit`, added to `allow.json` under #643), merged `origin/main` (`9f15aa14f`) which deleted `shared-vm-synthetic-failure.functional.test.ts` in `2eedee814`, and updated the Changes-to-the-plan note.
 - **Finding 4 (non-blocking) — Stale comment in `turns/turn-end.codec.test.ts:4`:**
   - **Fix:** Updated the comment to `shared-vm-turn-end.test.ts`.
-- **Finding 5 (non-blocking) — Duplicated test helpers across 3 split pairs:** Deferred as non-blocking to avoid touching unchanged test helpers outside this move PR.
+- **Finding 5 (non-blocking) — Duplicated test helpers across 3 split pairs:** Deferred as non-blocking and tracked in #1314.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `57b40853c` (2026-12-24T01:44+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. All Round 1 fixes and the merge with `origin/main` (`9f15aa14f`) confirmed.
+- **Finding 1 (blocking) — `tests/support/vm-pairing.test.ts` was unregistered under `tests/support/` where `check.cjs:512` skips it:**
+  - **Fix:** Moved to `intake-server/tests/agents/vm-pairing.test.ts` importing `#test/support/vm-pairing.ts`, added its `outside-src` entry (`subject: "intake-server/tests/support/vm-pairing.ts"`) to `intake-server/tests/placement.json`, and filed the checker gap + `fake-tables.test.ts` as #1313.
+- **Finding 2 (non-blocking) — Copied helpers deferred without an issue:**
+  - **Fix:** Filed #1314 and linked it in Open items and PR #1309.
+- **Finding 3 (non-blocking) — `docs/test-runners.md:88` and `test-kit/README.md` said unit tests cannot import `@invimport/test-kit/io`:**
+  - **Fix:** Clarified both to "outside the intake server" to match `tooling/test-placement/check.cjs:742`.
+- **Finding 4 (non-blocking) — PR #1309 body needed updating for `57b40853c`:**
+  - **Fix:** Updated PR #1309 body with `shared-vm-raw-output.test.ts`, 10 allow-listed files, 22 turn-capacity cases, `coordinator.ts` gap only, and links to #1313 and #1314.
+- **Pre-round-3 impact check:** Verified `tests/agents/vm-pairing.test.ts` (1/1), `pnpm lint:tests` (`test placement: ok`), `pnpm test:obligations`, `pnpm typecheck:intake`, Prettier, and `remark`.

@@ -6,6 +6,12 @@
     "why": "the one case runs the image tools and an Images session through a real createDecoderDispatcher, asserts the dispatcher launch count, then renderFigureStep and sweepFigureRenders keeping the crop"
   },
   {
+    "file": "tests/agents/vm-pairing.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/vm-pairing.ts",
+    "why": "verifies the committed VM pairing fixtures copied by pairedCertificates in tests/support/vm-pairing.ts: CA chain, key match, validity past 2100, and mutual untrust"
+  },
+  {
     "file": "tests/execution/designation.functional.test.ts",
     "reason": "cross-area",
     "areas": ["operations", "execution", "review"],

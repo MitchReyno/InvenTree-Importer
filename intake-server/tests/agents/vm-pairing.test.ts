@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import { pairedCertificates, type VmPairingName } from './vm-pairing.ts'
+import { pairedCertificates, type VmPairingName } from '#test/support/vm-pairing.ts'
 
 const PAST_2100 = Date.parse('2100-01-01T00:00:00Z')
 
