@@ -279,6 +279,7 @@ describe('lot claim inputs', () => {
 
   test('a lot the attachment itself puts over the media limit waits for it to be cleared', async (t) => {
     const batch = await photoOnlyBatch(t, 64)
+    const logs = captureLogs(t)
     const attach = (versionId: string | null) =>
       batch.media.applied({
         kind: 'select_attachment',
@@ -295,6 +296,11 @@ describe('lot claim inputs', () => {
       'unsupported_processing_input',
       'unsupported_processing_input',
     ])
+    // Passed over, not a pass that failed and took the other lots with it.
+    assert.deepEqual(
+      logs.records.filter((record) => record.event === 'lot_claim_retrying'),
+      [],
+    )
 
     // Their 65 photos are more than one input takes, so each lot gets its own session.
     await attach(null)
