@@ -104,8 +104,7 @@ Decided by Mitch on 2026-12-20 (recorded in [notes.md](notes.md)): DF-1 Low is p
 
 Still open:
 
-- **DF-8 (before the interface PR). Drawings for the settings and the approval check.** The board covers the value, the question line and the hold line. Settings › Agents' new card, the approval check's wording and the dark theme still need drawing and Mitch's approval (task 7).
-- **DF-9 (before the interface PR). Colours.** The board shows a question in blue and a hold in orange. The design system uses amber for "Needs answer" and blue for interactive controls. Recommended: follow the board on the row's line with two new status tokens, and leave Needs you as it is; task 7 shows both side by side for Mitch.
+- None. DF-8 (the drawings) and DF-9 (the colours) were approved on 2026-12-23 ([notes.md](notes.md)).
 
 Assumptions:
 

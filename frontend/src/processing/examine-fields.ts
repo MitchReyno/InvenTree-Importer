@@ -37,6 +37,8 @@ export type ExamineField =
       confidence: ConfidenceDto
       sources: RecordSourcesDto
       why?: string
+      /** A candidate's or maker's MPN and manufacturer, apart from the words shown. */
+      names?: string[]
     }
   | { key: string; label: string; kind: 'undetermined'; why: string }
 
@@ -111,6 +113,16 @@ const SEAL: Record<'sealed' | 'opened' | 'unknown', string> = {
   unknown: '',
 }
 
+const named = (names: string[], shown: ExamineField): ExamineField =>
+  shown.kind === 'value' ? { ...shown, names } : shown
+
+const unread = (key: string, label: string, why: string): ExamineField => ({
+  key,
+  label,
+  kind: 'undetermined',
+  why,
+})
+
 function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof field>[5]) {
   const candidates = value.candidates.flatMap((candidate, index) => {
     // Every name the candidate gives: Match reads its manufacturer apart from its part number.
@@ -121,36 +133,46 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
       return []
     }
     const label = index === 0 ? 'Candidate' : 'Other candidate'
+    const names = [candidate.mpn, candidate.manufacturer].filter((part) => part !== undefined)
     return [
-      field(
-        `candidate:${index}`,
-        label,
-        {
-          value: name,
-          confidence: candidate.confidence,
-          sources: candidate.sources,
-          why: candidate.reason,
-        },
-        text,
-        'exact',
-        context,
+      named(
+        names,
+        field(
+          `candidate:${index}`,
+          label,
+          {
+            value: name,
+            confidence: candidate.confidence,
+            sources: candidate.sources,
+            why: candidate.reason,
+          },
+          text,
+          'exact',
+          context,
+        ),
       ),
     ]
   })
+  const { mpn, manufacturer } = value.undetermined ?? {}
   return [
     ...candidates,
+    ...(mpn ? [unread('mpn', 'MPN', mpn.why)] : []),
     ...(value.maker
       ? [
-          field(
-            'maker',
-            'Manufacturer',
-            { ...value.maker, value: value.maker.name },
-            text,
-            'company',
-            context,
+          named(
+            [value.maker.name],
+            field(
+              'maker',
+              'Manufacturer',
+              { ...value.maker, value: value.maker.name },
+              text,
+              'company',
+              context,
+            ),
           ),
         ]
       : []),
+    ...(manufacturer ? [unread('manufacturer', 'Manufacturer', manufacturer.why)] : []),
     ...(value.nsn ? [field('nsn', 'NSN', value.nsn, text, 'exact', context)] : []),
   ]
 }
@@ -228,7 +250,9 @@ function namesTheItem(value: Proposal['value']) {
   return (
     value.relies_on.fields.includes('identity') ||
     value.candidates.length > 0 ||
-    [value.maker, value.nsn, value.match_notes].some((item) => item !== undefined)
+    [value.maker, value.nsn, value.match_notes, value.undetermined].some(
+      (item) => item !== undefined,
+    )
   )
 }
 

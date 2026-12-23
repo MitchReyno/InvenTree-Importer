@@ -1,0 +1,56 @@
+import type { RecordOriginDto, RecordProposedValueDto } from '@invimport/contracts'
+
+export type ValueUse =
+  | NonNullable<Extract<RecordOriginDto, { kind: 'step' }>['used']>
+  | NonNullable<RecordProposedValueDto['used']>
+
+type Reason = NonNullable<RecordProposedValueDto['reasons']>[number]
+
+const REASONS: Record<Reason, string> = {
+  low: 'its confidence is Low',
+  medium: 'its confidence is Medium',
+  conflict: 'its sources conflict',
+  no_sources: 'it has no sources and its field is important',
+  unsearched: 'Match has not searched InvenTree for it',
+  shared_draft: 'other lots use the same new Part',
+  edit_refuses: 'it can’t be saved as it is written',
+}
+
+const joined = (words: string[]) =>
+  words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
+
+const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
+
+export type Outcome = {
+  used?: ValueUse
+  reasons?: readonly Reason[]
+  /** Whether the value's field asks, so approval waits until it is confirmed or replaced. */
+  blocks: boolean
+}
+
+/** What a value's outcome means for the operator; nothing for one simply used, or none. */
+export function outcomeWords({ used, reasons = [], blocks }: Outcome) {
+  switch (used) {
+    case 'provisional': {
+      const why = reasons.length ? ` because ${joined(reasons.map((item) => REASONS[item]))}` : ''
+      const next = blocks
+        ? 'Confirm or replace it before approving the lot.'
+        : 'Not imported unless confirmed.'
+
+      return `Unconfirmed${why}. ${next}`
+    }
+    case 'held':
+      return 'Not used until its question is answered.'
+    case 'shown':
+      return 'Shown for reference; it is never imported.'
+    case 'accepted':
+    case undefined:
+      return undefined
+  }
+}
+
+/** A value's popover text: why the agent is as sure as it is, then what its outcome means. */
+export function valueWhy(why: string | undefined, outcome: Outcome) {
+  const parts = [why && sentence(why), outcomeWords(outcome)].filter(Boolean)
+  return parts.length ? parts.join(' ') : undefined
+}

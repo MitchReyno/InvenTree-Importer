@@ -52,7 +52,7 @@ const batch = {
 const lot = (record: Partial<BatchRecordDto>) =>
   ({
     key: `lot:${lotId}`,
-    type: 'stock',
+    type: 'stock_item',
     label: 'Crystal tray',
     state: 'ready',
     target: null,
@@ -122,7 +122,7 @@ describe('a /7 record’s values by their outcome', () => {
     show(lot({ fields: [estimate('provisional')] } as Partial<BatchRecordDto>))
     expect(within(row('Quantity')).getByText('Unconfirmed')).toBeTruthy()
     await userEvent.click(within(row('Quantity')).getByRole('button', { name: /Source/ }))
-    expect(screen.getByText(/unconfirmed; confirm or replace it/)).toBeTruthy()
+    expect(screen.getByText(/Unconfirmed\. Confirm or replace it before approving/)).toBeTruthy()
   })
 
   it('marks proposed values held or unconfirmed by how they are used', () => {
@@ -172,7 +172,7 @@ describe('a company only an accepted agent value uses', () => {
       label: 'Lite-On',
       mapped: { model: 'company', pk: '61' },
     } as unknown as BatchRecordDto)
-    expect(screen.getByText(/Open its Part to replace it/)).toBeVisible()
+    expect(screen.getByText(/Open its Part to confirm or replace it/)).toBeVisible()
     expect(screen.queryByRole('combobox', { name: 'Use another manufacturer' })).toBeNull()
   })
 })
@@ -236,8 +236,9 @@ describe('starting the Part an agent-made lot proposes', () => {
         },
       ],
     })
+    await userEvent.click(screen.getByRole('button', { name: /^Answer MPN/ }))
     const answer = screen.getByRole('group', { name: 'Answer: identity' })
-    await userEvent.click(within(answer).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(answer).getByRole('button', { name: 'Something else' }))
     expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('ABM3')
     expect(within(answer).getByText('Crystals')).toBeVisible()
   })

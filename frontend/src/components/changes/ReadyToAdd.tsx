@@ -11,6 +11,7 @@ import type {
 import {
   byType,
   categoryTree,
+  issuesToSettle,
   leftOutLots,
   locationTree,
   overridingLocation,
@@ -46,6 +47,7 @@ import {
   media,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
 import { tileFit } from '#/media/photo-frame'
@@ -121,7 +123,10 @@ export function ReadyToAdd({
   const nodes = preview ? withTicks(prepared, preview.selected_lot_ids, ticked) : prepared
   const untickedSincePrepared = nodes !== prepared
   const counts = summary(nodes)
-  const leftOut = leftOutLots(workspace)
+  const toSettle = issuesToSettle(workspace)
+  const blocked = new Set(toSettle.map((issue) => issue.lot_id))
+  // The rest wait only for a review, or were left out by the operator.
+  const leftOut = leftOutLots(workspace).filter((lot) => !blocked.has(lot.lotId))
   const treeShown = view === 'tree' && Boolean(tree?.nodes)
 
   const lotLabel = (id: string) => batch.lots.find((lot) => lot.id === id)?.label ?? 'Another lot'
@@ -220,6 +225,7 @@ export function ReadyToAdd({
             )}
           </>
         )}
+        {toSettle.length > 0 && <ApprovalCheck batch={batch} issues={toSettle} />}
         {leftOut.length > 0 && (
           <>
             <SectionHeading as="h3">Left out</SectionHeading>

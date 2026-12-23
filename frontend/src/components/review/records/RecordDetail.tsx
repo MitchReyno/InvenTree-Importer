@@ -11,7 +11,6 @@ import {
   Banner,
   Button,
   Link,
-  Pill,
   Small,
   ReadState,
   Skeleton,
@@ -24,21 +23,21 @@ import {
 } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
-import { AskControl } from './AskControl'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
-import { STATE_LABELS, STEP_LABELS, scopeText, specOf } from '#/records/model'
+import { FIELD_LABELS } from '#/records/field-rows'
+import { proposedStart, startCategory } from '#/records/start-category'
+import { STATE_LABELS, scopeText, specOf } from '#/records/model'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
 import { DraftOffers } from './DraftOffers'
-import { isDraftReference, referenceKey } from '@invimport/contracts'
+import { referenceKey } from '@invimport/contracts'
 import { PartDecision } from './PartDecision'
-import { FieldQuestionLines } from './FieldQuestionLines'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
-import { FieldSourceChip } from './FieldSourceChip'
+import { RecordFields } from './RecordFields'
 import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
@@ -46,30 +45,6 @@ import { ProposedValues } from './ProposedValues'
 import { ExistingPartFills } from './ExistingPartFills'
 import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
-
-const FIELD_LABELS: Record<string, string> = {
-  name: 'Name',
-  description: 'Description',
-  category: 'Category',
-  tags: 'Tags',
-  company: 'Company',
-  mpn: 'MPN',
-  sku: 'SKU',
-  value: 'Value',
-  quantity: 'Quantity',
-  parameter: 'Parameter',
-  manufacturer: 'Manufacturer',
-  supplier: 'Supplier',
-  units: 'Units',
-  path: 'Path',
-  batch: 'Stock batch',
-  packaging: 'Packaging',
-  condition: 'Condition',
-  status: 'Status',
-  notes: 'Stock notes',
-  unit_price: 'Unit price',
-  approximate: 'Approximate quantity',
-}
 
 /** Where other records are edited, for types Records shows but does not edit. */
 const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
@@ -225,12 +200,11 @@ export function RecordDetail({
   const listed = new Set(
     record.fields.map((field) => field.name).filter((name) => name !== 'description'),
   )
-  const atField = (record.unsupported ?? []).filter((item) => listed.has(item.field))
   const elsewhere = (record.unsupported ?? []).filter((item) => !listed.has(item.field))
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
   const report = reportFor(record.key)
-  // Only an accepted agent value uses the record, so no edit of the operator's values reaches it.
+  // Only an agent's value uses the record, so no edit of the operator's values reaches it.
   const agentOnly =
     (!target && record.mapped !== undefined && BULK_EDITED.has(record.type)) ||
     (target?.kind === 'parameter' &&
@@ -310,75 +284,18 @@ export function RecordDetail({
         reportFor={reportFor}
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
-      {record.fields.length > 0 && (
-        <DataTable
-          caption={`${record.label}: saved values and who set them`}
-          columns={FIELD_COLUMNS}
-          rows={record.fields.map((field) => {
-            const label = FIELD_LABELS[field.name] ?? field.name
-            return {
-              id: field.name,
-              label,
-              name: `${label} as saved`,
-              cells: {
-                field: { value: label },
-                value: {
-                  value: field.value ?? '—',
-                  ...(unconfirmed(field)
-                    ? {
-                        content: (
-                          <>
-                            {field.value ?? '—'} <Pill tone="warn">Unconfirmed</Pill>
-                          </>
-                        ),
-                      }
-                    : {}),
-                },
-                source: {
-                  value: '',
-                  content: (
-                    <Source>
-                      <FieldSourceChip batch={batch} label={label} field={field} />
-                      {field.origin.kind === 'step' &&
-                        (() => {
-                          const send = ask?.(field.origin.step)
-                          const step = STEP_LABELS[field.origin.step]
-                          return send ? (
-                            <AskControl
-                              step={step}
-                              value={field.value}
-                              prefill={`Please check the ${label.toLowerCase()} of ${record.label}.`}
-                              send={send}
-                              storeKey={`${batch.id}:ask:${record.key}:${field.name}`}
-                              report={reportFor(`ask:${field.name}`)}
-                            />
-                          ) : null
-                        })()}
-                      {atField
-                        .filter((item) => item.field === field.name)
-                        .map((item, index) => (
-                          <Small key={index}>
-                            Proposed {item.value}: {item.why}
-                            {item.nearest && ` Instead: ${item.nearest}`}
-                            {item.reason && ` Proposed because: ${item.reason}`}
-                          </Small>
-                        ))}
-                    </Source>
-                  ),
-                },
-              },
-            }
-          })}
-        />
-      )}
-      <FieldQuestionLines
+      <RecordFields
         batch={batch}
         record={record}
+        records={records}
         questions={questions}
         proposedCategoryId={startCategory(records, record)}
+        ask={ask}
         save={save}
         disabled={disabled}
-        reportFor={(source) => reportFor(`${record.key}:${source}`)}
+        reportFor={(source) =>
+          reportFor(source.startsWith('ask:') ? source : `${record.key}:${source}`)
+        }
       />
       {stockLot && (
         <StockDetailsEditor
@@ -527,7 +444,7 @@ export function RecordDetail({
         )}
       {!target && EDITED_ELSEWHERE[record.type] && <Small>{EDITED_ELSEWHERE[record.type]}</Small>}
       {agentOnly && (
-        <Small>This comes from an agent’s accepted value. Open its Part to replace it.</Small>
+        <Small>This comes from an agent’s value. Open its Part to confirm or replace it.</Small>
       )}
     </Card>
   )
@@ -553,18 +470,6 @@ const Title = styled.h2`
   margin: 0;
   ${type.h2}
 `
-const FIELD_COLUMNS: DataColumn[] = [
-  { id: 'field', header: 'Field', nowrap: true },
-  { id: 'value', header: 'Value' },
-  { id: 'source', header: 'Source' },
-]
-
-const Source = styled.div`
-  display: grid;
-  gap: ${space[2]};
-  justify-items: start;
-`
-
 const Unsupported = styled.section`
   display: grid;
   gap: ${space[4]};
@@ -576,36 +481,3 @@ const Unsupported = styled.section`
     gap: ${space[1]};
   }
 `
-
-/** The Part Confirm all would start, which prefills the start form: its name and category. */
-function proposedStart(record: BatchRecordDto) {
-  const change = record.confirm_all
-  const spec =
-    change?.kind === 'start_part'
-      ? change.spec
-      : change?.kind === 'part' && 'choice' in change && change.choice.mode === 'create'
-        ? change.choice.spec
-        : undefined
-  if (!spec) {
-    return undefined
-  }
-  const category = isDraftReference(spec.category) ? undefined : spec.category.observation_id
-  return { name: spec.name, ...(category ? { categoryId: category } : {}) }
-}
-
-/** The category the start proposed for the record's lot has, from the Part record offering it. */
-function startCategory(records: readonly BatchRecordDto[], record: BatchRecordDto) {
-  const part = records.find(
-    (item) =>
-      item.type === 'part' &&
-      item.confirm_all &&
-      (item.part_ids.some((id) => record.part_ids.includes(id)) ||
-        item.lot_ids.some((id) => record.lot_ids.includes(id))),
-  )
-  return part && proposedStart(part)?.categoryId
-}
-
-/** An agent's value that fills its field until the operator confirms or replaces it. */
-const unconfirmed = (field: BatchRecordDto['fields'][number]) =>
-  (field.origin.kind === 'step' || field.origin.kind === 'estimate') &&
-  field.origin.used === 'provisional'

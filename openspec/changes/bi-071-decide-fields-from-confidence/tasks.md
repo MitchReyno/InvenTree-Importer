@@ -239,13 +239,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond DF-8 and DF-9.
 
-- [ ] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
+- [x] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
 
-- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
+- [x] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
 
-- [ ] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
+- [x] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
 
-- [ ] 8.4 GREEN: the settings card and the approval check.
+- [x] 8.4 GREEN: the settings card and the approval check.
 
 - [ ] 8.5 Verify the frontend checks, the journeys and the demo recording.
 

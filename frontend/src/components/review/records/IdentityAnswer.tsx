@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
@@ -7,6 +7,7 @@ import { categoryChoices } from '#/records/catalogue-drafts'
 import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { FieldQuestionFigures } from './FieldQuestionFigures'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
 import { QuestionOption } from './QuestionOption'
 
@@ -20,6 +21,10 @@ type Props = {
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
+  /** Told when the open form holds an unsaved answer. */
+  onUnsaved: (unsaved: boolean) => void
+  /** Told once the answer is saved or discarded. */
+  onAnswered: () => void
 }
 
 /** What an open form answers and starts from, as the operator saw it when they opened it. */
@@ -47,6 +52,8 @@ export function IdentityAnswer({
   save,
   disabled,
   report,
+  onUnsaved,
+  onAnswered,
 }: Props) {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
@@ -88,11 +95,10 @@ export function IdentityAnswer({
     reset()
     setMakerSet(false)
     setAnswering(null)
+    onAnswered()
   }
 
   const [problem, setProblem] = useState('')
-  // The revision a new manufacturer was drafted from: the start follows once the batch is newer.
-  const [draftedAt, setDraftedAt] = useState<string | null>(null)
   const { send, problem: saveProblem, busy, retry } = useRecordSave(batch, save)
   const off = disabled || busy
 
@@ -106,150 +112,158 @@ export function IdentityAnswer({
       return
     }
     setProblem('')
+    const answers = { lot_id: lotId, basis: answering.basis }
     const [first, then] = planned.edits
-    if (then) {
-      // Only the edit that sets the identity answers the question.
-      const from = batch.revision
-      if (await send(first)) {
-        setDraftedAt(from)
+    const saved = await (then ? send(first) : send(first, answers))
+    if (!then) {
+      if (saved) {
+        close()
       }
       return
     }
-    if (await send(first, { lot_id: lotId, basis: answering.basis })) {
+    // The start is planned again on the batch that holds the new manufacturer. Until then nothing
+    // is answered, so a start that can't be sent leaves the form as it is.
+    if (typeof saved !== 'object') {
+      return
+    }
+    const next = identityAnswerEdits(saved, lotId, draft, () => crypto.randomUUID())
+    if ('edits' in next && (await send(next.edits[0], answers, saved.revision))) {
       close()
     }
   }
 
-  // Sent from this render's commands, which name the revision the draft was saved at.
-  useEffect(() => {
-    if (draftedAt !== null && batch.revision !== draftedAt) {
-      setDraftedAt(null)
-      void confirm()
-    }
-    // Runs once the batch holds the draft, not on every change to the form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batch.revision, draftedAt])
-
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
   const unsaved = open && dirty
+  const tellUnsaved = useEffectEvent(onUnsaved)
+  useEffect(() => tellUnsaved(unsaved), [unsaved])
+
   if (!current && !unsaved) {
     return null
   }
 
   if (!kind && !unsaved) {
     return (
-      <li>
-        <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
-      </li>
+      <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
     )
   }
 
   return (
-    <li>
-      <Form role="group" aria-label="Answer: identity">
-        {choicesOf(mpnQuestion).map((option) => (
-          <QuestionOption
-            key={`mpn:${option.id}`}
-            option={option}
-            disabled={off}
-            onChoose={() => {
-              edit({
-                mpn: option.value,
-                ...(makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
-              })
-              start()
-            }}
-          />
-        ))}
-        {choicesOf(makerQuestion).map((option) => (
-          <QuestionOption
-            key={`maker:${option.id}`}
-            option={option}
-            disabled={off}
-            onChoose={() => {
-              setMakerSet(true)
-              edit({ manufacturer: option.value })
-              start()
-            }}
-          />
-        ))}
-        {!open && (
-          <Button disabled={off} onClick={start}>
-            Answer
-          </Button>
-        )}
-        {open && (
-          <Fields>
-            <Label>
-              MPN
-              <Input
-                value={draft.mpn}
-                maxLength={256}
-                disabled={off}
-                onChange={(event) => edit({ mpn: event.target.value })}
+    <Form role="group" aria-label="Answer: identity">
+      {[mpnQuestion, makerQuestion].map(
+        (item) =>
+          item && (
+            <Shown key={item.field}>
+              {item.read_as && <Small>Read as {item.read_as.join(', ')}.</Small>}
+              <FieldQuestionFigures
+                batch={batch}
+                question={item}
+                title={item.field === 'mpn' ? 'MPN' : 'Manufacturer'}
               />
-            </Label>
-            <Label>
-              Manufacturer
-              <Input
-                value={draft.manufacturer}
-                maxLength={256}
-                disabled={off}
-                onChange={(event) => {
-                  setMakerSet(true)
-                  edit({ manufacturer: event.target.value })
-                }}
-              />
-            </Label>
-            {kind !== 'set_mpn' && (
-              <>
-                <Label>
-                  New Part name
-                  <Input
-                    value={draft.name}
-                    maxLength={256}
-                    disabled={off}
-                    onChange={(event) => edit({ name: event.target.value })}
-                  />
-                </Label>
-                <ChoicePicker
-                  label="Category"
-                  clearable
-                  noun="categories"
-                  placeholder="Choose a category…"
-                  choices={categories.map(({ value, label }) => ({ value, label }))}
-                  value={draft.categoryId}
-                  disabled={off}
-                  onChange={(categoryId) => edit({ categoryId })}
-                />
-              </>
-            )}
-            <Small>
-              {kind === 'set_mpn'
-                ? 'Confirming sets the Part’s MPN and manufacturer, as the operator’s.'
-                : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
-              A manufacturer not in InvenTree is added as a new one.
-            </Small>
-            {!answerable && !busy && <QuestionEnded disabled={off} onDiscard={close} />}
-            {changed && (
-              // The operator checked the values shown, so those stay; only the question moves on.
-              <QuestionChanged
-                disabled={off}
-                onCheck={() => setAnswering({ ...answering, basis: current.basis })}
-              />
-            )}
-            <SaveRow
-              label="Confirm identity"
-              disabled={off || !answerable || changed}
-              busy={busy}
-              problem={problem || saveProblem}
-              retry={retry}
-              onSave={() => void confirm()}
+            </Shown>
+          ),
+      )}
+      {choicesOf(mpnQuestion).map((option) => (
+        <QuestionOption
+          key={`mpn:${option.id}`}
+          option={option}
+          disabled={off}
+          onChoose={() => {
+            edit({
+              mpn: option.value,
+              ...(makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
+            })
+            start()
+          }}
+        />
+      ))}
+      {choicesOf(makerQuestion).map((option) => (
+        <QuestionOption
+          key={`maker:${option.id}`}
+          option={option}
+          disabled={off}
+          onChoose={() => {
+            setMakerSet(true)
+            edit({ manufacturer: option.value })
+            start()
+          }}
+        />
+      ))}
+      {!open && (
+        <Button disabled={off} onClick={start}>
+          Something else
+        </Button>
+      )}
+      {open && (
+        <Fields>
+          <Label>
+            MPN
+            <Input
+              value={draft.mpn}
+              maxLength={256}
+              disabled={off}
+              onChange={(event) => edit({ mpn: event.target.value })}
             />
-          </Fields>
-        )}
-      </Form>
-    </li>
+          </Label>
+          <Label>
+            Manufacturer
+            <Input
+              value={draft.manufacturer}
+              maxLength={256}
+              disabled={off}
+              onChange={(event) => {
+                setMakerSet(true)
+                edit({ manufacturer: event.target.value })
+              }}
+            />
+          </Label>
+          {kind !== 'set_mpn' && (
+            <>
+              <Label>
+                New Part name
+                <Input
+                  value={draft.name}
+                  maxLength={256}
+                  disabled={off}
+                  onChange={(event) => edit({ name: event.target.value })}
+                />
+              </Label>
+              <ChoicePicker
+                label="Category"
+                clearable
+                noun="categories"
+                placeholder="Choose a category…"
+                choices={categories.map(({ value, label }) => ({ value, label }))}
+                value={draft.categoryId}
+                disabled={off}
+                onChange={(categoryId) => edit({ categoryId })}
+              />
+            </>
+          )}
+          <Small>
+            {kind === 'set_mpn'
+              ? 'Confirming sets the Part’s MPN and manufacturer, as the operator’s.'
+              : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
+            A manufacturer not in InvenTree is added as a new one.
+          </Small>
+          {!answerable && !busy && <QuestionEnded disabled={off} onDiscard={close} />}
+          {changed && (
+            // The operator checked the values shown, so those stay; only the question moves on.
+            <QuestionChanged
+              disabled={off}
+              onCheck={() => setAnswering({ ...answering, basis: current.basis })}
+            />
+          )}
+          <SaveRow
+            label="Confirm identity"
+            disabled={off || !answerable || changed}
+            busy={busy}
+            problem={problem || saveProblem}
+            retry={retry}
+            onSave={() => void confirm()}
+          />
+        </Fields>
+      )}
+    </Form>
   )
 }
 
@@ -258,6 +272,15 @@ const Form = styled.div`
   flex-wrap: wrap;
   align-items: end;
   gap: ${space[2]};
+`
+
+const Shown = styled.div`
+  display: grid;
+  gap: ${space[2]};
+  width: 100%;
+  &:empty {
+    display: none;
+  }
 `
 
 const Fields = styled.div`

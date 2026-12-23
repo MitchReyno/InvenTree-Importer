@@ -3,19 +3,20 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { render } from '#/test/render'
+import { figure } from '#/test/question-figures'
 import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 import type { FieldAnswerCommand } from '#/capture/types'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import type { Save } from './draft'
-import { FieldQuestionLines } from './FieldQuestionLines'
+import { RecordFields } from './RecordFields'
 
 const lotId = IDENTITY_IDS.lot
 const basis = 'a'.repeat(64)
 
 const record = {
   key: `lot:${lotId}`,
-  type: 'stock',
+  type: 'stock_item',
   label: 'Crystal tray',
   state: 'ready',
   target: null,
@@ -49,7 +50,7 @@ function show(
 
   const at = (shown?: FieldQuestionDto[], asked = record.asked) => (
     <BatchCommandsProvider value={batchCommands({ answerField })}>
-      <FieldQuestionLines
+      <RecordFields
         batch={batch}
         record={{ ...record, asked }}
         questions={shown}
@@ -66,13 +67,17 @@ function show(
     answerField,
     save,
     report,
-    lines: screen.getByRole('list', { name: 'Open questions' }),
+    lines: screen.getByRole('table'),
     ask: (shown: FieldQuestionDto[], asked?: BatchRecordDto['asked']) =>
       view.rerender(at(shown, asked)),
   }
 }
 
-describe('FieldQuestionLines', () => {
+/** Opens a field's question from the line under its row. */
+const openQuestion = (lines: HTMLElement, field: string) =>
+  userEvent.click(within(lines).getByRole('button', { name: new RegExp(`^Answer ${field}\\.`) }))
+
+describe('RecordFields', () => {
   it('shows each asked field’s question and what it holds, and answers a choice as shown', async () => {
     const { answerField, lines } = show([
       question({
@@ -90,8 +95,10 @@ describe('FieldQuestionLines', () => {
       }),
     ])
     expect(within(lines).getByText('How many crystals are in the tray?')).toBeTruthy()
-    expect(within(lines).getByText('Approval waits for this answer.')).toBeTruthy()
-    expect(within(lines).getByText('Research and Images wait for this answer.')).toBeTruthy()
+    expect(within(lines).getByText('Holds approval')).toBeTruthy()
+    expect(within(lines).getByText('Holds Research and Images')).toBeTruthy()
+    expect(within(lines).queryByRole('button', { name: '40' })).toBeNull()
+    await openQuestion(lines, 'Quantity')
     await userEvent.click(within(lines).getByRole('button', { name: '40' }))
     expect(answerField).toHaveBeenCalledWith({
       lot_id: lotId,
@@ -110,9 +117,13 @@ describe('FieldQuestionLines', () => {
         answer: { kind: 'number' },
       }),
     ])
-    expect(within(lines).getByRole('button', { name: 'Answer' })).toHaveProperty('disabled', true)
+    await openQuestion(lines, 'Quantity')
+    expect(within(lines).getByRole('button', { name: 'Save answer' })).toHaveProperty(
+      'disabled',
+      true,
+    )
     await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), ' 48 ')
-    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(lines).getByRole('button', { name: 'Save answer' }))
     expect(answerField).toHaveBeenCalledWith({
       lot_id: lotId,
       field: 'quantity',
@@ -130,16 +141,19 @@ describe('FieldQuestionLines', () => {
         answer: { kind: 'number' },
       }),
     ])
+    await openQuestion(lines, 'Quantity')
     const input = within(lines).getByRole('textbox', { name: 'Your answer' })
     await userEvent.type(input, '45')
     expect(report).toHaveBeenLastCalledWith(true)
+    // It can't be closed over the unsaved answer.
+    expect(within(lines).queryByRole('button', { name: /^Answer Quantity/ })).toBeNull()
     // A refused answer keeps what was typed.
-    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(lines).getByRole('button', { name: 'Save answer' }))
     expect(input).toHaveValue('45')
     expect(report).toHaveBeenLastCalledWith(true)
     answerField.mockResolvedValueOnce(identityBatch())
-    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
-    expect(input).toHaveValue('')
+    await userEvent.click(within(lines).getByRole('button', { name: 'Save answer' }))
+    expect(within(lines).queryByRole('textbox')).toBeNull()
     expect(report).toHaveBeenLastCalledWith(false)
   })
 
@@ -158,8 +172,9 @@ describe('FieldQuestionLines', () => {
     ]
     const { lines, ask, report } = show([mpn, maker])
     ask([mpn, maker], both)
+    await openQuestion(lines, 'MPN')
     const form = within(lines).getByRole('group', { name: 'Answer: identity' })
-    await userEvent.click(within(form).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Something else' }))
     await userEvent.type(within(form).getByRole('textbox', { name: 'MPN' }), '-X')
 
     // Examine is now sure of the MPN, so only the manufacturer is still asked.
@@ -184,14 +199,15 @@ describe('FieldQuestionLines', () => {
       answer: { kind: 'number' },
     })
     const { answerField, lines, ask } = show([asked])
+    await openQuestion(lines, 'Quantity')
     await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
     ask([], [])
     expect(within(lines).getByRole('textbox', { name: 'Your answer' })).toHaveValue('45')
-    expect(within(lines).getByRole('button', { name: 'Answer' })).toBeDisabled()
+    expect(within(lines).getByRole('button', { name: 'Save answer' })).toBeDisabled()
     await userEvent.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
     expect(answerField).not.toHaveBeenCalled()
-    // With nothing asked and nothing unsaved there is no list to read.
-    expect(screen.queryByRole('list', { name: 'Open questions' })).toBeNull()
+    // With nothing asked and nothing unsaved there is no row to keep.
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
   it('holds a typed answer when its question changes, until the operator has checked it', async () => {
@@ -202,10 +218,11 @@ describe('FieldQuestionLines', () => {
       answer: { kind: 'number' },
     })
     const { answerField, lines, ask } = show([asked])
+    await openQuestion(lines, 'Quantity')
     await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
     const newer = 'b'.repeat(64)
     ask([{ ...asked, basis: newer }])
-    const answer = within(lines).getByRole('button', { name: 'Answer' })
+    const answer = within(lines).getByRole('button', { name: 'Save answer' })
     expect(answer).toBeDisabled()
     await userEvent.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
     await userEvent.click(answer)
@@ -230,8 +247,9 @@ describe('FieldQuestionLines', () => {
         },
       }),
     ])
+    await openQuestion(lines, 'Quantity')
     await userEvent.type(within(lines).getByRole('textbox', { name: 'Something else' }), '45')
-    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(lines).getByRole('button', { name: 'Save answer' }))
     expect(answerField).toHaveBeenCalledWith(
       expect.objectContaining({ answer: { kind: 'number', value: '45' } }),
     )
@@ -245,7 +263,7 @@ describe('FieldQuestionLines', () => {
     expect(within(unread.lines).queryByRole('button')).toBeNull()
   })
 
-  it('disables Answer while the record is read-only', () => {
+  it('opens a question while the record is read-only, but takes no answer', async () => {
     const { lines } = show(
       [
         question({
@@ -264,13 +282,15 @@ describe('FieldQuestionLines', () => {
       ],
       true,
     )
-    for (const button of within(lines).getAllByRole('button')) {
+    await openQuestion(lines, 'Quantity')
+    const form = within(lines).getByRole('group', { name: 'Answer: Quantity' })
+    for (const button of within(form).getAllByRole('button')) {
       expect(button).toHaveProperty('disabled', true)
     }
     expect(within(lines).queryByRole('textbox')).toBeNull()
   })
 
-  it('answers MPN and manufacturer together, once', () => {
+  it('answers MPN and manufacturer together, in one form either line opens', async () => {
     const identity = (field: 'mpn' | 'manufacturer'): FieldQuestionDto => ({
       lot_id: lotId,
       field,
@@ -279,7 +299,178 @@ describe('FieldQuestionLines', () => {
       basis: 'c'.repeat(64),
     })
 
-    const { lines } = show([identity('mpn'), identity('manufacturer')])
+    const { lines, ask } = show()
+    ask(
+      [identity('mpn'), identity('manufacturer')],
+      [
+        { field: 'mpn', line: 'holds_stages' },
+        { field: 'manufacturer', line: 'question' },
+      ],
+    )
+    expect(within(lines).queryByRole('group', { name: 'Answer: identity' })).toBeNull()
+    await openQuestion(lines, 'Manufacturer')
     expect(within(lines).getAllByRole('group', { name: 'Answer: identity' })).toHaveLength(1)
+    await openQuestion(lines, 'MPN')
+    expect(within(lines).queryByRole('group', { name: 'Answer: identity' })).toBeNull()
+  })
+})
+
+const sources = {
+  count: 1,
+  kinds: [{ kind: 'photo', count: 1 }],
+  entries: [],
+  conflict: false,
+  conflicting: 0,
+  others: [],
+}
+
+const showRecord = (
+  changes: Partial<BatchRecordDto>,
+  records: BatchRecordDto[] = [],
+  questions: FieldQuestionDto[] = [],
+) =>
+  render(
+    <BatchCommandsProvider value={batchCommands()}>
+      <RecordFields
+        batch={identityBatch()}
+        record={{ ...record, asked: undefined, ...changes }}
+        records={records}
+        questions={questions}
+        save={async () => true}
+        disabled={false}
+        reportFor={() => () => undefined}
+      />
+    </BatchCommandsProvider>,
+  )
+
+const row = (name: string) => screen.getByRole('row', { name: `${name} as saved` })
+
+describe('RecordFields by outcome', () => {
+  it('marks a provisional value apart from its text, and says why in its popover', async () => {
+    showRecord({
+      fields: [
+        {
+          name: 'condition',
+          value: 'New, unused',
+          origin: {
+            kind: 'step',
+            step: 'examine',
+            proposal_id: lotId,
+            confidence: 'medium',
+            sources,
+            used: 'provisional',
+            reasons: ['medium', 'conflict'],
+          },
+        },
+      ] as BatchRecordDto['fields'],
+    })
+    const value = within(row('Condition')).getByText('New, unused')
+    // The mark is style alone, so copying the value takes nothing else.
+    expect(value).toHaveAttribute('data-used', 'provisional')
+    expect(value).toHaveTextContent(/^New, unused$/)
+    expect(within(row('Condition')).getByText('Unconfirmed')).toBeVisible()
+    await userEvent.click(within(row('Condition')).getByRole('button', { name: /Medium/ }))
+    expect(
+      screen.getByText(
+        'Unconfirmed because its confidence is Medium and its sources conflict. Confirm or replace it before approving the lot.',
+      ),
+    ).toBeVisible()
+  })
+
+  it('says a value that does not block is not imported unless confirmed', async () => {
+    showRecord({
+      type: 'parameter',
+      fields: [
+        {
+          name: 'value',
+          value: 'SOD-123',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: lotId,
+            confidence: 'medium',
+            sources,
+            used: 'provisional',
+            reasons: ['medium'],
+          },
+        },
+      ] as BatchRecordDto['fields'],
+    })
+    await userEvent.click(within(row('Value')).getByRole('button', { name: /Medium/ }))
+    expect(screen.getByText(/Not imported unless confirmed\./)).toBeVisible()
+  })
+
+  it('shows a held value muted in its own row, with the hold under it', () => {
+    showRecord({
+      fields: [{ name: 'quantity', value: null, origin: { kind: 'operator' } }],
+      asked: [{ field: 'quantity', line: 'holds_approval' }],
+      proposed_values: [
+        {
+          field: 'quantity',
+          label: 'Quantity',
+          value: '50',
+          step: 'examine',
+          state: 'proposed',
+          confirm: null,
+          confidence: 'low',
+          sources,
+          used: 'held',
+        },
+      ] as BatchRecordDto['proposed_values'],
+    })
+    expect(within(row('Quantity')).getByText('50')).toHaveAttribute('data-used', 'held')
+    expect(within(row('Quantity')).queryByText('Unconfirmed')).toBeNull()
+    expect(within(row('Quantity')).getByRole('button', { name: /Low/ })).toBeVisible()
+    expect(screen.getByText('Holds approval')).toBeVisible()
+    expect(screen.queryByText('Question')).toBeNull()
+  })
+
+  it('gives a held MPN its own row, read from the lot’s Part, with its line under it', () => {
+    const part = {
+      ...record,
+      key: 'part',
+      type: 'part',
+      proposed_values: [
+        {
+          field: 'mpn',
+          label: 'MPN',
+          value: 'LTST-C191KRKT',
+          step: 'examine',
+          state: 'proposed',
+          confirm: null,
+          confidence: 'low',
+          sources,
+          manufacturer: { value: 'Lite-On', step: 'examine', confidence: 'high', sources },
+          used: 'held',
+        },
+      ],
+    } as unknown as BatchRecordDto
+    showRecord({ asked: [{ field: 'mpn', line: 'holds_stages' }] }, [part])
+    expect(within(row('MPN')).getByText('LTST-C191KRKT')).toHaveAttribute('data-used', 'held')
+    expect(within(row('Manufacturer')).getByText('Lite-On')).toBeVisible()
+    expect(row('MPN').nextElementSibling).toHaveTextContent('Holds Research and Images')
+  })
+
+  it('shows a question’s pictures from the record that gave them', async () => {
+    const asked = question({
+      id: 'date_code',
+      prompt: 'Which date?',
+      assumption: 'Left blank.',
+      answer: { kind: 'text' },
+    })
+    const proposal = 'd6e1a4f2-90b7-4c51-8f0e-3c5b7a9d1e22'
+    const pictured = { ...figure(1), proposal_id: proposal, index: 2 }
+    showRecord(
+      { asked: [{ field: 'date_code', line: 'holds_approval' }] },
+      [],
+      [{ ...asked, field: 'date_code', figures: [pictured] }],
+    )
+    await openQuestion(screen.getByRole('table'), 'Date code')
+    // Another picture was removed, so this one keeps its place in the record.
+    const pictures = screen.getByRole('group', { name: 'Picture for this question' })
+    expect(pictures.querySelector('img')).toHaveAttribute(
+      'src',
+      expect.stringContaining(`/proposals/${proposal}/figures/date_code/2/view`),
+    )
   })
 })

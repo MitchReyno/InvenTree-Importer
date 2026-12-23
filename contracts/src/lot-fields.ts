@@ -1265,6 +1265,24 @@ export function acceptedPartSpec(
   lotId: string,
   outcomes: readonly FieldOutcome[],
 ): AcceptedPartSpec | undefined {
+  return filledPartSpec(input, lotId, outcomes, ['accepted'])
+}
+
+/** As `acceptedPartSpec`, with the provisional values too: what Records shows, never the plan. */
+export function shownPartSpec(
+  input: LotFieldsInput,
+  lotId: string,
+  outcomes: readonly FieldOutcome[],
+) {
+  return filledPartSpec(input, lotId, outcomes, ['accepted', 'provisional'])?.spec
+}
+
+function filledPartSpec(
+  input: LotFieldsInput,
+  lotId: string,
+  outcomes: readonly FieldOutcome[],
+  uses: readonly FieldOutcome['outcome']['used'][],
+): AcceptedPartSpec | undefined {
   const lot = input.capture.lots.find((item) => item.id === lotId)
   if (!lot) {
     return undefined
@@ -1273,23 +1291,22 @@ export function acceptedPartSpec(
   if (!context.spec) {
     return undefined
   }
-  const accepted = outcomes.filter(
-    ({ outcome }) => outcome.from === 'agent' && outcome.used === 'accepted',
+  const fills = outcomes.filter(
+    ({ outcome }) => outcome.from === 'agent' && uses.includes(outcome.used),
   )
 
-  /** The accepted values a candidate writes; none when it isn't accepted. */
+  /** The values a candidate writes; none when it isn't used. */
   const writes = (candidate: Candidate) => {
     if (candidate.field === 'parameter') {
       const origin = originOf(candidate.proposal_id, `/parameters/${candidate.entry}`)
-      return accepted.filter(({ field }) => field.origin === origin)
+      return fills.filter(({ field }) => field.origin === origin)
     }
     if (candidate.field !== 'description' && candidate.field !== 'mpn') {
       return []
     }
     const keys = candidate.field === 'mpn' ? ['mpn', 'manufacturer'] : ['description']
-    return outcomeFor(outcomes, candidate)?.used === 'accepted'
-      ? accepted.filter(({ field }) => keys.includes(field.key))
-      : []
+    const used = outcomeFor(outcomes, candidate)?.used
+    return used && uses.includes(used) ? fills.filter(({ field }) => keys.includes(field.key)) : []
   }
 
   // Parameters go in by template, so an output that only reorders them gives the same spec.

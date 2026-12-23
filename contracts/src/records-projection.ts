@@ -35,7 +35,7 @@ import { stockRecordView } from './records-stock.ts'
 import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import type { AgentDecisionSettingsDto } from './agents.ts'
 import { lotOutcomes, type FieldOutcome } from './value-outcome.ts'
-import { acceptedPartSpec, partLeadLot } from './lot-fields.ts'
+import { acceptedPartSpec, partLeadLot, shownPartSpec } from './lot-fields.ts'
 import {
   agentOrigin,
   agentStockFields,
@@ -514,6 +514,31 @@ function confirmedOrigins(
   }
 }
 
+/** Whether a value is in `filled` but not in the Part's own spec, so an agent's value fills it. */
+function addedTo(own: CapturePartSpecDto, filled: CapturePartSpecDto) {
+  const holds = (spec: CapturePartSpecDto, templatePk: string) =>
+    spec.parameters.some(
+      (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
+    )
+
+  return (value: { field: string; template_pk?: string }) => {
+    switch (value.field) {
+      case 'parameter':
+        return (
+          value.template_pk !== undefined &&
+          !holds(own, value.template_pk) &&
+          holds(filled, value.template_pk)
+        )
+      case 'description':
+        return own.description === undefined && filled.description !== undefined
+      case 'mpn':
+        return !own.manufacturer && Boolean(filled.manufacturer)
+      default:
+        return false
+    }
+  }
+}
+
 /** The nearest supported choice for each unsupported value, offered with it. */
 const NEAREST: Record<CatalogueUnsupportedReason, string> = {
   new_category: 'Choose one of the existing categories.',
@@ -920,23 +945,24 @@ export function projectRecords({
    * Each created Part's spec with the accepted agent values it lacks, as the plan holds it
    * (design D9). Every record a Part needs is read from this, not from its captured spec.
    */
-  const specs = new Map(
-    parts.flatMap((part) => {
-      if (part.choice.mode !== 'create') {
-        return []
-      }
-      const lead = partLeadLot(capture, part.id)
-      const filled =
-        lead && match && processing?.pipeline === 'match'
-          ? acceptedPartSpec(
-              { capture, processing, match, fillConfirmations, mediaKinds },
-              lead,
-              outcomesOf(lead),
-            )
-          : undefined
-      return [[part.id, filled?.spec ?? part.choice.spec] as const]
-    }),
-  )
+  const specs = new Map<string, CapturePartSpecDto>()
+  /** The same with provisional values too, which show in their own fields marked unconfirmed. */
+  const shownSpecs = new Map<string, CapturePartSpecDto>()
+  for (const part of parts) {
+    if (part.choice.mode !== 'create') {
+      continue
+    }
+    const own = part.choice.spec
+    const lead = partLeadLot(capture, part.id)
+    if (!lead || !match || processing?.pipeline !== 'match') {
+      specs.set(part.id, own)
+      shownSpecs.set(part.id, own)
+      continue
+    }
+    const input = { capture, processing, match, fillConfirmations, mediaKinds }
+    specs.set(part.id, acceptedPartSpec(input, lead, outcomesOf(lead))?.spec ?? own)
+    shownSpecs.set(part.id, shownPartSpec(input, lead, outcomesOf(lead)) ?? own)
+  }
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (
@@ -1141,34 +1167,20 @@ export function projectRecords({
   for (const part of parts) {
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
-      const spec = specs.get(part.id) ?? own
+      const spec = shownSpecs.get(part.id) ?? own
 
-      const addedDescription = own.description === undefined && spec.description !== undefined
-      const addedMpn = !own.manufacturer && Boolean(spec.manufacturer)
+      // Confirm all still writes a provisional value, so only an accepted one counts as filling.
+      const accepted = addedTo(own, specs.get(part.id) ?? own)
+      const added = addedTo(own, spec)
 
-      const addedParameter = (templatePk: string | undefined) =>
-        templatePk !== undefined &&
-        !own.parameters.some(
-          (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
-        ) &&
-        spec.parameters.some(
-          (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
-        )
-
-      const added = (value: { field: string; template_pk?: string }) =>
-        value.field === 'parameter'
-          ? addedParameter(value.template_pk)
-          : (value.field === 'description' && addedDescription) ||
-            (value.field === 'mpn' && addedMpn)
-
-      /** The origin of a value the spec may hold only as the agent's accepted one. */
+      /** The origin of a value the spec may hold only as the agent's. */
       const usedOrigin = (
         value: { field: string; template_pk?: string },
         given: RecordOriginDto,
       ) => (added(value) ? agentOrigin(given, outcomeFor(partOutcomes(part.id), value)) : given)
 
-      const proposed = proposedFor(part, added)
-      // Who gave each value is read from the spec that holds them, the agent's accepted ones too.
+      const proposed = proposedFor(part, accepted)
+      // Who gave each value is read from the spec that holds them, the agent's too.
       const { confirmed = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
       // A lot's proposal can set its Part's values (suggested tags), so those count too.
@@ -1204,7 +1216,7 @@ export function projectRecords({
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
-        ...proposedOf(part, proposed, added),
+        ...proposedOf(part, proposed, accepted),
       })
       if (spec.manufacturer) {
         record({

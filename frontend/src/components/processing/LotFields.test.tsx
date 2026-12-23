@@ -1,49 +1,210 @@
 import { screen, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { BatchRecordDto, FieldQuestionDto } from '@invimport/contracts'
 import { render } from '#/test/render'
-import type { ExamineRecord } from '#/processing/examine-fields'
+import { batchCommands } from '#/test/batch-commands'
+import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
+import { BatchCommandsProvider } from '#/context'
+import type { FieldAnswerCommand } from '#/capture/types'
+import type { ExamineField, ExamineRecord } from '#/processing/examine-fields'
 import { LotFields } from './LotFields'
 
 const known = { batchId: 'b', observations: [], notes: [] }
-const sources = { count: 0, kinds: [], entries: [], conflict: false, conflicting: 0, others: [] }
+const lotId = IDENTITY_IDS.lot
+const sources = {
+  count: 1,
+  kinds: [{ kind: 'photo' as const, count: 1 }],
+  entries: [],
+  conflict: false,
+  conflicting: 0,
+  others: [],
+}
 
-it('groups the lot’s fields, tagging a provisional record and dimming a stale one with its reason', () => {
-  const records: ExamineRecord[] = [
+const value = (key: string, label: string, text: string, names?: string[]): ExamineField => ({
+  key,
+  label,
+  kind: 'value',
+  value: text,
+  confidence: 'medium',
+  sources,
+  ...(names ? { names } : {}),
+})
+
+const facts = (...fields: ExamineField[]): ExamineRecord => ({
+  kind: 'facts',
+  proposalId: 'facts-1',
+  fields,
+})
+
+const stock = (changes: object = {}) =>
+  ({
+    key: `stock_item:${lotId}`,
+    type: 'stock_item',
+    label: 'LED 0603 red',
+    fields: [],
+    part_ids: [],
+    lot_ids: [lotId],
+    ...changes,
+  }) as unknown as BatchRecordDto
+
+const quantityUsed = (used: string, proposal = 'facts-1') => ({
+  fields: [
     {
-      kind: 'identity',
-      proposalId: 'i',
-      provisional: true,
-      fields: [
+      name: 'quantity',
+      value: '500',
+      origin: {
+        kind: 'estimate',
+        step: 'examine',
+        proposal_id: proposal,
+        used,
+        reasons: ['medium'],
+      },
+    },
+  ],
+})
+
+const question = (field: FieldQuestionDto['field'], prompt: string): FieldQuestionDto => ({
+  lot_id: lotId,
+  field,
+  prompt,
+  step: { id: field, prompt, assumption: 'Left as it is.', answer: { kind: 'text' } },
+  basis: 'a'.repeat(64),
+})
+
+function show(
+  records: ExamineRecord[],
+  batchRecords?: BatchRecordDto[],
+  questions?: FieldQuestionDto[],
+  lockedFor: (source: string) => boolean = () => false,
+) {
+  const answerField = vi.fn<FieldAnswerCommand>(async () => identityBatch())
+  render(
+    <BatchCommandsProvider value={batchCommands({ answerField })}>
+      <LotFields
+        known={known}
+        records={records}
+        review={{
+          batch: identityBatch(),
+          lotId,
+          records: batchRecords,
+          questions,
+          save: async () => true,
+          lockedFor,
+          reportFor: () => () => undefined,
+        }}
+      />
+    </BatchCommandsProvider>,
+  )
+  return { answerField }
+}
+
+describe('LotFields', () => {
+  it('groups the lot’s fields, saying when a question is open and why a record is stale', () => {
+    show([
+      {
+        kind: 'identity',
+        proposalId: 'i',
+        provisional: true,
+        fields: [value('maker', 'Manufacturer', 'ST')],
+      },
+      {
+        kind: 'facts',
+        proposalId: 'f',
+        stale: 'evidence_removed',
+        fields: [{ key: 'date_code', label: 'Date code', kind: 'undetermined', why: 'Worn off.' }],
+      },
+    ])
+    const identity = screen.getByRole('group', { name: 'Identity' })
+    expect(within(identity).queryByText('Stale')).not.toBeInTheDocument()
+    expect(within(identity).getByText('Question open')).toBeVisible()
+    expect(within(identity).queryByText('Provisional')).not.toBeInTheDocument()
+    expect(
+      within(identity).getByRole('button', {
+        name: 'Manufacturer: Medium confidence, 1 source. Show details.',
+      }),
+    ).toBeVisible()
+    const stale = screen.getByRole('group', { name: 'Facts' })
+    expect(within(stale).getByText('Stale')).toBeVisible()
+    expect(stale).toHaveTextContent('Evidence it cited left the lot.')
+    expect(within(stale).getByText('Worn off.')).toBeVisible()
+  })
+
+  it('marks an unconfirmed value, and answers a question under a field it could not read', async () => {
+    const user = userEvent.setup()
+    const { answerField } = show(
+      [
+        facts(value('quantity', 'Quantity', '500'), {
+          key: 'date_code',
+          label: 'Date code',
+          kind: 'undetermined',
+          why: 'Scratched off.',
+        }),
+      ],
+      [
+        stock({
+          ...quantityUsed('provisional'),
+          asked: [{ field: 'date_code', line: 'question' }],
+        }),
+      ],
+      [question('date_code', 'What date is printed?')],
+    )
+    expect(screen.getByText('500')).toHaveAttribute('data-used', 'provisional')
+    expect(screen.getByText('Unconfirmed')).toBeVisible()
+    expect(screen.getByText('Scratched off.')).toBeVisible()
+    const line = screen.getByRole('group', { name: 'Date code: Question' })
+    expect(within(line).getByText('What date is printed?')).toBeVisible()
+    await user.click(within(line).getByRole('button', { name: 'Answer Date code' }))
+    await user.type(screen.getByRole('textbox', { name: 'Your answer' }), '2318')
+    await user.click(screen.getByRole('button', { name: 'Save answer' }))
+    expect(answerField).toHaveBeenCalledWith(
+      expect.objectContaining({ field: 'date_code', answer: { kind: 'text', text: '2318' } }),
+    )
+  })
+
+  it('shows a held MPN with its hold, and its question in place', async () => {
+    const part = {
+      ...stock(),
+      type: 'part',
+      proposed_values: [
+        { field: 'mpn', value: 'LM337T', step: 'examine', proposal_id: 'i', used: 'held' },
+      ],
+    } as unknown as BatchRecordDto
+    show(
+      [
         {
-          key: 'maker',
-          label: 'Manufacturer',
-          kind: 'value',
-          value: 'ST',
-          confidence: 'high',
-          sources,
+          kind: 'identity',
+          proposalId: 'i',
+          fields: [value('candidate:0', 'Candidate', 'LM337T · TO-220', ['LM337T'])],
         },
       ],
-    },
-    {
-      kind: 'facts',
-      proposalId: 'f',
-      stale: 'evidence_removed',
-      fields: [{ key: 'date_code', label: 'Date code', kind: 'undetermined', why: 'Worn off.' }],
-    },
-  ]
-  render(<LotFields known={known} records={records} />)
+      [stock({ asked: [{ field: 'mpn', line: 'holds_stages' }] }), part],
+      [{ ...question('mpn', 'Is it LM337T?'), identity: { options: [], mpn: 'LM337T' } }],
+    )
+    expect(screen.getByText('LM337T · TO-220')).toHaveAttribute('data-used', 'held')
+    const line = screen.getByRole('group', { name: 'MPN: Holds Research and Images' })
+    await userEvent.click(within(line).getByRole('button', { name: 'Answer MPN' }))
+    const answer = screen.getByRole('group', { name: 'Answer: identity' })
+    await userEvent.click(within(answer).getByRole('button', { name: 'Something else' }))
+    expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('LM337T')
+  })
 
-  const identity = screen.getByRole('group', { name: 'Identity' })
-  expect(within(identity).queryByText('Stale')).not.toBeInTheDocument()
-  expect(within(identity).getByText('Provisional')).toBeVisible()
-  expect(identity).toHaveTextContent('A question about it is open.')
-  expect(
-    within(identity).getByRole('button', {
-      name: 'Manufacturer: High confidence, no sources. Show details.',
-    }),
-  ).toBeVisible()
-  const facts = screen.getByRole('group', { name: 'Facts' })
-  expect(within(facts).getByText('Stale')).toBeVisible()
-  expect(facts).toHaveTextContent('Evidence it cited left the lot.')
-  expect(within(facts).getByText('Worn off.')).toBeVisible()
+  it('shows no outcome for a value the lot no longer uses from this record', () => {
+    show(
+      [facts(value('quantity', 'Quantity', '500'))],
+      [stock(quantityUsed('provisional', 'facts-2'))],
+    )
+    expect(screen.getByText('500')).not.toHaveAttribute('data-used')
+  })
+
+  it('takes no answer while another draft would be lost to its save', async () => {
+    show(
+      [facts(value('quantity', 'Quantity', '500'))],
+      [stock({ asked: [{ field: 'quantity', line: 'holds_approval' }] })],
+      [question('quantity', 'How many?')],
+      (source) => source === 'question:quantity',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Answer Quantity' }))
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toBeDisabled()
+  })
 })

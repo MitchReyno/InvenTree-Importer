@@ -195,7 +195,7 @@ Processing › Examine's field list uses the same pieces. Its "Provisional" labe
 
 A question's line is blue (`accent`) and a hold's orange, from two new status tokens: `hold` (`#b23a0a`, dark `#f28a4b`) and `hold-weak` (`#fde8dc`, dark `#3a2318`), with `on-hold` for text on a filled hold. Needs you stays amber (DF-9).
 
-Settings › Agents gains an "Unsure values" card with the two settings, and the approval check lists each lot's issues in sentences, with Answer or Review values beside them, in place of the issue codes (DF-8). Mitch approved both drawings on 2026-12-23.
+Settings › Agents gains an "Unsure values" card with the two settings, and the approval check lists each lot's issues in sentences, with Answer or Review values beside them (DF-8). It shows in Changes, in place of the one reason per lot under Left out, and when a preparation is refused. Mitch approved both drawings on 2026-12-23.
 
 ### D11. The Examine pack teaches the material
 

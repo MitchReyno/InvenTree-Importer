@@ -131,7 +131,7 @@ export function ProcessingJobCard({
               <Pill tone="warn">Stale · {STALE_REASON[proposal.currentness.reason]}</Pill>
             )}
             {proposal.currentness?.state === 'provisional' && (
-              <Pill tone="neutral">Provisional · a question is open</Pill>
+              <Pill tone="neutral">Question open</Pill>
             )}
           </Paragraph>
           <ProcessingSources proposal={proposal.value} />

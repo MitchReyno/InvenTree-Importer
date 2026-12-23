@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
 import { color, font, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { InlineEdit } from '#/forms/InlineEdit'
@@ -19,7 +19,14 @@ export type DataColumn = {
 export type DataCell = { value: string; content?: ReactNode; override?: boolean; edited?: boolean }
 
 /** `label` names the row's checkbox; `name` names the row itself, where a screen needs it. */
-export type DataRow = { id: string; label: string; name?: string; cells: Record<string, DataCell> }
+export type DataRow = {
+  id: string
+  label: string
+  name?: string
+  cells: Record<string, DataCell>
+  /** A full-width sub-row under the row, such as its question. */
+  below?: ReactNode
+}
 
 export type TableSelection = {
   selected: ReadonlySet<string>
@@ -112,56 +119,63 @@ export function DataTable({
             const selected = selection?.selected.has(row.id) ?? false
 
             return (
-              <tr
-                key={row.id}
-                aria-label={row.name}
-                data-selected={selected}
-                data-opens={onRowOpen ? true : undefined}
-                onClick={
-                  onRowOpen &&
-                  ((event) => {
-                    if (!(event.target as Element).closest('button, input, a, label')) {
-                      onRowOpen(row.id)
-                    }
-                  })
-                }
-              >
-                {selection && (
-                  <td data-select>
-                    <Hit>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${row.label}`}
-                        checked={selected}
-                        disabled={selection.disabled}
-                        onChange={() => selection.onToggle(row.id)}
-                      />
-                    </Hit>
-                  </td>
-                )}
-                {columns.map((column) => {
-                  const cell = row.cells[column.id] ?? { value: '' }
-                  const mono = column.mono ?? false
-                  const editable = column.editable && onCellEdit
-
-                  return (
-                    <td key={column.id} data-nowrap={column.nowrap || undefined}>
-                      {editable ? (
-                        <InlineEdit
-                          label={column.header}
-                          value={cell.value}
-                          mono={mono}
-                          onSave={(value) => onCellEdit(row.id, column.id, value)}
-                        >
-                          <CellContent cell={cell} mono={mono} />
-                        </InlineEdit>
-                      ) : (
-                        <CellContent cell={cell} mono={mono} />
-                      )}
+              <Fragment key={row.id}>
+                <tr
+                  data-has-below={row.below ? true : undefined}
+                  aria-label={row.name}
+                  data-selected={selected}
+                  data-opens={onRowOpen ? true : undefined}
+                  onClick={
+                    onRowOpen &&
+                    ((event) => {
+                      if (!(event.target as Element).closest('button, input, a, label')) {
+                        onRowOpen(row.id)
+                      }
+                    })
+                  }
+                >
+                  {selection && (
+                    <td data-select>
+                      <Hit>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.label}`}
+                          checked={selected}
+                          disabled={selection.disabled}
+                          onChange={() => selection.onToggle(row.id)}
+                        />
+                      </Hit>
                     </td>
-                  )
-                })}
-              </tr>
+                  )}
+                  {columns.map((column) => {
+                    const cell = row.cells[column.id] ?? { value: '' }
+                    const mono = column.mono ?? false
+                    const editable = column.editable && onCellEdit
+
+                    return (
+                      <td key={column.id} data-nowrap={column.nowrap || undefined}>
+                        {editable ? (
+                          <InlineEdit
+                            label={column.header}
+                            value={cell.value}
+                            mono={mono}
+                            onSave={(value) => onCellEdit(row.id, column.id, value)}
+                          >
+                            <CellContent cell={cell} mono={mono} />
+                          </InlineEdit>
+                        ) : (
+                          <CellContent cell={cell} mono={mono} />
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+                {row.below && (
+                  <tr data-below>
+                    <td colSpan={columns.length + (selection ? 1 : 0)}>{row.below}</td>
+                  </tr>
+                )}
+              </Fragment>
             )
           })}
         </tbody>
@@ -217,7 +231,16 @@ const Table = styled.table`
   td[data-nowrap] {
     white-space: nowrap;
   }
-  tbody tr:hover td {
+  tr[data-has-below] td {
+    border-bottom: 0;
+  }
+  tr[data-below] td {
+    padding-top: 0;
+    padding-bottom: 0;
+    /* Its text shortens to the table's width instead of widening it. */
+    max-width: 0;
+  }
+  tbody tr:not([data-below]):hover td {
     background: ${color.surface2};
   }
   tr[data-opens] {

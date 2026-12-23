@@ -26,8 +26,7 @@ function show(figures: ProcessingQuestionFigureDto[], clients = {}) {
     <QuestionFigures
       figures={figures}
       batchId={F.batch}
-      jobId={Q.job}
-      questionId={questionId}
+      src={(index, size) => questionFigureImage(F.batch, Q.job, questionId, index + 1, size)}
       questionTitle="Which ATmega328P variant is this?"
       lot="Lot 7"
       captureHref={captureHref}

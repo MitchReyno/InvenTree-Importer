@@ -1104,6 +1104,19 @@ Drawn on the design canvas, artboard "Unsure values" beside the confidence board
 - **DF-9:** option A. A question is blue (the accent), a hold is orange, with two new status tokens, `hold` and `hold-weak`. Needs you stays amber.
 - The light hold is `#b23a0a`, not the board's `#c2410c`, which reads 4.38:1 on its tint; the new one reads 5.07:1.
 
+### PR-C: the display
+
+- **A Part's provisional values fill their own fields.** The projection reads two specs: the accepted one, which shared records, Confirm all and the plan still use, and a shown one with provisional values too. A company or template only an unconfirmed value uses is therefore not listed as one the batch uses.
+- **MPN and manufacturer rows.** The lot's stock item carries their questions but not their values, which are on its Part. While either is asked, the lot's record gets a row for each, read from the Part's proposed identity.
+- **One form answers both identity questions.** Each has its line under its own row, and either opens the form under the second.
+- **Two saves in one go.** Answering with a manufacturer InvenTree lacks drafts it, then starts the Part. That second save waited for the page to show the first. Processing reloads on each revision, so in Examine it would have been lost. The first save's reply now gives the batch and revision the second is planned on.
+- **Examine reads the batch's records** for outcomes and questions, so it can't differ from Review. It marks a value only while that very record gave the value the lot uses.
+- **Examine takes one unsaved answer at a time**, since saving one reloads Processing. The others can be opened and read.
+- **An identity Examine could not read** now lists its MPN or manufacturer with the reason; the list left it out before.
+- **Question pictures** show for the first time: PR-B served them, but no screen used them. `QuestionFigures` takes its address as a function, so both kinds of question use it.
+- **The approval check replaces part of Left out.** Prepare is disabled while a selected lot has an issue, so a refused preparation is rare. What an operator sees is Changes' "Left out" list, which gave one reason per lot. The check lists every issue there, and also when a preparation is refused. Lots only waiting for review, changed or excluded stay under Left out.
+- **Journeys.** Settings' browser journey saves the new card. An unsure value from question to answer is an App feature test over the fake server: a `/7` batch in the browser fixture would need a whole Examine session inside it. The live check (task 9) covers the real path.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

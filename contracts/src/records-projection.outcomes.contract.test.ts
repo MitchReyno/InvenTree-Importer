@@ -350,7 +350,7 @@ describe('a /7 Part’s values', () => {
     assert.isUndefined(part.proposed_values?.find((value) => value.field === 'parameter'))
   })
 
-  test('a High Research description fills a started Part that has none, and a Medium one stays proposed', () => {
+  test('a Research description fills a started Part that has none, and a Medium one stays proposed too', () => {
     const described = (confidence: string, own: object = {}) =>
       partRecords(capture({ choice: { mode: 'create', spec: { ...spec, ...own } } }), [
         researchJob(
@@ -369,14 +369,16 @@ describe('a /7 Part’s values', () => {
     assert.isUndefined(proposedOf(accepted, 'description'))
 
     const medium = described('medium')
-    assert.isNull(fieldOf(medium, 'description')!.value)
+    const shown = fieldOf(medium, 'description')!
+    assert.strictEqual(shown.value, 'Adjustable regulator')
+    assert.deepInclude(shown.origin, { used: 'provisional', reasons: ['medium'] })
     assert.deepInclude(proposedOf(medium, 'description'), { used: 'provisional' })
     // The operator's own description is theirs, whatever Research gives.
     const own = described('high', { description: 'Mine' })
     assert.strictEqual(fieldOf(own, 'description')!.value, 'Mine')
   })
 
-  test('a searched Research MPN and manufacturer fill a started Part that has none, only when both are accepted', () => {
+  test('a searched Research MPN and manufacturer fill a started Part that has none, unconfirmed unless both are accepted', () => {
     const chosen = (maker: string) =>
       partRecords(
         capture({ choice: { mode: 'create', spec } }),
@@ -418,8 +420,15 @@ describe('a /7 Part’s values', () => {
         'mpn',
       ),
     )
-    // One edit writes both, so an unconfirmed manufacturer keeps the MPN out too.
-    assert.isUndefined(chosen('medium').find((item) => item.type === 'manufacturer_part'))
+    // One edit writes both, so an unconfirmed manufacturer leaves the MPN unconfirmed too.
+    const unconfirmed = chosen('medium')
+    const shown = unconfirmed.find((item) => item.type === 'manufacturer_part')
+    assert.ok(shown, 'the provisional MPN has no record')
+    for (const name of ['mpn', 'company']) {
+      assert.deepInclude(fieldOf(shown, name)!.origin, { used: 'provisional' })
+    }
+    // Nothing is planned with that company yet, so it isn't one the batch uses.
+    assert.isUndefined(unconfirmed.find((item) => item.type === 'company'))
   })
 
   test('an accepted identity from Match fills a started Part as the agent’s, not the operator’s', () => {
@@ -614,11 +623,14 @@ describe('a /7 Part’s values', () => {
     }
   })
 
-  test('a Medium Research parameter stays proposed and unconfirmed, and is not planned', () => {
+  test('a Medium Research parameter shows unconfirmed in its own field, and stays proposed', () => {
     const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
       researchJob(proposal(720, output('medium'))),
     ])
-    assert.isUndefined(records.find((item) => item.type === 'parameter'))
+    const parameter = records.find((item) => item.type === 'parameter')
+    assert.ok(parameter, 'the provisional parameter has no record')
+    assert.deepInclude(parameter.fields[0].origin, { used: 'provisional', reasons: ['medium'] })
+    assert.isUndefined(records.find((item) => item.type === 'parameter_template'))
     const part = records.find((item) => item.key === `part:${id(10)}`)!
     assert.deepInclude(
       part.proposed_values?.find((value) => value.field === 'parameter'),
@@ -649,7 +661,12 @@ describe('a /7 Part’s values', () => {
         ),
       ),
     ])
-    assert.isUndefined(records.find((item) => item.type === 'manufacturer_part'))
+    const shown = records.find((item) => item.type === 'manufacturer_part')
+    assert.ok(shown, 'the provisional MPN has no record')
+    assert.deepInclude(fieldOf(shown, 'mpn')!.origin, {
+      used: 'provisional',
+      reasons: ['unsearched'],
+    })
     assert.isNull(records.find((item) => item.key === `stock_item:${lot}`)!.decision)
   })
 

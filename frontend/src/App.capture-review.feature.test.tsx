@@ -15,7 +15,8 @@ import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
+import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
+import { captureSnapshot, nextCapture, processingSnapshot } from '@invimport/contracts/testing'
 import { fail } from './test/fake-intake'
 import { captureFrom } from './test/capture-history'
 import {
@@ -27,6 +28,7 @@ import {
   editedRead,
   inboxWorkflow,
   inboxWorkflowOf,
+  manualWorkspace,
   retitled,
   warmUpBatchRoute,
   type AppServer,
@@ -444,4 +446,94 @@ test('a dirty Review subject editor fences sibling lot commands that would remou
   await user.type(within(editor).getByLabelText('Lot label'), 'Packet C')
   expect(within(quick).getByLabelText('Quantity')).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Add shared Part proposal' })).toBeDisabled()
+})
+
+test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
+  const user = userEvent.setup()
+  const server = batchServer(
+    editedRead(fixture, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'inherit' as const } }],
+    })),
+  )
+  const answers: unknown[] = []
+
+  const answered = () => answers.length > 0
+
+  const message = 'Answer the question about this lot’s quantity before approving it.'
+  server.on('GET /api/v1/batches/{id}/manual', () => {
+    const workspace = manualWorkspace(server.batch)
+    const issue = { code: 'field_unanswered', message, lot_id: lotId, run_id: null }
+    return {
+      ...workspace,
+      lots: workspace.lots.map((lot) => ({ ...lot, issues: answered() ? [] : [issue] })),
+    }
+  })
+  server.on('GET /api/v1/batches/{id}/records', () => {
+    const read = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: server.batch,
+      processing: processingSnapshot(server.batch),
+      lotGroups: null,
+    })
+    return {
+      ...read,
+      records: read.records.map((record) =>
+        record.type === 'stock_item' && !answered()
+          ? { ...record, asked: [{ field: 'quantity', line: 'holds_approval' }] }
+          : record,
+      ),
+    }
+  })
+  server.on('GET /api/v1/batches/{id}/field-questions', () => ({
+    batch_id: batchId,
+    capture_revision: server.batch.revision,
+    questions: answered()
+      ? []
+      : [
+          {
+            lot_id: lotId,
+            field: 'quantity',
+            prompt: 'Is it a full bag of 50?',
+            step: {
+              id: 'quantity',
+              prompt: 'Is it a full bag of 50?',
+              assumption: 'Approval waits for the answer.',
+              answer: {
+                kind: 'choice',
+                options: [
+                  { id: 'opt-0', label: '50' },
+                  { id: 'opt-1', label: '45' },
+                ],
+                other: true,
+              },
+            },
+            basis: 'a'.repeat(64),
+          },
+        ],
+  }))
+  server.on('POST /api/v1/batches/{id}/field-answers', (request) => {
+    answers.push(request.body)
+    server.batch = editedRead(server.batch, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
+    }))
+    return server.batch
+  })
+
+  location.hash = `${batchId}/changes`
+  render(<App />)
+  expect(await screen.findByText('1 lot can’t be approved yet')).toBeVisible()
+  await user.click(
+    within(screen.getByRole('region', { name: 'Packet A' })).getByRole('link', { name: 'Answer' }),
+  )
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity\. Holds approval/ }))
+  await user.click(screen.getByRole('button', { name: '45' }))
+  const quantity = await screen.findByRole('row', { name: 'Quantity as saved' })
+  await waitFor(() => expect(within(quantity).getByText('45')).toBeVisible())
+  expect(within(quantity).getByRole('button', { name: /You/ })).toBeVisible()
+  expect(screen.queryByText('Holds approval')).not.toBeInTheDocument()
+  expect(answers).toEqual([
+    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: 'opt-1' } }),
+  ])
 })

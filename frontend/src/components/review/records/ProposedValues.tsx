@@ -6,6 +6,8 @@ import type {
   RecordProposedValueDto,
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
+import { OutcomeValue } from '#/components/operator/OutcomeValue'
+import { outcomeWords } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
 import { evidenceWords, knownSources, type KnownSources } from '#/operator/value-evidence'
@@ -24,16 +26,9 @@ const stepLabel = (step: string) => STEP_LABELS[step] ?? step
 type Use = NonNullable<RecordProposedValueDto['used']>
 
 /** How a `/7` value is used until the operator decides it. */
-const USE_PILLS: Record<Use, { label: string; tone: 'warn' | 'neutral' }> = {
-  provisional: { label: 'Unconfirmed', tone: 'warn' },
-  held: { label: 'Held for an answer', tone: 'warn' },
-  shown: { label: 'Not imported', tone: 'neutral' },
-}
-
-const USE_NOTES: Record<Use, string> = {
-  provisional: 'Not imported until you confirm or replace it.',
-  held: 'Not used until its question is answered.',
-  shown: 'Shown for reference; it is never imported.',
+const USE_PILLS: Record<Exclude<Use, 'provisional'>, string> = {
+  held: 'Held for an answer',
+  shown: 'Not imported',
 }
 
 /** Every source of a value, in words: one step, or the several its value combines. */
@@ -50,16 +45,29 @@ function proposedBy(value: RecordProposedValueDto) {
   return kind ? `${step} · ${kind}${via}` : `${step}${via}`
 }
 
+/** What the value's use means; an MPN alone says what it lacks, since only a pair is imported. */
+function proposedOutcome(
+  { field, used, reasons, manufacturer }: RecordProposedValueDto,
+  blocks: boolean,
+) {
+  return field === 'mpn' && used === 'shown' && !manufacturer
+    ? 'Not imported without a manufacturer.'
+    : outcomeWords({ used, reasons, blocks })
+}
+
 /** One proposed value with its source and what confirming it does. */
 function ProposedValue({
   known,
   value,
+  blocks,
   disabled,
   busy,
   onConfirm,
 }: {
   known: KnownSources
   value: RecordProposedValueDto
+  /** Whether approval waits for the value while it is unconfirmed. */
+  blocks: boolean
   disabled: boolean
   busy: boolean
   onConfirm: (change: RecordConfirmChangeDto) => void
@@ -67,18 +75,23 @@ function ProposedValue({
   const source = proposedBy(value)
   const said = evidenceWords(value)
   const confirm = value.confirm
+  const outcome = proposedOutcome(value, blocks)
 
   return (
     <Item aria-label={`${value.label}: ${value.value}`}>
       <Line>
         <Name>{value.label}</Name>
-        <Value>{value.value}</Value>
+        <Value>
+          <OutcomeValue used={value.used} full>
+            {value.value}
+          </OutcomeValue>
+        </Value>
         {value.state === 'suggestion' ? (
           <Pill tone="warn" glyph="≈">
             Suggestion
           </Pill>
         ) : value.used ? (
-          <Pill tone={USE_PILLS[value.used].tone}>{USE_PILLS[value.used].label}</Pill>
+          value.used !== 'provisional' && <Pill tone="neutral">{USE_PILLS[value.used]}</Pill>
         ) : (
           <Pill tone="info">Proposed</Pill>
         )}
@@ -124,7 +137,7 @@ function ProposedValue({
           )}
         </Said>
       )}
-      {value.used && <Small>{USE_NOTES[value.used]}</Small>}
+      {outcome && <Small>{outcome}</Small>}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>
@@ -183,6 +196,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
         {values.map((value) => (
           <ProposedValue
             known={known}
+            blocks={record.type === 'stock_item'}
             key={`${value.field}:${value.template_pk ?? ''}:${value.value}`}
             value={value}
             disabled={disabled}

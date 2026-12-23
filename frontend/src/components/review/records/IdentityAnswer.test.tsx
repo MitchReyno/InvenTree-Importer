@@ -56,6 +56,8 @@ describe('IdentityAnswer', () => {
   ) {
     const save = vi.fn<Save>(async () => true)
     const report = vi.fn<(dirty: boolean) => void>()
+    const onUnsaved = vi.fn<(unsaved: boolean) => void>()
+    const onAnswered = vi.fn()
 
     const at = (next: CaptureSnapshotDto, asking = shown) => (
       <IdentityAnswer
@@ -66,6 +68,8 @@ describe('IdentityAnswer', () => {
         save={save}
         disabled={false}
         report={report}
+        onUnsaved={onUnsaved}
+        onAnswered={onAnswered}
       />
     )
 
@@ -142,7 +146,7 @@ describe('IdentityAnswer', () => {
   it('is unsaved from the first change until its answer is saved', async () => {
     const user = userEvent.setup()
     const { save, report, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
-    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.click(within(lines).getByRole('button', { name: 'Something else' }))
     expect(report).not.toHaveBeenCalledWith(true)
     await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
     expect(report).toHaveBeenLastCalledWith(true)
@@ -156,7 +160,7 @@ describe('IdentityAnswer', () => {
   it('keeps an unsaved answer when the lot’s Part becomes an existing one, to discard', async () => {
     const user = userEvent.setup()
     const { save, report, lines, rerender } = show()
-    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.click(within(lines).getByRole('button', { name: 'Something else' }))
     await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
     const mapped = identityBatch({ mode: 'unset' })
     mapped.parts[0].choice = { mode: 'set', value: identityRef('p', 'part', '7') } as never
@@ -190,7 +194,7 @@ describe('IdentityAnswer', () => {
   it('starts from the category Research proposes', async () => {
     const user = userEvent.setup()
     const { save, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
-    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.click(within(lines).getByRole('button', { name: 'Something else' }))
     await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,40 +215,60 @@ describe('IdentityAnswer', () => {
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
   })
 
-  it('drafts a manufacturer the catalogue lacks, then starts the Part once the batch holds it', async () => {
+  /** Answers with a manufacturer the catalogue lacks, whose draft a save returns in the batch. */
+  async function answerWithNewMaker(start: () => Promise<CaptureSnapshotDto | boolean>) {
     const user = userEvent.setup()
-    const { save, lines, rerender } = show()
-    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
-    await user.click(within(lines).getByRole('button', { name: 'Kingbright' }))
-    await pickOption(user, 'Category', 'LEDs', lines)
-    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    const shown = show()
+    shown.save.mockImplementation(async (change) => {
+      if (change.kind !== 'catalogue_draft' || change.op !== 'create') {
+        return start()
+      }
+      return {
+        ...identityBatch(),
+        revision: '10',
+        catalogue_drafts: change.drafts.map(({ draft_id }) => ({
+          draft_id,
+          kind: 'manufacturer',
+          value: { name: 'Kingbright' },
+        })),
+      } as unknown as CaptureSnapshotDto
+    })
+    await user.click(within(shown.lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(shown.lines).getByRole('button', { name: 'Kingbright' }))
+    await pickOption(user, 'Category', 'LEDs', shown.lines)
+    await user.click(within(shown.lines).getByRole('button', { name: 'Confirm identity' }))
+    return shown
+  }
+
+  it('drafts a manufacturer the catalogue lacks, then starts the Part on the batch that holds it', async () => {
+    const { save, report } = await answerWithNewMaker(async () => true)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     // The draft goes alone, with no basis: it answers nothing.
-    expect(save).toHaveBeenCalledOnce()
     const [draftEdit, basisOfDraft] = save.mock.calls[0]
     expect(basisOfDraft).toBeUndefined()
-    const drafts = (draftEdit as { kind: string; drafts: { draft_id: string }[] }).drafts
-    expect(draftEdit).toEqual(expect.objectContaining({ kind: 'catalogue_draft', op: 'create' }))
-    // With the draft saved, the start follows from the newer batch, reusing the draft.
-    rerender({
-      ...identityBatch(),
-      revision: '10',
-      catalogue_drafts: [
-        { draft_id: drafts[0].draft_id, kind: 'manufacturer', value: { name: 'Kingbright' } },
-      ],
-    } as unknown as CaptureSnapshotDto)
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    const { draft_id } = (draftEdit as { drafts: { draft_id: string }[] }).drafts[0]
+    // The start follows at the revision the draft was saved at, not the one on screen.
     expect(save.mock.calls[1]).toEqual([
       expect.objectContaining({
         kind: 'start_part',
         spec: expect.objectContaining({
           manufacturer: {
-            company: { draft_id: drafts[0].draft_id, kind: 'manufacturer' },
+            company: { draft_id, kind: 'manufacturer' },
             mpn: 'LTST-C191KRKT',
           },
         }),
       }),
       { lot_id: lotId, basis: identityBasis },
+      '10',
     ])
+    expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps the answer when the Part can’t be started after its manufacturer was drafted', async () => {
+    const { save, report, lines } = await answerWithNewMaker(async () => false)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(report).toHaveBeenLastCalledWith(true)
+    expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Kingbright')
   })
 
   it('sets a started Part’s MPN and manufacturer, asking no name or category', async () => {
