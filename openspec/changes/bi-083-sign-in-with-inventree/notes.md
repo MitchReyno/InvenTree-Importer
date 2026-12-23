@@ -10,6 +10,8 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T01:58+11:00, PR-A review round 1:** An unusable answer now ends the earlier grant for good. Without that, an outage soon after it would have brought the grant back.
 
+- **2026-12-24T02:12+11:00, PR-A review round 2:** Two rounds found gaps in which check result replaces which. The design now states one rule, that only a granting check widens access, with a table of every transition, instead of a list of cases. A covered page also stays covered until access is granted.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.

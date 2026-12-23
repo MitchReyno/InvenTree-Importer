@@ -156,15 +156,21 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow th
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`.
 
-### Requirement: A denial takes effect at once
+### Requirement: Only a granted check widens access
 
-A denied check, or an answer that can't be used, SHALL take effect at once and end the use of any earlier granted check, including during an outage, until a later check grants access. The answer to a check that started earlier MUST NOT replace it.
+A denied check, or an answer that can't be used, SHALL take effect at once and end the use of any earlier granted check, including during an outage. After a denial, access SHALL stay `access_denied` until a later check grants it, whatever other answers come in between. The answer to a check that started earlier MUST NOT replace a later one.
 
 #### Scenario: Outage after an error answer
 
 - **GIVEN** a granted check made 4 minutes ago, followed by an identity read that InvenTree answered with a 500
 - **WHEN** InvenTree then becomes unreachable and the owner opens a batch
 - **THEN** the request is refused with `access_unverified`.
+
+#### Scenario: Error answer after a denial
+
+- **GIVEN** a denied check on an open page whose workspace is covered
+- **WHEN** the owner checks again and InvenTree answers with a 500
+- **THEN** access is still `access_denied`, and the workspace stays covered.
 
 #### Scenario: Slow answer from before a denial
 
@@ -196,7 +202,7 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 
 ### Requirement: Losing access keeps unsaved edits
 
-When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. From a denial until access is granted again it SHALL cover workspace data, even if the session ends meanwhile. It MUST NOT resend a command by itself afterwards.
 
 #### Scenario: Session ends before saving
 

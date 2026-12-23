@@ -159,9 +159,9 @@ Any valid token, the reader's included, can download an attachment or Part image
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
-The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
+The file holds the image digest, a hash of the bootstrap script, the migration count and the sign-in return addresses, and no secrets.
 
-A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, or a missing or changed sign-in client also runs init.
+A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, private state without a sign-in client, or changed sign-in return addresses also runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)

@@ -3,8 +3,9 @@
 Runs inside the one-shot init container through `manage.py shell`. Secrets
 arrive through that container's private env file; the resulting tokens are
 written to the container's own /tmp for the CLI to copy, never to a volume.
-A ready stamp on the data volume then records the image, this script and the
-applied migration count so a later start can skip init. The stamp holds no secrets.
+A ready stamp on the data volume then records the image, this script, the applied
+migration count and the sign-in return addresses, so a later start can skip init.
+The stamp holds no secrets.
 """
 
 import datetime

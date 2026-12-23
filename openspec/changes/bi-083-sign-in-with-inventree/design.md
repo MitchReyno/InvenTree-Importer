@@ -128,17 +128,29 @@ There is no partial access. A superuser passes, as in InvenTree.
 
 ### One rule decides when a stored check may be used
 
-Bootstrap, reads, commands, media and live connections all use the same function:
+Only a check that grants can widen access. Every other answer keeps access as it is or narrows it.
 
-| Last completed check                                   | Result                                                                                               |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `granted`, under 60 seconds old                        | Allowed                                                                                              |
-| `granted`, older                                       | Check again and use the answer                                                                       |
-| `granted`, under 15 minutes old, InvenTree unreachable | Allowed (PM-2)                                                                                       |
-| `granted`, 15 minutes or older, InvenTree unreachable  | `access_unverified`                                                                                  |
-| `denied`                                               | `access_denied`, until a new check grants. Checked again after 60 seconds or by **Check again**      |
-| An unusable answer                                     | `access_unverified`, until a new check grants. Checked again after ten seconds or by **Check again** |
-| None for this session and manifest version             | Check now. If InvenTree is unreachable, `access_unverified`                                          |
+The session stores one result: `granted`, `denied` or `unusable`. Each check's answer changes it as follows, and no other change is possible:
+
+| Stored result | Answer: grants | Answer: denies | Answer: unusable | InvenTree unreachable             |
+| ------------- | -------------- | -------------- | ---------------- | --------------------------------- |
+| None          | `granted`      | `denied`       | `unusable`       | None                              |
+| `granted`     | `granted`      | `denied`       | `unusable`       | `granted`, with its original time |
+| `denied`      | `granted`      | `denied`       | `denied`         | `denied`                          |
+| `unusable`    | `granted`      | `denied`       | `unusable`       | `unusable`                        |
+
+"Unreachable" means no connection, a timeout, or 502, 503 or 504. "Unusable" means any other answer that doesn't show the user's permissions, such as a 500 or an incomplete body. InvenTree 1.5.0 answers 500 for a deactivated user, so treating that as an outage would leave them 15 minutes of access.
+
+Bootstrap, reads, commands, media and live connections all use the stored result the same way:
+
+| Stored result                           | Access                                          | Checked again                            |
+| --------------------------------------- | ----------------------------------------------- | ---------------------------------------- |
+| None                                    | `access_unverified`                             | On this request                          |
+| `granted`, under 60 seconds old         | Allowed                                         | No                                       |
+| `granted`, 60 seconds to 15 minutes old | Allowed if InvenTree is unreachable (PM-2)      | On this request                          |
+| `granted`, older                        | `access_unverified` if InvenTree is unreachable | On this request                          |
+| `denied`                                | `access_denied`                                 | After 60 seconds, or by **Check again**  |
+| `unusable`                              | `access_unverified`                             | After ten seconds, or by **Check again** |
 
 Some requests don't use a stored check:
 
@@ -150,8 +162,7 @@ Some requests don't use a stored check:
 Other rules:
 
 - One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives.
-- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a denial.
-- "Unreachable" means no connection, a timeout, or 502, 503 or 504. Any other unusable answer, such as a 500 or an incomplete body, is stored as an unusable answer and gives `access_unverified` at once. It replaces an earlier `granted` result, so that result can't be used again, even if InvenTree then becomes unreachable. InvenTree 1.5.0 answers 500 for a deactivated user, so treating that as an outage would leave them 15 minutes of access.
+- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one.
 - If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
 - What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set doesn't count.
 - A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. Requests that need a fresh check and **Check again** ignore that memory.
@@ -182,7 +193,7 @@ The live connection closes every five minutes, and the page then reads bootstrap
 
 Bootstrap includes the session's CSRF token whenever there is a session, whatever its access, and the page always adopts it. **Check again** and signing out need it.
 
-Full access pages appear only in a tab that has not shown a workspace.
+Full access pages appear only in a tab that has not shown a workspace. Once a denial has covered a workspace, it stays covered through any later refusal, including `access_unverified`, `sign_in_required` and `setup_required`, until bootstrap allows the same operator, target and context.
 
 Only a bootstrap answer changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
@@ -216,16 +227,16 @@ The InvenTree session itself stays open, because its RP-initiated logout is off.
 
 New tables belong to a new `access` module.
 
-| Field                                                                     | Meaning                                 | Set by                   | Cleared by                                                       | Read by                  | Invariant                                                                                                                                                            |
-| ------------------------------------------------------------------------- | --------------------------------------- | ------------------------ | ---------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operator_identity` operator, issuer, client ID, subject, target, context | An InvenTree user bound to the operator | First successful sign-in | Never                                                            | Sign-in, gate            | Rows don't change. A row gives access only while it matches configuration                                                                                            |
-| `access_login` state hash, nonce, verifier, browser cookie hash           | A sign-in in progress                   | Starting sign-in         | Its callback, replacement at the cap, or expiry after 10 minutes | Callback                 | Used once, only by the browser that started it                                                                                                                       |
-| `access_login` public origin, return path, expiry                         | Where to go back to                     | Starting sign-in         | With the attempt                                                 | Callback, token exchange | The origin is on the fixed list. The path is on this app. The exchange uses the same redirect address                                                                |
-| `access_session` ID hash, binding, created, last used                     | A signed-in browser                     | Successful callback      | Sign-out, expiry, a binding mismatch or a restore                | Gate, live updates       | The raw ID is never stored                                                                                                                                           |
-| `access_session` encrypted tokens                                         | InvenTree tokens for later checks       | Callback, refresh        | With the session                                                 | Access check, sign-out   | Sent only to the binding's issuer                                                                                                                                    |
-| `access_session` refresh started                                          | A refresh was sent, or may have been    | Before the refresh call  | A stored new pair, or proof that nothing was sent                | Refresh                  | While set, the stored refresh token is never sent again                                                                                                              |
-| `access_session` result, check started, completed, needed set             | The last access check                   | A completed check        | With the session                                                 | The access rule          | `granted`, `denied` or unusable; an unreachable InvenTree stores nothing. Never replaced by a check that started earlier. Counts only for the permissions needed now |
-| Encryption key file                                                       | Protects stored tokens                  | First start in this mode | Operator action                                                  | Token storage, CSRF      | Never in the database or a backup                                                                                                                                    |
+| Field                                                                     | Meaning                                 | Set by                   | Cleared by                                                       | Read by                  | Invariant                                                                                                                          |
+| ------------------------------------------------------------------------- | --------------------------------------- | ------------------------ | ---------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `operator_identity` operator, issuer, client ID, subject, target, context | An InvenTree user bound to the operator | First successful sign-in | Never                                                            | Sign-in, gate            | Rows don't change. A row gives access only while it matches configuration                                                          |
+| `access_login` state hash, nonce, verifier, browser cookie hash           | A sign-in in progress                   | Starting sign-in         | Its callback, replacement at the cap, or expiry after 10 minutes | Callback                 | Used once, only by the browser that started it                                                                                     |
+| `access_login` public origin, return path, expiry                         | Where to go back to                     | Starting sign-in         | With the attempt                                                 | Callback, token exchange | The origin is on the fixed list. The path is on this app. The exchange uses the same redirect address                              |
+| `access_session` ID hash, binding, created, last used                     | A signed-in browser                     | Successful callback      | Sign-out, expiry, a binding mismatch or a restore                | Gate, live updates       | The raw ID is never stored                                                                                                         |
+| `access_session` encrypted tokens                                         | InvenTree tokens for later checks       | Callback, refresh        | With the session                                                 | Access check, sign-out   | Sent only to the binding's issuer                                                                                                  |
+| `access_session` refresh started                                          | A refresh was sent, or may have been    | Before the refresh call  | A stored new pair, or proof that nothing was sent                | Refresh                  | While set, the stored refresh token is never sent again                                                                            |
+| `access_session` result, check started, completed, needed set             | The last access check                   | A completed check        | With the session                                                 | The access rule          | Changes only as the transition table allows, and never by a check that started earlier. Counts only for the permissions needed now |
+| Encryption key file                                                       | Protects stored tokens                  | First start in this mode | Operator action                                                  | Token storage, CSRF      | Never in the database or a backup                                                                                                  |
 
 Failure behavior:
 
@@ -249,6 +260,7 @@ An approval that was refused for access can be sent again after sign-in, because
 | Protocol attacks                             | Integration tests with a test issuer: state, nonce, audience, issuer, signature, reused code and account substitution                                                                                                     |
 | A route without the gate                     | A test over every registered route, signed out and denied                                                                                                                                                                 |
 | Session state depends on event order         | A seeded sequence test of sign-in, refresh, lost refresh response, role loss, an error answer, outage, expiry, sign-out and restart, a changed issuer, and overlapping checks, with events between the calls of a request |
+| A result widens access without a grant       | A table test of every stored result against every answer, and a page test of every refusal after a denial                                                                                                                 |
 | Secrets leak                                 | Existing log-contract tests, extended with codes, tokens, session IDs and callback URLs                                                                                                                                   |
 | Rights lost just before approval or start    | Integration tests that remove a role between preparation and approval, and between approval and start                                                                                                                     |
 | An open page loses drafts                    | Feature tests that end the session, and stop InvenTree, with an unsaved edit and no save attempted, then let the live connection close                                                                                    |

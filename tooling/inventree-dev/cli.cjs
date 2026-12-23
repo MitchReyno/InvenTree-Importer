@@ -25,7 +25,7 @@ const USAGE = `pnpm inventree:dev <command>
   seed             re-run seeding (idempotent)
   down             stop InvenTree; the shared inventree-db keeps running
   status           show the stack's containers
-  credentials      print the admin password and API tokens
+  credentials      print passwords, API tokens and the sign-in client
   check-sign-in    check that InvenTree's OAuth2/OIDC provider does what signing in relies on
   env              print export lines for INVENTREE_URL and INVENTREE_TOKEN (writer)
   reset --yes [--database-server]
