@@ -120,6 +120,8 @@ export function fakeLotClaim({
       ui_stream: [{ id: FAKE_STREAM, head: '7' }],
       ui_event: [],
       media_command_pin: [],
+      idempotency_record: [],
+      processing_lane: [],
       ...tables,
       processing_match_outcome: LOTS.map(({ lot }) =>
         outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),

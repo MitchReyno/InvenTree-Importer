@@ -290,6 +290,7 @@ export function fakeLotGroup(
       processing_identity_work: ['proposal_id'],
       processing_identity_work_settlement: ['proposal_id'],
       outbox: ['command_id'],
+      idempotency_record: ['actor_id', 'action', 'resource_key', 'key'],
       ui_event: ['stream_id', 'sequence'],
     },
   })
