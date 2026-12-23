@@ -640,6 +640,7 @@ describe('field-outcomes-sequence', () => {
       )
       console.log(`field-outcomes-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
       // A search whose doubtful values or answers never took effect checked little.
+      // TODO(#1278): four random sequences can draw no doubtful identity, which fails the test.
       for (const kinds of [
         ['facts low', 'facts undetermined'],
         ['identity low', 'identity undetermined'],

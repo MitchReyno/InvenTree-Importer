@@ -116,9 +116,9 @@ test('every container of a launch has the run in its name and runs the given ima
     assert.ok(args.includes('runner:test'))
   }
   assert.equal(spec.attach, names.peer)
-  const plain = plainTurn({ runId: RUN, route: 'none', guestDir: GUEST, image: 'runner:test' })
+  const plain = plainTurn({ runId: RUN, route: 'claude', guestDir: GUEST, image: 'runner:test' })
   assert.equal(plain.attach, `bench-turn-${RUN}`)
-  assert.deepEqual(bindSources(plain.create), [`${GUEST}/guest`, `${GUEST}/sessions`])
+  assert.ok(plain.create.includes('runner:test'))
 })
 
 test('each container is recorded under its role and starts its bundle, as the launch check requires', async () => {
@@ -384,7 +384,7 @@ test('retained key output stays with the provider and role across rotation', asy
   for (const route of ['claude-key', 'codex-key']) {
     const providers = await credentialContainers(route, VERSION)
     const rotated = await credentialContainers(route, 'a'.repeat(32))
-    const excluded = [(await plainTurn('none', null)).create]
+    const excluded = []
     for (const other of ['claude', 'codex', 'claude-key', 'codex-key']) {
       const tool = await toolTurnWith(other, VERSION)
       excluded.push(tool.peer.args, tool.egress.args)

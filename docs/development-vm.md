@@ -48,6 +48,9 @@ VM sessions can search the web through their provider and, while **Settings › 
 **An existing setup** made by hand from an earlier version of this section: run `pnpm vm:setup` once with the same `INTAKE_VM_*` settings.
 It keeps your pairing and sign-ins, and replaces the guest services on the current runner image. A pairing directory elsewhere can stay where it is: set `INTAKE_VM_PAIR` to it.
 
+**After updating the checkout**, run `pnpm vm:setup` again when the guest or keeper changed: it refreshes the runner and reinstalls the keeper.
+Before updating from a version that ran scripted agents in the VM, let their turns finish. If one can't, [clear the batches](development.md#clearing-batches), which deletes every development batch with its history and photos: stop the app, and run it without `--write --yes` first to see what would go. Otherwise the worker refuses to start with `agent_reap_confirmation_required`, because no guest can answer for such a turn.
+
 ## Running the VM side yourself
 
 Only with `INTAKE_VM_MANAGED=false` in `.env`. With management on, `pnpm dev` runs the relays itself. Prepare the VM with `pnpm vm:setup` as above. Set `vm` to the instance name (default `bench-agent`) and start it with `limactl start "$vm"` if stopped.
@@ -118,6 +121,6 @@ When the app stops, it stops the app processes first and waits for them to exit,
 
 From when the app begins stopping its processes until a VM this run booted has stopped, the next Ctrl-C is held with a message, and the one after quits at once. A VM stop already under way still finishes. Quitting before it starts, or killing the run outright, leaves the VM running; the next run then finds it running and leaves it running, so stop it with `limactl stop` when you are done.
 
-The settings are checked before anything starts. `INTAKE_VM_MANAGED=true` with scripted agents, or without `INTAKE_RUN_AGENTS_IN_VM=true`, is refused (`vm_launch_requires_real_vm_agents`), as are values the relay would reject. When the default guest directory cannot be looked up after boot, startup stops with `vm_guest_dir_unavailable` before any relay starts.
+The settings are checked before anything starts. `INTAKE_RUN_AGENTS_IN_VM=true` with scripted agents is refused (`scripted_vm_agents_unsupported`): they run only on the host. `INTAKE_VM_MANAGED=true` without `INTAKE_RUN_AGENTS_IN_VM=true` is refused (`vm_launch_requires_real_vm_agents`), as are values the relay would reject. When the default guest directory cannot be looked up after boot, startup stops with `vm_guest_dir_unavailable` before any relay starts.
 
 Close any relay you started by hand before switching to this. With `INTAKE_VM_MANAGED=false`, start the relays yourself as described in the [deployment guide](../tooling/deployment/dispatch.md#app-to-guest-dispatch). `pnpm vm:setup` still prepares the VM, and signing in to the providers stays a one-off step.

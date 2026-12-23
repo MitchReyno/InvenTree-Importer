@@ -183,6 +183,15 @@ function resolveProcessing(settings) {
   const agentsInVm = switchValue(settings, 'INTAKE_RUN_AGENTS_IN_VM') ?? false
   const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
 
+  if (mockAgents && agentsInVm) {
+    throw new DevelopmentSettingsError('scripted_vm_agents_unsupported', [
+      {
+        name: 'INTAKE_USE_MOCK_AI_AGENTS',
+        hint: 'scripted agents run only on the host; set false for real agents in the VM',
+      },
+      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'or leave unset to run them on the host' },
+    ])
+  }
   if (mockAgents) {
     return {
       profile: 'synthetic-session/1',
@@ -252,17 +261,16 @@ function resolveVmPairing(settings, stateDirectory, defaulted) {
 }
 
 /** Whether `pnpm dev` runs the VM side: on for real VM agents unless switched off. */
-function resolveManaged(settings, { mockAgents, agentsInVm }) {
+function resolveManaged(settings, agentsInVm) {
   const requested = switchValue(settings, 'INTAKE_VM_MANAGED')
-  const realVmAgents = agentsInVm && !mockAgents
-  if (requested === true && !realVmAgents) {
+  if (requested === true && !agentsInVm) {
     throw new DevelopmentSettingsError('vm_launch_requires_real_vm_agents', [
       { name: 'INTAKE_VM_MANAGED' },
       { name: 'INTAKE_RUN_AGENTS_IN_VM' },
       { name: 'INTAKE_USE_MOCK_AI_AGENTS' },
     ])
   }
-  return requested ?? realVmAgents
+  return requested ?? agentsInVm
 }
 
 function resolveEvidenceDelivery(settings) {
@@ -361,16 +369,16 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
-  const syntheticRoute = agentsInVm ? 'bridge' : 'local'
+  const syntheticRoute = 'local'
   if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
     throw new DevelopmentSettingsError('synthetic_route_mismatch', [
-      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute} with the selected agents` },
+      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute}` },
     ])
   }
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
-  const managed = resolveManaged(settings, { mockAgents, agentsInVm })
+  const managed = resolveManaged(settings, agentsInVm)
   const defaulted = []
   const vmPairing = agentsInVm ? resolveVmPairing(settings, stateDirectory, defaulted) : null
   const vm = managed

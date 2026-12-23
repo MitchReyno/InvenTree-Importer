@@ -17,7 +17,7 @@ After pairing, provision the guest services. The scripts publish no port: the cr
 tooling/deployment/bridge/personal-claude.sh "$vm" "$guest_directory" "$personal_image"
 ```
 
-For `pnpm dev`, set `INTAKE_RUN_AGENTS_IN_VM=true` with the coordinator pair and port. Real subscription sessions also need `INTAKE_USE_MOCK_AI_AGENTS=false` (see [choosing what the app runs](../../docs/development.md#choosing-what-the-app-runs)).
+For `pnpm dev`, set `INTAKE_RUN_AGENTS_IN_VM=true` and `INTAKE_USE_MOCK_AI_AGENTS=false` with the coordinator pair and port; the VM switch with scripted agents is refused (see [choosing what the app runs](../../docs/development.md#choosing-what-the-app-runs)).
 The Settings › Agents dialogs send credential commands to the intake API, which passes them to the guest through the subscription relay, so no tunnel, proxy route or management key is needed.
 Keep the guest credential directory outside backups and image builds. An `operator` directory or host key file left by an earlier setup is no longer read; `operator-key.sh` stays only for an older guest image.
 
@@ -29,7 +29,7 @@ The dialog checks the token's shape first, then the VM checks it with Anthropic 
 The card shows configuration status only. **Remove token**, in the same dialog, is also applied by Save, which refuses it while Claude is on with Subscription.
 Removing the credential blocks future launches. An already running provider process retains its environment until exit.
 
-Start a dedicated subscription relay beside the ordinary relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
+Start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
 
 ```sh
 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 node tooling/deployment/bridge/relay.mjs \

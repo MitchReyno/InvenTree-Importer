@@ -536,7 +536,11 @@ test(
     const relayPath = resolve(__dirname, '../deployment/bridge/relay.mjs')
     const args = [relayPath, 'test-vm', '14313', '/guest', 'runner:test']
     const invalid = spawnSync(process.execPath, args, {
-      env: { PATH: process.env.PATH, INTAKE_VM_EVIDENCE_DELIVERY: 'invalid' },
+      env: {
+        PATH: process.env.PATH,
+        INTAKE_VM_CODEX_SUBSCRIPTION: '1',
+        INTAKE_VM_EVIDENCE_DELIVERY: 'invalid',
+      },
       encoding: 'utf8',
       timeout: 3000,
     })
