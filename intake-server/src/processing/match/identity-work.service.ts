@@ -36,7 +36,7 @@ import {
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { operatorKeys, noteKeys, searchable } from './keys.ts'
+import { addsKey, operatorKeys, noteKeys, searchable } from './keys.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
@@ -159,7 +159,7 @@ export async function recordIdentityWork(
   }
   const carried = identityKeys(proposals, operator, Number.POSITIVE_INFINITY)
   // Notes only add keys: one that adds none changes nothing in the lot's identity.
-  if (kind === 'note' && carried.length === held.length) {
+  if (kind === 'note' && !addsKey(held, carried)) {
     return
   }
   const pending = await pendingWork(client, lotId)

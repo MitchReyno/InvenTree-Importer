@@ -37,7 +37,7 @@ While an amendment merged into a lot's identity is stale, the lot's Research and
 
 ### Requirement: Research match notes only add keys
 
-A new `research/1` SHALL add its match notes' keys to its lot's search and SHALL remove none. A key the lot already has, however it is spelled, SHALL record no identity work and request no search. A key the output leaves out SHALL still be searched until the notes expire. An output going stale before its note is applied SHALL NOT lose its keys. A new key past what the lot can hold SHALL be refused as correctable, naming the limit.
+A new `research/1` SHALL add its match notes' keys to its lot's search and SHALL remove none. A key the lot already has at the same strength, however it is spelled, SHALL record no identity work and request no search. A key the output leaves out SHALL still be searched until the notes expire. An output going stale before its note is applied SHALL NOT lose its keys. A new key past what the lot can hold SHALL be refused as correctable, naming the limit.
 
 #### Scenario: A name left out
 
@@ -50,6 +50,12 @@ A new `research/1` SHALL add its match notes' keys to its lot's search and SHALL
 - **GIVEN** a cleared lot whose note named 1N914
 - **WHEN** Research publishes again naming 1n914
 - **THEN** the output is stored, nothing is searched, and Research can publish again at once.
+
+#### Scenario: A house number that is a supplier's SKU
+
+- **GIVEN** a lot searched with TK-1N4148 as a house number
+- **WHEN** Research publishes a note naming TK-1N4148 as a SKU
+- **THEN** Match searches again with it as a SKU, which can find a Part alone.
 
 #### Scenario: A new name that finds a Part
 

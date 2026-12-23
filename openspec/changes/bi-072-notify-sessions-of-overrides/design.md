@@ -243,7 +243,7 @@ Answering add stock, or fill what's missing, links the lot to an InvenTree Part.
 
 ### D15. Republishing only adds keys (NS-10)
 
-- **A new `research/1` is merged as a note only when it gives a key the lot doesn't have**, compared as `distinctKeys` compares them, with the identity's keys and every standing note's. Otherwise it is stored like an output with no match note: no identity work, no search, and nothing for its session to wait for.
+- **A new `research/1` is merged as a note only when it gives a key the lot doesn't have**, compared as `distinctKeys` compares them, with the identity's keys and every standing note's, or makes a weak key strong: a searched house number named as a SKU can find the Part alone. Otherwise it is stored like an output with no match note: no identity work, no search, and nothing for its session to wait for.
 - **A key left out stays** until the identity revision or Capture binding changes.
 - **A note merges though its own output went stale while it waited** ([#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284)), as its keys would stand had it merged a moment earlier. An amendment still doesn't.
 - **At the limits** (32 noted outputs, 40 strong keys), an output that adds a key is refused as correctable and told to leave the new name out; one that adds none is accepted. Reaching them takes 32 publishes that each bring a new name, or about 40 distinct part numbers for one lot. Before, the 33rd noted output was accepted and its keys dropped without a word.

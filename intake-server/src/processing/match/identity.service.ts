@@ -375,7 +375,7 @@ export function identityFull(
   }
   const strong = carried.filter(strongKey).length
   return strong > MAX_MATCH_KEYS
-    ? `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Earlier ones stay, so publish fewer new aliases or notes.`
+    ? `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Publish fewer new aliases or notes.`
     : undefined
 }
 

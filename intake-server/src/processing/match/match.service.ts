@@ -74,8 +74,10 @@ async function operatorKeysNow(
     const identity = decodeIdentity(row)
     return identity.kind === 'operator'
       ? operatorKeysOf(client, row.lotId, identity)
-      : requestedKeys(client, row)
+      : // TODO(#1325): these include its match notes' keys.
+        requestedKeys(client, row)
   }
+  // TODO(#1324): a new draft confirms nothing, so deciding again as New Part loses them.
   return operatorKeys(snapshot, lot)
 }
 

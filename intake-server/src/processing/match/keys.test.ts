@@ -11,6 +11,7 @@ import {
   aliasKey,
   amendmentKeys,
   companiesAgree,
+  addsKey,
   distinctKeys,
   examineKeys,
   keyText,
@@ -200,6 +201,17 @@ describe('keys', () => {
 
     assert.isFalse(searchable([house]))
     assert.deepEqual(searchedKeys([strong, house, batch]), [strong, house])
+  })
+
+  test('keys grow by a new key or by a weak one turning strong, not by another spelling', () => {
+    const house: MatchKeyDto = { kind: 'sku', sku: 'TK-1N4148', house_number: true }
+    const sku: MatchKeyDto = { kind: 'sku', sku: 'TK-1N4148' }
+    const batch: MatchKeyDto = { kind: 'batch_code', batch_code: '2241' }
+
+    assert.isTrue(addsKey([house], distinctKeys([house, sku])))
+    assert.isTrue(addsKey([sku], distinctKeys([sku, batch])))
+    assert.isFalse(addsKey([sku], distinctKeys([sku, house])))
+    assert.isFalse(addsKey([sku], distinctKeys([sku, { kind: 'sku', sku: 'tk-1n4148' }])))
   })
 
   test('one key is kept for one value, and weak keys go last and are cut first', () => {

@@ -762,9 +762,26 @@ So `notesCurrent` could fail only for the answer's own link, which is the fault.
 ### Coordinator's adversarial pass before review (PR-I)
 
 - **Removing `notesCurrent`.** Every caller of `requestSearch` and `adoptBinding` was read. A new identity revision or binding drops the notes in `requestSearch`. Until that search is requested, the gate's own binding check holds the lot. `adoptBinding` runs only for the operator's own answer, which should keep them.
-- **"Adds nothing" by count.** A note can only add keys to the distinct set, so equal counts mean equal sets.
+- **"Adds nothing" by count.** Passed wrongly: equal counts were taken to mean equal keys. Review round 1 found the exception.
 - **The operator's identifiers.** The request read back is matched on the exact identity with nothing merged, so a note's or an amendment's keys can't be in it.
 - **For the review to test:** whether an operator identity revision can ever lack such a request, and whether anything relied on the removed checks for a reason other than the one they stated.
+
+### Review round 1 (Opus 5.6 subagent on `607b9d4ab`)
+
+1 blocking finding, 4 non-blocking. Removing `notesCurrent` was traced through every writer of the identity, revision and binding and found sound.
+
+1. **Blocking: a house number named as a SKU was taken as adding no key.** The two share one identity in `distinctKeys`, so the count stayed the same while the key turned strong. The lot was never searched with it, and a Part with that SKU could be missed. Fixed: `addsKey` in `keys.ts` compares the strong keys too.
+2. **Deciding an operator's lot again as New Part loses their identifiers** (on `main` already, traced only). Filed as [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324).
+3. **A note's keys can become the operator's when a lot loses all its photos** (on `main` already, traced only). Filed as [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325).
+4. **The capacity message told an amendment that earlier keys stay,** though merging one drops the notes. Fixed: the sentence is gone. An amendment's keys are still counted beside the notes', as on `main`.
+5. **No test covers an operator revision used twice.** Filed as [#1326](https://github.com/MitchReyno/InvenTree-Importer/issues/1326).
+
+Impact check of the fix:
+
+- **Where strength is lost.** Searched for every comparison of key counts or identities (`identityOf`, `distinctKeys`, `keysDigest`, `.length` on keys). `keysDigest` covers whole keys, so it sees the change. No other place counts.
+- **Other keys that share an identity.** `strongKey` depends on a field outside `identityOf` only for `house_number`. An MPN's maker is part of its identity.
+- **The other way round.** A strong key never turns weak, since `distinctKeys` puts strong keys first, so repeating the house number later searches nothing.
+- **Limits.** The upgraded key counts towards the 40 strong keys, as `identityFull` counts strong keys after the merge.
 
 ## Implementation (Republished notes)
 
