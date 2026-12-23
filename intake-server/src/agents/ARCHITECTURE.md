@@ -60,6 +60,7 @@ The child group is terminated, escalated when needed and confirmed absent before
 
 ## Resumable sessions (`native-agent/2`, `synthetic-session/1`)
 
+The host stage profile `native-agent/3` follows these rules too.
 Check [session admission](session/README.md) before changing adapters and [tool rules](tools/README.md) for inbox and output changes. Read [stage contracts](stages.md) before changing lot groups, briefs or typed proposals. Bind each turn to its sealed selection.
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 

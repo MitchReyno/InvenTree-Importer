@@ -9,7 +9,7 @@
 ## Stage briefs (`bench-intake-input/7`)
 
 A `/7` session starts from a brief sealed into its input, so a successor sees what earlier stages and the operator established instead of redoing it.
-The local synthetic route and `shared-vm-agent/4` seal `/7` inputs. The synthetic bridge route seals `/6`. The API and worker share `INTAKE_SYNTHETIC_ROUTE`; a worker checks its actual pairing against that setting and refuses a local `/7` input on the synthetic bridge.
+The local synthetic route, `shared-vm-agent/4` and `native-agent/3` seal `/7` inputs. The synthetic bridge route seals `/6`. The API and worker share `INTAKE_SYNTHETIC_ROUTE`; a worker checks its actual pairing against that setting and refuses a local `/7` input on the synthetic bridge.
 
 - **Version by lineage** (`processing/stage-policy.service.ts`): Start, a stable identity's successors, replacement and the Start-fresh check seal the version of the batch's Examine lead input, or the configuration's when the batch has no lead.
   A retained `/6` lead never gets `/7` successors. Under `/7`, Start queues Research and Images only, and only what Match allows, in the modes its outcome sets and pinned to the identity Match searched; there is no Inventory session (see the [Processing architecture](../processing/ARCHITECTURE.md#match-bench-intake-input7)).
@@ -46,10 +46,12 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
   It is not written for a facts record already stale.
   Facts giving a quantity value are refused as `stale` when the lot's evidence differs from the latest current brief the session read, cited or not (`requireEstimateEvidenceRead`): its members at their revisions, the photos and observations read that no lot has yet, and the notes, answers and instructions that could be about any of them. What is known to be another lot's is left out.
   That brief is the attempt's latest kept view (`processing_brief_view`), or its sealed brief when it has read no other. Paging the sealed brief again after a current view does not change that; each such page names the newer revision. Both sides are projected as the brief is, so reading the brief again always clears the refusal.
-- **Current reliance:** a `/7` proposal relying on a proposal already stale, or on an observation or lot observation set other than its current revision, is refused as `stale`; Examine's markings must name active observations of the lot, and a facts record may rely only on its own lot's observation set (`refuseExamineReliance`). An identity may still rely on another lot's ([#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093)).
+- **Current reliance:** a `/7` proposal relying on a proposal already stale, or on an observation or lot observation set other than its current revision, is refused as `stale`; Examine's markings must name active observations of the lot, and a facts record may rely only on its own lot's observation set (`refuseExamineReliance`). Neither Examine's identity nor Research's amendment may rely on `quantity`. An identity may still rely on another lot's ([#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093)).
 - **A republished identity** (`processing/stable-identity.service.ts`): when Examine republishes a `/7` lot's identity after its Research or Images has run, what that session published, and the lot's earlier identities, are stale (`source_superseded`), its lineage gets a `revision/2` saying so, and the stage is queued again from the new identity.
 - **Release before citation** (`tools/photo-release.service.ts`): a `/7` citation of a photo, and a figure of its page, needs a `photo_release` outbox item (migration `0046`) naming one of the current attempt's `photo_view`s.
-  The component that hands the image to the provider records it after the handover: the synthetic driver once it has inspected a result carrying the image.
+  The component that hands the image to the provider records it after the handover: the synthetic driver once it has inspected a result carrying the image, the coordinator once the guest acknowledges it, and the tool server itself for a host session (`tools/host-releases.ts`).
+  On the host that moment is the HTTP response's `finish`: every byte was handed to the kernel for the CLI's loopback connection, the same standard as the guest's acknowledgement after writing. A client gone before `finish` gets no release.
+  The session's next request waits at most `RELEASE_HOLD_MS` for the releases then under way. Only the stored release decides a citation.
   A `/7` fetch returns its view's `view_seq` for that. A release survives a worker restart; a withheld reply, or a view of an earlier attempt, can't be cited until the photo is fetched again.
   The history leaves releases out.
 - **Questions asked once** (`tools/question-dedupe.service.ts`): a publishing `/7` ask returns the newest open or answered question of the batch about the same subject with an overlapping field, with its answer, and stores nothing, unless it names evidence (`new_evidence`) or a conflict that question didn't.
@@ -64,7 +66,7 @@ The image tools run the media decoder's operations on a page preview of a photo 
 They grant no citation and record nothing. Each `/7` stage gets its own, as "Stage tool sets" lists them: Examine `inspect_region` and `match_logo`; Research `match_logo`; Images `inspect_region`, `preview_images` and `propose_images` (`tools/server.ts` registers them, the handlers check again).
 
 - **Operations** (`tools/image-tools.service.ts`): `inspect_region` is the decoder's `media-grid/1`, `match_logo` its `media-logo-match/1` and `preview_images` its `media-preview/1`, run in the pinned decoder image (`INTAKE_MEDIA_DECODER_IMAGE`), never launched by the worker itself: through the deployment's dispatcher when `INTAKE_MEDIA_DISPATCH_SOCKET` is set, or, when `pnpm dev` selects it (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`), with a slot from the host's shared local decoder owner, which the local media worker's decodes also use (`configuredImageOperations`).
-  A worker without the image, or with neither, refuses them as `tool_failed`; a dispatcher busy for 20 s (`IMAGE_TOOL_BUSY_WAIT_MS`) is `capacity_reached`, try again.
+  A worker without the image, or with neither, refuses them as `tool_unavailable`; a dispatcher busy for 20 s (`IMAGE_TOOL_BUSY_WAIT_MS`) is `capacity_reached`, try again.
 - **Checks:** the authority and the request are checked in one transaction, and the decoder runs after it. A page must be of a version the session may be given (pinned or sent as a notice), present, and decoded; regions and boxes lie within the page preview.
   A recipe `/2` must name an original of the session's lot with that original's digest and the page preview's size, and fit its page once straightened (`viewLayout(recipe, 'full')`); a preview takes at most four pages.
 - **Images:** the decoder's PNG is bounded as `fetch_evidence` bounds an image, counted in the run's image budget (`SESSION_IMAGE_BUDGET_BYTES`) for inline delivery, and described in the result's `images` with its digest and scale.
@@ -92,6 +94,15 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 - **On the VM:** `/4` runs on the paired VM: the predicates `vmToolProfile` and `vmAgentProfile` in `processing/sessions/session-policy.ts` admit it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
   A `/7` photo fetch is released once the guest acknowledges it (the coordinator holds the next tool request for at most `RELEASE_HOLD_MS`); the send re-checks Match holds under a share lock on the lots' Match rows; and the guest reports every item the provider accepted, so a lot group acknowledges each lot through its accepted prefix.
 - **Image tools:** the deployment's dispatcher (`host-runner-media.compose.yaml`) or, locally, the host's shared decoder owner, so one slot limit covers the tools and photo decodes.
+
+## The host stage profile `native-agent/3`
+
+`native-agent/3` runs the same stages, tools and groups with the host CLI (`hostAgentProfile` in `processing/sessions/session-policy.ts`).
+
+- **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
+- **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
+- **Texts** (migration `0086`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+  A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)
 

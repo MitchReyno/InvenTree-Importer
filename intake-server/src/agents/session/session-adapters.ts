@@ -1,10 +1,12 @@
+import { openClaudeTurn, openCodexTurn } from './turn/opening.ts'
+import { claudeLimits, codexLimits } from './turn/output-limits.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child/child.ts'
+import { AgentChild, record } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
@@ -55,6 +57,11 @@ export interface SessionTurn {
    * carrying it is written. Never called for a turn on Default.
    */
   onEffortSent: (effort: AgentEffortDto) => Promise<void>
+  /**
+   * Sends the opening once the runner has checked again that the turn may start: admitting the CLI
+   * takes seconds, in which Review can change it. Throws, having sent nothing, when it may not.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
 }
 
 // Defined with the turn's error mapping; their importers keep this path.
@@ -210,7 +217,7 @@ export async function runClaudeSession(
     childEnv,
     turnSignal,
     'lines',
-    host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    claudeLimits(host),
     host.containerOomKills,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -257,10 +264,10 @@ export async function runClaudeSession(
   let stopDelivery: (() => Promise<void>) | undefined
   try {
     await admitClaudeSession(child, turn.tools, turnSignal)
-    await fromChild(child.send(userMessage(turn.text)))
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+
+    const send = () => fromChild(child.send(userMessage(turn.text)))
+
+    await openClaudeTurn(turn, selection, send)
     while (true) {
       signal.throwIfAborted()
       const value = await fromChild(child.next())
@@ -430,7 +437,7 @@ export async function runCodexSession(
     childEnv,
     turnSignal,
     'lines',
-    DEFAULT_LIMITS,
+    codexLimits(host),
     undefined,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -463,7 +470,7 @@ export async function runCodexSession(
     return { replied }
   }
 
-  /** Routes one frame: a reply to its request, a notification to the queue. */
+  /** Routes one frame: a reply to its request; how the turn ended to the queue. */
   const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
@@ -479,12 +486,12 @@ export async function runCodexSession(
       }
       pending.delete(Number(message.id))
       resolve(message)
-    } else {
+    } else if (message.method === 'turn/completed' || message.method === 'error') {
       notifications.push(message)
     }
   }
 
-  /** The single reader: routes responses to their requests and keeps notifications in order. */
+  /** The single reader: routes each frame as it arrives, in order. */
   const pump = async () => {
     const value = await fromChild(child.next())
     if (value === undefined) {
@@ -590,23 +597,24 @@ export async function runCodexSession(
     }
     checkGuestMetadata(host, threadId, thread.model)
     await rememberAdmission(cwd, selection, threadId)
-    await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
+    const started = { providerSessionId: threadId, actualModel: thread.model }
+
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last
     // override or the user's configured default.
-    const turnStart = await fromChild(
-      write('turn/start', {
-        threadId,
-        input: [{ type: 'text', text: turn.text, text_elements: [] }],
-        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-      }),
-    )
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+    const start = () =>
+      fromChild(
+        write('turn/start', {
+          threadId,
+          input: [{ type: 'text', text: turn.text, text_elements: [] }],
+          ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+        }),
+      )
+
+    const turnStart = await openCodexTurn(turn, selection, started, start)
     let turnId: string
     try {
-      const started = await result(turnStart.replied)
-      const id = record(started.turn).id
+      const reply = await result(turnStart.replied)
+      const id = record(reply.turn).id
       if (typeof id !== 'string') {
         throw new NativeSessionError('agent_protocol_invalid')
       }

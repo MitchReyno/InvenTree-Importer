@@ -55,6 +55,7 @@ import { examineReferences, proposalCitations, referenceRelied } from '#/process
 import { storableText } from '#/db/storable-text.ts'
 import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
+import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
@@ -232,8 +233,10 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
+  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
+  refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
@@ -596,6 +599,28 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
 }
 
 /**
+ * A host session has no web access, so an address it publishes is one it never read: any web page
+ * source, and the datasheet's address.
+ */
+function refuseHostWebSources(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
+  if (!hostStageInput(principal.manifest)) {
+    return
+  }
+  if (proposalCitations(proposal).some((source) => source.kind === 'web_page')) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot cite a web page. Remove every web_page source, and leave out a value nothing else supports.',
+    )
+  }
+  if (proposal.schema_version === 'research/1' && proposal.datasheet?.url !== undefined) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot give a datasheet URL. Give a PDF of the batch as its version, or leave the datasheet out.',
+    )
+  }
+}
+
+/**
  * Every citation must come from what this session was given: notes from its opening manifest,
  * media it actually fetched, inbox items of its lineage, and proposals pinned for it or its own.
  */
@@ -793,6 +818,18 @@ function relianceRefusal(message: string, path: string, reason: string): never {
   ])
 }
 
+/** What a lot is doesn't depend on how many it holds, so a quantity edit never stales it. */
+function refuseQuantityReliance(proposal: RetainedSessionProposalDto) {
+  const field = proposal.relies_on.fields.indexOf('quantity')
+  if (field >= 0) {
+    relianceRefusal(
+      'An identity does not rely on quantity; the lot’s facts do.',
+      `/proposal/relies_on/fields/${field}`,
+      'Remove quantity from relies_on.fields.',
+    )
+  }
+}
+
 /**
  * The reliance rules between a lot's identity and its facts (design D3): facts rely on `quantity`
  * and evidence only, and an identity never on `quantity` or on a facts record, so a quantity
@@ -846,14 +883,7 @@ async function refuseExamineReliance(
     }
   } else {
     // TODO(#1093): an identity may still cite another lot's observation set beside its own.
-    const field = fields.indexOf('quantity')
-    if (field >= 0) {
-      relianceRefusal(
-        'An identity does not rely on quantity; the lot’s facts do.',
-        `/proposal/relies_on/fields/${field}`,
-        'Remove quantity from relies_on.fields.',
-      )
-    }
+    refuseQuantityReliance(proposal)
     const relied = sources.flatMap((source, index) =>
       source.kind === 'proposal' ? [{ id: source.proposal_id, index }] : [],
     )
@@ -1552,6 +1582,9 @@ export function sessionTools(context: SessionToolContext) {
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
     await refuseExamineReliance(client, principal, proposal)
+    if (proposal.schema_version === 'research-identity/1') {
+      refuseQuantityReliance(proposal)
+    }
     refuseUnreliedReferences(proposal)
     refuseUnlistedValuePages(proposal)
     await refuseRemovedSources(client, principal.batchId, [
