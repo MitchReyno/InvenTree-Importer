@@ -37,7 +37,7 @@ Application questions cannot represent native permission handles. A cancelled or
 
 Processing has Overview, Examine, Research, Images, Inventory and Match views under the existing five primary stages. Question forms pin their first exact question/context; polling updates validity without replacing the editing target or resetting dirty input. Global navigation uses the inherited dirty guard. Complete question/proposal payloads are compared with their accepted sealed producer message before display or answering.
 
-Meaningful retained notes or ready relevant media admit an input. Media-only inputs never receive invented notes. Processing consumes the media module's owning interfaces and contains no media SQL, decoder or duplicate blob authority. A lot consumes its own media plus its linked Part; unrelated subjects do not change the scoped input. A lot session's input embeds only Part and location observations and omits mapping fields. A `media-inputs/2` descriptor fails with `unsupported_processing_input`. Only a selected Part attachment produces `media-inputs/2`; a declined or cleared one is left out of the scope. Actual provider sign-in, capacity and interruption are typed outcomes, but fixture outcomes do not establish real provider support.
+Meaningful retained notes or ready relevant media admit an input. Media-only inputs never receive invented notes. Processing consumes the media module's owning interfaces and contains no media SQL, decoder or duplicate blob authority. A lot consumes its own media plus its linked Part; unrelated subjects do not change the scoped input. A lot session's input embeds only Part and location observations and omits mapping fields. A descriptor with a selected Part attachment fails with `unsupported_processing_input`; a declined or cleared one is left out of the scope. Actual provider sign-in, capacity and interruption are typed outcomes, but fixture outcomes do not establish real provider support.
 
 ## Verification and limits
 
@@ -71,7 +71,7 @@ State transitions and supersession express revision increments as PostgreSQL ari
 
 ## Human capture context
 
-Current retained batch/lot context materializes as labelled untrusted human-context notes with the original record IDs, authors and versions. `media-inputs/3` descriptors include only the selected closure's group labels/notes and per-evidence notes. Their digests and note identities participate in currentness. Part-attachment scopes remain unsupported in Processing regardless of media descriptor version.
+Current retained batch/lot context materializes as labelled untrusted human-context notes with the original record IDs, authors and versions. `media-inputs/3` descriptors include only the selected closure's group labels/notes and per-evidence notes. Their digests and note identities participate in currentness. Part-attachment scopes remain unsupported in Processing.
 
 Group/evidence note text stays verbatim within the existing note bound, while scope/version remains sealed in media context. Capture tag values use a bounded length-prefixed representation without escape expansion. Excessive combined note counts yield a typed capacity refusal; previously retained work becomes noncurrent rather than throwing a generic validation failure. Interpreted media-note validation counts Unicode code points like HTTP JSON Schema.
 

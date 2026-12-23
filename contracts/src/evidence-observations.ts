@@ -12,8 +12,8 @@ const line = Type.Integer({ minimum: 1, maximum: 100000 })
 const label = unicodeText(1, 256)
 
 /**
- * Pixels use the documentary-crop geometry on the `media_preview` render of the page. A line
- * range cites document lines; previews carry no line metadata, so only its order is checked.
+ * Pixels are whole pixels from the top left of the page's `media_preview` render. A line range
+ * cites document lines; previews carry no line metadata, so only its order is checked.
  */
 export const EvidenceRegion = Type.Union([
   object({

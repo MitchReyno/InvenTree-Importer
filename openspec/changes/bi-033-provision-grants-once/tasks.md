@@ -179,7 +179,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Outcome: development setup and the Apply upgrade provision their logins by kind in `grant` mode, development setup reports any extra privileges, and the claim-location bind is unchanged.
 
 - Scope and approach:
-  - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`. This replaces the grant calls at lines 175-185 and `grantRetainedRunner`. It then runs `check` and prints any extra privileges. `bindRetainedRunner` stays after it.
+  - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`. This replaces the grant calls at lines 175-185 and `grantRetainedRunner`. It then runs `check` and prints any extra privileges. Development setup has no bind to keep (BI-042 D8).
   - `dev/readonly-setup.ts` and `dev/agent-writer.ts` provision by kind.
   - `operations/retained-apply.service.ts` replaces `refreshApplyGrants` with one `provisionAccess` call for its two logins, both marked hand-managed until task 5 resolves their mode, then binds as before.
   - Role settings now reach the coordinator login through its kind. BI-029's own settings step can be removed once this PR and task 5's `provision settings` command have merged; record that on the PR.

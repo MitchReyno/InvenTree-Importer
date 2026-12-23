@@ -1,7 +1,8 @@
 import type { Pool } from 'pg'
 import { logicalEffectKey, type EffectsPlan, type EffectOperation } from './effects-plan.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import { supportedStates } from './effects-state.service.ts'
+import { provenDeleted, supportedStates } from './effects-state.service.ts'
+import { recordUsable } from './state-rules.ts'
 import type { EffectStep } from './effects-step.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
@@ -14,6 +15,7 @@ export function parameterModelType(plan: Pick<EffectsPlan, 'version'>) {
   return plan.version === 'bench-effects-plan/4' ? 'part' : 'part.part'
 }
 
+/** The Part a subject's later effects may be written to, or null while none is known or usable. */
 export async function confirmedPartPk(
   pool: Pool,
   runId: string,
@@ -25,18 +27,14 @@ export async function confirmedPartPk(
     throw new Error('part_binding_missing')
   }
   if (binding.prior) {
-    return binding.prior.pk
+    const { pk } = binding.prior
+    return (await provenDeleted(pool, runId)).has({ model: 'Part', pk }) ? null : pk
   }
   const states = await supportedStates(pool, runId, plan)
   const output = states.find(
     (state) => state.operationKey === logicalEffectKey(subjectId, 'create_part'),
   )
-  return output?.certainty === 'confirmed' &&
-    output.verification !== 'missing_or_changed' &&
-    output.verification !== 'unavailable' &&
-    output.remotePks.length === 1
-    ? output.remotePks[0]
-    : null
+  return recordUsable(output) ? output.remotePks[0] : null
 }
 
 export async function supportedCreateBody(

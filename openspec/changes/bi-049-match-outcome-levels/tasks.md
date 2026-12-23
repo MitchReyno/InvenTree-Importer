@@ -8,7 +8,7 @@
 - Before PR-A, resolve PM-3 and PM-8 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations. PM-9 is decided (Mitch, 2026-12-11): a new effects plan version after BI-043's `/5`.
 - Prerequisites:
   - BI-022 (`bi-022-agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match, before PR-A. PR-A waits on nothing else.
-  - BI-043 (`bi-043-import-parity-with-cli`) archived, which follows BI-042 (`bi-042-write-to-real-inventree`) archived, before task 3 starts (design, "Apply is planned after BI-043 merges"). BI-049 then owns the effect deltas, delivery and cutover.
+  - BI-043 (`bi-043-import-parity-with-cli`) archived, which follows BI-042 (`bi-042-write-to-real-inventree`) archived, before task 3 starts (design, "Apply is planned after BI-043 merges"). BI-049 then owns the effect deltas and delivery; the new version is provisioned fresh, with no cutover (design C5).
   - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text. Also, before the sync, the level effects merged: every delivery task task 3 adds here.
   - Independent of BI-048 (`bi-048-match-with-examine`).
 - Dependents: BI-050 (`bi-050-match-provisional-answers`) needs PR-A merged. It doesn't use the level effects.
@@ -99,7 +99,7 @@ Each migration takes the next free number when its PR is cut. Task 3 inserts its
 - Scope:
   - After BI-043 archives, BI-049 owns the effect deltas: a design addendum here covering the design's "What the addendum must cover" and stating how it meets each of constraints C1–C6; spec deltas against the then-current main specs, including the modified capability gates C2 names; delivery tasks, inserted before task 4, with their PR map; the prerequisites in `.openspec.yaml` (C1); and a state table for every persisted field the effects add.
 
-- Approach: read the merged effects plan, capability, cutover and recovery code first, then write the addendum. Record what changed from the earlier `/6` design in `notes.md`.
+- Approach: read the merged effects plan, capability, provisioning and recovery code first, then write the addendum. Record what changed from the earlier `/6` design in `notes.md`.
 
 - Verification: strict validation of each change the plan touches; this change's overlap check; and plan review rounds until a round finds nothing blocking within C1–C6 and the change's bar.
 

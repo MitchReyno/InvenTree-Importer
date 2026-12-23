@@ -1,4 +1,5 @@
-import { dependencyMet, type SupportedState } from './effects-state.service.ts'
+import type { SupportedState } from './effects-state.service.ts'
+import { dependencyMet } from './state-rules.ts'
 
 /** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
@@ -23,7 +24,14 @@ export interface LinkFacts {
 
 export type LinkState = Pick<
   SupportedState,
-  'operationKey' | 'kind' | 'certainty' | 'remotePks' | 'conflict' | 'linkFacts' | 'verification'
+  | 'operationKey'
+  | 'kind'
+  | 'certainty'
+  | 'remotePks'
+  | 'conflict'
+  | 'linkFacts'
+  | 'verification'
+  | 'recordDeleted'
 >
 
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'

@@ -269,7 +269,8 @@
       "server": [
         "e2e/journeys/media.spec.ts",
         "intake-server/src/media/media-busy-decoder.functional.test.ts",
-        "intake-server/src/media/media-renditions.functional.test.ts"
+        "intake-server/src/media/media-renditions.functional.test.ts",
+        "intake-server/src/media/media.functional.test.ts"
       ]
     },
     {

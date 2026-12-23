@@ -8,6 +8,10 @@ import {
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
+  detailReadFault,
+  deleteOwnRecord,
+  changeOwnRecord,
+  ownRecordExists,
   type FakeBehaviour,
 } from './inventree-1.5.0-fake.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
@@ -78,6 +82,9 @@ export async function inventoryFake(
         }
         return { row, fault, stock }
       })
+      if (detailReadFault(request, response, fault)) {
+        return
+      }
       const answered =
         inventree && (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id))
       if (answered) {
@@ -250,6 +257,17 @@ export async function inventoryFake(
     /** Deletes a Part, as someone removing it in InvenTree would. */
     async deletePart(pk: string) {
       await deletePart(pool, pk)
+    },
+    /** Deletes one attachment or parameter, leaving the record it is on. */
+    async deleteOwnRecord(model: 'attachment' | 'parameter', pk: string) {
+      await deleteOwnRecord(pool, model, pk)
+    },
+    /** Edits an attachment's comment or a parameter's value. */
+    async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {
+      await changeOwnRecord(pool, model, pk)
+    },
+    async ownRecordExists(model: 'attachment' | 'parameter', pk: string) {
+      return ownRecordExists(pool, model, pk)
     },
     /** Puts another writer's barcode on an item. */
     async keyItem(pk: string, data: string) {
@@ -599,6 +617,7 @@ function stockItems(query: URLSearchParams): MatchPage {
         SELECT part.pk FROM fake_match_part part JOIN tree ON part.variant_of = tree.pk
         WHERE $2::boolean
       )
+      -- TODO(#1141): lists only seeded stock, not stock the import created in fake_stock.
       SELECT * FROM fake_match_stock
       WHERE ($1::bigint IS NULL OR part IN (SELECT pk FROM tree))
         AND ($3::text IS NULL OR lower(batch) = lower($3))

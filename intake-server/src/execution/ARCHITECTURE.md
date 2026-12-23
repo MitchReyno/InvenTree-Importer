@@ -122,8 +122,35 @@ Before claiming each dispatch, `executeManualDispatch` reads `GET /api/user/me/`
 
 Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
+`pnpm dev` provisions its mock the same way in a new namespace, with no earlier deployment, so no cutover is involved; a mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
+
+## Qualification on a real server
+
+A recorded run against a real server is the only evidence for a real-server claim. The `/4` fake proves only the behaviour it models.
+
+**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
+
+- a new Part (`create_part` with a name, description and existing category) and stock for it;
+- stock for an existing Part;
+- each stock line's pre-scan, create, item read, barcode link and read-back, with a later scan of the key naming the item;
+- a stock photo (`stock_attachment`), a new Part's image, and a gaps fill on an existing Part: its image and its datasheet (`part_image`, `datasheet_fill`). Each was confirmed by downloading the file through the media proxy and matching the approved digest;
+- the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
+
+**Not yet qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `tests/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
+
+- a new Part's tags; recorded: a Part create stores its tags;
+- a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;
+- a new Part's manufacturer and supplier records (`manufacturer`, `supplier`); recorded: their Part lists, not their creates;
+- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload;
+- new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
+- a key already taken; recorded: the link refused for a key another item holds;
+- `link_item_missing`, `attachment_parent_missing` and `part_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not a deleted parameter's;
+- an upload over the 10 MiB limit; recorded: the refusal;
+- the writer identity check refusing a changed user; `tests/execution/designation.functional.test.ts` covers it with an identity stub, and the writer's and reader's `user/me` replies and a 401 for an unknown token are recorded;
+- `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
+- any server other than the local stack, including the upload deadline over a slower link.
 
 ## Reproducible checks
 
 Run `pnpm test:intake`, `pnpm typecheck` and `pnpm contracts:check`. Follow [intake testing](../../TESTING.md) for individual database and process files. Leave full integration and functional tiers to CI.
-Use the owned inventory fake to check persisted wire requests, counts, PKs and behaviour across restart, including lost commit acknowledgements. These checks cannot qualify a real server.
+Use the owned inventory fake to check persisted wire requests, counts, PKs and behaviour across restart, including lost commit acknowledgements. These checks cannot qualify a real server; see [qualification on a real server](#qualification-on-a-real-server).

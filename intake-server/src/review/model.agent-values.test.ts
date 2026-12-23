@@ -91,9 +91,11 @@ describe('a /7 lot’s agent values in its plan', () => {
     new Map<string, LotStageInputs>([[lotId, { images: [], fills: [], agent }]])
 
   const facts = (material: ReturnType<typeof materialize>, subjectId: string) =>
-    JSON.parse(
-      material.subjects.find((item) => item.subjectId === subjectId)!.bytes.toString('utf8'),
-    ) as Record<string, unknown>
+    (
+      JSON.parse(
+        material.subjects.find((item) => item.subjectId === subjectId)!.bytes.toString('utf8'),
+      ) as { facts: Record<string, unknown> }
+    ).facts
 
   const codes = (material: ReturnType<typeof materialize>) =>
     material.issues.map((item) => item.code)
@@ -122,7 +124,28 @@ describe('a /7 lot’s agent values in its plan', () => {
     )
     assert.notInclude(codes(material), 'quantity_required')
     assert.deepEqual(facts(material, lotId).effectiveQuantity, { mode: 'set', value: '50' })
-    assert.deepEqual((facts(material, lotId).stageInputs as { agent: unknown }).agent, agent)
+    // The review binds every part of the lot's use of its agent values.
+    const digest = (used?: LotAgentUse) =>
+      materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        null,
+        used ? stage(lotId, used) : new Map(),
+      )
+        .subjects.find((item) => item.subjectId === lotId)!
+        .digest.toString('hex')
+    const uses = [
+      agent,
+      { ...agent, values: [{ key: 'quantity', value: '50', used: 'provisional' as const }] },
+      { ...agent, values: [{ key: 'quantity', value: '51', used: 'accepted' as const }] },
+      { ...agent, unconfirmed: ['packaging' as const] },
+      undefined,
+    ]
+    assert.strictEqual(new Set(uses.map(digest)).size, uses.length)
+    assert.strictEqual(digest({ ...agent }), digest(agent))
   })
 
   test('a held value is asked about first, and an unconfirmed one blocks after it', () => {
@@ -180,8 +203,13 @@ describe('a /7 lot’s agent values in its plan', () => {
       new Map(),
       new Map([[partId, accepted]]),
     )
-    const part = facts(withAgent, partId).part as { choice: { spec: { parameters: unknown[] } } }
-    assert.deepEqual(part.choice.spec.parameters, parameters)
+    const planned = withAgent.parts.find((part) => part.subjectId === partId)!
+    assert.strictEqual(planned.spec.parameters.length, 1)
+    // The facts keep the Part as captured, with the accepted values by digest.
+    const part = facts(withAgent, partId)
+    assert.deepEqual(part.part, capture.parts[0])
+    assert.isString(part.agentSpecSha256)
+    assert.notProperty(facts(plain, partId), 'agentSpecSha256')
     assert.deepEqual(
       materialize(
         capture,

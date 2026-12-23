@@ -17,7 +17,8 @@ import {
   type LotLocationGroups,
   type LotLocationResolution,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, strictJson } from '@invimport/contracts/json'
+import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
@@ -26,6 +27,13 @@ import {
   type CaptureReviewContext,
   type IssueDispositionRecord,
 } from '#/capture/review-context.service.ts'
+
+/**
+ * The most bytes one subject's review holds: the `manual_review` check, and what `strictJson`
+ * reads by default. A lot's facts repeat parts of its snapshot (at most 240 KiB); anything added
+ * from outside it must have a small fixed bound.
+ */
+export const MAX_REVIEW_BYTES = 256 * 1024
 
 export interface SubjectDependency {
   subjectId: string
@@ -82,9 +90,9 @@ export interface LotStageInputs {
 export interface ManualMaterial {
   selected: string[]
   parts: { subjectId: string; spec: InventoryPartSpecDto }[]
-  /** Absent for legacy material; present only when a draft is reviewed for creation. */
-  locations?: MaterialLocation[]
-  companies?: MaterialCompany[]
+  /** The new-location and new-supplier drafts the selected lots would create. */
+  locations: MaterialLocation[]
+  companies: MaterialCompany[]
   partDestinations: Map<string, string | null>
   effects: ManualEffectDto[]
   subjects: SubjectDependency[]
@@ -256,25 +264,33 @@ function supplierDraft(snapshot: CaptureSnapshotDto): MaterialCompany | null {
   }
 }
 
+/** Null for a lot or batch source, which the lot and its effective location already show. */
 function locationSourceFact(resolution: LotLocationResolution) {
   if (resolution.status === 'resolved' && resolution.source === 'part') {
-    return { locationSource: { scope: 'part' } }
+    return { scope: 'part' }
   }
   if (resolution.status === 'resolved' && resolution.source === 'group') {
-    return { locationSource: { scope: 'group', groupIds: resolution.group_ids } }
+    return { scope: 'group', groupIds: resolution.group_ids }
   }
-  return {}
+  return null
 }
 
+const digestOf = (value: unknown) => sha256(Buffer.from(canonical(value))).toString('hex')
+
 /**
- * `/1` without media, `/2` with its media digest, `/3` once it also has confirmed images or
- * fills; earlier versions' bytes are unchanged, so their retained reviews still verify.
+ * Fills are held by digest: a lot keeps those confirmed for every Part it was matched to. So are
+ * the agent values the lot uses, whose texts come from outside the snapshot.
  */
-function lotFactsVersion(hasMedia: boolean, hasStageInputs: boolean) {
-  if (hasStageInputs) {
-    return 'manual-lot-review/3'
+function stageInputFacts(inputs: LotStageInputs | undefined) {
+  if (!inputs) {
+    return null
   }
-  return hasMedia ? 'manual-lot-review/2' : 'manual-lot-review/1'
+  const { images, fills, agent } = inputs
+  return {
+    images,
+    fillsSha256: fills.length ? digestOf(fills) : null,
+    ...(agent ? { agentSha256: digestOf(agent) } : {}),
+  }
 }
 
 function withAgentSpecs(
@@ -305,7 +321,7 @@ export function materialize(
   linkedMediaSubjects: ReadonlySet<string> = new Set(),
   /** Groups holding each lot's linked evidence; null while media membership is unknown. */
   lotGroups: LotLocationGroups | null = null,
-  /** `/7` lots' confirmed images and fills; a lot with neither keeps its earlier fact bytes. */
+  /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
   /** `/7` created Parts' specs with the accepted agent values they lack (design D9). */
   agentSpecs: ReadonlyMap<string, CapturePartSpecDto> = new Map(),
@@ -323,10 +339,7 @@ export function materialize(
   const subjects = new Map<string, SubjectDependency>()
   const warnings = new Map<string, ReviewWarning>()
 
-  /**
-   * Retained /1 and /2 bytes are unchanged when a subject has no lineage or dismissal.
-   * Otherwise /3 wraps the same facts with current dispositions and predecessor IDs.
-   */
+  /** Seals a subject's facts with its current dispositions and predecessor IDs. */
   function retain(
     subjectId: string,
     lotId: string | null,
@@ -335,7 +348,6 @@ export function materialize(
     predecessorLotIds: string[] = [],
     dismissalFacts: unknown = facts,
   ) {
-    const factBytes = Buffer.from(canonical(facts))
     const factDigest = sha256(Buffer.from(canonical(dismissalFacts)))
     const factHex = factDigest.toString('hex')
     const dispositions: IssueDispositionRecord[] = []
@@ -352,15 +364,6 @@ export function materialize(
         factDigest: factHex,
         disposition,
       })
-    }
-    if (!dispositions.length && !predecessorLotIds.length) {
-      subjects.set(subjectId, {
-        subjectId,
-        bytes: factBytes,
-        digest: sha256(factBytes),
-        factDigest,
-      })
-      return
     }
     const bytes = Buffer.from(
       canonical({
@@ -497,15 +500,17 @@ export function materialize(
       partDestinations.set(part.id, part.choice.value.pk)
     }
     if (part) {
-      const partContext = captureContextRecords(snapshot, null)
+      const agentSpec = agentSpecs.get(part.id)
       const partFacts = {
-        ...(partContext.length ? { captureContext: partContext } : {}),
-        version: mediaDigests.has(part.id) ? 'manual-part-review/2' : 'manual-part-review/1',
-        ...(mediaDigests.has(part.id) ? { mediaDigest: mediaDigests.get(part.id) } : {}),
+        version: 'manual-part-review/2',
+        captureContext: captureContextRecords(snapshot, null),
+        mediaDigest: mediaDigests.get(part.id) ?? null,
         batchId: snapshot.id,
         title: snapshot.title,
         targetContextId: snapshot.target_context_id,
-        part,
+        // The Part as captured; accepted agent values it is planned with are held by digest.
+        part: captured.parts.find((value) => value.id === part.id),
+        ...(agentSpec ? { agentSpecSha256: digestOf(agentSpec) } : {}),
         notes: snapshot.notes.filter(
           (value) => value.subject_id === null || value.subject_id === part.id,
         ),
@@ -516,13 +521,11 @@ export function materialize(
       }
       retain(part.id, null, partFacts, partWarnings)
     }
-    const lotContext = captureContextRecords(snapshot, lotId)
-    const lotStage = stageInputs.get(lotId)
     const lotFacts = {
-      ...(lotContext.length ? { captureContext: lotContext } : {}),
-      version: lotFactsVersion(mediaDigests.has(lotId), lotStage !== undefined),
-      ...(lotStage ? { stageInputs: lotStage } : {}),
-      ...(mediaDigests.has(lotId) ? { mediaDigest: mediaDigests.get(lotId) } : {}),
+      version: 'manual-lot-review/3',
+      captureContext: captureContextRecords(snapshot, lotId),
+      stageInputs: stageInputFacts(stageInputs.get(lotId)),
+      mediaDigest: mediaDigests.get(lotId) ?? null,
       batchId: snapshot.id,
       title: snapshot.title,
       sourceId: snapshot.source_id,
@@ -530,12 +533,11 @@ export function materialize(
       lot,
       effectiveQuantity: quantity,
       effectiveLocation: location,
-      // Only a lot that uses a new-location draft records it, so other fact bytes are unchanged.
+      // Its presence marks a lot that takes the draft, whose reused location needs no read receipt.
       ...(draftLocation ? { locationDraft: draftLocation.location } : {}),
       // A selected supplier draft is created for every lot's run, so its content binds review.
-      ...(supplier ? { supplierDraft: supplier } : {}),
-      // Lot and batch sources keep the original fact bytes; other sources are recorded.
-      ...locationSourceFact(resolution),
+      supplierDraft: supplier,
+      locationSource: locationSourceFact(resolution),
       partDigest: part ? subjects.get(part.id)!.digest.toString('hex') : null,
       notes,
     }
@@ -733,15 +735,9 @@ export function materialize(
   const locations = [...usedLocationDrafts.values()]
   const company = effects.length ? supplier : null
   const companies = company ? [company] : []
-  // Record drafts are bound only when present, so legacy selection bytes are unchanged.
-  const records = locations.length || companies.length ? { locations, companies } : null
   const bytes = Buffer.from(
     canonical({
-      version: records
-        ? 'manual-selection/3'
-        : mediaDigests.size
-          ? 'manual-selection/2'
-          : 'manual-selection/1',
+      version: 'manual-selection/3',
       batchId: snapshot.id,
       sourceId: snapshot.source_id,
       selected,
@@ -750,14 +746,15 @@ export function materialize(
         digest: value.digest.toString('hex'),
       })),
       effects,
-      ...(records ? { records } : {}),
+      records: { locations, companies },
     }),
   )
   return {
     selected,
     partDestinations,
     parts: [...newParts.entries()].map(([subjectId, spec]) => ({ subjectId, spec })),
-    ...(records ?? {}),
+    locations,
+    companies,
     effects,
     subjects: retainedSubjects,
     issues,
@@ -765,6 +762,19 @@ export function materialize(
     bytes,
     digest: sha256(bytes),
   }
+}
+
+/** Of the retained reviews, only a lot's that takes a new-location draft has this key. */
+export function usesLocationDraft(bytes: Buffer) {
+  const review: unknown = strictJson(bytes.toString('utf8'))
+  if (!review || typeof review !== 'object' || !('facts' in review)) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  const { facts } = review
+  if (!facts || typeof facts !== 'object') {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return 'locationDraft' in facts
 }
 
 /** Warnings without a current dismissal; they block marking the scope reviewed. */

@@ -18058,7 +18058,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -18077,6 +18077,8 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             usable: boolean;
+            /** @constant */
+            deleted?: true;
             verification: null | "matches" | "missing_or_changed" | "unavailable";
         };
         SupportedEffectResult: {
@@ -18094,13 +18096,15 @@ export interface components {
             recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
             /** @constant */
             rejected?: true;
-            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
+            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing";
             /** @constant */
             manual_inspection?: true;
             /** Format: int64 */
             key_owner?: string;
             /** @constant */
             attribution_unreadable?: true;
+            /** @constant */
+            target_deleted?: true;
             /** Format: int64 */
             stock_item?: string;
         };
@@ -18564,6 +18568,8 @@ export interface components {
                 certainty: "none" | "unknown" | "confirmed";
                 remote_pks: string[];
                 usable: boolean;
+                /** @constant */
+                deleted?: true;
                 verification: null | "matches" | "missing_or_changed" | "unavailable";
             }[];
             supported_effects?: {
@@ -18581,13 +18587,15 @@ export interface components {
                 recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                 /** @constant */
                 rejected?: true;
-                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
+                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing";
                 /** @constant */
                 manual_inspection?: true;
                 /** Format: int64 */
                 key_owner?: string;
                 /** @constant */
                 attribution_unreadable?: true;
+                /** @constant */
+                target_deleted?: true;
                 /** Format: int64 */
                 stock_item?: string;
             }[];
@@ -18701,6 +18709,8 @@ export interface components {
                     certainty: "none" | "unknown" | "confirmed";
                     remote_pks: string[];
                     usable: boolean;
+                    /** @constant */
+                    deleted?: true;
                     verification: null | "matches" | "missing_or_changed" | "unavailable";
                 }[];
                 supported_effects?: {
@@ -18718,13 +18728,15 @@ export interface components {
                     recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                     /** @constant */
                     rejected?: true;
-                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
+                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing";
                     /** @constant */
                     manual_inspection?: true;
                     /** Format: int64 */
                     key_owner?: string;
                     /** @constant */
                     attribution_unreadable?: true;
+                    /** @constant */
+                    target_deleted?: true;
                     /** Format: int64 */
                     stock_item?: string;
                 }[];
@@ -40345,19 +40357,6 @@ export interface components {
         };
         MediaRecipe: {
             /** @constant */
-            version: "documentary-crop/1";
-            source_version_id: string;
-            source_digest: string;
-            page: number;
-            source_width: number;
-            source_height: number;
-            x: number;
-            y: number;
-            width: number;
-            height: number;
-            quarter_turns: number;
-        } | {
-            /** @constant */
             version: "documentary-rotated-region/1";
             source_version_id: string;
             source_digest: string;
@@ -40405,19 +40404,6 @@ export interface components {
             state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
             decoder_build: string | null;
             recipe: ({
-                /** @constant */
-                version: "documentary-crop/1";
-                source_version_id: string;
-                source_digest: string;
-                page: number;
-                source_width: number;
-                source_height: number;
-                x: number;
-                y: number;
-                width: number;
-                height: number;
-                quarter_turns: number;
-            } | {
                 /** @constant */
                 version: "documentary-rotated-region/1";
                 source_version_id: string;
@@ -40495,19 +40481,6 @@ export interface components {
                     state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
                     decoder_build: string | null;
                     recipe: ({
-                        /** @constant */
-                        version: "documentary-crop/1";
-                        source_version_id: string;
-                        source_digest: string;
-                        page: number;
-                        source_width: number;
-                        source_height: number;
-                        x: number;
-                        y: number;
-                        width: number;
-                        height: number;
-                        quarter_turns: number;
-                    } | {
                         /** @constant */
                         version: "documentary-rotated-region/1";
                         source_version_id: string;
@@ -40602,19 +40575,6 @@ export interface components {
                 evidence_id: string;
                 recipe: {
                     /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
-                    /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;
                     source_digest: string;
@@ -40676,19 +40636,6 @@ export interface components {
                 state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
                 decoder_build: string | null;
                 recipe: ({
-                    /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
                     /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;
@@ -40791,19 +40738,6 @@ export interface components {
                 evidence_id: string;
                 derivation_id?: string;
                 recipe: {
-                    /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
                     /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;

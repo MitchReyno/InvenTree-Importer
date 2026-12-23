@@ -56,7 +56,8 @@ export function manualInputFixture(): CaptureSnapshotDto {
 export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: string) {
   const bytes = Buffer.from(
     canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: snapshot.id,
       subjectIds: [subjectId],
       evidence: [],
@@ -76,7 +77,8 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
 export function stageLeadInputFixture(agent: AgentSelectionDto): ProcessingInputV7Dto {
   const capture = manualInputFixture()
   const media = canonicalMedia({
-    version: 'media-inputs/1',
+    version: 'media-inputs/3',
+    context: { groups: [], evidenceNotes: [] },
     batchId: capture.id,
     subjectIds: [],
     evidence: [],

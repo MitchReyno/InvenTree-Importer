@@ -2,7 +2,6 @@ import { decodeRotatedRegion, RotatedRegionLimitError } from './rotated-region.t
 import {
   expectedRenditionSizes,
   renditionDimensions,
-  requireMediaRecipeBounds,
   viewLayout,
   type MediaLitViewRecipeDto,
 } from '@invimport/contracts/media'
@@ -353,7 +352,7 @@ export async function decode(input: DecodeInput): Promise<DecodedMedia> {
     if (jpegSignature && !input.bytes.subarray(-2).equals(Buffer.from([255, 217]))) {
       throw new MalformedMediaError('truncated_jpeg')
     }
-    let pages = isPdf ? await pdfPages(input.bytes) : [await raster(input.bytes)]
+    const pages = isPdf ? await pdfPages(input.bytes) : [await raster(input.bytes)]
     if (input.recipe?.version === 'bench-intake-view/2') {
       const recipe = input.recipe
       const source = pages.find((page) => page.page === recipe.page)
@@ -376,23 +375,11 @@ export async function decode(input: DecodeInput): Promise<DecodedMedia> {
       ) {
         throw new Error('invalid_recipe_coordinates')
       }
-      requireMediaRecipeBounds(recipe)
-      if (recipe.version === 'documentary-rotated-region/1') {
-        return {
-          state: 'ready',
-          toolchain: MEDIA_TOOLCHAIN,
-          pages: await rendered([await decodeRotatedRegion(source, recipe)]),
-        }
+      return {
+        state: 'ready',
+        toolchain: MEDIA_TOOLCHAIN,
+        pages: await rendered([await decodeRotatedRegion(source, recipe)]),
       }
-      const { data, info } = await sharp(source.bytes, { limitInputPixels: MEDIA_LIMITS.pixels })
-        .extract({ left: recipe.x, top: recipe.y, width: recipe.width, height: recipe.height })
-        .rotate(recipe.quarter_turns * 90)
-        .png({ compressionLevel: 9, adaptiveFiltering: false, palette: false })
-        .toBuffer({ resolveWithObject: true })
-      if (data.length > MEDIA_LIMITS.outputBytes) {
-        throw new LimitError('output_limit')
-      }
-      pages = [{ page: 1, width: info.width, height: info.height, bytes: data }]
     }
     return { state: 'ready', toolchain: MEDIA_TOOLCHAIN, pages: await rendered(pages) }
   } catch (error) {

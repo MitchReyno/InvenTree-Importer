@@ -619,7 +619,7 @@ No blocking findings; the round 10 fixes were checked for what they newly break 
 
 PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-from-confidence-server`.
 
-- `low_confidence` and `important_fields` are flat fields of `AgentSettings`, as D3 names them, so the settings DTO is itself the `AgentDecisionSettingsDto` the rule takes. Migration `0081_decision_settings.sql` adds both columns with the D3 defaults and checks, and the API role's column grant on `agent_settings` names them.
+- `low_confidence` and `important_fields` are flat fields of `AgentSettings`, as D3 names them, so the settings DTO is itself the `AgentDecisionSettingsDto` the rule takes. Migration `0083_decision_settings.sql` adds both columns with the D3 defaults and checks, and the API role's column grant on `agent_settings` names them.
 - The page draft carries both as `FieldKey`s with labels, so a conflict rebase keeps this tab's change and takes another tab's, as every other field does; task 8 adds the control. A field outside the list is refused as `invalid_contract` by the update's schema, before the page's own validation.
 - Implementation order: the code before the RED test, since the contract change forced every fixture first; each test was then shown to fail with its line removed (the service's save of both fields, and the draft's `FIELD_KEYS` entries).
 
@@ -680,7 +680,7 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 
 ### PR-B task 3: Examine's pack
 
-- Migration `0082_examine_question_material_pack.sql` replaces only the `shared-vm-agent/4` Examine pack row; its text is `0079`'s with a new "Questions for the operator" section after the facts. It asks for material on every low or undetermined field, a prompt written for the operator, figures of what is in doubt, values given as values rather than in the prompt, undetermined MPN or manufacturer never also given, and no waiting for answers. The pin in `stage-policy.service.ts` moved from `b2c0e803…` to `69d9bf2b…`.
+- Migration `0084_examine_question_material_pack.sql` replaces only the `shared-vm-agent/4` Examine pack row; its text is `0079`'s with a new "Questions for the operator" section after the facts. It asks for material on every low or undetermined field, a prompt written for the operator, figures of what is in doubt, values given as values rather than in the prompt, undetermined MPN or manufacturer never also given, and no waiting for answers. The pin in `stage-policy.service.ts` moved from `b2c0e803…` to `69d9bf2b…`.
 - The guide rows are unchanged: the pack itself carries the new instructions, and no guide section's subject changed, so the guide digest stays. D11 named both; only the pack needed it.
 - Cutover: a batch sealed under the old Examine digest is refused at claim, so existing batches are removed first (`pnpm dev:wipe-batches`); stated in the PR body.
 
@@ -690,7 +690,7 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 
 ### PR-B task 3: field-question figures
 
-- Migration `0083_proposal_figures.sql` adds `processing_proposal_figure` (proposal, field, index 1–5, batch, version, page, recipe digest), immutable, with the field limited to the six asking fields. The Examine lead role inserts it; the media role and the API read it.
+- Migration `0085_proposal_figures.sql` adds `processing_proposal_figure` (proposal, field, index 1–5, batch, version, page, recipe digest), immutable, with the field limited to the six asking fields. The Examine lead role inserts it; the media role and the API read it.
 - `publish` checks each field's figures with `resolveFigures`, as `ask` checks its own, before sealing. A refusal's path names the figure in the record (`/proposal/quantity/question/figures/0/source/page`). The figures are charged `FIGURE_PROJECTION_BYTES` each in `requireRoom` and `selectBatchResultBytes`. After the outbox append, the figures are stored and their views queued. A view the same recipe already has is reused.
 - The sweep's `VIEW_REFERENCED` counts the table, so a field question's view is kept, and requeued after a removed photo, as a question's is.
 - `withFieldQuestions` reads the batch's stored figure states once and passes them to `fieldQuestions`. A figure with no stored row, or whose photo was removed, is left out, as the design says. In the formed batch, removing the lot's only photo makes the record stale, so the integration test checks the requeue there, and the unit test checks the left-out rule.
@@ -909,6 +909,11 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
 
 - **Defect in my task 4 work, fixed.** D7 keeps the facts current when an operator's edit or answer *sets* the quantity. The code skipped them for any answer about it, so "About a dozen" left the lead's own number in use and told the lead nothing. `fieldsSuperseded` now takes `quantityUnset`: when the lot has no operator's quantity after the answer, its facts are stale and the lead is told, as before task 4. If the operator had already set a quantity, it stands and the facts stay current.
 - **How it was missed.** Task 4 ran the facts tests but not the `stage-outputs-*` files, and CI skips the PostgreSQL tiers on a draft. Running them now found it, along with two tests that still expected the notice D7 ended: the asks file and the bulk-edit case in `stage-outputs-stale-edits`. Both now expect the lead to be told nothing.
+
+### PR-B: merging `main` on 2026-12-23
+
+- **Migrations renumbered** after `main`'s `0081` and `0082`: `0083_decision_settings`, `0084_examine_question_material_pack` and `0085_proposal_figures`. Their statements are unchanged. A database that ran this branch before needs resetting.
+- **A clean merge dropped the review binding.** #1155 rebuilt a lot's stage-input facts from its images and fills only, so the agent values no longer entered the review: changing one would have left the lot reviewed. `model.agent-values.test.ts` caught it. The values are now bound by digest, as #1155 holds fills, and a created Part's accepted values the same way, so neither can push a full batch's facts past `MAX_REVIEW_BYTES`.
 
 ## Open items
 

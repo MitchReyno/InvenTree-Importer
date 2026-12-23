@@ -1,14 +1,14 @@
 schema: bench-intake
 created: 2026-12-11
 x-planning:
-  # planning.json estimate: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
+  # planning.json estimate: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, provisioning `/5` and a local qualification, in eight PRs after the plan.
   type: Feature
   priority: Unassessed
   size: XL
   decision: In progress
   conditions: "BI-042 (`write-to-real-inventree`) PR-D (`/4` and manifest gating)
     before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E
-    (cutover), PR-F (local media proxy) and PR-G (local qualification) before
+    (mock on `/4`, no cutover), PR-F (local media proxy) and PR-G (local qualification) before
     this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan.
     This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's
     and BI-042's archives before this change syncs. Related: BI-005, BI-015."

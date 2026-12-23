@@ -86,9 +86,9 @@ async function currentMediaContext(
   config: ProcessingConfig,
   principal: StagePrincipal,
   snapshot: CaptureSnapshotDto,
-  sealed: MediaInputContextDto | undefined,
+  sealed: MediaInputContextDto,
   versions: readonly BriefVersion[],
-): Promise<MediaInputContextDto | undefined> {
+): Promise<MediaInputContextDto> {
   const lotId = principal.manifest.subject_id
   const result =
     lotId === null
@@ -100,9 +100,6 @@ async function currentMediaContext(
         )[0]
   if (result.kind === 'ready') {
     return result.inputs.context
-  }
-  if (!sealed) {
-    return undefined
   }
   const live = await activeMediaGroups(client, principal.batchId)
   return sealedContextNow(

@@ -21,7 +21,7 @@ export interface MediaInputs {
   subjectIds: string[]
   versions: MediaInputVersion[]
   attachments: MediaAttachmentSelection[]
-  context?: MediaInputContextDto
+  context: MediaInputContextDto
   bytes: Buffer
   digest: Buffer
 }
@@ -36,7 +36,7 @@ export function decodeMediaInputs(bytes: Buffer, expectedDigest: Buffer): MediaI
   }
   return {
     batchId: manifest.batchId,
-    ...(manifest.version === 'media-inputs/3' ? { context: manifest.context } : {}),
+    context: manifest.context,
     subjectIds: manifest.subjectIds,
     versions: manifest.versions,
     attachments: manifest.attachments,

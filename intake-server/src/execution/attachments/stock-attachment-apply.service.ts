@@ -7,19 +7,14 @@ import type {
 } from '#/execution/effects/effects-journal.service.ts'
 import type { EffectOperation } from '#/execution/effects/effects-plan.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
-import {
-  dependencyMet,
-  supportedStates,
-  type SupportedState,
-} from '#/execution/effects/effects-state.service.ts'
+import { settleDeletedParent } from '#/execution/effects/deleted-parent.service.ts'
+import { supportedStates, type SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { dependencyMet } from '#/execution/effects/state-rules.ts'
 import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import {
-  parentCheckDue,
   recordPartAttachmentAssessment,
-  settleMissingParent,
   verifyPartAttachment,
-  type AttachmentParent,
 } from './part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from './part-attachment-wire.ts'
 
@@ -83,13 +78,11 @@ export async function applyStockAttachmentEffect(
         verification,
       )
     }
-    if (parentCheckDue(context.plan, state, verification)) {
-      const parent: AttachmentParent = {
-        specification: { kind: 'get_stock', step: 'attachment_parent', pk: stockPk },
-        read: () => transport.readSupported(context.plan, 'create_stock', stockPk),
-      }
-      await settleMissingParent(deps, context, step, recovery, parent)
-    }
+    await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
+      kind: 'get_stock',
+      pk: stockPk,
+      read: () => transport.readSupported(context.plan, 'create_stock', stockPk),
+    })
   }
 
   if (recovery?.kind === 'verify_effect') {

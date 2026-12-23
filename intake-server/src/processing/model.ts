@@ -284,11 +284,7 @@ export function sessionCaptureFields(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.sha256, 'hex'),
   )
-  const mediaVersion = strictJson(media.manifest) as { version?: string }
-  if (
-    (mediaVersion.version !== 'media-inputs/1' && mediaVersion.version !== 'media-inputs/3') ||
-    decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')
-  ) {
+  if (decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')) {
     fail('unsupported_processing_input')
   }
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
@@ -298,8 +294,8 @@ export function sessionCaptureFields(
   }
 
   const mediaNotes = [
-    ...(decodedMedia.context?.groups.flatMap((group) => (group.note ? [group.note] : [])) ?? []),
-    ...(decodedMedia.context?.evidenceNotes.map((item) => item.note) ?? []),
+    ...decodedMedia.context.groups.flatMap((group) => (group.note ? [group.note] : [])),
+    ...decodedMedia.context.evidenceNotes.map((item) => item.note),
   ]
     .filter((note) => note.text.trim().length > 0)
     .map((note) => ({

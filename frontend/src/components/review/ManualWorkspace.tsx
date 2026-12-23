@@ -70,6 +70,10 @@ function commandMessage(error: unknown) {
       original_contribution_already_approved:
         'This contribution already has an approval. Use its original run; never create replacement stock.',
       create_not_recoverable: 'This operation cannot safely resume. Inspect the original outcome.',
+      prior_part_unconfirmed:
+        'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
+      prior_record_unconfirmed:
+        'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
     }
     return (
       messages[error.code] ??

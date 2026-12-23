@@ -213,8 +213,8 @@ export function sessionLeadInputManifest(
     fail('processing_media_binding_invalid')
   }
   const mediaNotes = [
-    ...(decoded.context?.groups.flatMap((group) => (group.note ? [group.note] : [])) ?? []),
-    ...(decoded.context?.evidenceNotes.map((item) => item.note) ?? []),
+    ...decoded.context.groups.flatMap((group) => (group.note ? [group.note] : [])),
+    ...decoded.context.evidenceNotes.map((item) => item.note),
   ]
     .filter((note) => note.text.trim().length > 0)
     .map((note) => ({

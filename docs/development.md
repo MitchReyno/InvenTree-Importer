@@ -115,7 +115,8 @@ The processing switches select one of the existing profiles, which the startup o
 
 Every profile runs agent sessions.
 
-With the mock inventory, a launch prepares the stage effects runner and its verify-only predecessor before it starts the API and worker. `pnpm agents:reap` leaves the effects configuration as it is.
+With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
+A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. With neither `INTAKE_APP_STATE` nor `INTAKE_DEV_ADMIN_URL` set, `pnpm inventree:dev reset --yes --database-server` also clears the old intake dev databases.
 
 The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions.
 A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.

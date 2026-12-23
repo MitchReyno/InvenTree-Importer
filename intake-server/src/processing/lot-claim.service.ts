@@ -533,6 +533,7 @@ async function sealLot<T>(jobId: string, generation: string, seal: () => Promise
   try {
     return await seal()
   } catch (error) {
+    // TODO(#1156): a selected Part attachment also can't be sealed, but its claim retries forever.
     if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
       throw new UnsealableLot(jobId, generation)
     }

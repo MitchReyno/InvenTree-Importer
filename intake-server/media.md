@@ -49,8 +49,8 @@ memory/CPU/PID/tmpfs/time bounds, no network and no host mounts. The program it 
 `@invimport/media-decoder` workspace package (`media-decoder/`); this server keeps the runner,
 output parser and worker, and imports only the decoder's protocol. No decoder or inventory
 apply starts from web import. Source/derived hashes, normalized coordinates and immutable
-recipe versions are retained. The original quarter-turn recipe remains unchanged; an
-additive rotated-region recipe extracts a rotating selection while the source remains fixed.
+recipe versions are retained. A crop drawn in Capture is a rotated region: the selection turns
+while the source remains fixed.
 
 Workers reserve a decoder slot before claiming a command. A full dispatcher leaves new work unclaimed. If a dispatcher explicitly refuses an already claimed decode as busy before execution, the worker records a deferral under migration `0041` and the version stays queued.
 The claim takes the oldest command that is unclaimed or deferred; taking a deferred one deletes its deferral under the command's row lock, and a worker that finds the deferral already gone takes nothing.
@@ -100,7 +100,7 @@ On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained 
 
 ### Field-question figures
 
-A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0083`) by record, field and index, and queues each as a view render keyed by its recipe digest.
+A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
 The sweep keeps such a view while a row names it, and queues it again after a removed photo comes back, as it does for a question's. A field question shows each stored figure with its render state and leaves out one whose photo was removed.
 `GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size` serves the `view` or `thumb` WebP under the batch's scope, 404 for an unknown field or figure or a removed photo and 409 while it is preparing or after it failed.
 

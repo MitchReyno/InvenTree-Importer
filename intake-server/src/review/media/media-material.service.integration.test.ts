@@ -45,9 +45,11 @@ async function material(batch: Batch, lotId: string, lock = false) {
   )
   const subject = read.subjects.find((item) => item.subjectId === lotId)
   assert.ok(subject, 'no review facts for the lot')
-  const bound = JSON.parse(subject.bytes.toString('utf8')) as {
-    effectiveQuantity: { mode: string; value?: string }
-    stageInputs?: { agent?: { values: unknown[]; quantity?: string } }
+  const { facts: bound } = JSON.parse(subject.bytes.toString('utf8')) as {
+    facts: {
+      effectiveQuantity: { mode: string; value?: string }
+      stageInputs: { agentSha256?: string } | null
+    }
   }
   return {
     issues: read.issues.filter((issue) => issue.lot_id === lotId).map((issue) => issue.code),
@@ -63,11 +65,7 @@ describe('preparation of a /7 lot’s agent values', () => {
     assert.deepEqual(read.bound.effectiveQuantity, { mode: 'set', value: '50' })
     assert.notInclude(read.issues, 'quantity_required')
     assert.notInclude(read.issues, 'value_unconfirmed')
-    assert.deepInclude(read.bound.stageInputs?.agent?.values ?? [], {
-      key: 'quantity',
-      value: '50',
-      used: 'accepted',
-    })
+    assert.match(read.bound.stageInputs?.agentSha256 ?? '', /^[0-9a-f]{64}$/)
   })
 
   test('a Low estimate blocks as unconfirmed or unanswered by the settings, and a change voids the review', async (t) => {
