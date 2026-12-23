@@ -72,11 +72,14 @@ function partName(candidate: MatchPartCandidateDto) {
   return candidate.part.ipn ? `${candidate.part.ipn} · ${candidate.part.name}` : candidate.part.name
 }
 
+const FILL_ENDING = ", and fill what's missing"
+
 const labelName = ({ part }: MatchPartCandidateDto) => part.ipn ?? part.name
 
 /**
  * Names the Part, and what follows it. Every label must read differently, so the Part's number
- * follows a name that is cut to fit, that another offered Part shares, or that ends like a number.
+ * follows a name that is cut to fit, that another offered Part shares, or that ends as a label
+ * itself may: with a number or the fill ending.
  */
 function addStockLabel(
   candidate: MatchPartCandidateDto,
@@ -88,7 +91,8 @@ function addStockLabel(
   const name = [...text]
   const room = OPTION_LABEL_CHARACTERS - start.length - ending.length
   const shared = offered.filter((other) => labelName(other) === text).length > 1
-  if (name.length <= room && !shared && !/\(Part \d+\)$/.test(text)) {
+  const endsLikeLabel = /\(Part \d+\)$/.test(text) || text.endsWith(FILL_ENDING)
+  if (name.length <= room && !shared && !endsLikeLabel) {
     return `${start}${text}${ending}`
   }
   const number = ` (Part ${candidate.part.pk})`
@@ -111,7 +115,7 @@ export function candidateOptions(candidates: readonly MatchCandidateDto[]) {
     if (fillable(candidate)) {
       options.push({
         id: `fill_gaps_${index + 1}`,
-        label: addStockLabel(candidate, offered, ", and fill what's missing"),
+        label: addStockLabel(candidate, offered, FILL_ENDING),
         detail: 'Research only what InvenTree lacks · a stock photo',
         effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
       })

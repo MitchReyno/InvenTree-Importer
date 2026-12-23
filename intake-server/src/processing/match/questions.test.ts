@@ -104,6 +104,25 @@ describe('questions', () => {
     const [cut, alike] = labels(['144', 'R'.repeat(68)], ['145', `${'R'.repeat(55)}… (Part 144)`])
     assert.strictEqual(cut, `Add stock to ${'R'.repeat(55)}… (Part 144)`)
     assert.notStrictEqual(cut, alike)
+    // Every option of two fillable Parts, whose names imitate each other's labels.
+    const names = ['Diode', 'Diode (Part 9)', 'R'.repeat(80), `${'R'.repeat(55)}… (Part 1)`]
+    const imitating = names.flatMap((name) => [
+      name,
+      `${name}, and fill what's missing`,
+      `${name} (Part 1), and fill what's missing`,
+    ])
+    for (const first of imitating) {
+      for (const second of imitating) {
+        const offered = [first, second].map((name, index) =>
+          partCandidate({
+            part: { pk: String(index + 1), name, has_image: true },
+            missing: [{ kind: 'datasheet' }],
+          }),
+        )
+        const all = questionOptions('candidates', offered).map(({ label }) => label)
+        assert.strictEqual(new Set(all).size, 6, `${first} | ${second}`)
+      }
+    }
   })
 
   test('keeping a lot held decides nothing, and only that question refuses other words', () => {
