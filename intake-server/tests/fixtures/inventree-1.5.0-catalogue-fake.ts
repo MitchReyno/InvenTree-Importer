@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { unseededCatalogue, UNSEEDED_NAMES } from './effects-fake.ts'
+import { pagedRows } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
   generated,
@@ -23,10 +24,15 @@ import {
 // Category, parameter template, category-template link and company requests of `/5`, answered from
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links
 // through `fake.seedMatch`, templates and companies through `fake.seedCatalogue`.
+//
+// A write's reply holds every optional field, such as a category's `path`. A read's holds only those
+// asked for, or on by default (`FilterableSerializerMixin.is_field_included`,
+// InvenTree/serializers.py). So a detail read answers in the recorded list row's shape. No detail
+// read was recorded.
 
 const CATEGORY_CREATED = recorded('category_create_top_level')
 const CATEGORY_DUPLICATE = recorded('category_create_duplicate_under_parent')
-/** `category_list_for_parent.json`'s row, without the count of the category's Parts. */
+/** A read's reply: `category_list_for_parent.json`'s row, without the count of its Parts. */
 const CATEGORY_LISTED = without(firstListed('category_list_for_parent'), ['part_count'])
 const TEMPLATE_CREATED = recorded('template_create_plain')
 const TEMPLATE_DUPLICATE = recorded('template_create_duplicate_name')
@@ -37,7 +43,7 @@ const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
 const COMPANY_CREATED = recorded('manufacturer_create')
 const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
-/** `company_list_by_name.json`'s row, without the counts of the company's parts. */
+/** A read's reply: `company_list_by_name.json`'s row, without the counts of its parts. */
 const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
   'parts_supplied',
   'parts_manufactured',
@@ -171,13 +177,30 @@ function categoryFields(path: CategoryRow[]): Json {
   }
 }
 
-/** A category's create and detail replies, which `docs/InvenTree API.yaml` gives one schema. */
-function categoryReply(path: CategoryRow[]): Json {
+/** `category_create_*.json`. */
+function categoryCreated(path: CategoryRow[]): Json {
   return {
     ...CATEGORY_CREATED,
     ...categoryFields(path),
     path: path.map((row) => ({ pk: Number(row.pk), name: row.name })),
   }
+}
+
+/** A category as a read answers it, or null. `subcategories` counts every descendant. */
+async function categoryRead(client: Client, pk: string): Promise<Json | null> {
+  const path = await categoryPath(client, pk)
+  const below = await client.query(
+    `WITH RECURSIVE below AS (
+       SELECT pk FROM fake_match_category WHERE parent = $1
+       UNION
+       SELECT child.pk FROM fake_match_category child JOIN below ON child.parent = below.pk
+     )
+     SELECT count(*)::int AS subcategories FROM below`,
+    [pk],
+  )
+  return path.length > 0
+    ? { ...CATEGORY_LISTED, ...categoryFields(path), ...below.rows[0] }
+    : null
 }
 
 /**
@@ -215,7 +238,7 @@ export async function createCategory({ client, body }: Turn): Promise<Answer> {
     parent,
   ])
   const path = [...above, { pk, name, parent }]
-  return { status: 201, body: categoryReply(path), stored: 'category_create' }
+  return { status: 201, body: categoryCreated(path), stored: 'category_create' }
 }
 
 function templateFields(row: TemplateRow): Json {
@@ -355,11 +378,11 @@ function companyFields(row: CompanyRow): Json {
   return { ...row, pk: Number(row.pk) }
 }
 
-/** A company's create and detail replies (`manufacturer_create.json`), whatever its roles. */
-async function companyReply(client: Client, pk: string): Promise<Json | null> {
+/** A company in a create's recorded shape or a read's, whatever its roles, or null. */
+async function companyReply(client: Client, pk: string, shape: Json): Promise<Json | null> {
   const result = await client.query('SELECT * FROM fake_known_company WHERE pk = $1', [pk])
   const row = result.rows[0] as CompanyRow | undefined
-  return row ? { ...COMPANY_CREATED, ...companyFields(row) } : null
+  return row ? { ...shape, ...companyFields(row) } : null
 }
 
 /**
@@ -393,7 +416,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
     'INSERT INTO fake_company (pk, name, is_manufacturer, is_supplier) VALUES ($1, $2, true, false)',
     [pk, name],
   )
-  return { status: 201, body: await companyReply(client, pk), stored: 'manufacturer_create' }
+  return { status: 201, body: await companyReply(client, pk, COMPANY_CREATED), stored: 'manufacturer_create' }
 }
 
 /** `docs/InvenTree API.yaml`: `Company.description`. */
@@ -426,7 +449,7 @@ async function createSupplier({ client, body, image, requestId }: Turn): Promise
      VALUES ('company', $1, $2, $3) RETURNING pk`,
     [requestId, stored, digest],
   )
-  const reply = await companyReply(client, made.rows[0].pk as string)
+  const reply = await companyReply(client, made.rows[0].pk as string, COMPANY_CREATED)
   return { status: 201, body: reply, stored: 'record_create' }
 }
 
@@ -435,19 +458,18 @@ export async function createCompany(turn: Turn): Promise<Answer> {
   return manufacturer && !turn.image ? createManufacturer(turn) : createSupplier(turn)
 }
 
-/** A page of a list, which the front door has admitted with a `limit`. */
-function pageOf({ request, query }: Turn, rows: Json[]): Answer {
+/** A page of a list, which the front door has admitted with a `limit`. Faults, as `pagedRows`'s. */
+function pageOf({ request, query, fault }: Turn, rows: Json[]): Answer {
   const limit = Number(query.get('limit'))
   const offset = Number(query.get('offset') ?? '0')
-  const links = pageLinks(request, rows.length, limit, offset)
-  const results = rows.slice(offset, offset + limit)
-  return { status: 200, body: { count: rows.length, ...links, results } }
+  const { count, results } = pagedRows(rows, offset, limit, fault)
+  return { status: 200, body: { count, ...pageLinks(request, count, limit, offset), results } }
 }
 
 /**
  * `category_list_*.json`: the direct children of one parent, or the top level, optionally by
- * whole name in the same case. `subcategories` counts every descendant. The recorded order of a
- * case twin puts the lower-case name first; other ties are no evidence of the server's order.
+ * whole name in the same case. The recorded order of a case twin puts the lower-case name first;
+ * other ties are no evidence of the server's order.
  */
 export async function categoryList(turn: Turn): Promise<Answer> {
   const { client, query } = turn
@@ -456,27 +478,14 @@ export async function categoryList(turn: Turn): Promise<Answer> {
     return unmodelledAnswer('category_parent_unseeded')
   }
   const result = await client.query(
-    `SELECT category.pk,
-       (WITH RECURSIVE below AS (
-          SELECT pk FROM fake_match_category WHERE parent = category.pk
-          UNION
-          SELECT child.pk FROM fake_match_category child JOIN below ON child.parent = below.pk
-        )
-        SELECT count(*)::int FROM below) AS subcategories
-     FROM fake_match_category category
-     WHERE category.parent IS NOT DISTINCT FROM $1::bigint
-       AND ($2::text IS NULL OR category.name = $2)
-     ORDER BY lower(category.name), category.name COLLATE "C" DESC, category.pk`,
+    `SELECT pk FROM fake_match_category
+     WHERE parent IS NOT DISTINCT FROM $1::bigint AND ($2::text IS NULL OR name = $2)
+     ORDER BY lower(name), name COLLATE "C" DESC, pk`,
     [parent, query.get('name')],
   )
   const rows: Json[] = []
-  for (const row of result.rows as { pk: string; subcategories: number }[]) {
-    const path = await categoryPath(client, row.pk)
-    rows.push({
-      ...CATEGORY_LISTED,
-      ...categoryFields(path),
-      subcategories: row.subcategories,
-    })
+  for (const row of result.rows as { pk: string }[]) {
+    rows.push((await categoryRead(client, row.pk))!)
   }
   return pageOf(turn, rows)
 }
@@ -537,18 +546,15 @@ async function linkReply(client: Client, pk: string): Promise<Json | null> {
   return (await linkFields(client, row)) ?? { ...own, template: Number(row.template) }
 }
 
-/** The catalogue models' detail replies, each in the shape its create answers. */
+/** The catalogue models' detail replies. A template or link reads as its create answers. */
 const DETAILS = {
-  'part/category': async (client: Client, pk: string) => {
-    const path = await categoryPath(client, pk)
-    return path.length > 0 ? categoryReply(path) : null
-  },
+  'part/category': categoryRead,
   'parameter/template': async (client: Client, pk: string) => {
     const row = await templateRow(client, pk)
     return row ? templateFields(row) : null
   },
   'part/category/parameters': linkReply,
-  company: companyReply,
+  company: (client: Client, pk: string) => companyReply(client, pk, COMPANY_LISTED),
 }
 
 /**

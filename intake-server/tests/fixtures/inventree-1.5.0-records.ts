@@ -5,7 +5,7 @@ import {
   companyWithRole,
   initializeCatalogueFake,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { matchRows, type MatchTables } from './inventory-fake.ts'
+import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   generated,
   hasFields,
@@ -36,6 +36,8 @@ export const FIFTH_TABLES: MatchTables = {
   stock: 'fake_listed_stock',
   parameter: 'fake_listed_parameter',
   attachment: 'fake_listed_attachment',
+  // `StockList.ordering_field_aliases` (stock/api.py) sorts `part` by the Part's name.
+  stockOrder: '(SELECT name FROM fake_listed_part listed WHERE listed.pk = part)',
 }
 
 /**

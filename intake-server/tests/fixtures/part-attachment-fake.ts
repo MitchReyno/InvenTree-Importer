@@ -15,7 +15,7 @@ export async function initializePartAttachmentFake(pool: Pool) {
 const HEADER =
   /^Content-Disposition: form-data; name="([a-z_]+)"(?:; filename="([^"\r\n]+)")?(?:\r\nContent-Type: ([a-z]+\/[a-z]+))?$/
 
-interface FormPart {
+export interface FormPart {
   name: string
   filename: string | undefined
   mediaType: string | undefined
@@ -85,11 +85,14 @@ export function parseAttachmentMultipart(bytes: Buffer, contentType: string, fil
   const named = new Map(parts.map((part) => [part.name, part]))
   const text = (name: string) => named.get(name)!.bytes.toString()
   const file = named.get('attachment')
+  const taken = ({ filename, mediaType }: FormPart) =>
+    (filename === undefined || files.filename.test(filename)) &&
+    (mediaType === undefined || files.mediaTypes.includes(mediaType))
   if (
     [...named.keys()].sort().join(',') !== 'attachment,comment,model_id,model_type' ||
-    parts.some((part) => part !== file && (part.filename ?? part.mediaType) !== undefined) ||
-    !files.filename.test(file?.filename ?? '') ||
-    !files.mediaTypes.includes(file?.mediaType ?? '')
+    !parts.every(taken) ||
+    !file?.filename ||
+    !file.mediaType
   ) {
     throw new Error('invalid_fake_multipart')
   }
@@ -97,9 +100,9 @@ export function parseAttachmentMultipart(bytes: Buffer, contentType: string, fil
     modelType: text('model_type'),
     modelId: text('model_id'),
     comment: text('comment'),
-    filename: file!.filename!,
-    mediaType: file!.mediaType!,
-    bytes: file!.bytes,
+    filename: file.filename,
+    mediaType: file.mediaType,
+    bytes: file.bytes,
   }
 }
 

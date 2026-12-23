@@ -384,6 +384,14 @@ export function stockRead(row: StockRow, tags: string[] | null): Json {
   }
 }
 
+/**
+ * A `PATCH`'s reply: a read's, with the `tests` a write's reply also holds, as a create's does
+ * (`is_field_included`, InvenTree/serializers.py; not recorded). The run's items have none.
+ */
+export function stockPatched(row: StockRow, tags: string[]): Json {
+  return { ...stockRead(row, tags), tests: STOCK_CREATE_ROW.tests }
+}
+
 /** The item with its stored `/5` details; `/4` stores none. */
 export async function detailed(client: Client, row: StockRow, fifth: boolean): Promise<StockRow> {
   return fifth ? { ...row, ...(await storedStockDetails(client, row.pk)) } : row
@@ -410,9 +418,12 @@ function stockFields(row: StockRow) {
   }
 }
 
+/** The numbers InvenTree holds as floats (`InvenTreeMoneySerializer` answers `float(val)`). */
+const FLOAT_FIELDS = new Set(['quantity', 'purchase_price'])
+
 /**
  * `barcode_link_taken.json`: the refusal spells every field of the owner as Python's `str()`
- * would, so `null` is "None", booleans are "True"/"False" and the quantity is a float ("7.0").
+ * would, so `null` is "None", booleans are "True"/"False" and a quantity or price is a float ("7.0").
  */
 function pythonText(value: unknown, key = ''): unknown {
   if (value === null) {
@@ -422,7 +433,7 @@ function pythonText(value: unknown, key = ''): unknown {
     return value ? 'True' : 'False'
   }
   if (typeof value === 'number') {
-    return key === 'quantity' && Number.isInteger(value) ? value.toFixed(1) : String(value)
+    return FLOAT_FIELDS.has(key) && Number.isInteger(value) ? value.toFixed(1) : String(value)
   }
   if (Array.isArray(value)) {
     return value.map((each) => pythonText(each))

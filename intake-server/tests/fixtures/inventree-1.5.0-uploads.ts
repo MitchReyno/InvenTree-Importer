@@ -8,7 +8,7 @@ import {
   type ImageFile,
   type Json,
 } from './inventree-1.5.0-shared.ts'
-import { formParts, parseAttachmentMultipart } from './part-attachment-fake.ts'
+import { formParts, parseAttachmentMultipart, type FormPart } from './part-attachment-fake.ts'
 
 // The files `/5` uploads: attachments, Part images and company logos.
 
@@ -51,6 +51,11 @@ const IMAGE_TYPES = {
 
 type Upload = ReturnType<typeof parseAttachmentMultipart>
 
+/** Whether a form's part is a plain field, as the app sends every part but the file. */
+function isText({ filename, mediaType }: FormPart) {
+  return filename === undefined && mediaType === undefined
+}
+
 /**
  * A form in the app's image framing: text fields, and one `image` file whose name, type and first
  * bytes agree. Null for any other form.
@@ -69,7 +74,7 @@ export function imageForm(
   const fields = parts.filter((part) => part !== file)
   const extension = /^bench-[a-f0-9-]+\.(png|jpg)$/.exec(file?.filename ?? '')?.[1] as
     keyof typeof IMAGE_TYPES | undefined
-  if (!file || !extension || fields.some((part) => part.filename ?? part.mediaType)) {
+  if (!file || !extension || !fields.every(isText)) {
     return null
   }
   const { mediaType, signature } = IMAGE_TYPES[extension]
@@ -84,12 +89,15 @@ export function imageForm(
 /** An upload whose framing and fields the recordings or `docs/InvenTree API.yaml` cover, or null. */
 export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
   let upload: Upload
+  let fields
   try {
     upload = parseAttachmentMultipart(bytes, contentType, FIFTH_FILES)
+    fields = formParts(bytes, contentType).filter((part) => part.name !== 'attachment')
   } catch {
     return null
   }
   const covered =
+    fields.every(isText) &&
     FILE_TYPES[upload.filename.split('.').at(-1)!] === upload.mediaType &&
     upload.bytes.length > 0 &&
     modelId(upload.modelId) !== null &&

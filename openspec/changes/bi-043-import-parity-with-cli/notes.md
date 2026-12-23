@@ -373,7 +373,7 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 
 - **2026-12-23, provisioning:** the database refuses an `owned-fake-effects/5` deployment until task 5's migration. The fake's `/5` behaviour, `inventree-1.5.0-fifth`, is usable now: `manualFixture({ fourth: true, fifthFake: true })` runs it under an honest `/4` deployment, and refuses `fifthFake` without `fourth`. Task 5 replaces the option with a real `/5` deployment.
 - **2026-12-23, one behaviour for both plans' routes:** the `/5` behaviour answers the routes `/4` uses, so a test needs one fake. It checks every request itself (review round 2, below).
-- **2026-12-23, files:** the shared reply and paging helpers moved out of `inventree-1.5.0-fake.ts` into `inventree-1.5.0-shared.ts`, so the `/5` modules don't import it back. `/5` tables and views are created only for the `/5` behaviour, so a retained `/4` mock database gets none of them.
+- **2026-12-23, files:** the shared reply and paging helpers moved out of `inventree-1.5.0-fake.ts` into `inventree-1.5.0-shared.ts`, so no fixture imports another that imports it back (checked again in review round 3). `/5` tables and views are created only for the `/5` behaviour, so a retained `/4` mock database gets none of them.
 - **2026-12-23, derived lists:** the `/5` lists and detail reads use views over the seeded and created rows, rather than a second stored copy.
 - **2026-12-23, extra faults:** `stock_tags_deferred` holds a lost tags update until a test lands or drops it, since D3's resend rule rests on a late first update. `fake.holdTag` seeds a tag spelling another record holds.
 
@@ -381,7 +381,7 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 
 - **2026-12-23:** D10 said a detail `PATCH` also turns an unknown status into 10, rounds a price and refuses a currency. Task 1 recorded those only for a create, so the fake answers 501 for them in a `PATCH`. D10 now says so.
 - **2026-12-23:** the `/5` replay is a sibling test file, `inventree-1.5.0-fifth-fake.integration.test.ts`, rather than an extension of `/4`'s, whose tests must stay unchanged and include checks that `/5` requests get 501.
-- **2026-12-23:** replies leave out two kinds of field. `in_stock` for a status other than 10 and `tracking_items` after a `PATCH` were never recorded. `part_count`, `parts_supplied`, `parts_manufactured` and a parameter's `data_numeric` and `updated_by` were, but the fake doesn't work them out for other records. The manufacturer and supplier part lists and the manufacturer part and stock item attachment lists keep the owned fake's subset of fields.
+- **2026-12-23:** replies leave out two kinds of field. `in_stock` for a status other than 10 and `tracking_items` after a `PATCH` were never recorded. Others were, but the fake doesn't work them out for other records, or keeps the owned fake's subset. The fixtures README lists them for each reply.
 
 ### Not recorded, so refused with 501
 
@@ -444,12 +444,12 @@ Reviewed at `476901cd`: 11 findings, all accepted. The loop wasn't converging: n
 
 - **One front door.** `FRONT_DOOR` lists every request the `/5` behaviour answers: method, path, content type and exact query, with a check on each parameter. It is read before any handler or SQL. It replaces `ownedWriteParses`, `FIFTH_ROUTES`, `checkOwnedWrite` and the per-route query checks.
 - **One request at a time.** `inTurn` queues every `/5` request, with the read of its fault, and every test helper that changes records. `lockRecords`, the tag locks and the row locks they needed are gone. Transactions stay, so a failed write stores nothing. `/4`'s behaviour has no queue and keeps its barcode lock.
-- **One serialiser per model**, for creates, detail reads, updates and lists, over views that join seeds and the run's records. The `/5` branches in `effects-fake.ts` are gone.
+- **One serialiser for each Part, parameter and company part**, for creates, detail reads, updates and lists, over views that join seeds and the run's records. Stock, attachment, link, category and company replies have separate ones for list rows or reads (corrected in round 3). The `/5` branches in `effects-fake.ts` are gone.
 - **Seeds can't take generated PKs.** `FIRST_PKS` sets where each range starts, and seeding at or past it throws.
 
 | Finding                                          | Outcome                                                                                                                      |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1. PKs as text, write-only fields echoed         | One serialiser per model. Each is replayed as create, read and, where `/5` has one, update                                   |
+| 1. PKs as text, write-only fields echoed         | Numeric IDs from every serialiser. Each model is replayed as create, read and, where `/5` has one, update                    |
 | 2. Explicit nulls on a Part create               | Defaults apply only to fields left out. A template's units and choices and a price's currency were checked for the same slip |
 | 3. Content types not checked                     | Front door                                                                                                                   |
 | 4. Any `image` field or bytes accepted           | A form needs one PNG or JPEG file whose name, type and first bytes agree. The app sends no WebP, so it gets 501              |
@@ -481,3 +481,51 @@ Two listeners on one pool share a queue, which a test covers. A second process o
 - The lists the app's own `matchListPath` builds are all admitted, which is a third test.
 - Taking away the queue, a serialiser's field, an ordering check or a row's query check each failed a test.
 - The `/4` effects and deleted-Part tests were run on the `/5` behaviour through a temporary edit. The two sequence tests passed as they are. The other two files failed 15 tests, all on templates the tests don't seed or on image files that aren't images. With the templates seeded and the image signature check off, all 134 passed. Task 5's tests must therefore seed templates and send real image bytes, which task 5 now says.
+
+### Review round 3 (2026-12-24)
+
+Reviewed at `c65fdeb6`: 4 blocking findings and 5 minor ones, all accepted and fixed. The front door, the queue, the faults and the earlier behaviours were found sound.
+
+| Finding                                           | Outcome                                                                                                                                                                                            |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Category and company reads in a create's shape | Both answer in the recorded list row's shape, without the counts the fake doesn't work out. A category's `subcategories` is counted. The rule was then checked for every model, below              |
+| 2. "One serialiser per model" untrue              | Narrowed to Parts, parameters and company parts in the README, D10 and round 2's notes                                                                                                             |
+| 3. Left-out fields incomplete                     | The README has a table, made by comparing each reply's fields with its recording's                                                                                                                 |
+| 4. Import cycles                                  | Match's lists and their serialiser moved to `inventory-match-lists.ts`, which both sides import. No fixture is in a cycle now; `main` had one, between the `/4` fake and `part-attachment-fake.ts` |
+| 5. `purchase_price` in the link refusal           | A whole price reads `5.0`, as the quantity does                                                                                                                                                    |
+| 6. `ordering=part` on the stock list              | Sorts by the Part's name under `/5`                                                                                                                                                                |
+| 7. Two list faults ignored by the catalogue       | `list_count_ahead` and `list_duplicate_first` act on the category, template and company lists too, through the same code as Match's lists                                                          |
+| 8. A stock detail `PATCH` without `tags`          | The recording says its bodies were trimmed, so it can't show either way. The reply now has the stored tags, from the source rule                                                                   |
+| 9. Stricter multipart reader before `/5`          | The old tolerance is back for `/1` to `/4`. The front door still refuses such a field                                                                                                              |
+
+**Optional fields.** `FilterableSerializerMixin.is_field_included` (InvenTree/serializers.py) includes every `OptionalField` in a `POST` or `PATCH` reply. A `GET` has those asked for in the query, then the view's `output_options`, then `default_include`. Read from 1.5.0's source. The recordings agree wherever they show it: a category's create has `path` and `parameters` and its list row has neither, and an attachment's upload has `tags` and its read does not.
+
+| Model             | Optional fields                                                                                                                          | Plain detail `GET` in InvenTree         | The fake's write reply                | The fake's plain read            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------- | -------------------------------- |
+| Part              | `category_detail`, `category_path`, `default_location_detail`, `parameters`, `tags`, `price_breaks`, `pricing_min`, `_max`, `_updated`   | The three pricing fields                | `tags`; the rest left out             | None; pricing left out           |
+| Stock item        | `part_detail`, `location_detail`, `location_path`, `supplier_part_detail`, `tests`, `tags`                                               | `part_detail`                           | `tests` and `tags`; the rest left out | None; `part_detail` left out     |
+| Parameter         | `template_detail`, `updated_by_detail`                                                                                                   | Both                                    | Both left out                         | Both left out                    |
+| Template          | None                                                                                                                                     | None                                    | Whole                                 | Whole                            |
+| Link              | `category_detail`, `template_detail`                                                                                                     | Both                                    | Both                                  | Both; a list row leaves them out |
+| Manufacturer part | `part_detail`, `manufacturer_detail`, `pretty_name`, `tags`, `parameters`                                                                | `part_detail` and `manufacturer_detail` | All left out                          | All left out                     |
+| Supplier part     | `part_detail`, `supplier_detail`, `manufacturer_detail`, `manufacturer_part_detail`, `pretty_name`, `price_breaks`, `tags`, `parameters` | None                                    | All left out                          | None                             |
+| Location          | `path`, `tags`, `parameters`                                                                                                             | None                                    | All left out                          | None                             |
+| Attachment        | `tags`                                                                                                                                   | None                                    | `tags`                                | None                             |
+| Category          | `path`, `parameters`                                                                                                                     | None                                    | Both                                  | None (was both)                  |
+| Company           | `primary_address`, `tags`, `parameters`                                                                                                  | None                                    | All                                   | None (was all)                   |
+
+Category and company reads were the only ones with a field InvenTree leaves out. The check also found that a stock `PATCH` reply lacked `tests`, which it now has. A test compares the fields of each model's write with its read's.
+
+**Searches.**
+
+- A script that reads every import in `intake-server/tests/fixtures/*.ts` and looks for strongly connected groups: none in 30 files.
+- The `OptionalField`, `enable_tags_filter` and `enable_parameters_filter` declarations of the eleven serialisers, and the `output_options` of their views.
+- `ordering_field_aliases` for each ordering `/5` sends (`name`, `part`, `MPN`, `SKU`, `template`, `upload_date`). Only the stock list's `part` stands for another field. `ParameterTemplate` has no default ordering, so parameters sort by the template's PK, as the fake does.
+- `grep -n pythonText` over the fixtures: only the link refusal spells values as Python does.
+
+**Pre-review impact and adversarial pass.**
+
+- The old and new attachment form readers were given 200,000 generated forms, with names, types and framing right and wrong. They agreed on each, 62,552 of them accepted.
+- Undoing each fix in turn failed a test: the stock order, the price's spelling, both read shapes, the `PATCH`'s `tags` and `tests`, and the catalogue's list faults. The front door's refusal of a typed text field had no test, so one was added.
+- Readers of the category and company details: nothing in `intake-server/src/inventory` or `intake-server/src/execution` reads `path`, `subcategories` or `primary_address`, so no app code relied on the wrong shape.
+- `/4`'s stock list still sorts by the Part's PK, since its replies must not change. A test of Match on `/4` or earlier can't rely on the Part order across Parts.

@@ -15,7 +15,7 @@ import {
   detailed,
   detailReadFault,
   inventreeFakeRequest,
-  stockRead,
+  stockPatched,
   stockRow,
 } from './inventree-1.5.0-fake.ts'
 import {
@@ -55,10 +55,11 @@ import {
   patchedStockDetails,
   patchStockTags,
   sentTags,
+  stockTags,
   storeStockDetails,
 } from './inventree-1.5.0-stock-details.ts'
 import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
-import { matchList } from './inventory-fake.ts'
+import { matchList } from './inventory-match-lists.ts'
 
 // The `/5` behaviour: every request it answers, one at a time.
 
@@ -94,8 +95,10 @@ async function partList(turn: Turn): Promise<Answer> {
 /**
  * A stock `PATCH`: the tags alone, with or without `?tags=true` (`sequence_stock_tag_writes.json`,
  * `sequence_stock_tags_replace.json`), or every detail at once
- * (`sequence_stock_patch_details.json`). The tags reply lists them in the order sent. Under
- * `stock_tags_deferred` the update waits for a test to commit it.
+ * (`sequence_stock_patch_details.json`). A tags reply lists them in the order sent. A details
+ * reply holds the stored tags too: the recording was trimmed to the details, and the field is in
+ * every write's reply (`is_field_included`, InvenTree/serializers.py). Under `stock_tags_deferred`
+ * the update waits for a test to commit it.
  */
 async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Answer> {
   const row = await stockRow(client, pk)
@@ -109,7 +112,7 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
     if (!tags) {
       return unmodelledAnswer('stock_patch_tags')
     }
-    const reply = stockRead(await detailed(client, row, true), tags)
+    const reply = stockPatched(await detailed(client, row, true), tags)
     return { status: 200, body: reply, stored: 'stock_tags' }
   }
   const details = query.has('tags') ? null : patchedStockDetails(body)
@@ -117,7 +120,8 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
     return unmodelledAnswer('stock_patch_details')
   }
   await storeStockDetails(client, pk, details, true)
-  return { status: 200, body: stockRead(await detailed(client, row, true), null) }
+  const tags = await stockTags(client, pk)
+  return { status: 200, body: stockPatched(await detailed(client, row, true), tags) }
 }
 
 /** `?tags=true` alone, or no query. */

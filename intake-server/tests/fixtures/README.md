@@ -32,7 +32,7 @@ Four rules hold for every request, so a new one needs only its row, its handler 
 1. **One table admits requests.** `FRONT_DOOR` (`inventree-1.5.0-fifth-fake.ts`) lists each method, path, content type and query, and cites the app code, recording or design decision each comes from. Anything else gets 501 `front_door` before a handler or SQL runs, so an ignored filter or a wrong content type can't pass for an answer. Handlers then check the body's fields and values.
 2. **Requests take turns.** `inTurn` runs each request, with its fault, and each change a test makes through the `fake` helpers, one after another in the order they arrive. Each write is one transaction, and a lost reply is lost after it commits.
    Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault would block every later request, so setting one throws `fake_unmodelled_hold`.
-3. **One serialiser per model.** A record's create, detail read, update and list row come from the same code, with numeric IDs. Lists and details read views (`fake_listed_*`, `fake_known_company`) that join a test's seeds with the run's records.
+3. **Few serialisers, with numeric IDs.** A Part, a parameter and a company part each have one serialiser, `matchRows` (`inventory-match-lists.ts`), for every reply. The other models have one for a write's reply and one for a read's or a list row's. Lists and details read views (`fake_listed_*`, `fake_known_company`) that join a test's seeds with the run's records.
 4. **A seed can't take a generated PK.** Seeding at or past a model's first generated PK (`FIRST_PKS`) throws `fake_seed_pk_generated`.
 
 The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, links and companies), `inventree-1.5.0-records.ts` (Parts, company parts and locations), `inventree-1.5.0-parameters.ts`, `inventree-1.5.0-stock-details.ts` and `inventree-1.5.0-uploads.ts`. Rows without a handler are answered by `inventree-1.5.0-fake.ts`.
@@ -43,7 +43,26 @@ A stock item or attachment seeded with `seedMatch` is listed, but its detail rea
 
 **Approximations.** The lists' text searches match the whole text anywhere in the fields Match reads, where InvenTree splits it into words and searches more fields. Tag reads are ordered by name, which matches the one pair recorded and is no evidence of InvenTree's order: compare longer lists as sets. An image's file name is the fake's own.
 
-**Left out of replies.** `part_count`, `parts_supplied`, `parts_manufactured`, `data_numeric` and `updated_by` are recorded, but the fake doesn't work them out for other records, so it leaves them out. `in_stock` for a status other than 10 and `tracking_items` after a `PATCH` were never recorded. The replies of Parts, company parts, locations and listed attachments are subsets of InvenTree's; the replay test lists each one's fields.
+**Left out of replies.** The fake leaves out counts and records it doesn't work out, rather than guess. Compared with the recordings:
+
+| Reply                                  | Leaves out                                                                                                                                                                                      |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Category read and list row             | `part_count`                                                                                                                                                                                    |
+| Company read and list row              | `parts_supplied`, `parts_manufactured`                                                                                                                                                          |
+| Link list row                          | `category_detail`, `template_detail`                                                                                                                                                            |
+| Parameter, every reply                 | `data_numeric`, `note`, `updated`, `updated_by`, `updated_by_detail`, `template_detail`                                                                                                         |
+| Stock create, `PATCH` and read         | `part_detail`, `location_detail`, `location_path`, `supplier_part_detail`. Also `in_stock` for a status other than 10, and `tracking_items` after a `PATCH`, neither of which was ever recorded |
+| Stock list row                         | All but `pk`, `part`, `batch`, `quantity`, `location` and `part_detail`                                                                                                                         |
+| Attachment list row                    | `filename`, `thumbnail`, `is_image`, `file_size`, `upload_user`, `user_detail`                                                                                                                  |
+| Part, every reply                      | All but `pk`, `name`, `IPN`, `description`, `category`, `image`, `active` and `variant_of`, with `tags` on a write or when asked for, and `link` when seeded                                    |
+| Manufacturer part                      | All but `pk`, `part`, `MPN` and `manufacturer`                                                                                                                                                  |
+| Supplier part                          | All but `pk`, `part`, `SKU`, `supplier` and `manufacturer_part`                                                                                                                                 |
+| The details in a company part list row | All but `pk` and `name` of the company, and `pk`, `name`, `IPN`, `description`, `image` and `active` of the Part. A stock list row's Part is the same                                           |
+| Location                               | All but `pk`, `name`, `description` and `parent`                                                                                                                                                |
+
+Category, template, link and company creates, attachment uploads and attachment reads are whole.
+
+**Writes answer more than reads.** InvenTree puts every optional field in a write's reply, and in a read's only those asked for or on by default (`is_field_included`, InvenTree/serializers.py; read from the source). So a category's `path` or a company's `tags` come back from its create and not from a plain read.
 
 **Refused with 501**, because nobody recorded InvenTree's answer: units other than `ohm` on a new template (except the two recorded refusals, `bogons` and units on a checkbox), a partial detail `PATCH`, a repeated Part, parameter, company part or location, and an attachment whose file name is taken. Record the real answer before modelling one.
 A few answers come from 1.5.0's source instead, each cited as not recorded: a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values.
@@ -51,7 +70,8 @@ A few answers come from 1.5.0's source instead, each cited as not recorded: a un
 These faults store the write, then lose its reply: `category_create_lost`, `template_create_lost`, `category_link_lost`, `manufacturer_create_lost`, `manufacturer_part_create_lost`, `supplier_part_create_lost`, `parameter_update_lost`, `stock_tags_lost`, and `attachment_drop_<model_type>` for one kind of record where `attachment_drop` takes every upload. A refused request answers as it would without the fault.
 `stock_tags_deferred` loses the reply and holds the update until `fake.commitDeferredTags()` lands it or `fake.dropDeferredTags()` drops it. `stock_tags_partial` leaves the last tag out of tags reads.
 `parameter_changes_after_read` answers the next parameter detail read, then changes the value to another its template takes and clears itself; with no such value it answers 501.
-The earlier behaviours ignore these names, except `attachment_drop`, which `/4` has too.
+Every `/5` list also takes two of the owned fake's faults: `list_count_ahead` counts one row more than any page will hold, and `list_duplicate_first` repeats the first row in place of the rest.
+The earlier behaviours ignore the `/5` names above, except `attachment_drop`, which `/4` has too.
 
 The `/5` tables live in a test's own database:
 
