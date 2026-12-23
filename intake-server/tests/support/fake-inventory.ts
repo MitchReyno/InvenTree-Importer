@@ -1,5 +1,6 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { caseNamed } from './inventree-recordings.ts'
@@ -25,6 +26,10 @@ export const FIRST = {
 const found = (body: unknown): Reply => ({ status: 200, body })
 const gone = (model: 'part' | 'stock' | 'attachment'): Reply =>
   caseNamed(`${model}_read_deleted`).response
+
+/** A price is sent as text and answered as a number (`sequence_stock_create_details`). */
+const price = ({ purchase_price: amount }: Fields) =>
+  amount === undefined ? {} : { purchase_price: Number(amount) }
 
 /** The 404 for a deleted record of each kind; those not recorded are read from 1.5.0's source. */
 export function deletedReply(kind: string): Reply {
@@ -57,15 +62,15 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
 
 /**
  * The inventory behind one run's transport, keeping what it is sent. A `/3` plan is answered as the
- * owned fake does (`tests/fixtures/effects-fake.ts`) and a `/4` plan as InvenTree 1.5.0 was recorded
- * to (`tests/fixtures/inventree-1.5.0`). It holds only the methods the effects of
+ * owned fake does (`tests/fixtures/effects-fake.ts`) and later plans as InvenTree 1.5.0 was
+ * recorded to (`tests/fixtures/inventree-1.5.0`). It holds only the methods the effects of
  * `newRecordsPlan` use; any other is undefined, so calling it fails.
  */
 export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefined) {
   const calls: Call[] = []
   const records = new Map<string, Fields>()
   const files = new Map<string, Buffer>()
-  const real = plan.version === 'bench-effects-plan/4'
+  const real = isRealServerVersion(plan.version)
 
   const store = (family: keyof typeof FIRST, fields: Fields) => {
     const count = [...records.keys()].filter((key) => key.startsWith(`${family}:`)).length
@@ -123,7 +128,7 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         const quantity = Number(body.quantity)
         return {
           status: 201,
-          body: [store('create_stock', { ...body, quantity, barcode_hash: '' })],
+          body: [store('create_stock', { ...body, ...price(body), quantity, barcode_hash: '' })],
         }
       }
       const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
@@ -166,6 +171,15 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         instance: owner,
       }
       return { ...hit, body: { ...(hit.body as Fields), ...scanned, stockitem } }
+    },
+    // Tags are matched in any case and every update replaces them (`sequence_stock_tags_replace`).
+    readTaggedStock: (pk: string) => {
+      const row = item(pk)
+      return row ? found({ tags: [], ...row }) : gone('stock')
+    },
+    sendStockTags: (pk: string, tags: string[]) => {
+      const row = item(pk)
+      return row ? found(Object.assign(row, { tags })) : gone('stock')
     },
     sendStockLink: (barcode: string, pk: string) => {
       const barcode_hash = keyHash(barcode)

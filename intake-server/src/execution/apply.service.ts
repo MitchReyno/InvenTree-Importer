@@ -1,4 +1,5 @@
-import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
+import { isEffectsPlan } from './effects/effects-plan.ts'
+import { isRealServerVersion } from './effects/effects-version.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.service.ts'
 import { applySupportedEffects } from './effects/effects-apply.service.ts'
@@ -82,9 +83,9 @@ export async function executeRun(
     authority.plan.version === 'bench-media-plan/1' ||
     (isEffectsPlan(authority.plan) && authority.plan.mediaConfigured)
   ) {
-    // `/4` sends approved bytes through `/api/attachment/`, never the owned media endpoint.
+    // A real server is sent approved bytes through `/api/attachment/`, never the owned media endpoint.
     const mediaSendable =
-      authority.plan.version === FOURTH_EFFECTS_VERSION ||
+      isRealServerVersion(authority.plan.version) ||
       profile.attachmentCapability === 'owned-fake-media/1'
     if (!mediaSendable || !deps.mediaStore) {
       throw new Error('media_apply_capability_unavailable')

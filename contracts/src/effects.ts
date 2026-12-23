@@ -77,22 +77,24 @@ export const SupportedEffectKind = Type.Union(
       'datasheet_fill',
       'parameter_fill',
       'link_stock_barcode',
+      'stock_tags',
       'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
 /**
- * A plan's catalogue effects (100), plus a `/4` plan's stock creates, links and up to eight
- * stock attachments on each of its ten stock lines.
+ * A `/5` plan's catalogue effects (300), plus the create, link, tags and up to eight stock
+ * attachments of each of its ten stock lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 200
+export const MAX_SUPPORTED_EFFECTS = 410
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
  * link the operator settled without the intake barcode, a `/4` link never sent whose item was
- * deleted, an attachment left unknown that InvenTree has since deleted with its stock item or
- * Part, a Part image or parameter fill left unknown that it has since deleted with its Part, or a
- * create or upload left unknown whose own record it has since deleted.
+ * deleted, a `/5` stock item that held other tags than the ones planned, an attachment left unknown
+ * that InvenTree has since deleted with its stock item or Part, a Part image or parameter fill left
+ * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
+ * whose own record it has since deleted.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -110,6 +112,7 @@ export const SupportedEffectConflict = Type.Union(
       'link_item_missing',
       'part_missing',
       'own_record_missing',
+      'tags_conflict',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -158,6 +161,7 @@ export const SupportedEffectResult = object({
     Type.Literal('verify_effect'),
     Type.Literal('resend_link'),
     Type.Literal('settle_without_link'),
+    Type.Literal('resend_tags'),
   ]),
   /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
   rejected: Type.Optional(Type.Literal(true)),
@@ -179,7 +183,7 @@ export const SupportedEffectResult = object({
    * wrote may have gone too, or be left on no record.
    */
   parent_deleted: Type.Optional(Type.Literal(true)),
-  /** The confirmed stock item a `/4` link or stock attachment belongs to, to inspect it by. */
+  /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
 })
 export const effectsSchemas = {

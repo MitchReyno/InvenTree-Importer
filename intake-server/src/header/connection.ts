@@ -175,6 +175,7 @@ export function connectionStatus(
         writes: binding.applyTarget.writes,
         write_label: binding.applyTarget.label,
         writer_username: binding.applyTarget.writer,
+        stock_details: binding.applyTarget.stockDetails,
       }
     : {}
   let completed: { at: number; monotonicAt: number; value: Observation } | undefined

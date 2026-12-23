@@ -66,14 +66,11 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 
 ## Open items
 
-- Case-only twins and offered currencies: open decisions for task 5 (design "Risks and open decisions").
+- Case-only twins: open decision for task 10 (design "Risks and open decisions").
 - Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`bi-042-write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
 - Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
-- **2026-12-11T06:29+11:00, task 2 (PR-B):** preparation and review facts don't read stock details yet; task 5 binds and plans them.
-- **2026-12-11T08:56+11:00, task 5:** the batch's default tags merged with a lot's own tags can exceed the 32 a stock item holds. Each list is limited to 32, not the merge. Task 5 decides how preparation refuses or reports it.
-- **2026-12-11T08:56+11:00, task 5:** a stock detail merged lots disagreed on (`unknown`) adds nothing, as preparation reads only set values. Review now says it is undecided; task 5 decides whether it holds preparation until chosen.
 
 ## Review rounds
 
@@ -580,3 +577,144 @@ Reviewed at `4f4eb5d6`, on round 4's fixes: one blocking finding, on wording, an
 6. **`part_not_found`** changes only the detail read. The README points to `fake.deletePart`.
 
 The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open: #1329, a category under an unseeded parent reads as top level.
+
+## PR-E: `/5` plan, stock details and tags (2026-12-24)
+
+### Changes to the plan
+
+- **2026-12-24, task 5 split into three.** Stock details and tags, catalogue creates and existing-Part changes were one PR, too much to review whole. Task 5 (PR-E) keeps the `/5` version, its capabilities and migration, and the stock line. Task 10 (PR-I) takes the catalogue creates and task 11 (PR-J) the existing-Part changes. Tasks 6 to 9 keep their numbers, so the new ones are out of order; the delivery map gives the merge order. Datasheets and provenance wait for task 11, since both attach to manufacturer parts it can create.
+- **2026-12-24, open decisions closed.** Merged tags past 32 block preparation. An `unknown` detail doesn't. Offered currencies aren't read at preparation. All three are in design "Risks and open decisions". PR-E and PR-H had the same branch name; each now has its own.
+
+### Decisions
+
+- **Read before every tags update.** D3 and the CLI update the tags without reading first. An update replaces every tag, and the app can resume the step long after the create, so each update now follows its own read. Any tag found before this run's first update is someone else's, the planned set included, and settles as `tags_conflict`.
+- **Resends aren't counted.** A link has one resend. A tags update sets the same values each time, so `resend_tags` needs only a newer read-back showing no tags.
+- **A deleted item** after an update was sent settles the step. Before one, `targetDeleted` already covers it. The reason was `tags_item_missing` until the merge of #1330 (below).
+- **Tags compare without case for every letter,** not only ASCII, as InvenTree does.
+- **Text is sealed as InvenTree stores it:** trimmed, without control characters or direction marks, with tabs and no-break spaces turned into plain ones, and no spaces at line ends. Notes that no longer fit after that block with `stock_notes_too_long`.
+- **Undecided details** are named in the preview (`not_set`) but not bound in the review, since they write nothing.
+- **Preview size.** Long notes can fill the retained preview (240 KiB) before the plan, so `preview_capacity` blocks that instead of failing the insert.
+- **Approval waits for the details.** `accountsForPlan` holds approval unless the tree shows exactly the details and tags each `/5` line would write.
+- **The capability reaches the UI** as `ConnectionStatus.target.stock_details`. The "not applied" notes appear only once the server has said so.
+
+### Departures
+
+- **`/4` now blocks stock details.** A lot with a date code, packaging, condition, price, stock notes or tags, its own, a default or an accepted agent value, gets `stock_details_unavailable`. Before, `/4` left them out, and only a note in the UI said so. `pnpm dev` runs `/4` until task 8, so such lots can't be prepared there until then.
+- **Byte limits.** Migration `0092` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
+- **Refused creates.** The design called an unoffered currency "a known refusal". The executor keeps any 400 on a create as unknown (#1244), so `XAU` leaves the run `recovery_required` with nothing created. An integration test shows it, and the design now says so.
+- **`fifthFake` is gone.** `manualFixture({ fifth: true })` runs a real `/5` deployment. The fake gained `tagItem` and `itemTags`.
+
+### Left for later tasks
+
+- **Task 8:** the runner configuration, `deployments.service.ts`, designation and the dev state still name `/4`'s build and capabilities. A zero price's live reply is still unseen.
+- **Tasks 10 and 11:** a `/5` deployment refuses catalogue drafts and existing-Part changes as `/4` does.
+
+### Measurement (task 5.5)
+
+One preparation holds at most ten lots, so a 20-lot batch is two. A throwaway script built one through `buildRealServerPlan`: ten lots, each with its own new Part and a manufacturer, supplier, Part photo and two stock photos. Each stock line has every detail and three tags.
+
+| Ten lots                             | Catalogue effects | All steps | Plan bytes |
+| ------------------------------------ | ----------------- | --------- | ---------- |
+| Nine parameters, 200-character notes | 130               | 180       | 127,894    |
+| The same without details or tags     | 130               | 170       | 122,014    |
+| The same, 8192-character notes       | 130               | 180       | 207,814    |
+| Fifteen parameters                   | 190               | 240       | 164,054    |
+| Twenty parameters                    | 240               | 290       | 194,204    |
+| Existing Parts                       | 0                 | 50        | 39,906     |
+
+A 20-lot batch is twice each figure, over two plans. The notes were ASCII. The limits are 300 catalogue effects and 262,144 bytes. This task adds only stock steps, which don't count towards the 300. The estimate for tasks 10 and 11 is a Part image, four datasheets, three provenance files and three catalogue creates a lot, which gives about 240 with nine parameters. D9 stays as it is, and those tasks measure again.
+
+### Pre-review impact check (2026-12-24)
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a plan version, build or capability:** `bench-effects`, `owned-fake-effects/4`, `inventree-effects/1`, `FOURTH_`. Each now covers `/5`, except those listed for task 8. `RoundOutcome.tsx` needed only its comments: it lists the plans that search by import reference, and `/5` isn't one.
+- **Places that name a step kind, conflict or recovery:** `link_stock_barcode`, `link_item_missing`, `resend_link`, `settle_without_link`. The tags step is beside each, or the rule is about barcodes only (`link-facts`, `link-recovery`, `stock-attribution`).
+- **Checks separated from their write:** `stepRecovery` is asked by Review's offer, recovery selection, the runner's claim and the journal, in the transaction that authorises the send. `applyStockTags` asks `tagsRecovery`, the same rule. The read before the update is the last thing before its intent.
+- **Second observers of another screen's read:** `skipToken`. Reading the header's connection through `useQuery`, as `useApprovalTarget` and `useTargetNavigation` did, replaced its read function. The next live refresh failed and locked the page's inputs, which cut off typing in Batch settings once this change read the target there. Both now use `useCachedData`, and no `skipToken` is left. Review and Changes had the same fault before this change.
+- **Inputs checked in one route and not its sibling:** `storedStockText`, `approvedTagNamesValid`, `priceFits`. Capture's limits, preparation's issues, the `/5` decoder and the transport use the same constants and functions. Details reach a plan only through `lotStockDetails`, whether an operator, a default or an agent gave them.
+
+### Adversarial pass (2026-12-24)
+
+What can land between the tags step's calls:
+
+| Between                             | Event                            | Result                                                                                    |
+| ----------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
+| Link confirmed, first read          | Someone tags or deletes the item | `tags_conflict`, or shown as deleted. Nothing sent                                        |
+| First read, update                  | Someone tags the item            | Replaced unnoticed: InvenTree has no conditional update (design D3, #1343)                |
+| Update's intent, its result         | Crash, stop or lost reply        | Unknown until a check reads the item                                                      |
+| Update, read-back                   | Someone changes or deletes tags  | `tags_conflict` if any remain; none offers `resend_tags`; a deleted item settles the step |
+| Read-back found none, resend chosen | The first update lands           | The resend's own read finds the planned set and only reads back                           |
+| Resend confirmed                    | The first update lands           | Same tags again, unless someone changed them since; then theirs are replaced              |
+
+Also tried:
+
+- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0092`.
+- **Notes full of tabs.** Grew past InvenTree's limit; now blocked.
+- **An update proven never sent.** Doesn't make tags found later count as this run's.
+- **`resend_tags` chosen, then no longer offered.** The runner withdraws it.
+- **`/5` plan bytes with an unknown field, a number, an unlisted status, a price without a currency, or tags on a `/4` line.** The decoder refuses each.
+
+The sequence test ran on seeds 101 to 265 in three parts. Its fixed seeds, 210 to 221, reach each kind of outcome twice. Seeds 149 and 156 failed on the test's own model: a partial read of a one-tag item read as untagged, which InvenTree never does, and a step with a conflict was taken for unwritten. Both are fixed in the test. Seeds 156 to 265 then passed in one run, reaching an update confirmed at once, one confirmed after resends, a conflict before any update and one after.
+
+### Merge of #1330 (2026-12-24)
+
+PR #1330 settles an unknown write whose own record InvenTree has deleted, re-reads a new Part before each write to it, and reports a confirmed write whose Part or stock item went later.
+
+**Decisions.**
+
+- **One outcome for a deleted item.** `tags_item_missing` is gone. Tags are a field of their item, so the item's deleted-record 404 proves an unknown update gone, and `settleDeletedCreate` settles it as `own_record_missing`, as it does a create. Both of the step's reads use that rule, so neither read's order matters.
+- **An update never sent** gets no conflict, in either read. Before the merge, a stop that proved the update unsent, then a deletion, then the read-back recorded `tags_item_missing`, while the same deletion before the first read recorded nothing. A unit test failed on it.
+- **Confirmed tags** stay confirmed and get `parentDeleted`.
+- **A stock create with details** follows the create rule unchanged. Its details name no other record, so nothing more can rule it out. When it settles, its tags and photos are ruled out, and its link has no create to follow.
+- **The re-read before each write.** A stock create already read its new Part. A tags update already followed its own read of the item, which is the record it is written to.
+- **Changes** says "stock item #7101 was deleted, with any tags this run set on it", since an update may not have landed. An unsent tags step names "its stock item", where it would have said "the Part".
+
+**Migration.** Main has `0089` (#1330), `0090` (#1334) and `0091` (#1350), so this change's is `0092`. Compared with the latest version of each on main, its conflict check adds `tags_conflict` to `0089`'s list, and its capability, kind and recovery checks add only `/5`'s values. Nothing on main since `0069` changes the two functions or the trigger it rebuilds.
+
+**Main's later commits** (#1334, #1340, #1333, #1344) merged without conflicts in a second merge. They change the header, provenance and Match, not the executor. In the header contract and the record reader, their fields sit beside this change's `stock_details`.
+
+**Version checks and kind lists.** #1330 compares no plan version. Its lists by kind are `OWN_MODELS`, which now has `stock_tags`; `READ_MODELS`, which already had the read with tags; `CREATED_MODELS` and `alsoNamed`, which need nothing; and `inspectionTarget` in the frontend, which now has `stock_tags`.
+
+**The `/5` fake** has its own location, company and company part handlers, so #1330's changes to the `/4` fake didn't reach it. A deleted location that no test seeded still read as existing. It now answers each missing record's 404 and refuses a create that names a missing Part, manufacturer part or location, as `/4`'s does. A location's parent is one more related field (`LocationSerializer.parent`, stock/serializers.py). A location moved to a deleted one's parent keeps that PK as a number.
+
+**Tests.** Main's four deleted-record files now also run under `/5`, its created stock line carrying every detail. The `/5` sequence test can leave the create unknown and checks each outcome of a deleted item after every step. Four seeds in seven plan a deletion around the update, after the tags are confirmed or after a misread create, since random events alone reached one of the four outcomes.
+
+Two of main's fixtures failed under `/5` because its fake is stricter: parameters whose templates weren't seeded, and a Part image without a PNG signature. The refused image left its effect unknown for the wrong reason, so its other cases passed from a state no real upload was in. The sequence tests now also fail on any 501 the fake gave the run, but for a link or photo sent to an item deleted after its last read, which nobody has recorded.
+
+**Seeds run on the merge**, all passing: `/5` tags sequence 1–14, 200–259 and 300–389, with the fixed twelve moved from 210 to 339, where they reach every outcome; created records 400–429 and Part writes 400–439, each under `/3`, `/4` and `/5`.
+
+**Adversarial pass: when the item is deleted.**
+
+| When                                                    | The tags step                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Its create is unknown                                   | Ruled out once the create settles                                            |
+| Before the first read                                   | Ruled out, no conflict                                                       |
+| Between the read and the update                         | InvenTree answers 404, which leaves it unknown; the read-back settles it     |
+| After the update, before the read-back                  | Settled                                                                      |
+| After a stop proved the update unsent                   | Ruled out, no conflict                                                       |
+| After a crash that may have sent it                     | Unknown until a check settles it                                             |
+| After a read-back found no tags                         | The resend's own read settles it, and nothing is sent                        |
+| While unknown, and another step's check finds it gone   | Unknown until its own check settles it                                       |
+| After the read-back's receipt, before the settle        | A resend is offered; its own read settles it, and nothing is sent            |
+| After the tags were confirmed, or settled as a conflict | Unchanged; confirmed tags also say their item went, once a read has shown it |
+
+### Review round 1 (2026-12-24)
+
+Reviewed at `1b2b0969` by a fresh Claude Opus 5.6 reviewer: nothing blocking, six findings.
+
+1. **Several large preparations** pass the workspace reply's limit. Already on main; filed as #1363.
+2. **Text InvenTree refuses as HTML.** Checked with 1.5.0's `helpers.py`, its Markdown settings and `nh3`. A no-break space is refused in any detail, and so is a line of notes that ends in two spaces, so both are now cleaned. `<` before a letter (`If<Imax`) and entities (`&deg;`) block with `stock_text_unsupported`. So do the entities HTML reads without a semicolon, found when the fix was checked: `series&parallel` is refused as `&para`. The decoder refuses them too, and the fake gives 501, since no reply is recorded.
+3. **Tags compare in upper case,** as InvenTree does, so `10µF` typed with a micro sign matches one typed with a Greek mu.
+4. **A tag's length** is counted by character, as Capture counts it.
+5. **Rows before approval:** a tag with a comma is quoted, notes keep their line breaks and come last.
+6. **An unknown tags step** says that tags set by hand settle it too.
+
+Main then brought #1346, which attributes an interrupted write to the record its saved request names. That covers a tags update too, so this change's own `interrupted-sends.service.ts` and its state rule are gone, and links and tags both use main's `closeInterruptedWrites`.
+
+### Open items
+
+- **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. Filed as #1343 (Low), with a `TODO` in `stock-tags.service.ts`.
+- **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes with Markdown it doesn't allow. Task 8 now needs it fixed before `/5` is provisioned.
+- **A new Part's long tag list** can exceed the 256 characters a preview input holds. This predates `/5`, whose tags step names its tags by digest.
+- **Several large preparations** can make a batch's Review and Changes unusable (#1363, High). It is on main already, and `/5` previews reach it sooner. Task 8 needs it fixed first.

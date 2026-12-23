@@ -8986,6 +8986,7 @@ export interface components {
                 version?: string | null;
                 kind?: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
+                stock_details?: boolean;
                 write_label?: string | null;
                 writer_username?: string | null;
                 credential_source?: "environment" | "saved";
@@ -9282,8 +9283,8 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -9318,7 +9319,7 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
-            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
+            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags";
             /** @constant */
             rejected?: true;
             conflict?: components["schemas"]["SupportedEffectConflict"];
@@ -9356,6 +9357,7 @@ export interface components {
             location_operation_key?: string;
             contribution_key: string;
             barcode: string;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             /** Format: int64 */
             part_id: string;
         } | {
@@ -9368,8 +9370,21 @@ export interface components {
             location_operation_key?: string;
             contribution_key: string;
             barcode: string;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             part_id: null;
             part_operation_key: string;
+        };
+        ManualStockDetails: {
+            batch?: string;
+            packaging?: string;
+            condition?: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+            notes?: string;
+            price?: {
+                amount: string;
+                currency: string;
+            };
+            tags?: string[];
+            not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
         ManualPreview: {
             id: string;
@@ -9380,7 +9395,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
+            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             attachments?: components["schemas"]["ManualAttachment"][];
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
             evidence?: components["schemas"]["ManualMediaEvidence"][];
@@ -9518,7 +9533,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at?: string;
-            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
+            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -9560,7 +9575,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1") | null;
+            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;
@@ -9589,6 +9604,7 @@ export interface components {
             location_key: string | null;
             lot_id: string | null;
             part_subject_id: string | null;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             changes?: {
                 field: string;
                 before: string | null;
@@ -18238,6 +18254,7 @@ export type SupportedEffectResult = components['schemas']['SupportedEffectResult
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
+export type ManualStockDetails = components['schemas']['ManualStockDetails']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']

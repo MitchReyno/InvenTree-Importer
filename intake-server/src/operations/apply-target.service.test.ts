@@ -4,10 +4,12 @@ import { applyTarget, type ApplyTargetView } from './apply-target.service.ts'
 
 const DEPLOYMENT = 'deployment'
 const TARGET = 'target'
-const NONE: ApplyTargetView = { writes: 'none', label: null, writer: null }
+const NONE: ApplyTargetView = { writes: 'none', label: null, writer: null, stockDetails: false }
 
 /** The deployment tables, holding one designation or one plain deployment of `target`. */
-function deployments(row: { kind?: 'local' | 'external'; target: string } | undefined) {
+function deployments(
+  row: { kind?: 'local' | 'external'; target: string; capability?: string } | undefined,
+) {
   return fakePool([
     {
       match: 'from "deployment_designation"',
@@ -19,7 +21,7 @@ function deployments(row: { kind?: 'local' | 'external'; target: string } | unde
                 row.target,
                 'context',
                 'http://127.0.0.1:8000',
-                'inventree-effects/1',
+                row.capability ?? 'inventree-effects/1',
                 row.kind,
                 'Workshop',
                 'writer',
@@ -31,14 +33,17 @@ function deployments(row: { kind?: 'local' | 'external'; target: string } | unde
     },
     {
       match: 'from "executor_deployment"',
-      reply: ([, target]) => (row && !row.kind && row.target === target ? [[DEPLOYMENT]] : []),
+      reply: ([, target]) =>
+        row && !row.kind && row.target === target
+          ? [[DEPLOYMENT, row.capability ?? 'owned-fake-effects/4']]
+          : [],
     },
   ])
 }
 
 describe('apply-target.service', () => {
   test('a designated deployment names its label and writer, local or external', async () => {
-    const view = { label: 'Workshop', writer: 'writer' }
+    const view = { label: 'Workshop', writer: 'writer', stockDetails: false }
 
     assert.deepEqual(
       await applyTarget(deployments({ kind: 'local', target: TARGET }).pool, DEPLOYMENT, TARGET),
@@ -55,7 +60,19 @@ describe('apply-target.service', () => {
       writes: 'owned_test',
       label: null,
       writer: null,
+      stockDetails: false,
     })
+  })
+
+  test('only a fifth effects deployment adds stock with its details', async () => {
+    const cases = [
+      { kind: 'external' as const, target: TARGET, capability: 'inventree-effects/2' },
+      { target: TARGET, capability: 'owned-fake-effects/5' },
+    ]
+    for (const row of cases) {
+      const view = await applyTarget(deployments(row).pool, DEPLOYMENT, TARGET)
+      assert.strictEqual(view.stockDetails, true, row.capability)
+    }
   })
 
   test("no deployment, an unknown one or another target's writes nowhere", async () => {

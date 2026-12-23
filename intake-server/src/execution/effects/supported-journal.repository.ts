@@ -10,7 +10,6 @@ import {
 } from '#/execution/schema.ts'
 import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 import type { JournalResponse } from '#/execution/journal-response.ts'
-import type { EffectOperation } from './effects-plan.ts'
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
 
@@ -181,7 +180,7 @@ export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
   )
 }
 
-export function selectLinkIntents(client: Pool | PoolClient, runId: string) {
+export function selectRunIntents(client: Pool | PoolClient, runId: string) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db
@@ -205,11 +204,8 @@ export function selectLinkIntents(client: Pool | PoolClient, runId: string) {
   )
 }
 
-export function selectLatestLinkSend(
-  pool: Pool,
-  runId: string,
-  step: Pick<EffectOperation, 'operationKey'>,
-) {
+/** The operation's latest write with a result. */
+export function selectLatestSend(pool: Pool, runId: string, operationKey: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({ id: supportedIntents.id })
@@ -218,7 +214,7 @@ export function selectLatestLinkSend(
       .where(
         and(
           eq(supportedIntents.runId, runId),
-          eq(supportedIntents.operationKey, step.operationKey),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, 'create'),
         ),
       )

@@ -6,6 +6,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { generator } from '#test/support/continuation.ts'
 import {
+  assertModelled,
   ownModel,
   PART,
   PART_EFFECT_KINDS,
@@ -47,9 +48,11 @@ describe('deleted-part-effects-sequence', () => {
     'parameter_wrong_part',
     'parameter_malformed',
   ]
+  const REAL_SERVER_FAULTS = [...WRITE_FAULTS, 'attachment_drop', 'attachment_wrong_bytes']
   const FAULTS: Record<PartEffectsVersion, readonly string[]> = {
     3: [...WRITE_FAULTS, 'part_attachment_drop', 'part_attachment_wrong_content'],
-    4: [...WRITE_FAULTS, 'attachment_drop', 'attachment_wrong_bytes'],
+    4: REAL_SERVER_FAULTS,
+    5: REAL_SERVER_FAULTS,
   }
   /** The fault that leaves a new attachment or parameter unknown with its PK kept. */
   function misread(version: PartEffectsVersion, kind: string | undefined) {
@@ -494,6 +497,7 @@ describe('deleted-part-effects-sequence', () => {
         await invariants(f, runId, world)
       }
       const states = await drain(f, runId, world, random, log)
+      await assertModelled(f, runId)
       if (process.env.DELETED_PART_TRACE) {
         console.log(`/${version} seed ${seed}:\n${log.join('\n')}`)
       }
@@ -507,7 +511,7 @@ describe('deleted-part-effects-sequence', () => {
     }
   }
 
-  for (const version of [3, 4] as const) {
+  for (const version of [3, 4, 5] as const) {
     test(
       `seeded /${version} sequences send each Part write once and settle it once what it wrote is deleted`,
       { timeout: 900000 },

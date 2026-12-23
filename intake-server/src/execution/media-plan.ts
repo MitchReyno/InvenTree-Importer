@@ -1,4 +1,5 @@
 import { decodeEffectsPlan, isEffectsVersion, type EffectsPlan } from './effects/effects-plan.ts'
+import { isRealServerVersion } from './effects/effects-version.ts'
 import { Digest } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
@@ -237,9 +238,9 @@ export function encodeExecutablePlan(plan: ExecutablePlan) {
   return { bytes, digest }
 }
 
-/** The attachments the owned media journal sends; `/4` sends its own as `stock_attachment` effects. */
+/** The attachments the owned media journal sends; later effects plans send theirs as `stock_attachment` effects. */
 export function attachmentOperations(plan: ExecutablePlan): readonly AttachmentOperation[] {
-  return plan.version === 'bench-stock-plan/1' || plan.version === 'bench-effects-plan/4'
+  return plan.version === 'bench-stock-plan/1' || isRealServerVersion(plan.version)
     ? []
     : plan.attachments
 }

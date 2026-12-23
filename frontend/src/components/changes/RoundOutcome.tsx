@@ -43,13 +43,13 @@ const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set(
   'owned-fake-effects/3',
 ] as const)
 
-/** `/4` has no import reference to search by, and a run that doesn't name its plan claims none. */
+/** Plans since `/4` have no import reference to search by, and a run that doesn't name its plan claims none. */
 function checksByImportReference(run: ManualRunDto) {
   return IMPORT_REFERENCE_PLANS.has(run.capability)
 }
 
 /**
- * A `/4` stock create whose reply was lost: nothing can find the item (the intake barcode is
+ * A stock create since `/4` whose reply was lost: nothing can find the item (the intake barcode is
  * linked only after the create), so the operator is told what to look for.
  */
 function lostCreate(operation: StockLine, writesTo: ApprovalTarget | undefined) {
