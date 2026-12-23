@@ -117,7 +117,7 @@ export function otherOpenWork(chip: ChipWork) {
 
 /**
  * Whether a batch's counts have work running or waiting. A pause is not work, and neither are lots
- * no one has started, which its Match counts as unsettled.
+ * no one has started, which its Match counts as unsettled under Examine.
  */
 function hasWorkUnderWay({ steps, match_work: match }: CountedBatch) {
   const jobs = Object.values(steps).some(
@@ -126,7 +126,9 @@ function hasWorkUnderWay({ steps, match_work: match }: CountedBatch) {
   const searches = match
     ? [match.examine, match.research].some((own) => own.searching + own.unavailable > 0)
     : false
-  return jobs || searches || (match?.open_questions ?? 0) > 0
+  const asked = (match?.open_questions ?? 0) + (match?.research.unsettled ?? 0) > 0
+
+  return jobs || searches || asked
 }
 
 /** The entries the chip already shows: the one its bars draw, and the one its headline is about. */

@@ -69,7 +69,8 @@ function server(rng: Random): Server {
     jobs: {
       research: rng.pick(outcomes),
       images: rng.pick(outcomes),
-      inventory: rng.pick(outcomes),
+      // Match batches have no Inventory jobs (`STAGE_INPUT_START_STAGES`, `jobs/jobs.service.ts`).
+      inventory: 'none' as Outcome,
     },
     match: finished || rng.chance(0.5) ? ('settled' as const) : rng.pick(states),
   }))
@@ -325,18 +326,17 @@ function expectOtherWork(
     ],
   }
 
-  // Other batches the read counts: some paused, some untouched, some with work not listed.
+  // Batches the read counts because they are paused: untouched, or with work it doesn't list.
   const neighbours = [4, 5, 6].map((n) => ({
     id: uuid('7', n),
-    paused: rng.chance(0.6),
-    work: rng.pick(['none', 'queued', 'searching'] as const),
+    work: rng.pick(['none', 'queued', 'searching', 'sent_back'] as const),
   }))
   const { steps, match } = countsOf({ lead: 'ready', lots: [], paused: false, archived: false })
   data.batch_steps = [
     ...header.batch_steps!,
-    ...neighbours.map(({ id, paused, work }) => ({
+    ...neighbours.map(({ id, work }) => ({
       batch_id: id,
-      paused,
+      paused: true,
       lots: 2,
       steps:
         work === 'queued'
@@ -345,6 +345,7 @@ function expectOtherWork(
       match_work: {
         ...match!,
         examine: { ...match!.examine, unsettled: 2, searching: work === 'searching' ? 1 : 0 },
+        research: { ...match!.research, unsettled: work === 'sent_back' ? 1 : 0 },
       },
     })),
   ]
@@ -357,7 +358,7 @@ function expectOtherWork(
 
   const entry = (item: Work) => (item.kind === 'import' ? item.id : item.batch_id)
 
-  // What the popover lists: each open import, and one Processing entry per batch.
+  // What counts as under way: each open import, and one Processing entry per batch with work.
   const open = new Set([
     ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
     ...holders,
@@ -399,6 +400,13 @@ function expectOtherWork(
   }
 }
 
+/** Match work that needs no listed job: a search, a question, or a researched lot sent back. */
+function matchWaits({ match }: BatchCounts) {
+  const { examine, research, open_questions: asked } = match!
+  const searches = [examine, research].some((own) => own.searching > 0 || own.unavailable > 0)
+  return searches || asked > 0 || research.unsettled > 0
+}
+
 /** The same read with no batch open, counted or not: the headline picks its own batch. */
 function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
   const counted = rng.chance(0.5)
@@ -419,7 +427,8 @@ function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
       .filter((item) => item.kind === 'import' && item.state !== 'settled_complete')
       .map((item) => item.id),
     ...(data.active_sessions.some((session) => session.occupies_lane) ||
-    (counted ? own.listed : jobs.length > 0)
+    jobs.length > 0 ||
+    (counted && matchWaits(own.counts!))
       ? [batch]
       : []),
   ])
