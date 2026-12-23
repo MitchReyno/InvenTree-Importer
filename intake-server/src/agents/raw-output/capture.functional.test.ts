@@ -242,6 +242,18 @@ describe('raw-output-capture', () => {
     assert.strictEqual(record!.stdout.text, '[raw-output: line not valid JSON, 15 bytes]')
   })
 
+  test('what follows an invalid line in its chunk is counted as refused, not as a partial line', async () => {
+    const script = `process.stdout.write('{"a":1}\\nnope\\n{"b":2}\\n{"c":3}\\n')`
+    const { error, record } = await capture(script)
+    assert.strictEqual(codeOf(error), 'agent_protocol_invalid')
+    assert.deepEqual(record!.stdout.text.split('\n').slice(1), [
+      '[raw-output: line not valid JSON, 4 bytes]',
+      '[raw-output: 16 bytes refused: after an invalid line]',
+    ])
+    // The accepted line and its newline are the rest of what was read.
+    assert.strictEqual(record!.stdout.bytes_refused, record!.stdout.bytes_read - 8)
+  })
+
   test('a memory kill keeps what the CLI printed before it', async () => {
     let kills = 0
     const rec = recorder()

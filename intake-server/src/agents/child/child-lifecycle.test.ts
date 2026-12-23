@@ -331,10 +331,10 @@ describe('child-lifecycle', () => {
     assert.strictEqual(first.state.stream.buffer.toString(), 'nope\n')
     const second = transition(first.state, { kind: 'stdoutLine', queuedBytes: 7 }, T0)
     assert.deepEqual(second.effects, [
-      { kind: 'recordInvalidLine', bytes: 4 },
+      { kind: 'recordInvalidLine', bytes: 4, restBytes: 0 },
       {
         kind: 'followUp',
-        event: { kind: 'reject', code: 'agent_protocol_invalid', dropBuffer: false },
+        event: { kind: 'reject', code: 'agent_protocol_invalid', dropBuffer: true },
       },
     ])
     assert.strictEqual(second.state.failure, undefined, 'stored only after the report has run')
@@ -434,14 +434,13 @@ describe('child-lifecycle', () => {
         ],
       ],
       [
-        'not UTF-8 inside a JSON string, with the rest of the chunk as a partial line',
+        'not UTF-8 inside a JSON string, with the rest of the chunk',
         fresh(),
         stdout(Buffer.from([0x22, 0xff, 0x22, 0x0a, 0x7b])),
         'agent_protocol_invalid',
         [
           { kind: 'recordRead', bytes: 5 },
-          { kind: 'recordInvalidLine', bytes: 3 },
-          { kind: 'recordPartialLine', bytes: 1 },
+          { kind: 'recordInvalidLine', bytes: 3, restBytes: 1 },
         ],
       ],
       [
@@ -451,7 +450,7 @@ describe('child-lifecycle', () => {
         'agent_protocol_invalid',
         [
           { kind: 'recordRead', bytes: 9 },
-          { kind: 'recordInvalidLine', bytes: 8 },
+          { kind: 'recordInvalidLine', bytes: 8, restBytes: 0 },
         ],
       ],
       [
@@ -483,9 +482,10 @@ describe('child-lifecycle', () => {
       'recordAccepted',
       'enqueue',
       'recordInvalidLine',
-      'recordPartialLine',
       ...FAIL,
     ])
+    const invalid = result.effects.find((effect) => effect.kind === 'recordInvalidLine')
+    assert.deepEqual(invalid, { kind: 'recordInvalidLine', bytes: 4, restBytes: 8 })
   })
 
   test('a partial line past the frame limit is refused after the whole lines, then wakes again', () => {
@@ -1012,6 +1012,67 @@ describe('child-lifecycle', () => {
     } finally {
       executed.report()
     }
+  })
+
+  /** The stdout bytes an effect accounts for, a whole line's newline included. */
+  function accountedBytes(effect: ChildEffect) {
+    switch (effect.kind) {
+      case 'recordAccepted':
+        return effect.line.length + 1
+      case 'recordInvalidLine':
+        return effect.bytes + 1 + effect.restBytes
+      case 'recordRefused':
+      case 'recordPartialLine':
+      case 'recordUnterminated':
+      case 'recordDiscarded':
+        return effect.bytes
+      default:
+        return 0
+    }
+  }
+
+  test('every stdout byte is accounted for once, wherever the chunks split', () => {
+    const LINES = ['{"a":1}', '"é"', '"€😀"', '[]', '', 'nope', 'é€', `"${'y'.repeat(20)}"`, '\xff']
+    const sequences = runs('intake/child-lifecycle')
+    const executed = executedTuples('intake/child-lifecycle', 'stdout bytes')
+    const reached = new Set<string>()
+    try {
+      for (let seed = 1; seed <= sequences; seed += 1) {
+        executed.add(seed, 1)
+        const random = seeded(seed)
+        const lines = Array.from({ length: random.below(8) + 1 }, () => random.pick(LINES))
+        const written = lines.map((line) => (line === '\xff' ? Buffer.from([0xff]) : bytes(line)))
+        const output = Buffer.concat(written.flatMap((line) => [line, bytes('\n')]))
+        // Sometimes the last line has no newline.
+        const printed = output.subarray(0, output.length - random.below(2))
+        const events: ChildEvent[] = []
+        for (let at = 0; at < printed.length;) {
+          const size = random.below(24) + 1
+          events.push(stdout(printed.subarray(at, at + size)))
+          at += size
+        }
+        const { effects } = run(fresh(), [...events, { kind: 'close', code: 0 }])
+        // An empty line read before any refusal is skipped, and is its newline alone.
+        const accepted = effects.filter((effect) => effect.kind === 'recordAccepted').length
+        const refused = lines.filter((line) => line !== '').length > accepted
+        const last = lines.findIndex(
+          (_, index) => lines.slice(0, index + 1).filter((line) => line !== '').length > accepted,
+        )
+        const skipped = lines.slice(0, refused ? last : lines.length).filter((line) => line === '')
+        const endsEmpty = printed.length < output.length && lines.at(-1) === '' && !refused
+        const empty = skipped.length - (endsEmpty ? 1 : 0)
+        const total = effects.reduce((sum, effect) => sum + accountedBytes(effect), 0)
+        const shown = JSON.stringify({ lines, sizes: events.map((e) => 'bytes' in e && e.bytes) })
+        assert.strictEqual(total + empty, printed.length, `seed ${seed}: ${shown}`)
+        const invalid = effects.find((effect) => effect.kind === 'recordInvalidLine')
+        if (invalid?.kind === 'recordInvalidLine') {
+          reached.add(invalid.restBytes > 0 ? 'invalid with a rest' : 'invalid alone')
+        }
+      }
+    } finally {
+      executed.report()
+    }
+    assert.deepEqual([...reached].sort(), ['invalid alone', 'invalid with a rest'])
   })
 
   test('the failure a read reports for a closed input is the one the close replaced', () => {

@@ -23,8 +23,11 @@ import {
   decodedWithStarts,
   Redactor,
   startOf,
+  edited,
+  editedFrom,
   tooDeeplyEscaped,
   type KnownSecret,
+  type TextEdit,
 } from './redaction.ts'
 
 export type { RawOutputProvider } from './frames.ts'
@@ -75,8 +78,8 @@ export interface ChildOutputTap {
   stdoutChunk(bytes: number): void
   /** A whole line `AgentChild` accepted, with the frame it parsed. `line` may be a view. */
   stdoutLine(line: Buffer, frame: unknown): void
-  /** A whole line that wasn't valid JSON. */
-  stdoutInvalidLine(bytes: number): void
+  /** A whole line that wasn't valid JSON, without its newline, and the rest of its chunk. */
+  stdoutInvalidLine(bytes: number, restBytes: number): void
   /** Bytes `AgentChild` refused, with the limit they passed. */
   stdoutRefused(bytes: number, reason: StdoutRefusal): void
   /** A partial line still buffered when the turn failed or was cancelled. */
@@ -181,26 +184,45 @@ class TurnBudget implements WorkBudget {
 }
 
 /**
- * The lines of several parts in turn, without copying them into one: an array's elements, or a
- * text's lines, found one at a time so no line is split out before its turn.
+ * The bytes at `at` that decode to one character: a whole UTF-8 sequence, or the ill-formed start
+ * of one that the decoder replaces with a single U+FFFD.
  */
-function* lineIterator(parts: (string[] | string)[]) {
-  for (const part of parts) {
-    if (typeof part !== 'string') {
-      yield* part
-      continue
-    }
-    let start = 0
-    for (;;) {
-      const end = part.indexOf('\n', start)
-      if (end === -1) {
-        yield part.slice(start)
-        break
-      }
-      yield part.slice(start, end)
-      start = end + 1
-    }
+function sequenceLength(bytes: Buffer, at: number) {
+  const lead = bytes[at]!
+  let following = 0
+  // The second byte's range is narrower after some leads; the rest are always 0x80 to 0xBF.
+  let low = 0x80
+  let high = 0xbf
+  if (lead >= 0xc2 && lead <= 0xdf) {
+    following = 1
+  } else if (lead >= 0xe0 && lead <= 0xef) {
+    following = 2
+    low = lead === 0xe0 ? 0xa0 : low
+    high = lead === 0xed ? 0x9f : high
+  } else if (lead >= 0xf0 && lead <= 0xf4) {
+    following = 3
+    low = lead === 0xf0 ? 0x90 : low
+    high = lead === 0xf4 ? 0x8f : high
   }
+  let length = 1
+  while (length <= following && bytes[at + length]! >= low && bytes[at + length]! <= high) {
+    length += 1
+    low = 0x80
+    high = 0xbf
+  }
+  return length
+}
+
+/** How many of `bytes` come before the UTF-16 unit at `index` of the text they decode to. */
+function bytesBefore(bytes: Buffer, index: number) {
+  let at = 0
+  for (let units = 0; units < index && at < bytes.length;) {
+    const length = sequenceLength(bytes, at)
+    // Only a whole four-byte sequence decodes to a surrogate pair.
+    units += length === 4 ? 2 : 1
+    at += length
+  }
+  return at
 }
 
 /** Entries counted or gathered between slicer checks, so bookkeeping keeps to the unit bound. */
@@ -338,10 +360,14 @@ export class RawOutputRecorder implements ChildOutputTap {
     return this.options.cutoff !== undefined && clock.now() >= this.options.cutoff
   }
 
-  stdoutInvalidLine(bytes: number) {
+  stdoutInvalidLine(bytes: number, restBytes: number) {
     this.linesRead += 1
-    this.stdoutRefusedBytes += bytes
+    // Its newline too, as for every other refused line.
+    this.stdoutRefusedBytes += bytes + 1 + restBytes
     this.marker(sizeMarker(bytes, 'invalid'))
+    if (restBytes > 0) {
+      this.marker(`[raw-output: ${restBytes} bytes refused: after an invalid line]`)
+    }
   }
 
   stdoutRefused(bytes: number, reason: StdoutRefusal) {
@@ -769,20 +795,26 @@ export class RawOutputRecorder implements ChildOutputTap {
     return this.leaksIn(marker) ? '' : marker
   }
 
-  /** Each line of `text` checked, one per slicer check, so even finding a line waits its unit. */
-  private async checkedLines(text: string, slice: Slicer) {
-    const result: string[] = []
-    const lines = lineIterator([text])
-    for (;;) {
+  /**
+   * The lines of `text` the last check withholds, each with what replaces it. One line per slicer
+   * check, so even finding a line waits its unit.
+   */
+  private async withheldLines(text: string, slice: Slicer) {
+    const withheld: TextEdit[] = []
+    for (let start = 0; start <= text.length;) {
       if (!(await slice())) {
         return undefined
       }
-      const next = lines.next()
-      if (next.done) {
-        return result
+      const newline = text.indexOf('\n', start)
+      const end = newline === -1 ? text.length : newline
+      const line = text.slice(start, end)
+      const checked = this.checkedLine(line)
+      if (checked !== line) {
+        withheld.push({ start, end, text: checked })
       }
-      result.push(this.checkedLine(next.value))
+      start = end + 1
     }
+    return withheld
   }
 
   private leaksIn(line: string) {
@@ -798,20 +830,23 @@ export class RawOutputRecorder implements ChildOutputTap {
   /**
    * Stderr redacted whole, each line checked, then its newest stored bytes. Output that ended
    * early has its unresolved suffix, which could be the start of a secret, replaced by a cut
-   * marker first.
+   * marker first. Omitted and cut bytes are counted as printed, not as decoded, redacted or
+   * withheld: whatever comes before the first character the kept text stands for.
    */
   private async stderrText(slice: Slicer) {
+    const printed = Buffer.concat(this.stderr)
     // Decoded first, so the cut reads the one form the record keeps.
-    const raw = Buffer.concat(this.stderr).toString('utf8')
+    const raw = printed.toString('utf8')
     const kept = decodedWithStarts(raw)
     if (kept === undefined) {
       this.incomplete = true
-      return { text: this.checkedLine(tooDeeplyEscaped(raw)), omitted: utf8Bytes(raw) }
+      const marker = this.checkedLine(tooDeeplyEscaped(raw, printed.length))
+      return { text: marker, omitted: printed.length }
     }
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(kept.text), STEP_MAX_BYTES))) {
       this.incomplete = true
-      return { text: '', omitted: utf8Bytes(kept.text) }
+      return { text: '', omitted: printed.length }
     }
     // The cut falls between kept characters, so the raw text before it decodes to the kept text
     // before it; redaction is given that raw text, as written.
@@ -820,31 +855,37 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.early) {
       const start = this.redactor.cutStart(raw, kept)
       if (start < kept.text.length) {
-        cut = `[raw-output: cut: ${utf8Bytes(kept.text.slice(start))} bytes]`
         written = raw.slice(0, startOf(kept, start))
+        cut = `[raw-output: cut: ${printed.length - bytesBefore(printed, written.length)} bytes]`
       }
     }
     // TODO(#765): every kept stderr line is checked, including those the cut below discards.
-    const lines = await this.checkedLines(this.redactor.redact(written) + cut, slice)
-    if (!lines) {
+    const redacted = this.redactor.redactTraced(written)
+    const lines = redacted.text + cut
+    const withheld = await this.withheldLines(lines, slice)
+    if (!withheld) {
       return undefined
     }
-    const checked = lines.join('\n')
+    const checked = edited(lines, withheld)
     if (storedTextBytes(checked) <= RAW_OUTPUT_LIMITS.stderrBytes) {
       return { text: checked, omitted: 0 }
     }
     const room = RAW_OUTPUT_LIMITS.stderrBytes - STDERR_MARKER_RESERVE_BYTES
-    let tail = checked.slice(storedSuffixStart(checked, room))
+    let tailStart = storedSuffixStart(checked, room)
     // The tail's first line may be cut short; checked again, it is dropped if it now matches.
-    const firstEnd = tail.indexOf('\n')
-    const first = firstEnd === -1 ? tail : tail.slice(0, firstEnd)
+    const newline = checked.indexOf('\n', tailStart)
+    const firstEnd = newline === -1 ? checked.length : newline
+    const first = checked.slice(tailStart, firstEnd)
     if (this.checkedLine(first) !== first) {
-      tail = firstEnd === -1 ? '' : tail.slice(firstEnd + 1)
+      tailStart = Math.min(firstEnd + 1, checked.length)
     }
-    // TODO(#764): counted over checked text, so withheld markers can inflate it.
-    const omitted = utf8Bytes(checked) - utf8Bytes(tail)
+    let omitted = printed.length
+    if (tailStart < checked.length) {
+      const rawStart = redacted.rawStart(editedFrom(withheld, tailStart))
+      omitted = bytesBefore(printed, rawStart)
+    }
     const marker = this.checkedLine(`[raw-output: ${omitted} bytes omitted]`)
-    return { text: `${marker}\n${tail}`, omitted }
+    return { text: `${marker}\n${checked.slice(tailStart)}`, omitted }
   }
 }
 
