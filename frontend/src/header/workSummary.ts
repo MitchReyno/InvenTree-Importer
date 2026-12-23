@@ -31,7 +31,7 @@ export type WorkSummary = {
   idle: boolean
   /** The batch the headline is about, so what is shown beside it names the same batch. */
   batchId?: string
-  /** What a counted batch's headline is about, so the bars beside it show the same work. */
+  /** What a headline that names work is about, so the bars beside it show the same work. */
   subject?: 'processing' | 'import'
   /** The import run whose state the headline gives, when its subject is an import. */
   importId?: string
@@ -102,11 +102,13 @@ function attention(work: WorkItem[], sessions: Session[], counted: boolean, fail
 
   return [
     ...failed.map((entry) => ({
+      step: entry.step,
       text: phrase(entry, 'failed', counted),
       short: short(entry),
       state: 'failed' as const,
     })),
     ...waiting.map((entry) => ({
+      step: entry.step,
       text: phrase(entry, 'waiting for you', counted),
       short: short(entry),
       state: 'waiting_for_you' as const,
@@ -229,15 +231,22 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
 type CountedRow = { stage: Stage; step: StageStep }
 
 /** "2 agents working" from sessions holding a slot, else the first step with working jobs. */
-function working(work: WorkItem[], sessions: Session[], truncated: boolean): string | undefined {
+function working(
+  work: WorkItem[],
+  sessions: Session[],
+  truncated: boolean,
+): { step: string; text: string } | undefined {
   const holding = sessions.filter((session) => session.occupies_lane).length
   if (holding > 0) {
     const more = truncated ? '+' : ''
-    return `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`
+    return {
+      step: 'Agents',
+      text: `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`,
+    }
   }
   const step = stepsIn('working', work, sessions)[0]
 
-  return step && `${step.step} working`
+  return step && { step: step.step, text: `${step.step} working` }
 }
 
 /**
@@ -303,29 +312,60 @@ export function workSummary({
       inBatch,
     })
   }
+
+  const about = (state: WorkState, step: string) => headlineSubject(work, state, step)
+
   const counted = !data.work_truncated
   const needs = attention(work, sessions, counted, inBatch)
   if (needs.length > 0) {
-    return needsSummary(needs, active, scope)
+    return {
+      ...needsSummary(needs, active?.text, scope),
+      ...about(needs[0].state, needs[0].step),
+    }
   }
   if (inBatch && data.work_truncated) {
     return INCOMPLETE
   }
   if (active) {
-    return { headline: active, state: 'working', idle: false, batchId: scope }
+    return {
+      headline: active.text,
+      state: 'working',
+      idle: false,
+      batchId: scope,
+      ...about('working', active.step),
+    }
   }
   if (laneHeld) {
     return { headline: 'Agent lane in use', state: 'working', idle: false, heldSlot: true }
   }
   const queued = stepsIn('queued', work, sessions)[0]
   if (queued) {
-    return { headline: `${queued.step} queued`, state: 'queued', idle: false, batchId: scope }
+    return {
+      headline: `${queued.step} queued`,
+      state: 'queued',
+      idle: false,
+      batchId: scope,
+      ...about('queued', queued.step),
+    }
   }
   if (!inBatch) {
     return { headline: 'Agent activity', idle: false }
   }
 
   return idleSummary(data, batchTitle, scope)
+}
+
+/** What an uncounted batch's headline is about: the first import in its state, or Processing. */
+function headlineSubject(
+  work: WorkItem[],
+  state: WorkState,
+  step: string,
+): Pick<WorkSummary, 'subject' | 'importId'> {
+  if (step !== 'Import') {
+    return { subject: 'processing' }
+  }
+  const run = work.find((item) => item.kind === 'import' && jobState(item) === state)
+  return { subject: 'import', importId: run?.id }
 }
 
 function needsSummary(

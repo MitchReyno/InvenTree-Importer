@@ -2,6 +2,7 @@ import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/
 import { describe, expect, it } from 'vitest'
 import type { WorkState } from '#/components/ui'
 import { openBatchView, otherOpenWork } from './openBatch'
+import { workSummary } from './workSummary'
 import { mostPressing, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
@@ -373,6 +374,50 @@ function expectOtherWork(
   }
 }
 
+/** The same read with no batch open, counted or not: the headline picks its own batch. */
+function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
+  const counted = rng.chance(0.5)
+  const running = header.active_sessions[0]
+  const cancelledOnly = !counted && running && rng.chance(0.3)
+  const data: HeaderWorkDto = {
+    ...header,
+    batch_steps: counted ? header.batch_steps : [],
+    work: cancelledOnly ? header.work.filter((item) => item.kind === 'import') : header.work,
+    active_sessions: cancelledOnly ? [{ ...running, state: 'cancelled' }] : header.active_sessions,
+  }
+  const reading = { data, unavailable: false, fresh: true }
+  const summary = workSummary(reading)
+  const own = openBatchView({ ...reading, batchId: batch, countsFromAttention: false })
+  const jobs = data.work.filter((item) => item.kind === 'processing')
+  const open = new Set([
+    ...data.work
+      .filter((item) => item.kind === 'import' && item.state !== 'settled_complete')
+      .map((item) => item.id),
+    ...(data.active_sessions.some((session) => session.occupies_lane) ||
+    (counted ? own.listed : jobs.length > 0)
+      ? [batch]
+      : []),
+  ])
+
+  // The headline's own words say which entry it is, and the chip draws that entry's job if any.
+  const run = data.work.find((item) => item.id === summary.importId)
+  const names = !summary.batchId ? undefined : /^Import/.test(summary.headline) ? run?.id : batch
+  if (names) {
+    open.delete(names)
+  }
+  const chip = {
+    data,
+    summary,
+    batchId: summary.batchId,
+    view: { counts: undefined, listed: false },
+    named: run ?? jobs[0],
+    ownShown: false,
+  }
+  if (summary.batchId) {
+    expect(otherOpenWork(chip), `${context} away ${JSON.stringify(data)}`).toBe(open.size)
+  }
+}
+
 describe('openBatchView over two reads in either order', () => {
   it('derives the pill, spinner, headline state and idle from the one set of counts it shows', () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
@@ -408,6 +453,7 @@ describe('openBatchView over two reads in either order', () => {
       expect(view.listed, context).toBe(activeRows.length > 0)
       expect(view.spinning, context).toBe(fresh && rows.includes('working'))
       expectOtherWork(rng, header, view, context)
+      expectAwayWork(rng, header, context)
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])

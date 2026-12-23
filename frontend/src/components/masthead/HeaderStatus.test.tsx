@@ -1960,6 +1960,26 @@ test.each<{
     headline: '1 agent working',
     more: 1,
   },
+  {
+    name: 'an import away from its batch, when the headline is that batch’s held slot',
+    read: { work: [importing], active_sessions: [cancelledHolding(batchId)] },
+    headline: '1 agent working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose lots wait for a claim, with no job listed',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...countedSteps({ jobs: 1, queued: 1 }), batch_id: secondBatch, paused: true },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
 ])('+N counts $name', async ({ open, read, headline, more }) => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue({ ...work(), ...read })

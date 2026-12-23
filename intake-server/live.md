@@ -15,7 +15,7 @@ HTTP command revisions, keys, acknowledgements and uncertainty semantics are unc
 
 Every batch-stream event has a kind from `live/topics.ts`, each mapped to the topics it changes: `capture`, `media`, `processing`, `review`, `sessions` or `status`.
 `appendEvent` accepts only those kinds, and tests check the literal kinds at every call site and the kinds the installed triggers write.
-A write that changes Processing state (an attempt, job, lane, mode or proposal) emits `processing_changed`, even when it also changes a session; `session_changed`, `session_inbox_changed` and `session_slot_released` are for writes that change only session, slot, inbox or outbox rows.
+A write that changes Processing state (an attempt, job, mode or proposal) emits `processing_changed`, even when it also changes a session; `session_changed`, `session_inbox_changed` and `session_slot_released` are for writes that change only session, slot, inbox or outbox rows.
 A status line appends `session_status`, whose payload names its outbox row (`batch_id`, `session_id`, `seq`), and every `latest_status` read carries that `seq` (the failure summary keeps its older shape without it).
 
 Under `bench-intake-live/3` `LiveSubscribe` carries no `batch_id` (streams are ordered by `updated_at DESC, id DESC`, up to 100, with no `live_batch_unavailable`), each `ready` cursor names its batch, and a stream leaving a subscription that stays authorized gets one replacement `ready`.

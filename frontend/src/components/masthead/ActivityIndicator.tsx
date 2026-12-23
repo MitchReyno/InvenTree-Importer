@@ -13,7 +13,6 @@ import {
   isMatchBatch,
   jobGroup,
   processingProgress,
-  hasActiveRow,
   processingSegments,
   segmentSteps,
 } from '#/header/workSegments'
@@ -114,7 +113,11 @@ export function ActivityIndicator({
   // With no work of its own listed, the open batch's Match work still draws its Processing bars.
   // Outside a batch, a counted batch's Processing headline with no job of its own listed draws
   // that batch's bars, as the open batch's does.
-  const awayCounted = !batchId && !preferred && summary.subject === 'processing'
+  const awayCounted =
+    !batchId &&
+    !preferred &&
+    summary.subject === 'processing' &&
+    !!batchStepCounts(data, summary.batchId, undefined)
   const matchOnly = !preferred && (openMatch || awayCounted)
   const barsBatch = matchOnly ? (batchId ?? summary.batchId) : preferred?.batch_id
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
@@ -145,20 +148,13 @@ export function ActivityIndicator({
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress =
     fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
-  // Away from a batch, the headline's batch's Processing counts as other work from its counted rows
-  // whichever work leads, as the open batch's does.
-  const awayCounts = batchId ? undefined : batchStepCounts(data, summary.batchId, undefined)
-  const awayView = awayCounts && {
-    counts: awayCounts,
-    listed: hasActiveRow(processingSegments([], awayCounts, awayCounts.paused)),
-  }
   const more =
     fresh && data
       ? otherOpenWork({
           data,
           summary,
           batchId: batchId ?? summary.batchId,
-          view: awayView ?? view,
+          view,
           named: preferred,
           ownShown: matchOnly,
         })

@@ -552,7 +552,6 @@ export function stageSearching(stage: Stage, counts: BatchCounts | undefined) {
   return ownMatch(stage, counts)?.searching ?? 0
 }
 
-/** The questions a batch's heading counts: its agents' and, for a Match batch, Match's. */
 /** Every open question, agents' and Match's, for the batch heading's count. */
 export function batchQuestions(counts: BatchCounts) {
   const agents = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
@@ -567,15 +566,15 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
   'queued',
 ])
 
-/**
- * A counted batch's pill state: its most pressing active row, so the pill and rows share one
- * cause. A batch with no active row reads its listed jobs.
- */
 /** Whether a counted batch has a row with work to show, so its heading carries a pill. */
 export function hasActiveRow(rows: readonly ProgressStep[]) {
   return rows.some((row) => ACTIVE.has(row.state))
 }
 
+/**
+ * A counted batch's pill state: its most pressing active row, so the pill and rows share one
+ * cause. A batch with no active row reads its listed jobs.
+ */
 export function countedBatchState(rows: readonly ProgressStep[], jobs: WorkItem[]): WorkState {
   return (
     mostPressing(rows.map((row) => row.state).filter((state) => ACTIVE.has(state))) ??

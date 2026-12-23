@@ -89,27 +89,40 @@ type ChipWork = {
 
 /**
  * How many other entries are under way: every open one, less those the headline and bars show.
- * An entry is open while a listed job is, or a session holds a slot; a counted batch's Processing
- * goes by its counted rows instead of its listed jobs.
+ * An entry is open while a listed job is, or a session holds a slot; the Processing of a batch
+ * the read counts goes by its counted rows instead of its listed jobs.
  */
 export function otherOpenWork(chip: ChipWork) {
-  const { data, batchId, view } = chip
-  const own = batchId && processingGroup(batchId)
-  const listed = openGroups(data.work)
-  const counted = view.counts ? listed.filter((group) => group !== own) : listed
+  const { data } = chip
+  const counted = countedGroups(chip)
   const held = data.active_sessions
     .filter((session) => session.occupies_lane)
     .map((session) => processingGroup(session.batch_id))
 
-  const others = new Set([...counted, ...held])
-  if (own && view.counts && view.listed) {
-    others.add(own)
-  }
-
+  const others = new Set([
+    ...openGroups(data.work).filter((group) => !counted.has(group)),
+    ...[...counted].filter(([, active]) => active).map(([group]) => group),
+    ...held,
+  ])
   for (const group of shownGroups(chip, held)) {
     others.delete(group)
   }
   return others.size
+}
+
+/** Each counted batch's Processing entry, and whether its rows have work to show. */
+function countedGroups({ data, batchId, view }: ChipWork) {
+  const counted = new Map(
+    (data.batch_steps ?? []).map(({ batch_id: id }) => {
+      const counts = batchStepCounts(data, id, undefined)!
+      return [processingGroup(id), hasActiveRow(processingSegments([], counts, counts.paused))]
+    }),
+  )
+  // The open batch's own counts may come from a newer read.
+  if (batchId && view.counts) {
+    counted.set(processingGroup(batchId), view.listed)
+  }
+  return counted
 }
 
 /** The entries the chip already shows: the one its bars draw, and the one its headline is about. */
@@ -130,7 +143,7 @@ function shownGroups({ summary, named, batchId, ownShown }: ChipWork, held: stri
     }
   } else if (summary.importId) {
     shown.add(`import:${summary.importId}`)
-  } else if (summary.batchId && (summary.subject === 'processing' || !named)) {
+  } else if (summary.batchId && summary.subject === 'processing') {
     shown.add(processingGroup(summary.batchId))
   }
   return shown
