@@ -7,7 +7,7 @@ import type {
   ReadinessReason,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
+import { hostAgentProfile, vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { transaction } from '#/db/database.ts'
 import type { CredentialCommandContext } from '#/agents/credentials/credential-commands.service.ts'
 import {
@@ -91,8 +91,7 @@ export async function readReadiness(
   worker?: CredentialCommandContext['worker'],
 ) {
   if (!vmAgentProfile(config.profileId)) {
-    const keys =
-      config.profileId === 'native-agent/2' ? (await guest()).statuses?.hostKeys : undefined
+    const keys = hostAgentProfile(config.profileId) ? (await guest()).statuses?.hostKeys : undefined
     const missing: CredentialResolution[] = []
     for (const provider of ['claude', 'codex'] as const) {
       if (keys?.[provider] === false) {

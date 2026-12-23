@@ -100,7 +100,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
 
-- [ ] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
+- [x] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
 
 ## 3. Blocking questions and flags
 

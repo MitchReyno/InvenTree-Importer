@@ -663,7 +663,7 @@ The two tests and these notes landed after the round. No server source changed.
 - **The lead's notice for a count also names `quantity`.** D6 gives the field for lot sessions; the spec's "naming the quantity" covers both.
 - **Examine revising its own count** follows the same rule. Its sessions are told "Examine revised an observation's count" with the same endings. D6 words only the operator's.
 - **A reading correction's reason to the lead is unchanged** ("look at its lot again"), as D6 says. The delta's two scenarios for a reading and a region said the lead is told to publish the identity again; they now say what is built. The claim's own check does ask for the identity by name, so its scenario stays.
-- **`cited` is `NOT NULL` with no default**, so `0086` refuses a database that still holds basis rows instead of leaving rows that read as stale. Nothing is changed when it refuses.
+- **`cited` is `NOT NULL` with no default**, so `0087` refuses a database that still holds basis rows instead of leaving rows that read as stale. Nothing is changed when it refuses.
 - **Side effect.** An edit that saves an observation unchanged raises its revision, which used to break the basis with no stale row or notice. It no longer does.
 
 ### Rows to remove before running
@@ -672,7 +672,7 @@ Every `processing_identity_basis` row, so every batch in which a `/7` Examine id
 
 ### Merging `main` (BI-071's server work and the Match hold)
 
-- **Migration.** `0086`, since BI-071 took `0083` to `0085`.
+- **Migration.** `0087`, since BI-071 took `0083` to `0085` and BI-077 took `0086`.
 - **`fieldsSuperseded` and `selectProposalsOnFields`** now leave a facts record current when the operator sets the quantity (`RELIED_FIELDS`). That is about a value the operator gave. A corrected count changes what the record was read from, so it still stales the record, whether or not the operator set a quantity. The two paths share no query.
 - **Field questions** (`field-questions.service.ts`) read no basis row and no observation revision. They read each lot's current proposals. After a count correction a facts field's question goes with its stale record, as before, and an identity question now stays open with the same basis, since its identity stands. `identityHoldsStages` therefore keeps holding a doubtful lot through a count correction, where the hold used to lapse and return.
 - **Question material** (`requireMaterialFigures`) checks photos the session was given, not observations' revisions.
@@ -696,6 +696,14 @@ Every `processing_identity_basis` row, so every batch in which a `/7` Examine id
 ### Existing tests that broke an identity with a count
 
 A count no longer breaks one, so these now correct a reading: `session-continuation-groups.integration.test.ts`, `stage-outputs-successors.integration.test.ts` (two cases), `lot-groups-more.functional.test.ts` and `image-tools.service.functional.test.ts`. `stage-outputs-stale-edits.integration.test.ts`'s count and same-item cases assert the new rule, and its backstop case changes a count first, as its control, then a reading.
+
+### Coordinator's adversarial pass before review (PR-B)
+
+- **The digest against the row.** Every column of `capture_evidence_observation` is in the digest, checked beside it, or immutable by trigger, as the table above says.
+- **The two halves of the rule.** The stale write's `leavesIdentity` and the digest are compared over real edits, so a part added to one and not the other fails.
+- **Routes to a held lot.** The first version exempted noted outputs to avoid a hold, which hid a count correction from Research and left other routes open. PR-H removed the hold, so the exemption went.
+- **`NOT (…)` over nullable values.** `value_bytes` is `NOT NULL` and every session proposal has a `schema_version`, so the exemption can't drop a row by evaluating to null.
+- **Migration order.** Renumbered twice as other changes landed. Check it again before merging.
 
 ## Open items
 

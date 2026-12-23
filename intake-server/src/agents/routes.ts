@@ -21,6 +21,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { ProcessingError } from '#/processing/model.ts'
 import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
 import { listAgentSessions } from './session/sessions.service.ts'
+import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { setAllPause, setBatchPause } from './pause.service.ts'
 import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
 import { deliverInstructions } from './instructions.service.ts'
@@ -81,10 +82,9 @@ export function registerAgents(
         },
       },
       async (request) => {
-        const hostKeys =
-          config.profileId === 'native-agent/2'
-            ? ((await guestStatus()).statuses?.hostKeys ?? {})
-            : undefined
+        const hostKeys = hostAgentProfile(config.profileId)
+          ? ((await guestStatus()).statuses?.hostKeys ?? {})
+          : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)
         requestCleanup(pool, config.profileId)
         guestStatus.invalidate?.()

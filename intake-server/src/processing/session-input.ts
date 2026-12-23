@@ -8,18 +8,19 @@ import {
   type SealedBriefDto,
   type SealedMatchDto,
   type SessionInputDto,
+  type StageProfileId,
 } from '@invimport/contracts'
 import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { fail, sessionCaptureFields, unseal, type RetainedMediaDescriptor } from './model.ts'
-import { sessionProfiles, type SessionProfileId } from './sessions/session-policy.ts'
+import { sessionProfiles, vmToolProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import { stageOnlyProfile } from './stage-policy.service.ts'
 
 /** The profile, selection and sealed settings a session input records. */
 export type SessionInputProfile =
   | {
-      id: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/4'
+      id: 'native-agent/2' | 'native-agent/3' | 'shared-vm-agent/1' | 'shared-vm-agent/4'
       agent: AgentSelectionDto
       settingsRevision: string
       /** Sealed with the attempt, so a later save can't change what a queued session reads. */
@@ -87,13 +88,15 @@ type WithoutProfile<T> = T extends unknown
     >
   : never
 
+type StageOnlyProfileId = Exclude<StageProfileId, 'synthetic-session/1'>
+
 /**
  * A stage-only profile's session fields: the base of a `/7` input, not a `/6` input. They are
  * checked only as part of the whole `/7` input (`stageInputManifest`).
  */
 export type StageOnlyInputFields = WithoutProfile<ProcessingInputV6Dto> & {
-  profile_id: 'shared-vm-agent/4'
-  instruction_version: 'shared-vm-agent/4'
+  profile_id: StageOnlyProfileId
+  instruction_version: StageOnlyProfileId
   tool_profile_version: typeof STAGE_TOOL_PROFILE
   agent: AgentSelectionDto
   settings_revision: string
@@ -148,7 +151,7 @@ export function stageInputManifest(
   const manifest = {
     ...base,
     schema_version: 'bench-intake-input/7',
-    session_route: base.profile_id === 'synthetic-session/1' ? 'local' : 'bridge',
+    session_route: vmToolProfile(base.profile_id) ? 'bridge' : 'local',
     tool_profile_version: STAGE_TOOL_PROFILE,
     stage_instructions_sha256: stagePackDigest,
     brief,

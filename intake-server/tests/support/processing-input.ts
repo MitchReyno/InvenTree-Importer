@@ -69,12 +69,15 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
 }
 
 /**
- * An Examine lead's `/7` input on the VM stage profile, built in memory by the builders
+ * An Examine lead's `/7` input on a stage profile, the VM's by default, built in memory by the builders
  * `prepareSessionAttempt` uses (`src/processing/sessions/session-attempts.service.ts`): the lead's
  * manifest over batch-scoped media, its stage pack's digest and a brief with no entries.
  * `stageInputManifest` checks the result against `ProcessingInputV7`.
  */
-export function stageLeadInputFixture(agent: AgentSelectionDto): ProcessingInputV7Dto {
+export function stageLeadInputFixture(
+  agent: AgentSelectionDto,
+  profileId: 'shared-vm-agent/4' | 'native-agent/3' = 'shared-vm-agent/4',
+): ProcessingInputV7Dto {
   const capture = manualInputFixture()
   const media = canonicalMedia({
     version: 'media-inputs/3',
@@ -89,7 +92,7 @@ export function stageLeadInputFixture(agent: AgentSelectionDto): ProcessingInput
     capture,
     { manifest: media, sha256: sha256(Buffer.from(media)).toString('hex') },
     {
-      id: 'shared-vm-agent/4',
+      id: profileId,
       agent,
       settingsRevision: '1',
       web: { public_pages: false, prefer_datasheets: false },
@@ -106,7 +109,7 @@ export function stageLeadInputFixture(agent: AgentSelectionDto): ProcessingInput
   const pages = briefPages(brief)
   return stageInputManifest(
     base,
-    stagePacks['shared-vm-agent/4']!.examine,
+    stagePacks[profileId]!.examine,
     sealBrief(brief, pages, pages.length),
     undefined,
   )

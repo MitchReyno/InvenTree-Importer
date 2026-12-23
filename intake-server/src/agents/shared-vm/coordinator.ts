@@ -1,3 +1,4 @@
+import { holdForReleases } from '#/agents/tools/release-hold.ts'
 import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import {
   evidenceFormatHeader,
@@ -89,12 +90,6 @@ export interface SessionBridgeOptions {
   /** How long a turn's next tool request waits for a `/7` photo release to commit. */
   releaseHoldMs?: number
 }
-
-/**
- * Bounds the wait for a released photo view's commit before the turn's next tool request goes
- * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
- */
-const RELEASE_HOLD_MS = 5_000
 
 /**
  * How long a turn waits for a free connection of its route, how long one turn's start may hold
@@ -952,18 +947,7 @@ export async function startSessionBridge(
             // So a citation right after a fetch finds the view released, unless the commit is slow.
             const held = releaseCommit
             releaseCommit = undefined
-            const holdStop = new AbortController()
-            try {
-              await Promise.race([
-                held,
-                sleep(options?.releaseHoldMs ?? RELEASE_HOLD_MS, {
-                  signal: holdStop.signal,
-                  unref: true,
-                }).catch(() => {}),
-              ])
-            } finally {
-              holdStop.abort()
-            }
+            await holdForReleases(held, options?.releaseHoldMs)
           }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',

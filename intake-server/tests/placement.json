@@ -537,6 +537,12 @@
     "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
   },
   {
+    "file": "tests/processing/host-stage-profile.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert the host profile's stored texts and digests against sessionProfiles/stagePacks (processing), and what the read_guide and propose MCP tools serve and refuse for its sessions (agents)"
+  },
+  {
     "file": "tests/processing/stage-profile.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],

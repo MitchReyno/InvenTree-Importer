@@ -55,6 +55,7 @@ import { examineReferences, proposalCitations, referenceRelied } from '#/process
 import { storableText } from '#/db/storable-text.ts'
 import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
+import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
@@ -232,8 +233,10 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
+  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
+  refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
@@ -593,6 +596,28 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
       )
     }
   })
+}
+
+/**
+ * A host session has no web access, so an address it publishes is one it never read: any web page
+ * source, and the datasheet's address.
+ */
+function refuseHostWebSources(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
+  if (!hostStageInput(principal.manifest)) {
+    return
+  }
+  if (proposalCitations(proposal).some((source) => source.kind === 'web_page')) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot cite a web page. Remove every web_page source, and leave out a value nothing else supports.',
+    )
+  }
+  if (proposal.schema_version === 'research/1' && proposal.datasheet?.url !== undefined) {
+    refuse(
+      'web_source_unavailable',
+      'This session has no web access, so it cannot give a datasheet URL. Give a PDF of the batch as its version, or leave the datasheet out.',
+    )
+  }
 }
 
 /**
