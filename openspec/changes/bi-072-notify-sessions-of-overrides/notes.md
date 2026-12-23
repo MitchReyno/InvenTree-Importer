@@ -1005,6 +1005,21 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - **Readers and siblings.** Records uses the same `LotFlags`. Processing and the session drawer already looked their questions up by ID. `messageNow` adds to the retained command and changes no other caller. `IssuePanel`, `DecisionPanel`, `ApprovalCheck`, `LotStatusChips` and `ReviewTable` are the only places that count issues in words. The filters count lots.
 - **Order.** A refusal and the read that drops its flag can land in either order. The pinned question can be answered elsewhere before, or after, another arrives.
 
+### Review round 2, server (Opus 5.6 subagent on `23b071fb9`)
+
+No blocking findings, and round 1's was confirmed closed for every kind of batch and reader. 2 non-blocking:
+
+1. **The main spec's tool lists left out `flag`.** They say "exactly these" and "nothing else". Fixed: the delta now modifies "Session tool boundary" and "Stage tool sets", from `main`'s text.
+2. **A manual-only role fails on a batch that holds jobs,** since it can't read `processing_lot_flag`. No supported setup has such a role. If CI shows one, its fixture gets the grant.
+
+### Review round 2, frontend (Opus 5.6 subagent on `23b071fb9`)
+
+No blocking findings. The reviewer re-ran the re-render case with real components: it settles in normal and strict mode, over five fresh reads. 3 non-blocking, all fixed after the round:
+
+1. **Focus was lost when a send's outcome was unknown.** The retry button replaced the send button. One button now does both.
+2. **The note about another question asked for an answer to be discarded when none was typed.** It now shows only while there is one to lose.
+3. **An old refusal could come back as a new alert.** Only a refusal that says the flag has gone is kept once its line goes. `messageNow` became `failureNow`, which gives the code too.
+
 ## Open items
 
 - From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
@@ -1036,3 +1051,5 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - For the sync: `processing-workspace`'s "Processing overview" is also changed by `bi-011-remove-unused-legacy-code`. Keep both changes, whichever syncs second.
 
 - From task 4: Records shows a lot's flags but not the agent's blocking question. The question shows on the lot in Lots, where the approval check's Answer goes.
+
+- **Overlap to settle at archive:** `bi-048-match-with-examine` also modifies "Stage tool sets". Whichever syncs second starts from the other's text and keeps `flag`.

@@ -28,7 +28,7 @@ type Props = {
   send: (input: FlagResolutionDto, key: string) => Promise<unknown>
   onSettled: () => void
   /** The server refused it, saying why, so what is shown may be out of date. */
-  onRefused: (message: string) => void
+  onRefused: (refusal: { code: string | null; message: string }) => void
   /** What was typed or not confirmed was dropped. */
   onDiscarded: () => void
   /** Must be stable: a new one is told the current state again. */
@@ -115,8 +115,9 @@ export function FlagLine({
       return
     }
     reportDirty(reason !== '' || command.hasPendingIntent())
-    if (!command.hasPendingIntent()) {
-      onRefused(command.messageNow())
+    const refusal = command.failureNow()
+    if (!command.hasPendingIntent() && refusal) {
+      onRefused(refusal)
     }
   }
 
@@ -126,15 +127,7 @@ export function FlagLine({
     }
   }
 
-  const retry = command.pending && !command.busy && (
-    <Button
-      size="sm"
-      disabled={command.boundary}
-      onClick={() => void settle(() => command.retry())}
-    >
-      Try again
-    </Button>
-  )
+  const retrying = command.pending && !command.busy
   const failure = command.failure && (
     <div role="alert">
       <Banner tone="bad">
@@ -144,13 +137,21 @@ export function FlagLine({
       </Banner>
     </div>
   )
-  const sendProps = {
-    size: 'sm' as const,
-    busy: command.busy,
-    reasonDisplay: 'quiet' as const,
-    disabledReason: command.busy ? undefined : waitReason,
-    onClick: submit,
-  }
+  // One button sends and sends again, so it keeps focus when an outcome is unknown.
+  const sender = (
+    <Button
+      ref={problem ? undefined : opener}
+      size="sm"
+      busy={command.busy}
+      reasonDisplay="quiet"
+      disabledReason={command.pending || command.busy ? undefined : waitReason}
+      disabled={retrying ? command.boundary : problem && (!open || !reason.trim())}
+      aria-describedby={problem ? undefined : textId}
+      onClick={retrying ? () => void settle(() => command.retry()) : submit}
+    >
+      {retrying ? 'Try again' : problem ? 'Resolve problem' : 'Dismiss'}
+    </Button>
+  )
 
   return (
     <Row ref={row} role="group" aria-label={name}>
@@ -175,18 +176,15 @@ export function FlagLine({
             Resolve
           </Button>
         )}
-        {!problem && retry && (
+        {!problem && (canSettle || retrying) && (
           <Actions>
-            {retry}
-            <Button size="sm" variant="ghost" onClick={cancel}>
-              Discard
-            </Button>
+            {sender}
+            {retrying && (
+              <Button size="sm" variant="ghost" onClick={cancel}>
+                Discard
+              </Button>
+            )}
           </Actions>
-        )}
-        {!problem && !retry && canSettle && (
-          <Button ref={opener} {...sendProps} aria-describedby={textId}>
-            Dismiss
-          </Button>
         )}
       </Strip>
       {!problem && failure}
@@ -209,11 +207,7 @@ export function FlagLine({
             </Small>
           )}
           <Actions>
-            {retry || (
-              <Button {...sendProps} disabled={!open || !reason.trim()}>
-                Resolve problem
-              </Button>
-            )}
+            {sender}
             <Button
               size="sm"
               variant="ghost"

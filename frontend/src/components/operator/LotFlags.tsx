@@ -12,6 +12,9 @@ import { space } from '#/theme/generated/tokens'
 import { FlagLine } from './FlagLine'
 import { clearOfFooter } from './line-strip'
 
+/** Refusals that say the flag itself has gone, so they still hold once its line has. */
+const GONE = new Set<string | null>(['flag_closed', 'flag_not_found', 'lot_retired'])
+
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
@@ -116,8 +119,8 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
           focusRegion()
           refresh()
         }}
-        onRefused={(message) => {
-          setRefusal({ flagId: flag.id, message })
+        onRefused={({ code, message }) => {
+          setRefusal(GONE.has(code) ? { flagId: flag.id, message } : null)
           refresh()
         }}
         onDiscarded={() => setRefusal(null)}

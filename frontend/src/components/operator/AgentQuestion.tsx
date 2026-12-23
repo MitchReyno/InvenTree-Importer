@@ -60,7 +60,7 @@ export function AgentQuestion({
             open
           />
           <Small>
-            {answeringAnother
+            {answeringAnother && !onAnswer
               ? `Another question, from the ${agent} agent, holds this lot’s approval. Send or discard your answer below first.`
               : `This lot can’t be approved until you answer the ${agent} agent’s question.`}
           </Small>

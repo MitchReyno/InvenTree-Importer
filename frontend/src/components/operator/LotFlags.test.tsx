@@ -333,6 +333,18 @@ describe('LotFlags', () => {
     expect(dismiss).toHaveFocus()
   })
 
+  it('doesn’t bring back a refusal that said nothing of the flag once its line goes', async () => {
+    const user = userEvent.setup()
+    const { client, held, refresh } = show([suggestion])
+    client.resolveFlag.mockRejectedValueOnce(refusedFlag('batch_archived'))
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByText(/Resume this batch/)).toBeVisible()
+    held.flags = []
+    await refresh()
+    await waitFor(() => expect(screen.queryByRole('group')).toBeNull())
+    expect(screen.queryByText(/Resume this batch/)).toBeNull()
+  })
+
   it('keeps saying why a dismissal was refused after its line has gone', async () => {
     const user = userEvent.setup()
     const { client, held } = show([suggestion])

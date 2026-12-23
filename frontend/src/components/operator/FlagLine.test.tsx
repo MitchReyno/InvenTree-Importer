@@ -56,7 +56,29 @@ describe('FlagLine', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(suggestionFlag('lot'), true)
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/already settled/)).toBeVisible()
-    expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/already settled/))
+    expect(onRefused).toHaveBeenCalledExactlyOnceWith({
+      code: 'flag_closed',
+      message: expect.stringMatching(/already settled/),
+    })
     expect(onDirtyChange).toHaveBeenLastCalledWith(suggestionFlag('lot'), false)
   })
+
+  it.each([
+    ['a suggestion', suggestionFlag('lot'), 'Dismiss'],
+    ['a problem', problemFlag('lot'), 'Resolve problem'],
+  ])(
+    'keeps focus on the button that settles %s while its outcome is unknown',
+    async (_what, flag, label) => {
+      const user = userEvent.setup()
+      show({ flag, send: vi.fn().mockRejectedValue(new Error('lost')) })
+      if (flag.kind === 'problem') {
+        await user.click(screen.getByRole('button', { name: 'Resolve' }))
+        await user.type(screen.getByRole('textbox'), 'Counted again.')
+      }
+      await user.click(screen.getByRole('button', { name: label }))
+      expect(await screen.findByRole('button', { name: 'Try again' })).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(await screen.findByRole('button', { name: 'Try again' })).toHaveFocus()
+    },
+  )
 })

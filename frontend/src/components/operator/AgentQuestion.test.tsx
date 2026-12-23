@@ -43,6 +43,18 @@ describe('AgentQuestion', () => {
     expect(onAnswer).toHaveBeenCalledOnce()
   })
 
+  it('asks for another answer to be sent first only while there is one to lose', () => {
+    const at = (onAnswer?: () => void) => (
+      <AgentQuestion batchId="batch" question={asked(true)} answeringAnother onAnswer={onAnswer} />
+    )
+
+    const view = render(at())
+    expect(screen.getByText(/Send or discard your answer below first/)).toBeVisible()
+    view.rerender(at(() => {}))
+    expect(screen.queryByText(/Send or discard/)).toBeNull()
+    expect(screen.getByText(/until you answer the Images agent’s question/)).toBeVisible()
+  })
+
   it('holds nothing for a question asked on an assumption', () => {
     render(<AgentQuestion batchId="batch" question={asked(false)} />)
     expect(screen.getByText('Processing has an open question about this lot.')).toBeVisible()
