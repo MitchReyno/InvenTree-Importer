@@ -214,7 +214,9 @@ export interface BatchOptions {
   failFirstFetchOf?: string
 }
 
-export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchOptions = {}) {
+export function leadBatch(mode: 6 | 7, sealed: readonly Photo[], options: BatchOptions = {}) {
+  /** The photos sealed with the lead's input, then each one delivered since. */
+  const photos = [...sealed]
   /** The Capture revision, which `read_batch` reports and the lead's writes advance. */
   let revision = 1
   /** The media revision, which Review's removal and Undo advance. */
@@ -802,9 +804,14 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     )
   }
 
-  /** A photo of the batch that the lead's input did not seal becomes ready. */
-  const deliver = (at: Photo) => {
+  const sendEvidence = (at: Photo) => {
     notify('evidence', { evidence_id: at.evidenceId, version_id: at.versionId })
+  }
+
+  /** A photo the lead's input did not seal becomes ready. */
+  const deliver = (at: Photo) => {
+    photos.push(at)
+    sendEvidence(at)
   }
 
   const restoreEvidence = (evidenceId: string) => {
@@ -812,7 +819,7 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     mediaRevision += 1
     const at = photos.find((each) => each.evidenceId === evidenceId)!
     writes.push(`review restores ${at.name}`)
-    deliver(at)
+    sendEvidence(at)
   }
 
   const summary = () => ({

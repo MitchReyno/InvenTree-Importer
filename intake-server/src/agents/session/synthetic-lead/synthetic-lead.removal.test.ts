@@ -99,7 +99,7 @@ describe('synthetic-lead.removal', () => {
           server.photo(1, 'LED 0603 red ×5'),
           server.photo(2, 'Crystal 16 MHz ×7'),
         ]
-        const batch = server.leadBatch(mode, [sealed, late])
+        const batch = server.leadBatch(mode, [sealed])
         const input = server.leadInput([sealed], mode)
         const turn = () => server.leadTurn(batch, input, cwd, syntheticLeadTurn)
         await turn()

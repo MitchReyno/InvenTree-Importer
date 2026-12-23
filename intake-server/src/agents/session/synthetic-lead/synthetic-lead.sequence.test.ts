@@ -103,7 +103,8 @@ describe('synthetic-lead.sequence', () => {
     const proposals: WorldProposal[] = []
     const violations: string[] = []
     const writes: string[] = []
-    const staleChanges: Record<string, unknown>[] = []
+    // What Review sent since the last turn, one notice for each action, in order.
+    const sent: Record<string, unknown>[] = []
     let revision = 3
     let injection: Injection | undefined
     // A Review event that lands between a `/6` identity and its estimate.
@@ -157,23 +158,44 @@ describe('synthetic-lead.sequence', () => {
       affected: (proposal: WorldProposal) => boolean,
       reason: 'evidence_removed' | 'operator_correction',
       raced?: string,
-    ) => {
-      for (const proposal of proposals.filter((each) => !each.stale && affected(each))) {
-        proposal.stale = true
-        proposal.raced = raced
-        staleChanges.push({
-          kind: 'proposal',
-          proposal_id: proposal.id,
-          proposal_kind:
-            mode === 6
-              ? 'bench-intake-proposal/5'
-              : proposal.kind === 'identity'
-                ? 'examine-identity/2'
-                : 'examine-facts/1',
-          state: 'stale',
-          reason,
+    ) =>
+      proposals
+        .filter((each) => !each.stale && affected(each))
+        .map((proposal) => {
+          proposal.stale = true
+          proposal.raced = raced
+          return {
+            kind: 'proposal',
+            proposal_id: proposal.id,
+            proposal_kind:
+              mode === 6
+                ? 'bench-intake-proposal/5'
+                : proposal.kind === 'identity'
+                  ? 'examine-identity/2'
+                  : 'examine-facts/1',
+            state: 'stale',
+            reason,
+          }
         })
-      }
+    // `/6` is told no change, `/7` each one (processing/currentness.service.ts, notifyRevision).
+    const sendRevision = (changes: Record<string, unknown>[]) => {
+      sent.push(
+        mode === 6
+          ? legacyNotice()
+          : {
+              id: randomUUID(),
+              seq: '2',
+              kind: 'revision',
+              payload: checked('SessionRevisionV2', {
+                schema_version: 'bench-intake-revision/2',
+                fields: ['identity'],
+                reason: 'Review changed the batch.',
+                changes,
+                source: { kind: 'operator', actor_id: OPERATOR_ID },
+                brief_revision: String(revision),
+              }),
+            },
+      )
     }
     // TODO(#398): misses an identity relying on the lot's observation set, not citing the photo.
     const onPhoto = (versionId: string) => (proposal: WorldProposal) =>
@@ -183,22 +205,18 @@ describe('synthetic-lead.sequence', () => {
     // A removal stales every current proposal citing the photo, a reading on it or its note, and
     // sends a revision notice (processing/currentness.service.ts, evidenceRemoved).
     const remove = (versionId: string, raced = false) => {
-      makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
-      photos.get(versionId)!.removed = true
-      staleChanges.push({
-        kind: 'evidence',
-        evidence_id: photos.get(versionId)!.evidenceId,
-        removed: true,
-      })
+      const photo = photos.get(versionId)!
+      const stale = makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
+      photo.removed = true
       revision += 1
+      sendRevision([{ kind: 'evidence', evidence_id: photo.evidenceId, removed: true }, ...stale])
     }
     // Undo sends the lead each restored photo as new evidence (processing/currentness.service.ts,
     // evidenceRestored), even one whose delivery it has already acknowledged.
-    const restored: ReturnType<typeof deliveredNotice>[] = []
     const restore = (versionId: string) => {
       const photo = photos.get(versionId)!
       photo.removed = false
-      restored.push(deliveredNotice({ evidenceId: photo.evidenceId, versionId }))
+      sent.push(deliveredNotice({ evidenceId: photo.evidenceId, versionId }))
       revision += 1
     }
     // Review's actions due before a call this turn, each acting once.
@@ -226,12 +244,15 @@ describe('synthetic-lead.sequence', () => {
       if (mode === 6) {
         markQuiet()
       }
-      if (mode === 7) {
-        makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
-      }
       readings.get(id)!.edited = true
       revision += 1
       readings.get(id)!.revision = String(revision)
+      if (mode === 7) {
+        const stale = makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
+        if (stale.length) {
+          sendRevision(stale)
+        }
+      }
     }
 
     const lotEntries = () =>
@@ -513,35 +534,7 @@ describe('synthetic-lead.sequence', () => {
         }
       },
       settledViolations,
-      // Under `/7`, what changed since the last turn, as the revision notice reports it.
-      // What Review sent since the last turn: a removal notifies the session, `/6` naming no change
-      // and `/7` listing them (processing/currentness.service.ts).
-      notices: () => {
-        const changes = staleChanges.splice(0)
-        const evidence = restored.splice(0)
-        if (mode === 6) {
-          const removal = changes.some((change) => change.kind === 'evidence')
-          return [...(removal ? [legacyNotice()] : []), ...evidence]
-        }
-        return changes.length
-          ? [
-              ...evidence,
-              {
-                id: randomUUID(),
-                seq: '2',
-                kind: 'revision',
-                payload: checked('SessionRevisionV2', {
-                  schema_version: 'bench-intake-revision/2',
-                  fields: ['identity'],
-                  reason: 'Review changed the batch.',
-                  changes,
-                  source: { kind: 'operator', actor_id: OPERATOR_ID },
-                  brief_revision: String(revision),
-                }),
-              },
-            ]
-          : evidence
-      },
+      notices: () => sent.splice(0),
       inject: (next: Injection | undefined) => {
         injection = next
         fired = false
