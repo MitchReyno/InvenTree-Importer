@@ -101,6 +101,9 @@ describe('validation.service', () => {
     assert.deepEqual(kinds(standing('new_part'), { candidates: 'unavailable' }), [
       { kind: 'unavailable' },
     ])
+    assert.deepEqual(kinds(standing('clear'), { candidates: 'unavailable' }), [
+      { kind: 'unavailable' },
+    ])
   })
 
   test("the operator's chosen Part blocks only when it is gone or cannot be read", () => {

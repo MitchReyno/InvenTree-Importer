@@ -339,4 +339,11 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 0`. All three Round 10 fixes verified.
 - **Finding 1 (blocking) — Match validation unit-test scenarios from pre-merge `599327ca0` dropped during merge (`validation.service.test.ts:45`):**
   - **Fix:** Restored all four distinct scenarios from `599327ca0` alongside `main`'s 7 tests: readable contribution hit alongside a resolved chosen Part; combined validation producing changed-stock, uncovered-stock, uncovered-Part (both IPN and name fallback), and missing-target findings together; and disagreement between two different existing Parts.
-- **Pre-round-12 impact check:** Verified `validation.service.test.ts` (7/7), `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark`.
+- **Pre-round-12 impact check:** Verified `validation.service.test.ts` (7/7), `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark` (missed the standalone `clear` + `unavailable` without contribution assertion, caught in Round 12).
+
+### Round 12 — Codex (`gpt-6.2-sol`) on `b20887715` (2026-12-24T00:49+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 0`. All Round 11 fixes verified.
+- **Finding 1 (blocking) — Standalone `clear` + `candidates: 'unavailable'` without contribution omitted (`validation.service.test.ts:94`):**
+  - **Fix:** Added `assert.deepEqual(kinds(standing('clear'), { candidates: 'unavailable' }), [{ kind: 'unavailable' }])`.
+- **Pre-round-13 impact check:** Verified `validation.service.test.ts` (7/7), `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark`.
