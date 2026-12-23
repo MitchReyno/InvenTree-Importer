@@ -3,11 +3,12 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import {
   lotStockSelections,
   validate,
+  type BatchMatchDto,
   type FieldQuestionDto,
   type FieldQuestionsDto,
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import {
   estimate,
   facts,
@@ -394,33 +395,38 @@ describe('field questions', () => {
       })
     await before?.(batch, plainEdit)
     const led = await ledLot(batch)
-    const published = await result(
-      tools(batch).propose(lead, {
-        proposal: {
-          schema_version: 'examine-identity/2',
-          subject_id: led.lot.id,
-          summary: 'Red LEDs.',
-          sources: [led.note],
-          relies_on: { fields: ['identity'], sources: led.sources },
-          markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
-          ],
-          candidates: [
-            {
-              mpn: 'LTST-C191KRKT',
-              manufacturer: 'Lite-On',
-              confidence: 'low',
-              sources: [led.reading],
+    /** Publishes a Low MPN and manufacturer, both asked, with `given` in place of its fields. */
+    const publish = async (given: object) => {
+      const published = await result(
+        tools(batch).propose(lead, {
+          proposal: {
+            schema_version: 'examine-identity/2',
+            subject_id: led.lot.id,
+            summary: 'Red LEDs.',
+            sources: [led.note],
+            relies_on: { fields: ['identity'], sources: led.sources },
+            markings: [
+              { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            ],
+            candidates: [
+              {
+                mpn: 'LTST-C191KRKT',
+                manufacturer: 'Lite-On',
+                confidence: 'low',
+                sources: [led.reading],
+              },
+            ],
+            questions: {
+              mpn: { prompt: 'Which part number is on the reel?', free_text: true },
+              manufacturer: { prompt: 'Who made it?', free_text: true },
             },
-          ],
-          questions: {
-            mpn: { prompt: 'Which part number is on the reel?', free_text: true },
-            manufacturer: { prompt: 'Who made it?', free_text: true },
+            ...given,
           },
-        },
-      }),
-    )
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    }
+    await publish({})
     const edit = async (change: object, basis?: string) =>
       fixture.http(`/batches/${batch.batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
@@ -431,7 +437,7 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).filter(
         (question) => question.field === 'mpn' || question.field === 'manufacturer',
       )
-    return { batch, led, refs: await catalogue(batch), edit, identityAsked }
+    return { batch, led, refs: await catalogue(batch), edit, identityAsked, publish }
   }
 
   test('a lot linked to a Part with no spec takes its identity as a part create, only with the current basis', async (t) => {
@@ -515,6 +521,77 @@ describe('field questions', () => {
     const set = await edit(setMpn, asked[0].basis)
     assert.strictEqual(set.status, 200, JSON.stringify(set.value))
     assert.deepEqual(await identityAsked(), [])
+  })
+
+  test('an MPN asked beside an accepted manufacturer is answered with the basis shown, refused once the manufacturer changes', async (t) => {
+    const madeBy = (manufacturer: string, source: unknown) => ({
+      candidates: [{ manufacturer, confidence: 'high', sources: [source] }],
+      undetermined: { mpn: { why: 'The label is torn.' } },
+      questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+    })
+    const { batch, led, refs, edit, identityAsked, publish } = await doubtfulIdentity(t)
+    const source = led.reading
+    await publish(madeBy('Lite-On', source))
+    const start = {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+        supplier: null,
+        tags: [],
+      },
+    }
+    const [shown, ...others] = await identityAsked()
+    assert.strictEqual(shown.field, 'mpn')
+    assert.deepEqual(others, [])
+
+    // Only the manufacturer changed, which was never asked: the answer writes both, so it is stale.
+    await publish(madeBy('Kingbright', source))
+    const before = await snapshotOf(batch.fixture, batch.batchId)
+    const stale = await edit(start, shown.basis)
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
+    assert.deepEqual(await snapshotOf(batch.fixture, batch.batchId), before)
+
+    const [current] = await identityAsked()
+    const applied = await edit(start, current.basis)
+    assert.strictEqual(applied.status, 200, JSON.stringify(applied.value))
+    assert.deepEqual(await identityAsked(), [])
+  })
+
+  test('confirming an identity Match already searched does not search again', async (t) => {
+    const { batch, led, refs, edit, identityAsked } = await doubtfulIdentity(t)
+    await settleClear(batch.fixture)
+    const lotMatch = async () => {
+      const read = await batch.fixture.http(`/batches/${batch.batchId}/match`)
+      return (read.value as BatchMatchDto).lots.find((lot) => lot.lot_id === led.lot.id)!
+    }
+    const searched = await lotMatch()
+    const [question] = await identityAsked()
+    const confirmed = await edit(
+      {
+        kind: 'start_part',
+        label: 'Red LED',
+        lot_ids: [led.lot.id],
+        spec: {
+          name: 'Red LED',
+          category: refs.category,
+          parameters: [],
+          manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+          supplier: null,
+          tags: [],
+        },
+      },
+      question.basis,
+    )
+    assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
+    const after = await lotMatch()
+    assert.strictEqual(after.generation, searched.generation)
+    assert.strictEqual(after.state, searched.state)
   })
 
   test('an ask about an asked field needs new evidence or a conflict, and one the operator gave needs a conflict', async (t) => {

@@ -1154,6 +1154,18 @@ export const FieldQuestion = object({
   figures: Type.Optional(
     Type.Array(ProcessingQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
   ),
+  /**
+   * On an MPN or manufacturer question, the values Review's identity edit is prefilled with: each
+   * step option's in full, since a label is shortened and may read "Keep …", and the agent's
+   * current MPN and manufacturer, whether or not each is asked.
+   */
+  identity: Type.Optional(
+    object({
+      options: Type.Array(stageText, { maxItems: 6 }),
+      mpn: Type.Optional(stageText),
+      manufacturer: Type.Optional(stageText),
+    }),
+  ),
   basis: Digest,
 })
 

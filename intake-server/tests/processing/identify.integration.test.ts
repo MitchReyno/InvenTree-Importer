@@ -6,6 +6,7 @@ import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
+  FieldQuestionsDto,
   CaptureSnapshotDto,
   MatchQuestionDto,
   ProcessingInputV7Dto,
@@ -425,6 +426,71 @@ describe('identify', () => {
       identityHoldsStages(client, lot.id),
     )
     assert.isFalse(holds)
+  })
+
+  /** An identified lot whose Examine identity, published again, could not determine the MPN and asks. */
+  async function askedForMpn(t: TestContext) {
+    const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
+    const [identity] = await batch.identities(lot.id)
+    const stored = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
+    )
+    const published = await propose(fixture, await running(fixture, batch.leadAttempt), {
+      ...stored.rows[0].value,
+      undetermined: { mpn: { why: 'The label is torn.' } },
+      questions: { mpn: { prompt: 'Which part number is on the bag?', free_text: true } },
+    })
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    await settleMatch(fixture)
+    const mpnAsked = async () => {
+      const read = await fixture.http(`/batches/${batchId}/field-questions`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      return (read.value as FieldQuestionsDto).questions.some(
+        (question) => question.lot_id === lot.id && question.field === 'mpn',
+      )
+    }
+    const held = () => transaction(fixture.db.pool, (client) => identityHoldsStages(client, lot.id))
+    assert.isTrue(await mpnAsked())
+    assert.isTrue(await held())
+    return { batch, fixture, batchId, lot, mpnAsked, held }
+  }
+
+  test('an MPN Research identifies ends Examine’s question about it', async (t) => {
+    const { fixture, lot, mpnAsked, held } = await askedForMpn(t)
+    const session = await research(fixture, lot.id)
+    const published = await propose(
+      fixture,
+      await running(fixture, session.attemptId),
+      amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.isFalse(await mpnAsked())
+    assert.isFalse(await held())
+  })
+
+  test('answering Match’s unresolved question ends Examine’s question about the MPN', async (t) => {
+    const { batch, fixture, batchId, lot, mpnAsked, held } = await askedForMpn(t)
+    const session = await research(fixture, lot.id)
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'question',
+    ])
+    const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+    assert.strictEqual(question.kind, 'unresolved')
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.isFalse(await mpnAsked())
+    assert.isFalse(await held())
   })
 
   test('a replacing amendment opens a conflict question and searches nothing, even with an alias', async (t) => {

@@ -7483,6 +7483,34 @@
                     }
                   }
                 },
+                "identity": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "options"
+                  ],
+                  "properties": {
+                    "options": {
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      }
+                    },
+                    "mpn": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "manufacturer": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    }
+                  }
+                },
                 "basis": {
                   "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
                   "type": "string"
@@ -190847,6 +190875,34 @@
               }
             }
           },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "options"
+            ],
+            "properties": {
+              "options": {
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                }
+              },
+              "mpn": {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
+              },
+              "manufacturer": {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
+              }
+            }
+          },
           "basis": {
             "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
             "type": "string"
@@ -191370,6 +191426,34 @@
                         "minimum": 1,
                         "type": "integer"
                       }
+                    }
+                  }
+                },
+                "identity": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "options"
+                  ],
+                  "properties": {
+                    "options": {
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      }
+                    },
+                    "mpn": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "manufacturer": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
                     }
                   }
                 },
@@ -191994,6 +192078,34 @@
                         "minimum": 1,
                         "type": "integer"
                       }
+                    }
+                  }
+                },
+                "identity": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "options"
+                  ],
+                  "properties": {
+                    "options": {
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      }
+                    },
+                    "mpn": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "manufacturer": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
                     }
                   }
                 },

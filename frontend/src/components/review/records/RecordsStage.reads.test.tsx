@@ -438,12 +438,13 @@ describe('CompanyDecision', () => {
         answer: {
           kind: 'choice',
           options: [
-            { id: '0', label },
+            { id: '0', label: `Keep ${label}` },
             { id: '1', label: `${label}-ALT` },
           ],
           other: true,
         },
       },
+      identity: { options: [label, `${label}-ALT`] },
       basis,
     })
 
@@ -473,8 +474,8 @@ describe('CompanyDecision', () => {
     )
     await open(user, /^Parts/, 'Carbon film resistor')
     const answer = await screen.findByRole('group', { name: 'Answer: identity' })
-    await user.click(within(answer).getByRole('button', { name: 'CF-47B' }))
-    await user.click(within(answer).getByRole('button', { name: 'Vishay' }))
+    await user.click(within(answer).getByRole('button', { name: 'Keep CF-47B' }))
+    await user.click(within(answer).getByRole('button', { name: 'Keep Vishay' }))
     await user.click(within(answer).getByRole('button', { name: 'Confirm identity' }))
     await waitFor(() =>
       expect(edit).toHaveBeenCalledWith(

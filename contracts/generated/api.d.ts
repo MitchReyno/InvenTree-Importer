@@ -6371,6 +6371,11 @@ export interface components {
                     page_width: number;
                     page_height: number;
                 }[];
+                identity?: {
+                    options: string[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
                 basis: string;
             }[];
             fields?: string[];
@@ -39876,6 +39881,11 @@ export interface components {
                 page_width: number;
                 page_height: number;
             }[];
+            identity?: {
+                options: string[];
+                mpn?: string;
+                manufacturer?: string;
+            };
             basis: string;
         };
         FieldQuestions: {
@@ -39966,6 +39976,11 @@ export interface components {
                     page_width: number;
                     page_height: number;
                 }[];
+                identity?: {
+                    options: string[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
                 basis: string;
             }[];
         };
@@ -40074,6 +40089,11 @@ export interface components {
                     page_width: number;
                     page_height: number;
                 }[];
+                identity?: {
+                    options: string[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
                 basis: string;
             }[];
         };

@@ -192,6 +192,61 @@ describe('fieldQuestions', () => {
     }
   })
 
+  test('every value the agent read is named, each cut to eighty characters', () => {
+    const long = (index: number) => `${index} ex-equipment, cleaned and re-tinned `.repeat(6)
+    const facts = examineFacts({
+      condition: {
+        value: long(0),
+        confidence: 'low',
+        sources: [photo],
+        alternatives: Array.from({ length: 4 }, (_, index) => ({
+          value: long(index + 1),
+          confidence: 'low',
+          sources: [photo],
+        })),
+        question: material('What condition are these in?'),
+      },
+    })
+    const [{ question }] = asked(PROVISIONAL, { facts })
+    assert.lengthOf(question.read_as!, 5)
+    assert.isTrue(Value.Check(FieldQuestion, question))
+    for (const [index, entry] of question.read_as!.entries()) {
+      assert.lengthOf(entry, 80)
+      assert.isTrue(entry.startsWith(`${index} `) && entry.endsWith('…'), entry)
+    }
+  })
+
+  test('an identity question carries its options in full and the agent’s current values', () => {
+    const long = `LTST-${'9'.repeat(120)}`
+    const identity = examineIdentity({
+      candidates: [
+        { mpn: long, manufacturer: 'Lite-On', confidence: 'low', sources: [photo] },
+        { mpn: 'LTST-C190', confidence: 'low', sources: [photo] },
+      ],
+      questions: { mpn: material('Which MPN?'), manufacturer: material('Who made it?') },
+    })
+    const questions = asked(PROVISIONAL, { identity }).map((item) => item.question)
+    const mpn = questions.find((question) => question.field === 'mpn')!
+    assert.isTrue(mpn.step.answer.kind === 'choice')
+    if (mpn.step.answer.kind === 'choice') {
+      // The label is shortened and says Keep, so it can't stand for the value.
+      assert.isTrue(mpn.step.answer.options[0].label.startsWith('Keep LTST-'))
+      assert.isAtMost(mpn.step.answer.options[0].label.length, 80)
+    }
+    assert.deepEqual(mpn.identity, {
+      options: [long, 'LTST-C190'],
+      mpn: long,
+      manufacturer: 'Lite-On',
+    })
+    const maker = questions.find((question) => question.field === 'manufacturer')!
+    assert.deepEqual(maker.identity, { options: [], mpn: long, manufacturer: 'Lite-On' })
+    for (const question of questions) {
+      assert.isTrue(Value.Check(FieldQuestion, question))
+    }
+    const [quantity] = asked(PROVISIONAL, { facts: lowQuantity() })
+    assert.notProperty(quantity.question, 'identity')
+  })
+
   test('a field that is High, or that nobody asks about, has no question', () => {
     assert.deepEqual(
       asked(PROVISIONAL, { facts: examineFacts({}), identity: examineIdentity({}) }),

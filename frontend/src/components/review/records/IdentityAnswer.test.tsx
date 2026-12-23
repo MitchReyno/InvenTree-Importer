@@ -23,10 +23,15 @@ describe('IdentityAnswer', () => {
       assumption: 'Held until answered.',
       answer: {
         kind: 'choice',
-        options: options.map((label, index) => ({ id: String(index), label })),
+        // As `fieldQuestions` labels them: the agent's own value first, as "Keep …".
+        options: options.map((value, index) => ({
+          id: String(index),
+          label: index === 0 ? `Keep ${value}` : value,
+        })),
         other: true,
       },
     },
+    identity: { options, mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
     basis: identityBasis,
   })
 
@@ -36,17 +41,11 @@ describe('IdentityAnswer', () => {
   ]
   const lite = identityRef(IDENTITY_IDS.company, 'company', '61')
 
-  function show(batch: CaptureSnapshotDto = identityBatch()) {
+  function show(batch: CaptureSnapshotDto = identityBatch(), shown = questions) {
     const save = vi.fn<Save>(async () => true)
 
     const at = (next: CaptureSnapshotDto) => (
-      <IdentityAnswer
-        batch={next}
-        lotId={lotId}
-        questions={questions}
-        save={save}
-        disabled={false}
-      />
+      <IdentityAnswer batch={next} lotId={lotId} questions={shown} save={save} disabled={false} />
     )
 
     const view = render(at(batch))
@@ -62,7 +61,7 @@ describe('IdentityAnswer', () => {
     const user = userEvent.setup()
     const { save, lines } = show()
     await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
-    await user.click(within(lines).getByRole('button', { name: 'Lite-On' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
     expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveProperty(
       'value',
       'LTST-C190KRKT',
@@ -93,10 +92,18 @@ describe('IdentityAnswer', () => {
     )
   })
 
+  it('takes a kept value itself, not its label, and the manufacturer nobody asked about', async () => {
+    const user = userEvent.setup()
+    const { lines } = show(identityBatch(), [questions[0]])
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT')
+    expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
+  })
+
   it('drafts a manufacturer the catalogue lacks, then starts the Part once the batch holds it', async () => {
     const user = userEvent.setup()
     const { save, lines, rerender } = show()
-    await user.click(within(lines).getByRole('button', { name: 'LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
     await user.click(within(lines).getByRole('button', { name: 'Kingbright' }))
     await pickOption(user, 'Category', 'LEDs', lines)
     await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
@@ -143,8 +150,8 @@ describe('IdentityAnswer', () => {
       },
     })
     const { save, lines } = show(started)
-    await user.click(within(lines).getByRole('button', { name: 'LTST-C191KRKT' }))
-    await user.click(within(lines).getByRole('button', { name: 'Lite-On' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
     expect(within(lines).queryByRole('textbox', { name: 'New Part name' })).toBeNull()
     await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
     expect(save).toHaveBeenCalledExactlyOnceWith(

@@ -17,8 +17,15 @@ type Props = {
   disabled: boolean
 }
 
-const choicesOf = (question: FieldQuestionDto | undefined) =>
-  question?.step.answer.kind === 'choice' ? question.step.answer.options : []
+/** Each option with the value it stands for: its label may be shortened or read "Keep …". */
+function choicesOf(question: FieldQuestionDto | undefined) {
+  const values = question?.identity?.options ?? []
+  return question?.step.answer.kind === 'choice'
+    ? question.step.answer.options.flatMap((option, index) =>
+        values[index] ? [{ ...option, value: values[index] }] : [],
+      )
+    : []
+}
 
 /**
  * Answers a lot's MPN and manufacturer together, as Review's identity edit does (design D6): a
@@ -27,12 +34,15 @@ const choicesOf = (question: FieldQuestionDto | undefined) =>
 export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Props) {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
-  const basis = (mpnQuestion ?? makerQuestion)!.basis
+  const { basis, identity } = (mpnQuestion ?? makerQuestion)!
   const lot = batch.lots.find((item) => item.id === lotId)
   const kind = identityAnswerKind(batch, lotId)
   const [open, setOpen] = useState(false)
-  const [mpn, setMpn] = useState('')
-  const [maker, setMaker] = useState('')
+  // What the operator chose or typed; until then, the agent's value, which may not be asked about.
+  const [chosenMpn, setMpn] = useState<string | null>(null)
+  const [chosenMaker, setMaker] = useState<string | null>(null)
+  const mpn = chosenMpn ?? identity?.mpn ?? ''
+  const maker = chosenMaker ?? identity?.manufacturer ?? ''
   const [name, setName] = useState(lot?.label ?? '')
   const [categoryId, setCategoryId] = useState('')
   const [problem, setProblem] = useState('')
@@ -91,7 +101,7 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
           key={`mpn:${option.id}`}
           disabled={off}
           onClick={() => {
-            setMpn(option.label)
+            setMpn(option.value)
             setOpen(true)
           }}
         >
@@ -103,7 +113,7 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
           key={`maker:${option.id}`}
           disabled={off}
           onClick={() => {
-            setMaker(option.label)
+            setMaker(option.value)
             setOpen(true)
           }}
         >

@@ -87,6 +87,22 @@ function assumption(field: LotField, settings: AgentDecisionSettingsDto) {
   return 'Left blank until answered'
 }
 
+const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
+
+/** The full values an identity question's answer is prefilled from: its options' and the agent's. */
+function identityValues(fields: readonly LotField[], step: Step, values: readonly LotFieldValue[]) {
+  const current = (name: 'mpn' | 'manufacturer') => {
+    const field = fields.find((item) => item.key === name)
+    return field?.determined && field.text ? { [name]: field.text } : {}
+  }
+
+  const options =
+    step.answer.kind === 'choice'
+      ? step.answer.options.map((option) => values[Number(option.id)].text)
+      : []
+  return { identity: { options, ...current('mpn'), ...current('manufacturer') } }
+}
+
 /** The step and what the agent read but the step doesn't offer, as the question's `read_as`. */
 function stepOf(field: LotField, settings: AgentDecisionSettingsDto, prompt: string) {
   const values = fieldValues(field)
@@ -151,6 +167,7 @@ export function fieldQuestions(
   const steps: AskedSteps = Object.fromEntries(worked.map((item) => [item.field.field, item.step]))
   return worked.map(({ field, prompt, step, readAs, values }) => {
     const shown = figures?.(field.field)
+    const identity = IDENTITY_FIELDS.has(field.field) ? identityValues(fields, step, values) : {}
     const question: FieldQuestionDto = {
       lot_id: lotId,
       field: field.field,
@@ -158,6 +175,7 @@ export function fieldQuestions(
       ...(readAs.length ? { read_as: readAs } : {}),
       step,
       ...(shown?.length ? { figures: shown } : {}),
+      ...identity,
       basis: fieldBasis(lotId, fields, field.field, steps),
     }
     return { question, values }

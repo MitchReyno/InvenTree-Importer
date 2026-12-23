@@ -915,6 +915,30 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
 - **Migrations renumbered** after `main`'s `0081` and `0082`: `0083_decision_settings`, `0084_examine_question_material_pack` and `0085_proposal_figures`. Their statements are unchanged. A database that ran this branch before needs resetting.
 - **A clean merge dropped the review binding.** #1155 rebuilt a lot's stage-input facts from its images and fills only, so the agent values no longer entered the review: changing one would have left the lot reviewed. `model.agent-values.test.ts` caught it. The values are now bound by digest, as #1155 holds fills, and a created Part's accepted values the same way, so neither can push a full batch's facts past `MAX_REVIEW_BYTES`.
 
+### PR-B task 3: the owed cases
+
+The audit's remaining cases are covered, so 3.2 to 3.5 are ticked:
+
+- **A Research value and a Match decision end a question:** `identify.integration.test.ts`. A lot whose MPN Examine could not determine is asked and held; Research identifying it, or New Part answering Match's unresolved question, ends both.
+- **The basis covers both identity fields:** `field-questions.service.integration.test.ts`. With only the MPN asked, a changed manufacturer refuses the answer with nothing changed, and the current basis applies it. This is also the case of an MPN asked beside an accepted manufacturer.
+- **Confirming an identity Match already searched** keeps the search's generation and state.
+- **`read_as`:** each entry is cut to 80 characters. A fact names at most five values (its own and four alternatives), so the limit of eight is reached only by an identity.
+- **A later stage's ask about an answered field** was already covered: in `handlers.service.asks`, Images cites new evidence, is refused, and is allowed with a conflict.
+- **Processing's lot count:** `ProcessingWorkspace.pages.test.tsx`, which also shows an earlier batch never requests the read.
+
+### PR-B: adversarial pass before review round 1
+
+I read the whole source diff against `main` and tried each part with the inputs and orders it now accepts.
+
+- **Found and fixed: a kept identity was saved as its label.** An option for the agent's own value reads "Keep LTST-C191KRKT", and labels are cut to 80 characters. The identity form filled in the label, so confirming would have saved "Keep …" as the MPN. A question now carries `identity`: each option's value in full, and the agent's current MPN and manufacturer. The form also starts from those, so a manufacturer nobody asked about is no longer left blank. The component fixtures had plain labels the server never sends; they now use the real shape, and a contract test pins it.
+- **Tried, and held:**
+  - the draft-then-start sequence across a save: Records is not keyed on the revision, so the form keeps its state, and the start uses the new render's commands;
+  - `field_basis` and answers: checked under the capture lock before the edit applies, with a refusal changing nothing;
+  - figure routes: the field, index and size are validated and the row is read under the batch's binding;
+  - the review binding after merging `main` (see above), and answers in words (see above);
+  - a batch without `/7`: no request, no questions, and the records unchanged;
+  - settings changes, live hints and polls: each refreshes the questions with the rest of Processing.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
