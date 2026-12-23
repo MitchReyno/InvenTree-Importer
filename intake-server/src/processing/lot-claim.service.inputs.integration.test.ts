@@ -6,6 +6,7 @@ import type { CaptureSnapshotDto, MediaEditDto, ProcessingSnapshotDto } from '@i
 import { assert, describe, test, type TestContext } from 'vitest'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
+import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
 import {
   claimPass,
   researchJobs,
@@ -132,6 +133,32 @@ async function sharedPartBatch(t: TestContext, research: number) {
     return media.applied(change)
   }
 
+  /**
+   * A claim pass with an attachment edit sent once it has locked the batch, and held open until
+   * PostgreSQL reports the edit waiting. Returns whether the pass got far enough to send it.
+   */
+  async function claimDuring(pacing: LotClaimPacing, mode: 'selected' | 'unset') {
+    let landing: Promise<unknown> | undefined
+    try {
+      await claimPass(fixture, {
+        ...pacing,
+        slotsToSpare: async (client, config) => {
+          if (!landing) {
+            landing = attach(mode)
+            // Awaited below; a claim that fails first must not leave its rejection unhandled.
+            landing.catch(() => undefined)
+            await observeAnyBlocked(fixture.db.pool, await backendPid(client))
+          }
+          return pacing.slotsToSpare(client, config)
+        },
+      })
+    } finally {
+      await Promise.allSettled([landing])
+    }
+    await landing
+    return landing !== undefined
+  }
+
   return {
     fixture,
     batchId,
@@ -142,6 +169,7 @@ async function sharedPartBatch(t: TestContext, research: number) {
     research: () => researchJobs(fixture, batchId),
     requeue: (job: ResearchJob) => requeue(fixture, batchId, job),
     claim: (pacing: LotClaimPacing) => claimPass(fixture, pacing),
+    claimDuring,
   }
 }
 
@@ -172,6 +200,35 @@ describe('lot claim inputs', () => {
     const [first, second] = batch.linked.map(({ id }) => after.get(id)!)
     assert.ok(first.current_attempt_id)
     assert.strictEqual(second.current_attempt_id, first.current_attempt_id)
+  })
+
+  test('an attachment changed while the claim runs waits for it, and counts from the next group', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const all = [...batch.linked, batch.other]
+    const attempts = async (jobs: readonly ResearchJob[]) => {
+      const now = new Map((await batch.research()).map((job) => [job.id, job.current_attempt_id]))
+      return jobs.map((job) => now.get(job.id))
+    }
+
+    // Chosen too late to hold the lots: the group was sealed without it.
+    for (const job of all) {
+      await batch.requeue(job)
+    }
+    assert.ok(await batch.claimDuring(UNPACED, 'selected'))
+    const sealed = await attempts(all)
+    assert.ok(sealed[0])
+    assert.strictEqual(new Set(sealed).size, 1)
+
+    // Cleared too late for the first group, which leaves the linked lots to a later one.
+    for (const job of all) {
+      await batch.requeue(job)
+    }
+    assert.ok(await batch.claimDuring(UNPACED, 'unset'))
+    await batch.claim(UNPACED)
+    const [first, second, other] = await attempts(all)
+    assert.ok(first && other)
+    assert.strictEqual(second, first)
+    assert.notStrictEqual(other, first)
   })
 
   /**
@@ -402,20 +459,14 @@ describe('lot claim inputs', () => {
                 await waitedFor(batch.fixture, job, ms)
               }
             }
-            let landing: Promise<void> | undefined
-            await batch.claim({
-              quietMs: QUIET_MS,
-              maxWaitMs: MAX_WAIT_MS,
-              slotsToSpare: () => {
-                if (during !== undefined) {
-                  landing ??= attach(during)
-                }
-                return Promise.resolve(1)
-              },
-            })
-            await landing
-            // A pass with nothing queued never asks for a slot, so its edit is never sent.
-            const landed = landing ? during : undefined
+            const pacing = { ...UNPACED, quietMs: QUIET_MS, maxWaitMs: MAX_WAIT_MS }
+            let landed: boolean | undefined
+            if (during === undefined) {
+              await batch.claim(pacing)
+            } else if (await batch.claimDuring(pacing, during ? 'selected' : 'unset')) {
+              // A pass with nothing queued never asks for a slot, so its edit is never sent.
+              landed = during
+            }
             await checkClaim(landed)
             selected = landed ?? selected
           }
