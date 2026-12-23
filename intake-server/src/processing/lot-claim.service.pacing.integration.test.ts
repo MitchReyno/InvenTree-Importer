@@ -175,10 +175,13 @@ describe('lot claim pacing', () => {
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
     assert.strictEqual(await claim(fixture, pacing), 1)
-    const sealed = (await researchJobs(fixture, batchId)).filter((job) => job.state !== 'unclaimed')
-    assert.strictEqual(sealed.length, 2)
-    assert.ok(sealed[0].current_attempt_id)
-    assert.strictEqual(sealed[1].current_attempt_id, sealed[0].current_attempt_id)
+    const oldest = await jobNow(fixture, batchId, third)
+    assert.ok(oldest.current_attempt_id)
+    assert.strictEqual(
+      (await jobNow(fixture, batchId, first)).current_attempt_id,
+      oldest.current_attempt_id,
+    )
+    assert.strictEqual((await jobNow(fixture, batchId, second)).state, 'unclaimed')
   })
 
   test('lots that cannot share a session do not count towards a full group', async (t) => {

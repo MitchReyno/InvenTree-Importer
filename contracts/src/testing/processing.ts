@@ -169,17 +169,21 @@ export function processingProblem(
   if (partless) {
     return `job ${partless.id} is blocked by an attachment but its lot has no Part`
   }
-  // A note of the batch, the lot or its Part is evidence (`sessionCaptureFields`, `processing/model.ts`).
+  // A note of the batch, the lot or its Part is evidence, and so is a context record of the batch or
+  // the lot (`sessionCaptureFields`, `processing/model.ts`).
   const noted = read.jobs.find((job) => {
     const lot = capture.lots.find((item) => item.id === job.subject_id)
     const scope = [null, job.subject_id, lot?.part_subject_id]
     return (
       job.blocked_code === 'retained_evidence_required' &&
-      capture.notes.some((note) => scope.includes(note.subject_id) && note.text.trim().length > 0)
+      (capture.notes.some(
+        (note) => scope.includes(note.subject_id) && note.text.trim().length > 0,
+      ) ||
+        capture.context?.some(({ subject_id: id }) => id === null || id === job.subject_id))
     )
   })
   if (noted) {
-    return `job ${noted.id} is blocked for want of evidence but has a note`
+    return `job ${noted.id} is blocked for want of evidence but has some`
   }
   // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.service.ts`).
   const unclaimed = read.jobs.find(
@@ -247,6 +251,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
         return `job ${job.id} is ${job.state} with no ${missing}`
       }
       continue
+    }
+    // Only a Research or Images lot job waits for a claim (`LOT_GROUP_STAGES`, `processing/model.ts`).
+    if (job.stage !== 'research' && job.stage !== 'images') {
+      return `job ${job.id} is ${job.stage} but unclaimed`
     }
     const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
     if (extra || job.proposals.length > 0) {

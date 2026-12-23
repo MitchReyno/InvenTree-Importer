@@ -1006,7 +1006,33 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   }))
   assert.throws(
     () => processingSnapshot(noted, { jobs: [bare] }),
-    /is blocked for want of evidence but has a note/,
+    /is blocked for want of evidence but has some/,
+  )
+  // The purchase date an operator picks for the lot.
+  const dated = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    context: [
+      {
+        id: testId('e', 8),
+        subject_id: lotA,
+        version: '1',
+        value: {
+          supplier: { mode: 'inherit' },
+          purchase_date: { mode: 'set', value: '2026-10-30' },
+          tags: { mode: 'inherit' },
+        },
+        actor_id: TEST_IDS.actor,
+        created_at: '2026-11-02T00:00:00.000Z',
+      },
+    ],
+  }))
+  assert.throws(
+    () => processingSnapshot(dated, { jobs: [bare] }),
+    /is blocked for want of evidence but has some/,
+  )
+  assert.throws(
+    () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
+    /is inventory but unclaimed/,
   )
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
