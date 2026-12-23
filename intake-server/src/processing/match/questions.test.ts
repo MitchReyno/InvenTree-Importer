@@ -1,4 +1,5 @@
 import { validate, type MatchCandidateDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { lotCandidate, partCandidate } from '#test/support/match-results.ts'
 import { fillable, matchQuestion, questionOptions } from './questions.ts'
@@ -123,16 +124,18 @@ describe('questions', () => {
   })
 
   test('an earlier approval the operator may not open says so', () => {
-    const readable = { readable: true, batch_id: 'b', batch_title: 'B', stock: 'created' }
+    const readable = {
+      readable: true,
+      run_id: testId('f', 1),
+      batch_id: testId('c', 1),
+      stock: 'created',
+    } as const
 
     assert.include(
       question('contribution', [], { readable: false }).reason,
       'in a round you cannot open',
     )
-    assert.include(
-      question('contribution', [], readable as never).reason,
-      'An earlier import round',
-    )
+    assert.include(question('contribution', [], readable).reason, 'An earlier import round')
   })
 
   test('only what Research or Images can add counts as fillable', () => {

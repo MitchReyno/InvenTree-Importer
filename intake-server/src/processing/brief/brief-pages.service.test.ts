@@ -11,6 +11,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import {
   BRIEF_PAGE_MAX_BYTES,
+  BRIEF_VIEWS_PER_ATTEMPT,
   briefDigest,
   briefPages,
   keepCurrentView,
@@ -27,8 +28,8 @@ const INPUT = testId('a', 1)
 const ATTEMPT = testId('a', 2)
 
 /** A note of `length` characters. */
-function note(index: number, length: number): BriefEntryDto {
-  const text = String.fromCharCode(97 + index).repeat(length)
+function note(index: number, length: number, letter = 'x'): BriefEntryDto {
+  const text = letter.repeat(length)
   return {
     kind: 'note',
     source: 'human',
@@ -42,6 +43,9 @@ function note(index: number, length: number): BriefEntryDto {
     created_at: '2026-01-01T00:00:00.000Z',
   }
 }
+
+/** A note of control characters, each six bytes once escaped, so it is past a usual page. */
+const wideNote = (index: number) => note(index, 8192, '\u0001')
 
 function brief(...entries: BriefEntryDto[]): SessionBriefDto {
   const value: SessionBriefDto = {
@@ -83,6 +87,7 @@ function store() {
     {
       match: 'INSERT INTO public.processing_brief_view',
       reply: ([attempt, digest, bytes]) => {
+        views.delete(viewKey(attempt, digest))
         views.set(viewKey(attempt, digest), {
           brief_bytes: bytes as Buffer,
           brief_digest: digest as Buffer,
@@ -90,7 +95,15 @@ function store() {
         return []
       },
     },
-    { match: 'DELETE FROM public.processing_brief_view', reply: () => [] },
+    {
+      // Keeps the attempt's latest `limit` views; reading one again makes it the latest.
+      match: 'DELETE FROM public.processing_brief_view',
+      reply: ([attempt, limit]) => {
+        const own = [...views.keys()].filter((key) => key.startsWith(`${attempt}/`))
+        own.slice(0, -(limit as number)).forEach((key) => views.delete(key))
+        return []
+      },
+    },
     {
       match: 'SELECT brief_bytes',
       reply: ([attempt, digest]) => {
@@ -119,10 +132,10 @@ describe('brief-pages.service', () => {
       entries,
     )
     assert.isTrue(pages.every(({ bytes }) => bytes.length <= BRIEF_PAGE_MAX_BYTES + 200))
-    // Control characters each escape to six bytes, so one note is past a page's usual size.
-    const wide = { ...note(1, 1), text: '\u0001'.repeat(8192) } as BriefEntryDto
     assert.deepEqual(
-      briefPages(brief(note(0, 10), wide, note(2, 10))).map(({ page }) => page.entries.length),
+      briefPages(brief(note(0, 10), wideNote(1), note(2, 10))).map(
+        ({ page }) => page.entries.length,
+      ),
       [1, 1, 1],
     )
   })
@@ -135,13 +148,10 @@ describe('brief-pages.service', () => {
   })
 
   test('a brief of more pages than allowed is over capacity', () => {
-    const wide = { ...note(1, 1), text: '\u0001'.repeat(8192) } as BriefEntryDto
+    const wide = (count: number) => brief(...Array.from({ length: count }, (_, i) => wideNote(i)))
 
-    assert.lengthOf(briefPages(brief(...new Array(BRIEF_MAX_PAGES).fill(wide))), BRIEF_MAX_PAGES)
-    assert.throws(
-      () => briefPages(brief(...new Array(BRIEF_MAX_PAGES + 1).fill(wide))),
-      'processing_input_capacity',
-    )
+    assert.lengthOf(briefPages(wide(BRIEF_MAX_PAGES)), BRIEF_MAX_PAGES)
+    assert.throws(() => briefPages(wide(BRIEF_MAX_PAGES + 1)), 'processing_input_capacity')
   })
 
   test('the first pages are sealed in the manifest, and the rest are read from the store', async () => {
@@ -194,9 +204,23 @@ describe('brief-pages.service', () => {
     assert.isTrue(await keepCurrentView(client, ATTEMPT, whole))
     assert.deepEqual(await keptCurrentView(client, ATTEMPT, digest), whole)
     assert.isNull(await keptCurrentView(client, INPUT, digest))
-    const large = brief(...Array.from({ length: 300 }, () => note(0, 8192)))
+    const large = brief(...Array.from({ length: 300 }, (_, index) => note(index, 8192)))
     assert.isFalse(await keepCurrentView(client, ATTEMPT, large))
     assert.isNull(await keptCurrentView(client, ATTEMPT, briefDigest(large)))
+  })
+
+  test('an attempt keeps its latest few views, and reading one again keeps it', async () => {
+    const { client } = store()
+    const views = Array.from({ length: BRIEF_VIEWS_PER_ATTEMPT + 1 }, (_, index) =>
+      brief(note(index, 10)),
+    )
+    const [first, second] = views
+    for (const view of [...views.slice(0, -1), first!, views.at(-1)!]) {
+      await keepCurrentView(client, ATTEMPT, view)
+    }
+
+    assert.isNotNull(await keptCurrentView(client, ATTEMPT, briefDigest(first!)))
+    assert.isNull(await keptCurrentView(client, ATTEMPT, briefDigest(second!)))
   })
 
   test('a page token reads back as the page it names, and anything else as none', () => {

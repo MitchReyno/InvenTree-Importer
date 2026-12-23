@@ -154,6 +154,14 @@ describe('keys', () => {
     assert.deepEqual(noteKeys([{ kind: 'negative', text: 'Not this', key }], 'Diodes'), [])
     assert.deepEqual(noteKeys([{ kind: 'alias', text: 'No key' }], 'Diodes'), [])
     assert.deepEqual(noteKeys(undefined, 'Diodes'), [])
+    // One map for every source: a note's house number is the key an amendment's alias gives.
+    assert.deepEqual(
+      noteKeys(
+        [{ kind: 'alias', text: 'House', key: { kind: 'house_number', value: 'TK-1N4148' } }],
+        undefined,
+      ),
+      [{ kind: 'sku', sku: 'TK-1N4148', house_number: true }],
+    )
   })
 
   test("an amendment's part number and aliases take its own maker, or else the lot's", () => {
