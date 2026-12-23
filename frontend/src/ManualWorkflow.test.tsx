@@ -280,7 +280,10 @@ function checked<T>(schema: Parameters<typeof validate>[0], value: unknown): T {
   return value as T
 }
 
-/** What the header reads: approvals write to the local development InvenTree. */
+/**
+ * What the header reads for the owned test inventory the fake workspace is on, as a finished probe
+ * reports it (intake-server/src/header/connection.ts, `probeNow`).
+ */
 const connection = checked<ConnectionStatusDto>('ConnectionStatus', {
   actor_id: fixtureScope.actorId,
   target_id: fixtureScope.targetId,
@@ -290,12 +293,13 @@ const connection = checked<ConnectionStatusDto>('ConnectionStatus', {
     freshness: 'fresh',
     observed_at: '2026-11-01T12:00:00Z',
     failure_code: null,
-    navigation_url: 'https://inventory.example.test/',
-    label: null,
-    kind: 'configured',
-    writes: 'local_inventree',
+    navigation_url: 'http://127.0.0.1:4320/',
+    label: '127.0.0.1:4320',
+    version: null,
+    kind: 'owned_test',
+    writes: 'owned_test',
     write_label: null,
-    writer_username: 'intake-writer',
+    writer_username: null,
   },
 })
 const connectionKey = serverQueryKey(fixtureScope, 'header-connection')

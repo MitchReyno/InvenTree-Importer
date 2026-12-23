@@ -20,7 +20,11 @@ const workshop = target({
   label: 'Workshop InvenTree',
   writer: 'intake-writer',
 })
-const local = target({ writes: 'local_inventree', label: 'Dev stack', writer: 'intake-writer' })
+const local = target({
+  writes: 'local_inventree',
+  label: 'Local development InvenTree',
+  writer: 'intake-writer',
+})
 const readOnly = target({ writes: 'none' })
 
 describe('approvalTarget', () => {
