@@ -534,6 +534,9 @@ describe('stage-profile', () => {
         [...source.required].sort(),
       ])
       assert.deepEqual(written.sort(), accepted.sort())
+      // The handler refuses these, so a reader of the examples must be told.
+      assert.match(description, /examine-facts\/1 never relies on a proposal/)
+      assert.match(description, /nor examine-identity\/2 on a facts proposal/)
     })
   })
 

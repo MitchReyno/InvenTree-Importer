@@ -69,6 +69,19 @@ test('a value too large to list in full is still refused with its first fault', 
   )
 })
 
+test('a list item that cannot be compared is refused with its first fault', () => {
+  for (const field of ['valueOf', 'toString']) {
+    const source = { kind: 'note', [field]: 1 }
+    const issues = validationIssues('SessionStageProposeArgs', {
+      proposal: {
+        schema_version: 'examine-facts/1',
+        relies_on: { fields: ['quantity'], sources: [source, { ...source, note_id: 'x' }] },
+      },
+    })
+    assert.ok(issues.length > 0, field)
+  }
+})
+
 /** The fixed values each branch gives a field that every branch requires. */
 function taggedValues(branches: Record<string, unknown>[]): string[][] {
   type Shape = {

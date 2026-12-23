@@ -186,3 +186,25 @@ test('a value is listed in full up to its size limit, however it is nested', () 
   assert.strictEqual(listableInFull(Array.from({ length: 1000 }, () => 0)), false)
   assert.strictEqual(listableInFull(Array.from({ length: 500 }, () => [0])), false)
 })
+
+test('issues stop before their 2,048 bytes, and a path too long for one is not given', () => {
+  const listed = (schema: object, value: unknown) => {
+    const validate = contractAjv({ allErrors: true }).compile(schema)
+    assert.strictEqual(validate(value), false, 'the schema refuses the value')
+    return copyValidationIssues(schema, validate.errors ?? [], value)
+  }
+  const names = Array.from({ length: 8 }, (_, index) => `${'field'.repeat(40)}${index}`)
+  const issues = listed(
+    shape(Object.fromEntries(names.map((name) => [name, { enum: ['a'.repeat(130), 'b'] }]))),
+    Object.fromEntries(names.map((name) => [name, 'c'])),
+  )
+  const size = (list: unknown[]) => Buffer.byteLength(JSON.stringify(list))
+  assert.ok(issues.length > 0 && issues.length < names.length)
+  assert.ok(size(issues) <= 2048)
+  // Each fault here is the same size, so any of them stands for the next.
+  assert.ok(size([...issues, issues[0]]) > 2048, 'one more would not have fitted')
+
+  const long = 'field'.repeat(60)
+  const [issue] = listed(shape({ [long]: text }), { [long]: 1 })
+  assert.strictEqual(issue.path, '/[field]')
+})

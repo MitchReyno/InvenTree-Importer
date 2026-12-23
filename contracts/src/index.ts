@@ -435,6 +435,22 @@ export function conforms(name: keyof typeof schemas, value: unknown): boolean {
   return validatorFor(name)(value)
 }
 
+function reportedErrors(name: ContractName, value: unknown) {
+  if (listableInFull(value)) {
+    const listing = listingValidatorFor(name)
+    try {
+      listing(value)
+      return listing.errors ?? []
+    } catch {
+      // Listing goes on to compare a list's malformed items, which throws on one whose own
+      // `valueOf` or `toString` isn't a function. The first fault is found before that.
+    }
+  }
+  const original = originalValidatorFor(name)
+  original(value)
+  return original.errors ?? []
+}
+
 /**
  * What to correct in a refused value, bounded, for the shape the value itself selects wherever a
  * contract offers several. Empty when the value matches.
@@ -443,7 +459,5 @@ export function validationIssues(name: keyof typeof schemas, value: unknown) {
   if (conforms(name, value)) {
     return []
   }
-  const listing = listableInFull(value) ? listingValidatorFor(name) : originalValidatorFor(name)
-  listing(value)
-  return copyValidationIssues(schemas[name], listing.errors ?? [], value)
+  return copyValidationIssues(schemas[name], reportedErrors(name, value), value)
 }

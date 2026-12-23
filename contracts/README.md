@@ -44,7 +44,7 @@ A fragment is shared only if it declares its own type and every property it requ
 A shared validator accepts and rejects exactly what the inlined schema does, but inside `anyOf` a referenced schema stops at its first error, so its issue list can be shorter.
 A contract registers only the shared schemas it reaches, and falls back to its original schema if its shared form fails to register or compile; if the rewrite itself fails, every contract uses its original schema.
 `validate` therefore uses the shared validators, while `validationIssues` takes its list from a listing validator, compiled from the original schema on that contract's first rejection, which reports every fault rather than the first.
-A value of more than 1,000 nodes is listed by an original validator that stops at each shape's first fault, because the listing validator would check a list past its limit.
+A value of more than 1,000 nodes is listed by an original validator that stops at each shape's first fault, because the listing validator would check a list past its limit. So is one whose malformed list items make the listing validator throw as it compares them.
 `src/validation-issues.ts` turns those errors into at most eight issues. Where a contract offers several shapes, it answers only for the shape the value selects, by JSON type and then by any field that every shape requires with fixed values, such as `schema_version` or `kind`.
 When that field is missing or unknown, the one issue names it and the values it takes. Shapes with no such field are answered by the one with the fewest faults, so no reply mixes the demands of two shapes.
 One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
