@@ -186,7 +186,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
 - \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
 - \#1313: `Static placement check skips test files placed under tests/support/` (found during PR #1309 review).
-- \#1314: `Extract duplicated test helpers across three split shared-VM test pairs` (Tech Debt, PR #1309).
+- \#1314: `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt, PR #1309).
 
 ## PR-A review
 
@@ -277,3 +277,12 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Finding 4 (non-blocking) — PR #1309 title and description behind:**
   - **Fix:** Updated PR #1309 title to `test(speed-up-intake-test-tiers): pair VM tests from a committed fixture` and updated the PR body with Rounds 3–4.
 - **Pre-round-5 impact check:** Verified `shared-vm-turn-end.test.ts` (13/13), `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `origin/main` due to 5 unrelated pre-existing TODOs for closed #630 and #1136), `pnpm lint:tests` (`test placement: ok`), `pnpm test:obligations`, `node --test tooling/tests/test-budgets.test.mjs` (39/39), `pnpm typecheck:intake`, and `remark`.
+
+### Round 5 — Claude Opus 5.6 (`claude-opus-5-6`) on `886cfea94` (2026-12-24T08:02+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. Confirmed merge with `3c3649c83`, all 233 base test definitions preserved, all 16 changed unit files passed (252/252), and all Round 4 fixes except one stale `#1314` title line in `notes.md`.
+- **Finding 1 (blocking) — `notes.md:189` still carried #1314's old title:**
+  - **Fix:** Updated line 189 to match #1314's live title (`Four split shared-VM test pairs repeat their helpers, so a change to one side can drift`).
+- **Finding 3 (non-blocking) — PR #1309 body did not explicitly state which process each moved case previously started (`tasks.md:19`):**
+  - **Fix:** Added a sentence in PR #1309 stating that `openssl` (called by `pairedCertificates`) was the only child process any moved case previously started.
+- **Pre-round-6 impact check:** Docs-only change to `notes.md`; verified `remark` passes and no code or test files were altered after Round 5's 252/252 unit verification.
