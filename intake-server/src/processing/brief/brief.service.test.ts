@@ -76,6 +76,7 @@ describe('brief.service', () => {
           quantity: { mode: 'set', value: '10' },
           location: { mode: 'inherit' },
           reexamine: true,
+          observation_set_version: '1',
           evidence_observation_ids: [IDS.obsA],
         },
         {
@@ -280,8 +281,32 @@ describe('brief.service', () => {
         observed_at: '2026-01-01T00:00:00.000Z',
       },
     ]
-    const identityProposal = examineIdentity({ subject_id: IDS.lotA })
-    const factsProposal = examineFacts({ subject_id: IDS.lotA })
+    const photoSource = {
+      kind: 'media_version' as const,
+      evidence_id: IDS.ev1,
+      version_id: IDS.ver1,
+      sha256: 'a'.repeat(64),
+    }
+    const obsSource = { kind: 'evidence_observation' as const, evidence_observation_id: IDS.obsA }
+    const observationSet = { kind: 'observation_set' as const, lot_id: IDS.lotA, version: '1' }
+    const identityProposal = examineIdentity({
+      subject_id: IDS.lotA,
+      sources: [photoSource],
+      relies_on: { fields: ['identity'], sources: [photoSource, observationSet] },
+      markings: [{ observation_id: IDS.obsA, text: ['103'] }],
+      candidates: [{ mpn: 'RC0603FR-0710KL', confidence: 'high', sources: [obsSource] }],
+    })
+    const factsProposal = examineFacts({
+      subject_id: IDS.lotA,
+      sources: [photoSource],
+      relies_on: { fields: ['quantity'], sources: [photoSource, observationSet] },
+      quantity: {
+        value: '10',
+        basis: 'Counted in the photo.',
+        confidence: 'high',
+        sources: [obsSource],
+      },
+    })
     const facts = emptyFacts()
     facts.identities = [
       {

@@ -248,3 +248,12 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Finding 2 (blocking) — Research projection assertions omitted full proposal payloads and vocabulary citation references (`brief.service.test.ts:339`):**
   - **Fix:** Switched `brief.service.test.ts` to `@invimport/contracts/testing`'s checked `captureSnapshot`, `examineIdentity`, and `examineFacts` builders and asserted the complete projected `identity`/`facts` entries (including full `proposal` payloads) and `vocabulary` entries (including full `reference: { observation_id, target_context_id, model, pk }` and `label`).
 - **Pre-round-3 impact check:** Only `brief-pages.service.test.ts`, `brief.service.test.ts`, and `notes.md` changed; verified unit tests, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 3 — Codex (`gpt-6.2-sol`) on `d598e66a0` (2026-12-23T22:15+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 0`.
+- **Finding 1 (blocking) — Proposal builders left default evidence/observation/observation-set references pointing outside the test lot (`brief.service.test.ts:283`):**
+  - **Fix:** Set `observation_set_version: '1'` on `lotA` and overrode `sources`, `relies_on`, `markings`, `candidates[0].sources`, and `quantity.sources` on `examineIdentity` and `examineFacts` to reference `IDS.ev1`, `IDS.ver1`, `IDS.obsA`, and `IDS.lotA`.
+- **Finding 2 (blocking) — Pagination test still used > 8,192-char instructions for the valid oversized-entry and page-overflow cases (`brief-pages.service.test.ts:38`):**
+  - **Fix:** Replaced `bigEntry` with a contract-valid `evidence` entry with 200 regions (\~44 KB > 32 KiB) and `many` with `BRIEF_MAX_PAGES + 1` contract-valid `'€'.repeat(6_000)` (\~18 KB) entries; kept only the explicit `BRIEF_ENTRY_MAX_BYTES` rejection input deliberately oversized. Also dropped the now-unused `BRIEF_PAGE_MAX_BYTES` import if unneeded.
+- **Pre-round-4 impact check:** Verified both test fixtures conform to `SessionBrief` (`conforms('SessionBrief', ...)`), verified all unit tests, `typecheck:intake`, `lint:readability`, and `remark`.

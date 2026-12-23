@@ -2,7 +2,6 @@ import { assert, describe, expect, test } from 'vitest'
 import { BRIEF_MAX_PAGES, type BriefEntryDto, type SessionBriefDto } from '@invimport/contracts'
 import {
   BRIEF_ENTRY_MAX_BYTES,
-  BRIEF_PAGE_MAX_BYTES,
   briefDigest,
   briefPages,
   briefViewKeepable,
@@ -35,7 +34,29 @@ describe('brief-pages.service', () => {
     assert.strictEqual(empty[0].page.index, 1)
     assert.deepEqual(empty[0].page.entries, [])
 
-    const bigEntry = instruction(1, 'a'.repeat(BRIEF_PAGE_MAX_BYTES + 100))
+    // A contract-valid evidence entry with many regions exceeds BRIEF_PAGE_MAX_BYTES and gets its own page.
+    const bigEntry: BriefEntryDto = {
+      kind: 'evidence',
+      evidence_id: '00000000-0000-4000-8000-000000000040',
+      version_id: '00000000-0000-4000-8000-000000000041',
+      sha256: 'a'.repeat(64),
+      media_type: 'image/jpeg',
+      label: 'Dense sheet',
+      regions: Array.from({ length: 200 }, (_, i) => ({
+        observation_id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: i,
+          y: 0,
+          width: 10,
+          height: 10,
+          source_width: 4000,
+          source_height: 3000,
+        },
+        lot_id: '00000000-0000-4000-8000-000000000001',
+      })),
+    }
     const smallEntry = instruction(2, 'small')
     const packed = briefPages(sampleBrief([smallEntry, bigEntry, instruction(3, 'after')]))
     assert.strictEqual(packed.length, 3)
@@ -45,11 +66,14 @@ describe('brief-pages.service', () => {
     )
     assert.strictEqual(packed[1].page.entries.length, 1)
 
+    // Deliberately oversized entry (> BRIEF_ENTRY_MAX_BYTES) is rejected as over capacity.
     const tooLarge = instruction(4, 'x'.repeat(BRIEF_ENTRY_MAX_BYTES + 100))
     expect(() => briefPages(sampleBrief([tooLarge]))).toThrow(/processing_input_capacity/)
 
+    // Each contract-valid 6,000-char multibyte instruction (~18 KB) cannot share a 32 KiB page
+    // with another, so BRIEF_MAX_PAGES + 1 entries exceed the page limit.
     const many = Array.from({ length: BRIEF_MAX_PAGES + 1 }, (_, i) =>
-      instruction(i + 1, 'z'.repeat(BRIEF_PAGE_MAX_BYTES)),
+      instruction(i + 1, '€'.repeat(6_000)),
     )
     expect(() => briefPages(sampleBrief(many))).toThrow(/processing_input_capacity/)
   })
