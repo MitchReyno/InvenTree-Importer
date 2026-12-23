@@ -220,6 +220,36 @@ describe('shared-vm-api-key', () => {
     assert.ok(after.outcome === 'checked' && after.result === 'accepted')
   })
 
+  test('a checked Claude key its list repeats is held with no list', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'key-reflected-'))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
+    const key = 'sk-ant-api03-reflected_check_sentinel'
+    let name = `Claude ${key}`
+    const run = keyRunner(
+      'claude',
+      new VersionStore(join(root, 'key')),
+      { retire: async () => 'retired', release: async () => {} },
+      async () => Response.json({ data: [{ id: 'model-one', display_name: name }] }),
+    )
+    const check = {
+      provider: 'claude',
+      kind: 'key',
+      action: 'check',
+      key,
+      owner_id: '11111111-1111-4111-8111-111111111111',
+    } as const
+    const reflected = await run(check)
+    assert.ok(reflected.outcome === 'held' && 'models_pages' in reflected)
+    assert.isNull(reflected.models_pages)
+    assert.notInclude(JSON.stringify(reflected), key)
+    name = 'Claude One'
+    const ordinary = await run(check)
+    assert.ok(ordinary.outcome === 'held' && 'models_pages' in ordinary)
+    assert.deepEqual(ordinary.models_pages, [
+      { data: [{ id: 'model-one', display_name: 'Claude One' }] },
+    ])
+  })
+
   test('a deeply nested Claude response replaces a previous successful check with unavailable', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'key-depth-'))
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))

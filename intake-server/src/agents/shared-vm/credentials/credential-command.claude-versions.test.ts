@@ -90,6 +90,19 @@ describe('shared-vm-claude-versions-command', () => {
     assert.deepEqual(guestCommandAnswer('claude', answer), answer)
   })
 
+  test('a check whose list repeats the token holds it and answers no list', async (t) => {
+    const versions = await store(t)
+    const pages = [{ data: [{ id: 'claude-opus-5-5', display_name: `Claude ${token}` }] }]
+    const { check } = checked({ outcome: 'accepted', modelCount: 1, pages })
+    const answer = await runner(versions, { check })(
+      command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
+    )
+    assert.ok(answer.outcome === 'held' && 'models_pages' in answer)
+    assert.isNull(answer.models_pages)
+    assert.notInclude(JSON.stringify(answer), token)
+    assert.strictEqual((await versions.list()).versions.length, 1)
+  })
+
   test('a refused or unavailable check stores nothing', async (t) => {
     for (const outcome of ['refused', 'unavailable'] as const) {
       const versions = await store(t)
