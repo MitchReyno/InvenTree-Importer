@@ -147,10 +147,11 @@ function countsOf(snapshot: Server): BatchCounts {
         match.held[successor][choice ? 'choice' : 'other'] += 1
       }
     }
-    // Research owns a lot once its job has been claimed (not merely queued); a lot with no Match
-    // row is Examine's.
-    const started = !['none', 'queued'].includes(lot.jobs.research)
-    const own = match[lot.match !== 'none' && started ? 'research' : 'examine']
+    // Research owns a lot once its job has been claimed (not merely queued) or Match is identifying
+    // it; a lot with no Match row is Examine's.
+    const claimed = !['none', 'queued'].includes(lot.jobs.research)
+    const researched = lot.match === 'identifying' || (lot.match !== 'none' && claimed)
+    const own = match[researched ? 'research' : 'examine']
     own.unsettled += 1
     if (lot.match === 'searching' || lot.match === 'kept_question') {
       own.searching += 1
