@@ -6,6 +6,7 @@ import {
   captureLot,
   captureNote,
   captureSnapshot,
+  nextCapture,
   TEST_IDS,
   testId,
 } from '@invimport/contracts/testing'
@@ -81,7 +82,11 @@ describe('waiting input blocker', () => {
   test('an input over its limits is left to sealing, unless an attachment holds the lot anyway', () => {
     const { snapshot, lotId, media } = linkedLot({ attached: false })
     const batchNotes = Array.from({ length: 1000 }, () => captureNote({ id: randomUUID() }))
-    const crowded = { ...snapshot, notes: [...snapshot.notes, ...batchNotes] }
+    // One `note` edit each, raising the batch and publishing an event.
+    const crowded = nextCapture(snapshot, { events: 1000, batch: 1000 }, (read) => ({
+      ...read,
+      notes: [...read.notes, ...batchNotes],
+    }))
     assert.strictEqual(waitingInputBlocker(crowded, lotId, media), undefined)
     assert.strictEqual(
       waitingInputBlocker(crowded, lotId, mediaOf(crowded, true)),

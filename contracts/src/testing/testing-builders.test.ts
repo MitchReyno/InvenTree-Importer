@@ -987,10 +987,10 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     /is blocked by an attachment but its lot has no Part/,
   )
   const partId = testId('3', 1)
-  // `start_part` adds the Part and links its lots in one edit.
+  // `add_part`, then one `lot` edit linking each lot.
   const linked = nextCapture(
     lots,
-    { events: 1, batch: 1, lots: { [lotA]: 1, [lotB]: 1 } },
+    { events: 3, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
     (read) => ({
       ...read,
       parts: [{ id: partId, label: 'Shared', revision: '1', choice: { mode: 'unset' as const } }],
