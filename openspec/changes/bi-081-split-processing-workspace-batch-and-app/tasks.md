@@ -83,7 +83,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `useBootstrapLifecycle` replaces the run at 155–428 and `useFeatureClients` the run at 429–536, each called there. `writeGate.updateRequired()` exposes the existing rule; the render-time and live-read sites use the design's two forms.
 
-- Scope and approach: verbatim moves with the derived inputs as arguments, keeping the design's invariants: `prepared` inside the hook, both refetch options, `HistoryChanged` propagation, and the hook's imports from `processing/` and `lifecycle/`. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code, and `docs/tech-debt.md`.
+- Scope and approach: verbatim moves with the derived inputs as arguments, keeping the design's invariants: `prepared` inside the hook, both refetch options, `HistoryChanged` propagation, and the hook's imports from `processing/` and `lifecycle/`. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code. The change clears [#1193](https://github.com/MitchReyno/InvenTree-Importer/issues/1193).
 
 - Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
 

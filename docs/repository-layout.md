@@ -35,6 +35,8 @@ pnpm test:all
 Root pnpm scripts select the proper Python cwd and config automatically. An editable CLI install is `uv tool install --editable ./backend`; its package name and command stay the same.
 The root has a single pnpm lockfile and the frontend owns its dependencies/scripts.
 
+In a new Git worktree, run `pnpm install --frozen-lockfile --offline`. Do not link or copy `node_modules` from another checkout: packages link `@invimport/contracts` from their own `node_modules`, so they would use that checkout's contracts.
+
 ## Existing local data is retained
 
 No environment, cache, import data or journal is migrated, copied or deleted. Source/editable installs recognize only their own exact `backend/src/invimport` relationship plus the root workspace markers.
