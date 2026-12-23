@@ -188,6 +188,21 @@ export function fakeLotClaim({
             }
           }),
       },
+      // `upsertMatchSearching`, for a lot Match knows
+      {
+        match: 'INSERT INTO public.processing_match\n',
+        reply: ([lot_id, , identity, revision]) => {
+          const row = work.find('processing_match', { lot_id })[0]!
+          const generation = String(Number(row.search_generation) + 1)
+          Object.assign(row, {
+            search_generation: generation,
+            identity_bytes: identity,
+            identity_revision: revision,
+            binding: work.rebound.get(lot_id) ?? row.binding,
+          })
+          return [{ generation }]
+        },
+      },
       // `selectKeysDigest`
       {
         match: 'SELECT keys_digest FROM public.processing_match_search',

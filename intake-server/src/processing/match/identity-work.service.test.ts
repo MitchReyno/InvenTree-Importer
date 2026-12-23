@@ -165,20 +165,6 @@ function world({ lead = false, batch = {} as object } = {}) {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine'",
         reply: () => (lead ? [{ id: LEAD }] : []),
       },
-      // `upsertMatchSearching`, for a lot Match knows
-      {
-        match: 'INSERT INTO public.processing_match\n',
-        reply: ([, , identity, revision]) => {
-          const generation = String(Number(row().search_generation) + 1)
-          Object.assign(row(), {
-            search_generation: generation,
-            identity_bytes: identity,
-            identity_revision: revision,
-            binding: state.binding,
-          })
-          return [{ generation }]
-        },
-      },
       // `insertSupersededStale`
       {
         match: 'INSERT INTO public.processing_proposal_stale(proposal_id,reason) VALUES ($1,$2)',

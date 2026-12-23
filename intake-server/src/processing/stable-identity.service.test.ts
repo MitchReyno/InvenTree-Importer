@@ -1,0 +1,367 @@
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type RetainedSessionProposalDto,
+  type RevisionChangeDto,
+} from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+import { examineIdentity, testId } from '@invimport/contracts/testing'
+import { assert, describe, test } from 'vitest'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import {
+  builtOn,
+  claimPinnedIdentity,
+  currentLotFacts,
+  lotRetired,
+  onLeadIdentity,
+  proposalKinds,
+  reliedObservationSet,
+  successorsCurrent,
+  supersedeEarlierFacts,
+} from './stable-identity.service.ts'
+
+useSystemClock()
+
+const [{ lot: LOT, job: RESEARCH }] = LOTS as [(typeof LOTS)[0]]
+const LEAD = testId('2', 9)
+/** Examine's identities of the lot, what Research published for it, and Images from that. */
+const [EARLIER, PUBLISHED, FOUND, CROPS] = [1, 2, 3, 4].map((n) => testId('7', n)) as [
+  string,
+  string,
+  string,
+  string,
+]
+const VERSION = '3'
+
+/** An identity Examine published, resting on this version of the lot's observations. */
+function identityOn(version: string, change: object = {}) {
+  const value = examineIdentity({ subject_id: LOT })
+  const proposal = {
+    ...value,
+    relies_on: {
+      fields: ['identity' as const],
+      sources: [{ kind: 'observation_set' as const, lot_id: LOT, version }],
+    },
+    ...change,
+  }
+  validate('RetainedSessionProposal', proposal)
+  return proposal as RetainedSessionProposalDto
+}
+
+/** A lot whose Research a group is running, on an identity Examine published before. */
+async function world({ started = true } = {}) {
+  const state = {
+    /** Which proposals rest on each, by the one they rest on. */
+    resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
+    owners: { [FOUND]: RESEARCH, [CROPS]: RESEARCH, [EARLIER]: LEAD } as Record<string, string>,
+    facts: [] as string[],
+    /** Identities whose basis Capture no longer matches, and whose lot was retired. */
+    broken: [] as unknown[],
+    retired: false,
+  }
+  const stale = () => fake.tables.processing_proposal_stale!.map(({ proposal_id }) => proposal_id)
+  const fresh = (ids: readonly string[]) => ids.filter((id) => !stale().includes(id))
+  const fake = fakeLotClaim({
+    tables: { agent_slot: [] },
+    routes: [
+      // `lockObservationSetVersion`
+      {
+        match: /^select "observation_set_version" from "capture_lot" .* for update$/,
+        reply: () => [[VERSION]],
+      },
+      // `selectOtherLotIdentities` and `selectOtherLotFacts`
+      {
+        match: "p.id<>$3 AND p.relies_on->'fields' ? 'identity'",
+        reply: () => fresh([EARLIER]).map((id) => ({ id })),
+      },
+      {
+        match: "->>'schema_version'='examine-facts/1'\n",
+        reply: ([, , published]) =>
+          fresh(state.facts)
+            .filter((id) => id !== published)
+            .map((id) => ({ id })),
+      },
+      // `selectFreshJobProposals`: only Research published
+      {
+        match: 'public.processing_proposal_job("processing_proposal"."id")',
+        reply: ([job]) => (job === RESEARCH ? fresh([FOUND, CROPS]).map((id) => [id]) : []),
+      },
+      // `selectProposalsCitingProposals` and `selectProposalsBuiltOn`
+      {
+        match: 'unnest($2::uuid[]) AS stale(id)',
+        reply: ([, ids]) =>
+          fresh((ids as string[]).flatMap((id) => state.resting[id] ?? [])).map((id) => ({
+            id,
+            lineage: state.owners[id],
+            fields: ['identity'],
+          })),
+      },
+      {
+        match: 'WITH RECURSIVE built(id)',
+        reply: ([, ids]) => {
+          const found = [...(ids as string[])]
+          for (const id of found) {
+            found.push(...fresh(state.resting[id] ?? []).filter((next) => !found.includes(next)))
+          }
+          return found.map((id) => ({ id }))
+        },
+      },
+      // `selectProposalKinds`, `selectProposalAttemptId` and `selectAttemptStage`
+      {
+        match: "'bench-intake-proposal/1') AS kind",
+        reply: ([ids]) =>
+          (ids as string[]).map((id) => ({
+            id,
+            kind: id === FOUND || id === CROPS ? 'research/1' : 'examine-identity/2',
+          })),
+      },
+      {
+        match: 'SELECT attempt_id FROM public.processing_proposal WHERE id=$1',
+        reply: () => [{ attempt_id: testId('a', 9) }],
+      },
+      {
+        match: 'SELECT j.stage FROM public.processing_attempt a',
+        reply: () => [{ stage: 'examine' }],
+      },
+      // `selectFailingProposals`: asked for stale ones too, or for broken bases alone
+      {
+        match: /\$1::uuid.*\$2::uuid\[\]/s,
+        reply: ([, ids, withStale]) =>
+          (ids as unknown[])
+            .filter((id) => state.broken.includes(id) || (withStale && stale().includes(id)))
+            .map((id) => ({ root: id, id })),
+      },
+      // `insertBrokenPinsStale`: only the rows it added are returned
+      {
+        match: 'ON CONFLICT DO NOTHING RETURNING proposal_id AS id',
+        reply: ([ids, reason]) => {
+          const added = fresh(ids as string[])
+          for (const proposal_id of added) {
+            fake.tables.processing_proposal_stale!.push({ proposal_id, reason })
+          }
+          return added.map((id) => ({ id }))
+        },
+      },
+      {
+        match: 'INSERT INTO public.processing_proposal_stale(proposal_id,reason)\n',
+        reply: ([ids, reason]) => {
+          for (const proposal_id of ids as string[]) {
+            fake.tables.processing_proposal_stale!.push({ proposal_id, reason })
+          }
+          return []
+        },
+      },
+      // `selectProposalOwners`
+      {
+        match: 'JOIN public.capture_lot_retirement r ON r.lot_id=ib.lot_id',
+        reply: ([ids]) =>
+          (ids as string[]).map((id) => ({
+            id,
+            lineage: state.owners[id],
+            revision: '2',
+            retired: state.retired,
+          })),
+      },
+      // `selectLotRetirement`
+      {
+        match: 'SELECT 1 FROM public.capture_lot_retirement WHERE lot_id=$1',
+        reply: () => (state.retired ? [{}] : []),
+      },
+      // `selectFreshSuccessorStages`
+      {
+        match: 'SELECT DISTINCT j.stage FROM public.processing_job j',
+        reply: () => state.facts.map((stage) => ({ stage })),
+      },
+    ],
+  })
+  fake.examine(LOT, EARLIER)
+  fake.examine(LOTS[1]!.lot, PUBLISHED)
+  fake.tables.agent_session!.push({
+    attempt_id: testId('a', 9),
+    session_lineage_id: LEAD,
+    session_state: 'waiting_input',
+  })
+  // The group as it was before the claim fixture released its lots
+  for (const [index, { job }] of LOTS.entries()) {
+    Object.assign(fake.job(job)!, {
+      state: 'running',
+      current_attempt_id: GROUP.attempt,
+      unclaimed_since: null,
+    })
+    Object.assign(fake.tables.processing_attempt_lot![index]!, { state: 'active', ended_at: null })
+  }
+  const session = fake.tables.agent_session![0]!
+  Object.assign(session, { turn_count: started ? '2' : '0', native_session_id: null })
+  const attempt = fake.find('processing_attempt', { id: GROUP.attempt })[0]!
+  attempt.state = started ? 'running' : 'queued'
+  const client = await fake.pool.connect()
+  const { snapshot } = await captureInTransaction(client, fake.config, BATCH)
+  const publish = (proposal = identityOn(VERSION), of: CaptureSnapshotDto = snapshot) =>
+    onLeadIdentity(client, fake.config, of, proposal, PUBLISHED)
+  /** What the lot's Research session was told of proposals: each with its new state. */
+  const toldOf = (lineage: string) =>
+    fake
+      .told()
+      .filter((item) => item.lineage === lineage)
+      .map(({ changes }) =>
+        (changes as unknown as RevisionChangeDto[]).flatMap((change) =>
+          change.kind === 'proposal' ? [`${change.proposal_id} ${change.state}`] : [],
+        ),
+      )
+  const searches = () =>
+    fake
+      .find('processing_match_search', { lot_id: LOT })
+      .slice(1)
+      .map(
+        ({ request_bytes }) =>
+          strictJson(String(request_bytes)) as { reason: string; identity: object },
+      )
+  return { ...fake, attempt, client, publish, searches, session, stale, facts: state, toldOf }
+}
+
+describe('stable-identity.service', () => {
+  describe('an identity on the lot’s observations now', () => {
+    test('is searched, and stops the work on the one before, telling its session once', async () => {
+      const { members, publish, searches, stale, toldOf } = await world()
+
+      assert.strictEqual(await publish(), 'searching')
+
+      assert.lengthOf(searches(), 1)
+      assert.deepInclude(searches()[0], {
+        reason: 'examine',
+        identity: { kind: 'examine', proposal_id: PUBLISHED },
+      })
+      assert.strictEqual(members()[0], 'released')
+      assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
+      assert.deepEqual(toldOf(RESEARCH), [
+        [`${PUBLISHED} published`, `${EARLIER} stale`, `${FOUND} stale`, `${CROPS} stale`],
+      ])
+    })
+
+    test('leaves the session’s other lots at work', async () => {
+      const { job, members, publish } = await world()
+
+      await publish()
+
+      assert.deepEqual(members().slice(1), ['active', 'active'])
+      assert.strictEqual(job(LOTS[1]!.job)!.state, 'running')
+    })
+
+    test('replaces work that never began without a word to it', async () => {
+      const queued = await world({ started: false })
+      queued.facts.resting = {}
+      await queued.publish()
+      assert.strictEqual(queued.members()[0], 'released')
+      assert.deepEqual(queued.toldOf(RESEARCH), [])
+
+      // A first turn waiting for its runner has begun nothing; one with a child, or a session
+      // its provider named, has
+      for (const [turn_child, native_session_id, told] of [
+        ['none', null, 0],
+        ['host', null, 1],
+        ['none', 'native', 1],
+      ] as const) {
+        const first = await world()
+        first.facts.resting = {}
+        Object.assign(first.session, { turn_count: '1', native_session_id })
+        first.tables.agent_slot!.push({ attempt_id: GROUP.attempt, turn_child })
+        await first.publish()
+        assert.lengthOf(first.toldOf(RESEARCH), told, `${turn_child} ${native_session_id}`)
+      }
+    })
+  })
+
+  test('an identity on earlier observations is stale at once, and one on none is let be', async () => {
+    const { publish, searches, stale } = await world()
+
+    assert.strictEqual(await publish(identityOn('2')), 'not_stable')
+    assert.deepEqual(stale(), [PUBLISHED])
+
+    const none = identityOn(VERSION, {
+      relies_on: {
+        fields: ['identity'],
+        sources: [{ kind: 'note', note_id: testId('8', 1), text_sha256: 'e'.repeat(64) }],
+      },
+    })
+    assert.isNull(await publish(none))
+    assert.deepEqual(searches(), [])
+    assert.strictEqual(reliedObservationSet(identityOn('2')), '2')
+  })
+
+  describe('claiming work pinned to an identity', () => {
+    test('goes ahead while the identity holds', async () => {
+      const { client } = await world()
+
+      const claimed = await claimPinnedIdentity(client, [EARLIER])
+
+      assert.deepEqual(claimed, { current: true, repaired: false })
+      assert.isTrue((await claimPinnedIdentity(client, [])).current)
+    })
+
+    test('whose basis broke stales it and what rests on it, telling Examine once', async () => {
+      const { client, facts, stale, toldOf } = await world()
+      facts.broken = [EARLIER]
+
+      assert.deepEqual(await claimPinnedIdentity(client, [EARLIER]), {
+        current: false,
+        repaired: true,
+      })
+      assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
+      assert.deepEqual(toldOf(LEAD), [[`${EARLIER} stale`]])
+
+      assert.isFalse((await claimPinnedIdentity(client, [EARLIER])).repaired)
+      assert.lengthOf(toldOf(LEAD), 1)
+    })
+
+    test('does not ask Examine again for a lot since retired', async () => {
+      const { client, facts, toldOf } = await world()
+      Object.assign(facts, { broken: [EARLIER], retired: true })
+
+      assert.isTrue((await claimPinnedIdentity(client, [EARLIER])).repaired)
+      assert.deepEqual(toldOf(LEAD), [])
+      assert.isTrue(await lotRetired(client, LOT))
+    })
+  })
+
+  test('a lot has one facts record: publishing another stales the last', async () => {
+    const { client, facts, stale } = await world()
+    const [last, next] = [testId('7', 7), testId('7', 8)]
+    facts.facts = [last]
+    assert.strictEqual(await currentLotFacts(client, BATCH, LOT), last)
+
+    facts.facts = [last, next]
+    assert.deepEqual(await supersedeEarlierFacts(client, BATCH, LOT, next), [last])
+    assert.deepEqual(stale(), [last])
+    assert.strictEqual(await currentLotFacts(client, BATCH, LOT), next)
+    assert.deepEqual(await supersedeEarlierFacts(client, BATCH, LOT, next), [])
+  })
+
+  test('Inventory may run once Research and Images each have a current result', async () => {
+    const { client, facts } = await world()
+    for (const [stages, ready] of [
+      [[], false],
+      [['research'], false],
+      [['images', 'research'], true],
+    ] as const) {
+      facts.facts = [...stages]
+      assert.strictEqual(await successorsCurrent(client, BATCH, LOT), ready, stages.join())
+    }
+  })
+
+  test('what is built on a proposal is found at any depth', async () => {
+    const { client } = await world()
+
+    assert.deepEqual(await builtOn(client, BATCH, [EARLIER]), [EARLIER, FOUND, CROPS])
+    assert.deepEqual(await builtOn(client, BATCH, []), [])
+    assert.deepEqual(
+      await proposalKinds(client, [EARLIER, FOUND]),
+      new Map([
+        [EARLIER, 'examine-identity/2'],
+        [FOUND, 'research/1'],
+      ]),
+    )
+  })
+})
