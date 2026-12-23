@@ -1,6 +1,6 @@
 import type { TLSSocket } from 'node:tls'
 import { armDeadline, clock, sleep } from '#/time/clock.ts'
-import type { Frames } from '#/agents/shared-vm/frames.ts'
+import { RunnerFrameError, type Frames } from '#/agents/shared-vm/frames.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import {
   CATALOG_FRAME_BYTES,
@@ -159,7 +159,7 @@ export class CatalogService {
         await frames.send(request, CATALOG_FRAME_BYTES)
         const frame = await frames.read(CATALOG_FRAME_BYTES).catch((error: unknown) => {
           // An oversized or unparsable frame; a lost connection is unavailable instead.
-          if (error instanceof SyntaxError || (error as Error).message === 'invalid_runner_frame') {
+          if (error instanceof RunnerFrameError && !error.connectionLost) {
             return undefined
           }
           throw error

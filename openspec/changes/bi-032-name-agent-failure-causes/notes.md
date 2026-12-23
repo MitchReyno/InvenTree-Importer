@@ -1079,3 +1079,52 @@ Each copy runs one probe. No new event class was found.
 ## 2026-12-24T07:40:02+11:00 — BI-077 retired the synthetic VM route
 
 - [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
+
+## 2026-12-24T07:52+11:00 — An interrupted VM turn keeps its cause ([#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), [#442](https://github.com/MitchReyno/InvenTree-Importer/issues/442), [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#424](https://github.com/MitchReyno/InvenTree-Importer/issues/424), [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554))
+
+- **Departs from the accepted limit on failed VM inbox reads.** The design left them to the journal probe. They now have a versioned reply, so the guest's adapter arbitrates them, and the design and delta say so.
+- **A failed VM delivery settles `interrupted`.** The guest can only end the turn as `agent_turn_failed`, which would settle `failed` and lose the resume that the probe path gave. The coordinator raises `agent_delivery_failed` instead, only for a turn whose failed read it reported itself.
+- **No new failure code, category or contract field.** Every cause uses a registered code, so no read level or migration is needed.
+- **A cause can't change a retry.** The runner requeues on the cause `agent_admission_timeout`. Neither the frame mapping nor the refusal table contains it, and a refusal code outside the list reads as `unclassified`.
+- **#554 needed no change to settlement.** The turn was seen on 2026-12-10, before the keeper wrote a removal record for each run. Its only proof was the tool supervisor's receipt, which needs a claim the guest writes when it runs its command, so a guest cancelled first could never be confirmed. `guest-turn.cancelled.test.ts` reproduces that without a record, and shows the record confirms the same turn.
+- **Where PR-D meets this.** PR-D's journal detail isn't written or read here. Once a probe answer carries a cause, `turnInbox`'s `endError` in `turn-faults.ts` already treats a recovered `agent_delivery_failed` as the live one.
+- **Open limit.** Until PR-D, a turn that ended for its failed inbox read and then lost its connection before the final frame recovers as `agent_turn_failed` without a cause, and settles `failed`.
+
+### Impact and adversarial pass
+
+- **Readers of a frame error.** Search: `grep -rln "frames.ts" intake-server/src` and `grep -rnE "runner_disconnected|invalid_runner_frame|runner_frame_limit" intake-server`. Only `bridge/catalog-service.ts` told frame errors apart, and it now does so by type. The trailer, status, command and tool proxy readers catch any error alike.
+- **Readers of the two outer errors.** `failureCauseCode` decides a requeue only on `agent_admission_timeout`, which no cause here can be. `agent_process_failed` and `agent_delivery_failed` keep the settlement they had.
+- **Tried between the calls of a turn:** a cancel, a disconnect, bytes that aren't a frame, a frame no turn takes, a reply over the limit and a failed inbox read, then a cancel or disconnect after that failure, with and without a removal record and with an older guest. `shared-vm-fault-sequence.functional.test.ts` generates these.
+- **Tried on a refusal:** a peer that has stopped reading, a closed connection, a code outside the list, a probe that takes only its first answer, and a coordinator that never asked.
+- **Found and fixed:** a refused probe would have been taken as a journal probe's first answer, so it counts as none. A guest reported the abort it raised instead of the frame that caused it. An unreadable sealed input had no code of its own.
+
+### Review round 1 (at 092a0f26)
+
+- **Fixed:** no test drove a guest's refusal of a turn through the coordinator, or showed that a refused probe is no answer. `shared-vm-fault-sequence.functional.test.ts` now does both. Its count of provider runs is kept by attempt, so a late start can't count against the next one.
+- **Fixed:** the archived BI-078 proposal quoted the #441 marker, which the closing reference check reads as open work.
+- **Accepted:** the session list's headline is the innermost cause, so an unconfirmed disconnect reads as the VM connection not being available. The category, summary and advice still say the process isn't confirmed stopped.
+- **Impact of the fixes:** tests and docs only; no production line moved.
+
+### Review round 2 (at 67302d7a)
+
+- **Nothing blocking.** Four small findings, three fixed.
+- **Fixed:** a connection lost part-way through a frame was stored as `agent_truncated_frame`, whose text says the provider's reply was cut off. It is stored as `agent_vm_unavailable`, as any lost connection is, which departs from #442's suggestion. The log keeps the exact code.
+- **Fixed:** `diagnostics.md` said a frame the turn refuses for its contents is `invalid_runner_frame`; only an unknown kind is. The sequence test waits for the guest's close instead of a fixed time.
+- **Accepted:** a turn whose inbox read failed and whose worker then can't be confirmed gone stores no cause. It needs two faults, and `vm_inbox_read_failed` names the attempt.
+- **Impact of the fixes:** `FRAME_FAILURES` is read by `frameFailure` and the refusal table, and both follow the one row. `agent_truncated_frame` from a CLI's own output is unchanged.
+
+### Review round 3 (at 3ee569a0)
+
+- **Nothing blocking, and nothing to fix.**
+- **Accepted:** `invalid_runner_frame` is stored as `agent_protocol_invalid`, whose text blames the provider's reply. No registered code names a protocol fault between the app and the VM, and it needs mismatched builds or a guest bug.
+
+### First full CI run (at 6ad560ec)
+
+- **Two functional tests held the old behaviour.** `stale-slots` read a probe sent to a real guest, which now offers `turn_faults` and is asked. `shared-vm-raw-output` matched a socket error's message, which is now the cause of `runner_disconnected`. Neither is a defect in the change. Search: `grep -rnE "Object.keys\(probe|realGuest\(|reset by peer" intake-server/src`.
+- **`guest-turn.test.ts` passed its time budget.** The new cases compile a second input schema, so the refusals and the cancelled turn have files of their own, on a shared `tests/support/guest-pipe.ts`.
+
+### Round 4 and the second full CI run (at b1b56594)
+
+- **The round found nothing blocking.** Accepted, Low: `guest-pipe.ts` repeats the small command fixture of `guest-turn.test.ts`, so that file stays as `main` has it.
+- **The written-lines rule failed at 66.2%.** The first run hadn't measured the unit level, as its job had failed. The coordinator's small decisions ran only in functional tests, so they moved to `turn-faults.ts` with unit tests: what to ask, the refusal of a turn or probe, the inbox reads and the settled interruption's log. Behaviour is unchanged, and the coordinator keeps one call for each. The rule now reads 82.8%.
+- **Impact check.** `coordinator.ts` is the only caller of each. The probe's refusal is still thrown inside the loop's own `try`, so the next relay is asked. `faultPeers` is read once per turn, after the greeting that sets it, and nothing clears it.
