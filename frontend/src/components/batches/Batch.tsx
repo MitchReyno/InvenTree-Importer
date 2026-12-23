@@ -398,6 +398,7 @@ export function Batch({
     if (editPending.current) {
       return false
     }
+    // TODO(#1317): an unchanged answer can differ here, by its draft's new ID or a newer revision.
     if (
       editIntent.current &&
       JSON.stringify([editIntent.current.command, editIntent.current.asked]) !==
