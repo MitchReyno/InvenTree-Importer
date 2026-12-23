@@ -147,7 +147,7 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 
 #### Scenario: Owned fake target label
 
-- **GIVEN** the mock target, the writable local development InvenTree, a designated external server, or a read-only local or external target
+- **GIVEN** the writable mock, the writable local development InvenTree, a designated external server, or any read-only target, the mock included
 - **WHEN** connection status is read
 - **THEN** `target.kind` is `owned_test` for the mock, `configured` otherwise, and `target.writes` is `owned_test`, `local_inventree`, `designated_server` or `none` respectively.
 

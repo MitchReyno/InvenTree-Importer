@@ -252,7 +252,7 @@ The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Deve
 
 #### Scenario: Owned fake target label
 
-- **GIVEN** the mock target, the writable local development InvenTree, a designated external server, or a read-only local or external target
+- **GIVEN** the writable mock, the writable local development InvenTree, a designated external server, or any read-only target, the mock included
 - **WHEN** connection status is read
 - **THEN** `target.kind` is `owned_test` for the mock, `configured` otherwise, and `target.writes` is `owned_test`, `local_inventree`, `designated_server` or `none` respectively.
 
@@ -324,13 +324,19 @@ An operator command SHALL designate an InvenTree server as writable for one targ
 - the writer token authenticates as a user other than the read token's;
 - that user's roles grant add and change on parts, stock, stock locations, companies, parameters and attachments.
 
-An external origin SHALL also require the operator to retype it. A refused designation MUST create nothing.
+An external origin SHALL also require the operator to retype it. A designation refused by any of these checks MUST create nothing. If only its last step fails, publishing the activation, it SHALL refuse with `designation_gate_refused` and leave a deployment that can't write.
 
 #### Scenario: Token missing a permission
 
 - **GIVEN** a writer token whose roles lack add on stock
 - **WHEN** designation runs
 - **THEN** it refuses with `designation_permission_missing` naming the missing role, and no deployment, gate or activation exists afterwards.
+
+#### Scenario: Activation can't be published
+
+- **GIVEN** a designation that passed every check, and a gate directory that can't be written when the activation is published
+- **WHEN** designation runs
+- **THEN** it refuses with `designation_gate_refused`, the recorded deployment has no activation and so can't write, and repeating the same designation once the directory is writable completes it.
 
 #### Scenario: Unsupported server version
 
@@ -352,7 +358,7 @@ An external origin SHALL also require the operator to retype it. A refused desig
 
 ### Requirement: Designation creates one bound deployment
 
-A successful designation SHALL create the deployment, the private external gate and its enabled activation in one step, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
+A successful designation SHALL create the deployment, the private external gate and then its enabled activation, published last, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
 
 A second designation for the same target SHALL be refused while a deployment for it still holds write authority.
 

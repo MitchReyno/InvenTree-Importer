@@ -178,7 +178,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 ## Open items
 
-Final at archive, 2026-12-23. Every open defect or limit in merged code below has an issue, or says why it needs none. BI-082 owns the held stock photo, BI-011 PR-K the cutover and activation code, and BI-043 the `resend_link` count if a target ever switches from `/4`. No decision, blocker or prerequisite is left open.
+Final at archive, 2026-12-23. Every open defect or limit in merged code below has an issue, or says why it needs none. [BI-082](../../bi-082-release-held-stock-photos/README.md) owns the held stock photo, [BI-011](../../bi-011-remove-unused-legacy-code/proposal.md) PR-K the cutover and activation code, and [BI-043](../../bi-043-import-parity-with-cli/tasks.md) task 8 the `resend_link` count if a target ever switches from `/4`. No decision, blocker or prerequisite is left open.
 
 - \#592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
 - \#607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
@@ -218,6 +218,7 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
   - one forward migration dropping `executor_retained_deployment` and the fence state, and replacing `0065`'s partial unique indexes with one deployment per target (checking `0069`'s references), plus `execution/cutover.md` and the architecture sections that cite it.
   - About a medium change: roughly 6,000 lines removed, mostly tests. A retained `/2` or `/3` target would then need wiping, which the decision allows.
 - \#1246 (Low): cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
+- \#1248 (Medium, `TODO(#1248)` in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
 - \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked `TODO(#1244)` in `supported-effect-result.ts`.
 - \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
 - \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
@@ -1505,9 +1506,32 @@ Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, wh
 
 ### Sync and archive (task 9), 2026-12-23
 
-- **Drift.** Of the seven main specs, only `app-settings` changed since the plan (BI-040), and its delta already carried that text. BI-022 synced and archived on 2026-12-13.
+- **Drift.** Five of the seven main specs changed after the plan (`3dac5d591`), through the archives of BI-022, BI-040, BI-065 and BI-069 and two feature PRs (#704 and the structured logging one). The deltas had been rebased onto each as it landed. A word-level comparison of the sync with `main` shows only wording this change replaces.
 - **Overlap.** Before the sync, `pnpm openspec:overlap` reported four requirements also changed by BI-043. BI-043 is planned on this change's text and syncs after it (its task 9), so the order was settled. BI-011, BI-033, BI-050, BI-071, BI-072 and `load-inventory-details-on-demand` touch the same capabilities but other requirements.
 - **Sync.** One rename, 14 modified and 11 added requirements. Afterwards the check found all 26 operations applied and no conflict. The `inventory-target-protection` Purpose, edited by hand, now also names a server the operator has designated.
 - **Scenario renamed.** "Owned fake moves to the fourth version" is now "Owned fake on the current version", here, in the main spec and in BI-043's delta. BI-043 had renamed it for `/5`, which the CLI refuses as a dropped scenario.
 - **Tasks.** 1.8, 4.5, 5.7, 6.5, 7.6 and 8.6 are ticked on the evidence of #596, #613, #649, #1145, #687 and #1150: each was reviewed, green and merged. 8.4's evidence was on #1150 but not collapsed; it is now.
-- **Issues filed for limits that had none:** \#1244, \#1245 and \#1246.
+- **Issues filed for limits that had none:** \#1244, \#1245 and \#1246, and \#1248 from review round 1.
+
+### Coordinator's pre-review pass (archive, `7767a88b`), 2026-12-23
+
+- **Readers.** The impact report named every moved or synced file. Links to the old path were repaired in `ARCHITECTURE.md`, BI-011, BI-043 and BI-082. The two source edits are TODO comments.
+- **Tried.** The overlap check for BI-043 and strict validation of BI-011 and BI-043 after the move: one dropped-scenario refusal, fixed by the rename above. The backlog validator on the Done record: it needed a `delivery` block and quoted text, both fixed. A block-by-block comparison of the sync: every requirement equals its delta and no other changed.
+- **Searches.** `git grep "changes/bi-042-write-to-real-inventree\|\.\./bi-042-write-to-real-inventree"`, the renamed requirement's old name, and every code name in the deltas that the source lacks. None was left.
+
+### Review round 1 (archive, reviewed `63914b42..7767a88b`), 2026-12-23
+
+GPT-6.3 Astra found six blocking points, no lost requirement among them. All are fixed.
+
+1. **A refused designation can leave a deployment.** The spec said it creates nothing. That holds for the checks, but not when publishing the activation fails. The requirement now says so, with a scenario.
+2. **Approve can omit the server's name.** The button falls back to "InvenTree" until the header's connection request answers. The spec now says so, and the gap is filed as \#1248.
+3. **The read-only mock writes nowhere.** The connection status scenario said `owned_test` for any mock. Fixed here, in the main spec and in BI-043's delta. Readiness's scenario already said "writable mock".
+4. **The drift note was wrong.** It compared from a later commit than the plan. Corrected above.
+5. **The pre-review pass wasn't recorded.** It is now, above.
+6. **A reference and two owner links were missed.** BI-049's design named the delta by a bare path, which the link searches didn't match. A search for `bi-042-write-to-real-inventree` alone, in every active change, `docs` and the packages, shows no other path; the rest name the change.
+
+### Coordinator's pre-review pass (archive, round 1 fixes), 2026-12-23
+
+- **Checked against the code.** `writeActivation` runs last in `designate`, after the deployment is recorded, and `designation.functional.test.ts` completes the same designation after a refused gate. `applyTarget` returns `none` with no deployment ID, which `stack.cjs` omits for any read-only target. `approvalDestination` falls back to "InvenTree".
+- **Siblings.** `git grep "owned_test"` in the specs: readiness's scenario already named the writable mock. `git grep "in one step\|create nothing"` in the target specs: no other claim about designation.
+- **Tried.** The block comparison again for all seven specs, and strict validation of BI-043 and BI-049. No finding.

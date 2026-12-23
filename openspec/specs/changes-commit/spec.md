@@ -8,7 +8,7 @@ Changes is where the operator commits a batch to InvenTree and sees what happene
 
 ### Requirement: Ready to add
 
-Changes › Ready to add SHALL list reviewed lots (ticked by default, each can be unticked), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Values SHALL NOT be edited here; each row SHALL link to its record or lot in Review.
+Changes › Ready to add SHALL list reviewed lots (ticked by default, each can be unticked), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Until the server has said where approvals write, the action reads "InvenTree". Values SHALL NOT be edited here; each row SHALL link to its record or lot in Review.
 
 #### Scenario: Untick a lot
 
