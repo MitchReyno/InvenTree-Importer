@@ -27,6 +27,7 @@ import {
   createLotGroupAttempt,
   prepareSessionAttempt,
   type GroupMemberInput,
+  type SealedSessionInput,
 } from './sessions/session-attempts.service.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -171,14 +172,7 @@ export async function claimLotGroups(
       try {
         const result = await transaction(writerPool, (client) =>
           claimGroup(client, config, profileId, pair.batch_id, pair.stage, pacing),
-        ).catch(async (error: unknown) => {
-          if (!(error instanceof UnsealableLot)) {
-            throw error
-          }
-          // TODO(#808): a cancel that wins the race updates no row, yet this still counts as ended.
-          await failUnsealable(writerPool, config, pair.batch_id, error)
-          return 'ended' as const
-        })
+        )
         if (result === 'idle' && !progressed) {
           // Nothing is left to claim, so a failure on this pair no longer waits on anything.
           runs.claim.gone(key)
@@ -326,8 +320,9 @@ async function claimGroup(
   )
   const members: GroupMemberInput[] = []
   for (const candidate of chosen) {
-    const prepared = await sealLot(candidate.jobId, candidate.generation, () =>
-      prepareSessionAttempt(
+    let prepared: SealedSessionInput
+    try {
+      prepared = await prepareSessionAttempt(
         client,
         config,
         profileId,
@@ -343,8 +338,19 @@ async function claimGroup(
           group: { lot_ids: lotIds, lots_per_session: cap },
           queuedStep: { text: candidate.stepInstructions },
         },
-      ),
-    )
+      )
+    } catch (error) {
+      if (!(error instanceof ProcessingError && error.code === 'processing_input_capacity')) {
+        throw error
+      }
+      // Over the input limits, so it fails in this transaction: the batch lock still held keeps an
+      // edit that would make it fit from landing first.
+      // TODO(#1266): the group's lot IDs can take a lot that fits alone over the limits.
+      await client.query('ROLLBACK TO SAVEPOINT group_media')
+      const lot = { id: candidate.jobId, generation: candidate.generation }
+      await endQueuedLot(client, batchId, capture.streamId, lot, 'failed')
+      return 'ended' as const
+    }
     members.push({
       job: { id: candidate.jobId, subject_id: candidate.lotId, stage },
       media: candidate.media,
@@ -545,50 +551,6 @@ async function settleFailedGroups(
         }),
     )
   }
-}
-
-/** A lot whose own input is over the retained-input limits, which no group can carry. */
-class UnsealableLot extends IntakeError {
-  readonly code = 'lot_input_unsealable'
-
-  constructor(
-    readonly jobId: string,
-    readonly generation: string,
-  ) {
-    super('lot_input_unsealable')
-  }
-}
-
-/** Seals one lot's input; a lot over the input limits fails the claim as `UnsealableLot`. */
-async function sealLot<T>(jobId: string, generation: string, seal: () => Promise<T>): Promise<T> {
-  try {
-    return await seal()
-  } catch (error) {
-    if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
-      throw new UnsealableLot(jobId, generation)
-    }
-    throw error
-  }
-}
-
-/** Fails the unclaimed entry whose input couldn't be sealed, in its own transaction. */
-async function failUnsealable(
-  writerPool: Pool,
-  config: ProcessingConfig,
-  batchId: string,
-  lot: UnsealableLot,
-) {
-  await transaction(writerPool, async (client) => {
-    await prepareMediaTransaction(client)
-    const capture = await lockCaptureForInputs(client, config, batchId)
-    await endQueuedLot(
-      client,
-      batchId,
-      capture.streamId,
-      { id: lot.jobId, generation: lot.generation },
-      'failed',
-    )
-  })
 }
 
 /** Notify Processing readers in the transaction that ended this queue generation. */

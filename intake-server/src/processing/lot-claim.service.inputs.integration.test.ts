@@ -250,6 +250,28 @@ describe('lot claim inputs', () => {
     }
   })
 
+  test('an edit made while a claim fails a lot lands after the failure, not between the two', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const { fixture, batchId } = batch
+    const [lot] = batch.linked
+    await seedNotedPhotos(fixture, batchId, lot.subject_id, { count: 29, text: 'n'.repeat(8000) })
+    await batch.requeue(lot)
+
+    // The lot fails on the inputs the claim read, so the attachment must not be saved by then.
+    assert.ok(await batch.claimDuring(UNPACED, 'selected'))
+    const failed = (await batch.research()).find((job) => job.id === lot.id)
+    assert.strictEqual(failed?.state, 'failed')
+    const events = await fixture.db.pool.query<{ kind: string }>(
+      `SELECT e.kind FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
+       WHERE b.id=$1 ORDER BY e.sequence DESC LIMIT 2`,
+      [batchId],
+    )
+    assert.deepEqual(events.rows.map((row) => row.kind).reverse(), [
+      'processing_changed',
+      'media_changed',
+    ])
+  })
+
   test('an attachment changed while the claim runs waits for it, and counts from the next group', async (t) => {
     const batch = await sharedPartBatch(t, 5)
     const all = [...batch.linked, batch.other]
