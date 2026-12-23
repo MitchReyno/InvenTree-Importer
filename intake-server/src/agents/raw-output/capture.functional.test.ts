@@ -737,7 +737,13 @@ describe('raw-output-capture', () => {
         await writeFile(join(h.cwd, 'saved-token'), SAVED_TOKEN)
         await writeFile(
           join(h.cwd, 'fake-session.json'),
-          JSON.stringify({ mode, tools: TOOLS, canary: true, printFiles: ['saved-token'] }),
+          JSON.stringify({
+            mode,
+            tools: TOOLS,
+            toolProfile: guestTools,
+            canary: true,
+            printFiles: ['saved-token'],
+          }),
         )
         const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
         const context = {

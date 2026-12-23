@@ -114,5 +114,5 @@ The outcome never waits for it. Each process puts its record in the driver conte
   Nothing is read until the sink is taken: on the host, after the runner's settlement commits; in the guest, after its own final frame is sent.
   A sink discarded first closes the socket unread. Once taken, `awaitTrailer` owns the socket: it waits at most 500 ms and never past the cutoff, takes exactly one `{ raw_output }` frame, never throws, and always closes the socket.
   The runner's routine `turnControl.abort()` doesn't cancel it; the worker's shutdown discards the sink.
-- **Dropping.** A receiver drops a record that fails the contract check, and one with text unless its route can keep text: `api_key`, or the Claude subscription, whose store `nativeTurn` names for the final read.
+- **Dropping.** A receiver drops a record that fails the contract check, and one with text unless its route can keep text: `api_key`, or the Claude subscription, whose token the guest puts in the CLI's environment.
   Each drop logs `raw_output_dropped` with its hop and one of `invalid`, `oversized`, `withheld_route`, `unreadable`, `late` and `cutoff`, and changes no outcome.
