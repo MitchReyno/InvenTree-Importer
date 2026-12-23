@@ -133,7 +133,10 @@ describe('decoder-output: operations on one image', () => {
   })
 
   const image = fakePng(640, 480)
-  const described = describedImage(image, 640, 480)
+  // One row each (`MONTAGE_GEOMETRY`, `SHEET_GEOMETRY` in `media-decoder/src`).
+  const montageImage = fakePng(1440, 382)
+  const sheetImage = fakePng(1000, 140)
+  const described = describedImage(sheetImage, 1000, 140)
   const crops = [
     { state: 'refused' as const, label: 'A', reason: 'white_balance_hue_guard' as const },
   ]
@@ -150,17 +153,24 @@ describe('decoder-output: operations on one image', () => {
   }
 
   test('a montage, a grid and a logo sheet each come with what the header says of them', () => {
-    const montage = parsePreviewOutput(decoderReply({ ...READY, montage: described, crops }, image))
-    const inspected = parseGridOutput(decoderReply({ ...READY, image: described, ...grid }, image))
+    const montage = parsePreviewOutput(
+      decoderReply(
+        { ...READY, montage: describedImage(montageImage, 1440, 382), crops },
+        montageImage,
+      ),
+    )
+    const inspected = parseGridOutput(
+      decoderReply({ ...READY, image: describedImage(image, 640, 480), ...grid }, image),
+    )
     const ranked = parseLogoMatchOutput(
-      decoderReply({ ...READY, sheet: described, candidates }, image),
+      decoderReply({ ...READY, sheet: described, candidates }, sheetImage),
     )
 
-    assert.isTrue(montage.state === 'ready' && montage.montage.bytes.equals(image))
+    assert.isTrue(montage.state === 'ready' && montage.montage.bytes.equals(montageImage))
     assert.deepInclude(montage, { crops })
     assert.isTrue(inspected.state === 'ready' && inspected.image.bytes.equals(image))
     assert.deepInclude(inspected, grid)
-    assert.isTrue(ranked.state === 'ready' && ranked.sheet.bytes.equals(image))
+    assert.isTrue(ranked.state === 'ready' && ranked.sheet.bytes.equals(sheetImage))
     assert.deepInclude(ranked, { candidates })
   })
 
@@ -175,15 +185,15 @@ describe('decoder-output: operations on one image', () => {
   })
 
   test('an image that is no PNG, or not the size its header says, is refused', () => {
-    const sheet = (bytes: Buffer, width = 640) =>
-      decoderReply({ ...READY, sheet: describedImage(bytes, width, 480), candidates }, bytes)
+    const sheet = (bytes: Buffer, width = 1000) =>
+      decoderReply({ ...READY, sheet: describedImage(bytes, width, 140), candidates }, bytes)
 
-    assert.throws(() => parseLogoMatchOutput(sheet(fakeWebp(640, 480))), 'invalid_decoder_view')
-    assert.throws(() => parseLogoMatchOutput(sheet(image, 641)), 'invalid_decoder_view')
+    assert.throws(() => parseLogoMatchOutput(sheet(fakeWebp(1000, 140))), 'invalid_decoder_view')
+    assert.throws(() => parseLogoMatchOutput(sheet(sheetImage, 1001)), 'invalid_decoder_view')
     assert.throws(
       () =>
         parseLogoMatchOutput(
-          decoderReply({ ...READY, sheet: described, candidates }, image, image),
+          decoderReply({ ...READY, sheet: described, candidates }, sheetImage, sheetImage),
         ),
       'invalid_decoder_view',
     )

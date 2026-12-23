@@ -61,12 +61,14 @@ describe('read.service', () => {
     )
   })
 
-  test("another actor's batch is not found", async () => {
+  test('a batch of another actor, target or context is not found', async () => {
     const { client, binding } = fakeMediaBatch()
 
-    await expect(
-      mediaSnapshot(client, { ...binding, actorId: testId('a', 9) }, FAKE_BATCH),
-    ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
+    for (const other of ['actorId', 'targetId', 'targetContextId']) {
+      await expect(
+        mediaSnapshot(client, { ...binding, [other]: testId('a', 9) }, FAKE_BATCH),
+      ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
+    }
   })
 
   test('the operator sees the earliest approval that used a photo', async () => {

@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { MediaDerivedRecipeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
+import { MEDIA_TOOLCHAIN, viewLayout } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { fakePool, type Query, type Route } from '@invimport/test-kit/fake-pool'
@@ -92,6 +92,14 @@ export function fakeBlobStore(held: (digest: string) => Buffer | Promise<Buffer>
   return { store, published, sizes }
 }
 
+/** The page the decoder makes of a crop (`decode.ts` in `media-decoder`). */
+function cropSize(recipe: MediaDerivedRecipeDto) {
+  if (recipe.version === 'bench-intake-view/2') {
+    return viewLayout(recipe, 'full')
+  }
+  return { width: recipe.output_width, height: recipe.output_height }
+}
+
 /** The rows a run's inserts wrote to `table`, by column, in order. */
 export function insertsInto(queries: readonly Query[], table: string) {
   return queries.flatMap(({ text, values }) => {
@@ -137,6 +145,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
       id: photoIds(photo.n).original,
       photo,
       kind: 'original',
+      preview: null,
       digest: Buffer.from(photoDigest(photo.n), 'hex'),
       recipe: [null, null] as (Buffer | null)[],
       state: photo.state === undefined ? 'ready' : photo.state,
@@ -147,6 +156,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
         id: crop.id,
         photo: photos.find((photo) => photo.n === crop.of)!,
         kind: 'derived',
+        preview: cropSize(crop.recipe),
         digest: sha256(crop.id),
         recipe: recipeOf(crop),
         state: 'ready',
@@ -158,7 +168,8 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     {
       match: 'from "capture_batch"',
       reply: (values) =>
-        known(values, FAKE_BATCH) && known(values, FAKE_BINDING.actorId)
+        // Every one of `scopedBatch`'s predicates (`capture/batch.repository.ts`) must hold.
+        [FAKE_BATCH, ...Object.values(FAKE_BINDING)].every((id) => known(values, id))
           ? [
               [
                 FAKE_BATCH,
@@ -275,12 +286,12 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
       reply: () =>
         versions
           .filter(({ state }) => state === 'ready')
-          .map(({ id, photo, kind }, index) => [
-            kind === 'original' ? photoIds(photo.n).preview : testId('e', 90 + index),
+          .map(({ id, photo, preview }, index) => [
+            preview ? testId('e', 90 + index) : photoIds(photo.n).preview,
             id,
             1,
-            PAGE.width,
-            PAGE.height,
+            (preview ?? PAGE).width,
+            (preview ?? PAGE).height,
           ]),
     },
     {
@@ -313,10 +324,13 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     },
     {
       match: 'from "media_group_selection"',
-      reply: () =>
-        photos.flatMap(({ n, group }) =>
-          group === undefined ? [] : [[photoIds(n).evidence, group]],
-        ),
+      // `selectLatestMemberships` names items; the other two read the whole batch.
+      reply: (values, text) =>
+        photos.flatMap(({ n, group }) => {
+          const { evidence } = photoIds(n)
+          const asked = !text.includes(' in (') || known(values, evidence)
+          return group === undefined || !asked ? [] : [[evidence, group]]
+        }),
     },
     {
       match: 'from "media_subject_link"',
@@ -382,13 +396,17 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     },
     {
       match: 'SELECT DISTINCT ON (d.recipe_digest)',
+      // The first queued or ready crop of each recipe, in digest order, as
+      // `selectReusableDerivations` picks it.
       reply: ([, asked]) =>
-        crops
-          .filter((crop) => crop.state === null || crop.state === 'ready')
-          .map((crop) => ({ id: crop.id, recipe_digest: recipeOf(crop)[1]! }))
-          .filter(({ recipe_digest }) =>
-            (asked as Buffer[]).some((digest) => digest.equals(recipe_digest)),
-          ),
+        [...(asked as Buffer[])].sort(Buffer.compare).flatMap((recipe_digest) => {
+          const reusable = crops.find(
+            (crop) =>
+              (crop.state === null || crop.state === 'ready') &&
+              recipeOf(crop)[1]!.equals(recipe_digest),
+          )
+          return reusable ? [{ id: reusable.id, recipe_digest }] : []
+        }),
     },
     { match: 'public.media_approval_pin', reply: () => [] },
     // A media-only deployment: its roles see nothing of Processing.

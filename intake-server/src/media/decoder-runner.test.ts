@@ -115,12 +115,15 @@ describe('decoder-runner', () => {
         bytes,
       }
     })
-    const recipe = croppedFrom(originalVersion(1), 3)
+    const plain = croppedFrom(originalVersion(1), 3)
       .recipe as PreviewInput['crops'][number]['recipe']
-    const montage = fakePng(640, 480)
+    // Only a crop that asks for white balance can be refused for its hue.
+    const recipe = { ...plain, light: { ...plain.light, white_balance: true } }
+    // One row of the montage (`MONTAGE_GEOMETRY` in `media-decoder/src/preview.ts`).
+    const montage = fakePng(1440, 382)
     const crops = [{ state: 'refused', label: 'A', reason: 'white_balance_hue_guard' }]
     const reply = decoderReply(
-      { state: 'ready', montage: describedImage(montage, 640, 480), crops },
+      { state: 'ready', montage: describedImage(montage, 1440, 382), crops },
       montage,
     )
 
@@ -141,7 +144,8 @@ describe('decoder-runner', () => {
   })
 
   test('a grid and a logo match send the page after the question asked of it', async (t) => {
-    const image = fakePng(640, 480)
+    // The query's own row of the sheet (`SHEET_GEOMETRY` in `media-decoder/src/logo-match.ts`).
+    const sheet = fakePng(1000, 140)
     const failed = decoderReply({ state: 'limit_exceeded' })
     const grid = {
       version: 'media-grid/1',
@@ -167,8 +171,8 @@ describe('decoder-runner', () => {
     const matched = await sent(
       t,
       decoderReply(
-        { state: 'ready', sheet: describedImage(image, 640, 480), candidates: [] },
-        image,
+        { state: 'ready', sheet: describedImage(sheet, 1000, 140), candidates: [] },
+        sheet,
       ),
       () => logoMatchIsolated(DECODER_IMAGE, match),
     )

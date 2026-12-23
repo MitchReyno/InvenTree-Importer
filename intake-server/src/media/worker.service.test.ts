@@ -1,3 +1,4 @@
+import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { testId } from '@invimport/contracts/testing'
 import { sha256Hex, type TestHooks } from '@invimport/test-kit'
@@ -28,7 +29,13 @@ const crop = croppedFrom(
   { ...originalVersion(1), versionId: original, digest: sha256Hex(UPLOAD) },
   2,
 )
-const recipe = Buffer.from(canonicalMedia(crop.recipe))
+/** A 50 pixel square of the upload. */
+const cropRecipe = {
+  ...(crop.recipe as MediaLitViewRecipeDto),
+  page_width: 1000,
+  page_height: 500,
+}
+const recipe = Buffer.from(canonicalMedia(cropRecipe))
 
 interface Waiting {
   /** Set for a crop: the version it will make. */
@@ -103,7 +110,7 @@ describe('worker.service', () => {
 
     await run()
 
-    assert.deepEqual(packetHeader(packets[0]!).recipe, crop.recipe)
+    assert.deepEqual(packetHeader(packets[0]!).recipe, cropRecipe)
     assert.deepInclude(written('media_version')[0], {
       id: crop.versionId,
       evidence_id: evidence,
