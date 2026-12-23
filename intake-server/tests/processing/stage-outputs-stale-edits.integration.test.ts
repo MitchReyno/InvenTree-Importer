@@ -509,7 +509,7 @@ describe('stage-outputs-stale-edits', () => {
     assert.deepEqual(notices.rows[0].payload.source, { kind: 'app' })
   })
 
-  test('a Review bulk edit of a lot’s quantity tells what relied on it, and its preview doesn’t', async (t) => {
+  test('a Review bulk edit of a lot’s quantity leaves the lead’s facts current, and its preview sets nothing', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
@@ -561,19 +561,13 @@ describe('stage-outputs-stale-edits', () => {
         )
       ).rows[0]?.reason
     await bulk(true)
-    assert.strictEqual(await staleOf(), undefined)
+    const quantityNow = async () =>
+      (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === crystal.id)!.quantity
+    assert.notDeepEqual(await quantityNow(), { mode: 'set', value: '12' })
+    // The operator's quantity takes precedence over the lead's facts and leaves them current.
     await bulk(false)
-    assert.strictEqual(await staleOf(), 'operator_correction')
-    const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
-    assert.ok(
-      told.some(
-        (change) =>
-          change.kind === 'field' &&
-          change.subject_id === crystal.id &&
-          change.field === 'quantity' &&
-          change.to === '12',
-      ),
-      JSON.stringify(told),
-    )
+    assert.deepInclude(await quantityNow(), { mode: 'set', value: '12' })
+    assert.strictEqual(await staleOf(), undefined)
+    assert.deepEqual(await revisions(fixture, leadJob), [])
   })
 })

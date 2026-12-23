@@ -151,7 +151,7 @@ The lead is not sent the answer. Examine does not wait on field questions, and t
 
 ### D7. The operator's quantity no longer makes the facts stale
 
-An operator's quantity edit, or an answer that sets the quantity, takes precedence over the facts' quantity and leaves the facts record current. An agent's own open question about the quantity no longer makes the facts provisional; field questions are not rows and never do. The facts keep relying on `quantity`, so the contract is unchanged; `fieldsSuperseded` and the provisional check skip a facts record for the quantity field.
+An operator's quantity edit, or an answer that sets the quantity, takes precedence over the facts' quantity and leaves the facts record current. An answer that leaves the lot with no operator's quantity, such as one in words, makes the facts stale and tells the lead, as before. An agent's own open question about the quantity no longer makes the facts provisional; field questions are not rows and never do. The facts keep relying on `quantity`, so the contract is unchanged; `fieldsSuperseded` and the provisional check skip a facts record for the quantity field.
 
 This removes the limit BI-070 left here: correcting the quantity no longer drops the lot's packaging, date code, condition and NOS signals.
 

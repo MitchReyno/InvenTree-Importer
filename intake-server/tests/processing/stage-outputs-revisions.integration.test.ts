@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The revision notices sent to sessions, and how they name what changed.
-import { assert, test, describe } from 'vitest'
+import { assert, test, describe, type TestContext } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -643,7 +643,8 @@ describe('stage-outputs-revisions', () => {
     )
   })
 
-  test('a quantity answered in words reaches relying sessions as the answer, with no quantity change', async (t) => {
+  /** The lead's facts count a crystal; Research asks its quantity and is answered in words. */
+  async function answeredInWords(t: TestContext, counted?: string) {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
@@ -679,7 +680,15 @@ describe('stage-outputs-revisions', () => {
     assert.strictEqual(relied.ok, true, JSON.stringify(relied))
     const question = syntheticQuestion(research.lot.id)
     const asked = await result(session.ask(await running(fixture, research.attemptId), question))
-    assert(asked.id)
+    assert(typeof asked.id === 'string')
+    // The operator counts it while the question is open.
+    if (counted) {
+      await edit(fixture, batchId, {
+        kind: 'lot',
+        id: research.lot.id,
+        quantity: { mode: 'set', value: counted },
+      })
+    }
     const { digest } = await inputOf(fixture, research.attemptId)
     const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
@@ -693,13 +702,18 @@ describe('stage-outputs-revisions', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    const told = (await revisions(fixture, leadJob)).at(-1)!
+    return { questionId: asked.id, answered, told: await revisions(fixture, leadJob) }
+  }
+
+  test('a quantity answered in words reaches relying sessions as the answer, with no quantity change', async (t) => {
+    const { questionId, answered, told: notices } = await answeredInWords(t)
+    const told = notices.at(-1)!
     assert.deepEqual(
       told.changes.filter((change) => change.kind !== 'proposal'),
       [
         {
           kind: 'answer',
-          question_id: asked.id,
+          question_id: questionId,
           answer_id: (answered.value as { answer_id: string }).answer_id,
           steps: [
             { step_id: 'left', value: { kind: 'text', text: 'About a dozen' } },
@@ -708,5 +722,10 @@ describe('stage-outputs-revisions', () => {
         },
       ],
     )
+  })
+
+  test('a quantity answered in words leaves the lead’s facts current while the operator’s quantity stands', async (t) => {
+    const { told } = await answeredInWords(t, '9')
+    assert.deepEqual(told, [])
   })
 })

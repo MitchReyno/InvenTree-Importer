@@ -905,6 +905,11 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
 - **Impact check.** Searched `field_questions`, `withFieldQuestions`, `questionMaterialCount` and `FIELD_QUESTION_PROJECTION_BYTES` over the source and tests: every match is changed or removed. A tab restored from session storage shows no field questions until the read lands.
 - **The sequence test's generator.** Its coverage check failed twice while this was checked: no answer had taken effect. The invariants held throughout, and logging each empty answer showed the lot had nothing doubtful yet or the operator's quantity. A run now opens with doubtful facts and an answer to them, and an answer whose lot asks nothing goes to the other lot.
 
+### PR-B task 4: an answer in words
+
+- **Defect in my task 4 work, fixed.** D7 keeps the facts current when an operator's edit or answer *sets* the quantity. The code skipped them for any answer about it, so "About a dozen" left the lead's own number in use and told the lead nothing. `fieldsSuperseded` now takes `quantityUnset`: when the lot has no operator's quantity after the answer, its facts are stale and the lead is told, as before task 4. If the operator had already set a quantity, it stands and the facts stay current.
+- **How it was missed.** Task 4 ran the facts tests but not the `stage-outputs-*` files, and CI skips the PostgreSQL tiers on a draft. Running them now found it, along with two tests that still expected the notice D7 ended: the asks file and the bulk-edit case in `stage-outputs-stale-edits`. Both now expect the lead to be told nothing.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
