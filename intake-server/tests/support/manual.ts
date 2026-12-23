@@ -5,7 +5,7 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.service.ts'
-import { stageEffectsDeployed } from '#/review/authority.service.ts'
+import { stageEffectsDeployed, stockDetailsDeployed } from '#/review/authority.service.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -20,6 +20,8 @@ import {
   STAGE_EFFECTS_CAPABILITY,
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
+  FIFTH_EFFECTS_BUILD,
+  OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
@@ -64,14 +66,18 @@ import type { Own } from '@invimport/test-kit/owned'
 
 /**
  * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
- * includes every `/1` effect, `/3` both, and `/4` all three.
+ * includes every `/1` effect, `/3` both, `/4` all three and `/5` everything `/4` has.
  */
 function effectsDeployment(options: {
   effects?: boolean
   records?: boolean
   stage?: boolean
   fourth?: boolean
+  fifth?: boolean
 }) {
+  if (options.fifth) {
+    return { capability: OWNED_FIFTH_EFFECTS_CAPABILITY, build: FIFTH_EFFECTS_BUILD } as const
+  }
   if (options.fourth) {
     return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
   }
@@ -87,8 +93,8 @@ function effectsDeployment(options: {
   return undefined
 }
 
-function manualFakeBehaviour(options: { fourth?: boolean; fifthFake?: boolean }): FakeBehaviour {
-  if (options.fifthFake) {
+function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): FakeBehaviour {
+  if (options.fifth) {
     return 'inventree-1.5.0-fifth'
   }
   return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
@@ -120,10 +126,10 @@ export async function manualFixture(
      */
     fourth?: boolean
     /**
-     * With `fourth`: the fake also answers what `/5` sends, for tests that send it themselves. The
-     * deployment stays `/4`, since the database admits no `owned-fake-effects/5` deployment.
+     * The same for `/5`: an `owned-fake-effects/5` deployment on build `bench-effects/5`, with the
+     * fake also answering what only `/5` sends.
      */
-    fifthFake?: boolean
+    fifth?: boolean
     /**
      * Also serves synthetic Processing on the same disposable database, for connected journeys:
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
@@ -155,8 +161,8 @@ export async function manualFixture(
    */
   own?: Own,
 ) {
-  if (options.fifthFake && !options.fourth) {
-    throw new Error('fifth_fake_needs_fourth')
+  if (options.fifth && options.fourth) {
+    throw new Error('one_effects_version')
   }
   if (options.sessions) {
     options = { ...options, match: true }
@@ -197,8 +203,9 @@ export async function manualFixture(
   }
   const fakeBehaviour = manualFakeBehaviour(options)
   // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
-  const writerToken = options.fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token'
-  const readerToken = options.fourth ? FAKE_READER_TOKEN : 'owned-fake-token'
+  const realServer = Boolean(options.fourth || options.fifth)
+  const writerToken = realServer ? FAKE_WRITER_TOKEN : 'owned-fake-token'
+  const readerToken = realServer ? FAKE_READER_TOKEN : 'owned-fake-token'
   let fake = await inventoryFake(
     db.pool,
     0,
@@ -386,7 +393,7 @@ export async function manualFixture(
       config,
       options.processing ? (config as never) : undefined,
       Boolean(store),
-      { stageEffects: stageEffectsDeployed(config) },
+      { stageEffects: stageEffectsDeployed(config), stockDetails: stockDetailsDeployed(config) },
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({

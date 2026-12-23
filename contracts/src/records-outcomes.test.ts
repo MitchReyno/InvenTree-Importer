@@ -3,6 +3,7 @@ import type { LotField } from './lot-fields.ts'
 import type { RecordProposedValueDto } from './records.ts'
 import {
   agentOrigin,
+  agentStock,
   agentStockFields,
   askedLines,
   agentIssues,
@@ -225,4 +226,37 @@ test('the same values given in another order are the same review values', () => 
   ]
   assert.deepEqual(partAgentValues(values), partAgentValues([...values].reverse()))
   assert.deepEqual(lotAgentUse(values)!.values, lotAgentUse([...values].reverse())!.values)
+})
+
+test('accepted agent facts fill stock details as confirming each would set it', () => {
+  const fact = (
+    field: LotField['field'],
+    value: unknown,
+    used: ValueOutcome['used'] = 'accepted',
+    from: ValueOutcome['from'] = 'agent',
+  ): FieldOutcome => {
+    const item = outcome(field, used, { from })
+    return { ...item, field: { ...item.field, value } as LotField }
+  }
+  assert.deepEqual(
+    agentStock([
+      fact('date_code', '9402'),
+      fact('packaging', { kind: 'Tube', seal: 'sealed' }),
+      fact('condition', 'damaged'),
+      fact('quantity', '50'),
+      fact('mpn', 'ABM3'),
+    ]),
+    { batch: '9402', packaging: { kind: 'Tube', seal: 'sealed' }, condition: 'damaged' },
+  )
+  const unused = [
+    fact('date_code', '9402', 'provisional'),
+    fact('date_code', '9402', 'held'),
+    fact('date_code', '9402', 'accepted', 'operator'),
+    // Longer than InvenTree's packaging column, so Confirm refuses it too.
+    fact('packaging', { kind: 'x'.repeat(200) }),
+  ]
+  for (const item of unused) {
+    assert.isUndefined(agentStock([item]), JSON.stringify(item))
+  }
+  assert.isUndefined(agentStock([]))
 })

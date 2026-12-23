@@ -19,7 +19,7 @@ import {
   selectSupportedCreates,
 } from './supported-journal.repository.ts'
 import { supportedStates } from './effects-state.service.ts'
-import { linkRecovery } from './link-recovery.ts'
+import { stepRecovery } from './step-recovery.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
 import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 export type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
@@ -88,11 +88,11 @@ async function refuseUnrecoverableCreate(
   recovery: SupportedRecovery | undefined,
 ) {
   const runId = context.runId
-  if (recovery?.kind === 'resend_link') {
-    // The one resendable request, checked again from a fresh read just before it is authorised.
+  if (recovery?.kind === 'resend_link' || recovery?.kind === 'resend_tags') {
+    // A resendable request, checked again from a fresh read just before it is authorised.
     const states = await supportedStates(client, runId, context.plan)
     const own = states.find((state) => state.operationKey === effectStepKey(step))
-    if (!own || linkRecovery(own, states) !== 'resend_link') {
+    if (!own || stepRecovery(own, states) !== recovery.kind) {
       throw new Error('unknown_effect_blocks_create')
     }
     return

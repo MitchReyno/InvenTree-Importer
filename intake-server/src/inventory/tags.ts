@@ -33,6 +33,18 @@ export function approvedTagNamesValid(names: readonly string[]) {
   return names.length <= MAX_APPROVED_TAGS
 }
 
+/**
+ * Whether an item holds exactly these tags, in any order and case. InvenTree matches a tag name in
+ * any case, letters beyond ASCII included, and answers with the spelling it already had.
+ */
+export function tagSetsMatch(planned: readonly string[], observed: readonly string[]) {
+  const keys = (tags: readonly string[]) => new Set(tags.map((tag) => tag.toLowerCase()))
+
+  const expected = keys(planned)
+  const held = keys(observed)
+  return expected.size === held.size && [...expected].every((tag) => held.has(tag))
+}
+
 export function approvedTagsPresent(
   requested: readonly string[],
   observed: unknown,

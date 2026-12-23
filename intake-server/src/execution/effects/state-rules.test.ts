@@ -5,6 +5,7 @@ import {
   everyEffectPlan,
   supportedState,
 } from '#test/support/effects-run-plan.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import {
@@ -196,14 +197,16 @@ describe('state-rules', () => {
     }
   })
 
-  test('a link needs its line attributed; a stock attachment needs it usable too', () => {
+  test('a link and tags need their records attributed; a stock attachment needs it usable too', () => {
     for (const [name, dependency] of UNATTRIBUTED) {
       assert.ok(!dependencyMet('link_stock_barcode', dependency), name)
+      assert.ok(!dependencyMet('stock_tags', dependency), name)
       assert.ok(!dependencyMet('stock_attachment', dependency), name)
     }
     for (const fields of UNUSABLE) {
       const line = supportedState({ ...madeItem, ...fields })
       assert.ok(dependencyMet('link_stock_barcode', line), JSON.stringify(fields))
+      assert.ok(dependencyMet('stock_tags', line), JSON.stringify(fields))
       assert.ok(!dependencyMet('stock_attachment', line), JSON.stringify(fields))
     }
   })
@@ -216,5 +219,25 @@ describe('state-rules', () => {
     const waiting = withUnconfirmedDependencies(plan, states)
     assert.ok(stateOf(waiting, keys.stockAttachment).dependencyUnconfirmed)
     assert.ok(!stateOf(waiting, keys.link).dependencyUnconfirmed)
+  })
+
+  test('tags wait for their line’s link, and are written to the item the line made', () => {
+    const fifth = newRecordsPlan({ version: 5, makes: 'stock', stockTags: ['NOS'] })
+    const line = supportedState({
+      operationKey: fifth.keys.newStock,
+      kind: 'create_stock',
+      ...madeItem,
+    })
+    const link = supportedState({ operationKey: fifth.keys.newLink, kind: 'link_stock_barcode' })
+    const tags = supportedState({ operationKey: fifth.keys.newTags, kind: 'stock_tags' })
+    const waits = (linked: SupportedState) =>
+      stateOf(withUnconfirmedDependencies(fifth.plan, [line, linked, tags]), tags.operationKey)
+        .dependencyUnconfirmed
+    assert.ok(waits(link))
+    assert.ok(!waits({ ...link, ...madeItem }))
+    assert.deepEqual(writtenTo(fifth.plan, tags, [line, link, tags]), ITEM)
+    assert.strictEqual(writtenTo(fifth.plan, tags, [link, tags]), null)
+    const gone = withDeletedTargets(fifth.plan, [line, link, tags], deleted(ITEM))
+    assert.ok(stateOf(gone, tags.operationKey).targetDeleted)
   })
 })

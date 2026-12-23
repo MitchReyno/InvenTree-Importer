@@ -10,9 +10,9 @@ import {
   recordSpecDigest,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
-import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import {
-  buildFourthEffectsPlan,
+  buildRealServerPlan,
   buildStageEffectsPlan,
   gapsFillKey,
   partImageKey,
@@ -156,7 +156,7 @@ export function everyEffectPlan() {
   const location = { name: 'Shelf C', description: 'Reels', parent: '12' }
   const company = { name: 'Acme Reels', description: '', isManufacturer: true, logo: null }
 
-  const { plan } = buildFourthEffectsPlan(
+  const { plan } = buildRealServerPlan(
     {
       ...SCOPE,
       parts: [created, reused],
@@ -307,6 +307,7 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     keyOwner: null,
     attributionUnreadable: false,
     linkFacts: null,
+    tagsFacts: null,
     dependencyUnconfirmed: false,
     recordDeleted: false,
     targetDeleted: false,

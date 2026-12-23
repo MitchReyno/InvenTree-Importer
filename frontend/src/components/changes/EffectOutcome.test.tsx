@@ -1,5 +1,5 @@
-import { screen } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { fireEvent, screen } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { EffectOutcome } from './EffectOutcome'
@@ -319,4 +319,65 @@ test('a lost stock photo upload names the stock item to inspect', () => {
       'It isn’t known whether this was written, and nothing here can check it. Look at stock item #7101 in InvenTree. It is never sent again.',
     ),
   ).toBeVisible()
+})
+
+test('a lost tags update offers another read, then the tags again', () => {
+  const tags = {
+    kind: 'stock_tags' as const,
+    label: 'Set tags on Packet A',
+    certainty: 'unknown' as const,
+    remote_pks: ['7101'],
+    stock_item: '7101',
+  }
+  const recover = vi.fn()
+  const { rerender } = render(
+    <EffectOutcome
+      effect={line({ ...tags, verification: null, recovery_action: 'verify_effect' })}
+      busy={false}
+      recover={recover}
+    />,
+  )
+  expect(screen.getByText(/It isn’t known whether the tags were set/)).toBeVisible()
+  rerender(
+    <EffectOutcome
+      effect={line({ ...tags, verification: 'missing_or_changed', recovery_action: 'resend_tags' })}
+      busy={false}
+      recover={recover}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Set the tags again: Set tags on Packet A' }))
+  expect(recover).toHaveBeenCalledOnce()
+})
+
+test('tags left alone say nothing was changed only when no update was sent', () => {
+  const show = (remote_pks: string[], conflict: 'tags_conflict' | 'tags_item_missing') => {
+    const view = render(
+      <EffectOutcome
+        effect={line({
+          kind: 'stock_tags',
+          certainty: 'none',
+          remote_pks,
+          verification: null,
+          recovery_action: null,
+          conflict,
+          stock_item: '7101',
+        })}
+        busy={false}
+        recover={() => {}}
+      />,
+    )
+    const text = view.container.textContent
+    view.unmount()
+    return text
+  }
+
+  expect(show([], 'tags_conflict')).toContain(
+    'Not written: the stock item already had tags. Nothing was changed, and it isn’t sent again.',
+  )
+  const sent = show(['7101'], 'tags_conflict')
+  expect(sent).toContain('stock item #7101 has tags other than the ones planned')
+  expect(sent).not.toContain('Nothing was changed')
+  expect(show(['7101'], 'tags_item_missing')).toContain(
+    'stock item #7101 was deleted before its tags were confirmed',
+  )
 })

@@ -76,6 +76,8 @@ export const ConnectionStatus = Type.Object(
         kind: Type.Optional(choice(['owned_test', 'configured'])),
         /** Where approvals write; absent from a server that predates it. */
         writes: Type.Optional(ApplyTarget),
+        /** Whether approvals add stock with its stock details and tags. */
+        stock_details: Type.Optional(Type.Boolean()),
         /** The designated target's label; null unless approvals write to a designated one. */
         write_label: Type.Optional(
           Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]),

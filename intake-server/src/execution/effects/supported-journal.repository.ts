@@ -179,7 +179,7 @@ export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
   )
 }
 
-export function selectLinkIntents(client: Pool | PoolClient, runId: string) {
+export function selectRunIntents(client: Pool | PoolClient, runId: string) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db
@@ -203,7 +203,7 @@ export function selectLinkIntents(client: Pool | PoolClient, runId: string) {
   )
 }
 
-export function selectLatestLinkSend(
+export function selectLatestSend(
   pool: Pool,
   runId: string,
   step: Pick<EffectOperation, 'operationKey'>,
@@ -225,7 +225,7 @@ export function selectLatestLinkSend(
   )
 }
 
-export function selectOpenLinkSends(
+export function selectOpenSends(
   pool: Pool,
   runId: string,
   step: Pick<EffectOperation, 'operationKey'>,

@@ -1,8 +1,6 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { selectLatestLinkSend, selectOpenLinkSends } from './supported-journal.repository.ts'
 import {
-  checkpointSupportedRequest,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -11,6 +9,7 @@ import {
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
+import { closeInterruptedSends, latestSend } from './interrupted-sends.service.ts'
 import { dependencyMet } from './state-rules.ts'
 import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'
@@ -228,7 +227,7 @@ async function readBack(
   barcode: string,
 ) {
   if (recovery) {
-    await closeInterruptedLinks(context, step, pk)
+    await closeInterruptedSends(context, step, pk)
   }
   const spec: ScanSpecification & { pk: string } = {
     kind: 'scan_key',
@@ -259,7 +258,7 @@ async function readBack(
     )
     return scan.intentId
   }
-  const createIntentId = await latestLink(context, step)
+  const createIntentId = await latestSend(context, step)
   if (!createIntentId) {
     return null
   }
@@ -277,28 +276,4 @@ async function readBack(
     pk,
   )
   return scan.intentId
-}
-
-/** The latest link send with a recorded outcome, which a read-back's receipt names. */
-async function latestLink(context: SupportedJournalContext, step: EffectOperation) {
-  const rows = await selectLatestLinkSend(context.pool, context.runId, step)
-  return rows[0]?.id ?? null
-}
-
-/**
- * A link intent left without a result by a crash may have been sent. A link can only key the item
- * it names, so under a later recovery it is recorded as lost and attributed to that item.
- */
-async function closeInterruptedLinks(
-  context: SupportedJournalContext,
-  step: EffectOperation,
-  pk: string,
-) {
-  const open = await selectOpenLinkSends(context.pool, context.runId, step)
-  for (const row of open) {
-    await checkpointSupportedRequest(context, step, 'create', row.id, 'transport_loss', null, {
-      pks: [pk],
-      confirmed: false,
-    })
-  }
 }

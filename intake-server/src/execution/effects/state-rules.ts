@@ -2,7 +2,8 @@ import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts
 import type { DeletedRecords, TargetRecord } from './deleted-records.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
-import { stockAttachmentKey } from './fourth-effects-scope.ts'
+import { isRealServerVersion } from './effects-version.ts'
+import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 /** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
@@ -101,6 +102,10 @@ export function writtenTo(
     const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
     return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
   }
+  if (state.kind === 'stock_tags') {
+    const step = plan.effects.find((item) => item.operationKey === state.operationKey)
+    return made(step?.dependencies[0])
+  }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
 }
@@ -132,15 +137,15 @@ export function resumable(
 }
 
 /**
- * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
+ * A link needs its line's create, and tags and stock attachments their line's create and link. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
-  if (plan.version !== 'bench-effects-plan/4') {
+  if (!isRealServerVersion(plan.version)) {
     return states
   }
   return states.map((state) => {
-    if (state.kind !== 'link_stock_barcode' && state.kind !== 'stock_attachment') {
+    if (!isStockStepKind(state.kind)) {
       return state
     }
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
@@ -156,13 +161,13 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
 }
 
 /**
- * Whether a `/4` step of this kind may be sent on this dependency. Apply's gates, `linkRecovery`
- * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link's
- * own item read sees what the item holds now, so it needs only an attributed line; a stock
- * attachment also needs records still usable (`recordUsable`).
+ * Whether a stock step of this kind may be sent on this dependency. Apply's gates, `stepRecovery`
+ * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link or
+ * tags step reads what its item holds now, so it needs only attributed records; a stock
+ * attachment also needs them still usable (`recordUsable`).
  */
 export function dependencyMet(kind: string, dependency: CreatedRecord | undefined) {
-  if (kind === 'link_stock_barcode') {
+  if (kind === 'link_stock_barcode' || kind === 'stock_tags') {
     return dependencyAttributed(dependency)
   }
   return recordUsable(dependency)

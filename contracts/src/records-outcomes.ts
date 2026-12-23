@@ -5,7 +5,12 @@ import type {
   RecordOriginDto,
   RecordProposedValueDto,
 } from './records.ts'
-import { STOCK_CONDITION_STATUS, type StockConditionDto } from './capture-stock.ts'
+import {
+  STOCK_CONDITION_STATUS,
+  type StockConditionDto,
+  type StockPackagingDto,
+} from './capture-stock.ts'
+import { stockFactConfirm } from './records-stock.ts'
 import type { FieldOutcome, ValueOutcome } from './value-outcome.ts'
 
 /** The lot record's field for each stock fact a `/7` lot asks about. */
@@ -120,6 +125,42 @@ export const stockSources = (outcomes: readonly FieldOutcome[]) =>
         outcome.from === 'agent' && outcome.used === 'accepted' && STOCK_KEYS.has(field.key),
     )
     .map(sourceOf)
+
+/** Accepted agent stock facts, as the stock details they fill. */
+export interface AgentStock {
+  batch?: string
+  packaging?: StockPackagingDto
+  condition?: StockConditionDto
+}
+
+/**
+ * The stock details a lot's accepted agent facts fill, set exactly as confirming each would set it.
+ * A fact Confirm can't take as it stands is provisional, so it never gets here.
+ */
+export function agentStock(outcomes: readonly FieldOutcome[]): AgentStock | undefined {
+  const stock: AgentStock = {}
+  for (const { field, outcome } of outcomes) {
+    const accepted = outcome.from === 'agent' && outcome.used === 'accepted'
+    if (!accepted || !isStockFact(field.key)) {
+      continue
+    }
+    const set = stockFactConfirm(field.key, field.value)?.confirm
+    if (!set || 'blocked' in set) {
+      continue
+    }
+    Object.assign(
+      stock,
+      set.batch?.mode === 'set' ? { batch: set.batch.value } : {},
+      set.packaging?.mode === 'set' ? { packaging: set.packaging.value } : {},
+      set.condition?.mode === 'set' ? { condition: set.condition.value } : {},
+    )
+  }
+  return Object.keys(stock).length ? stock : undefined
+}
+
+function isStockFact(key: string): key is keyof typeof STOCK_RECORD_FIELDS {
+  return Object.hasOwn(STOCK_RECORD_FIELDS, key)
+}
 
 /** The lot's estimated quantity as its outcome uses it: null while held. */
 export function estimateUse(outcomes: readonly FieldOutcome[]) {

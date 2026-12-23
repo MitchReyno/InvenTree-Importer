@@ -1,8 +1,8 @@
 import type { StockSnapshot } from '#/execution/authority.service.ts'
-import type { LinkSelection } from '#/execution/effects/effects-recovery.service.ts'
+import type { ChoiceSelection } from '#/execution/effects/effects-recovery.service.ts'
 
-/** What a queued dispatch asks for: only checks, only its links' choices, or anything else. */
-export type DispatchSelection = 'checks' | LinkSelection
+/** What a queued dispatch asks for: only checks, only a link's or tags step's choice, or anything else. */
+export type DispatchSelection = 'checks' | ChoiceSelection
 
 /**
  * Whether a queued dispatch may still run, by its selection alone; `null` leaves it to the run's

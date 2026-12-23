@@ -4,6 +4,8 @@ import {
   locationCreateKey,
   logicalEffectKey,
 } from '#/execution/effects/effects-plan.ts'
+import { canonical } from '@invimport/contracts/json'
+import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 
@@ -38,6 +40,7 @@ const KNOWN = new Set([
   'bench-effects-plan/2',
   'bench-effects-plan/3',
   'bench-effects-plan/4',
+  'bench-effects-plan/5',
 ])
 
 /**
@@ -247,6 +250,7 @@ export function preparationTree(
       location_key: locationKey(operation),
       lot_id: operation.operationKey,
       part_subject_id: subjectOf(operation),
+      ...(effect?.stock_details ? { stock_details: effect.stock_details } : {}),
     })
   }
   for (const attachment of 'attachments' in plan ? plan.attachments : []) {
@@ -341,14 +345,25 @@ function effectNodeKey(effect: {
       return `datasheet:${effect.operationKey}`
     case 'parameter_fill':
       return `parameter_fill:${effect.operationKey}`
-    // A `/4` link is the stock line's own attribution; its upload is the stock attachment shown.
+    // A link is the stock line's own attribution, and its tags are among its details; its upload
+    // is the stock attachment shown.
     case 'link_stock_barcode':
+    case 'stock_tags':
       return `stock:${effect.partSubjectId}`
     case 'stock_attachment':
       return `attachment:${effect.input.artifact}`
     default:
       return null
   }
+}
+
+/** Whether the stock item is shown with exactly the details and tags a `/5` line adds it with. */
+function showsDetails(operation: Operation, node: Node) {
+  if (!('details' in operation)) {
+    return true
+  }
+  const { details, tags } = operation
+  return canonical(plannedStockDetails(node.stock_details)) === canonical({ details, tags })
 }
 
 /**
@@ -365,9 +380,10 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
     const key = effectNodeKey(effect)
     return key !== null && shown.has(key)
   })
-  const stockShown = plan.operations.every((operation) =>
-    shown.has(`stock:${operation.operationKey}`),
-  )
+  const stockShown = plan.operations.every((operation) => {
+    const node = nodes.find((item) => item.key === `stock:${operation.operationKey}`)
+    return node !== undefined && showsDetails(operation, node)
+  })
   const attachments = 'attachments' in plan ? plan.attachments : []
   const attachmentsShown = attachments.every((attachment) =>
     shown.has(`attachment:${attachment.artifactKey}`),

@@ -7,8 +7,8 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
- * intake barcode belonged to another item, a link was settled without the barcode, or the record it
- * was written to was deleted before the write was confirmed.
+ * intake barcode belonged to another item, a link was settled without the barcode, a stock item
+ * held other tags, or the record it was written to was deleted before the write was confirmed.
  */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -28,6 +28,8 @@ const CONFLICTS: Record<Conflict, string> = {
   attachment_parent_missing: 'the record was deleted in InvenTree, and this upload is gone too',
   link_item_missing: 'the stock item was deleted in InvenTree before it could be linked',
   part_missing: 'the Part was deleted in InvenTree, with any change this run made to it',
+  tags_conflict: 'the stock item already had tags',
+  tags_item_missing: 'the stock item was deleted in InvenTree before its tags were confirmed',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -71,6 +73,7 @@ const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, 
   resume_effect: 'Resume selected original effect',
   resend_link: 'Link the intake barcode again',
   settle_without_link: 'Keep the stock without its intake barcode',
+  resend_tags: 'Set the tags again',
 }
 
 /** What the operator is told about a conflict, and what to check for a link left unlinked. */
@@ -87,6 +90,13 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
   }
   if (conflict === 'part_missing') {
     return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
+  }
+  if (conflict === 'tags_item_missing') {
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted before its tags were confirmed. They aren’t sent again.`
+  }
+  // The item is attributed only once an update was sent, and one that was lost may still land.
+  if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
+    return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. They aren’t sent again, but a lost update may still replace the item’s tags later, so check them in InvenTree.`
   }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }
@@ -127,6 +137,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
   } else if (effect.rejected) {
     status =
       'InvenTree refused this value, so nothing was created. The round stays open, so a corrected value cannot be sent yet.'
+  } else if (effect.certainty === 'unknown' && effect.kind === 'stock_tags') {
+    status = 'It isn’t known whether the tags were set. An inspection reads what the item has now.'
   } else if (effect.certainty === 'unknown') {
     status = record
       ? `The new ${record} may have been created; it is never created again for this draft`

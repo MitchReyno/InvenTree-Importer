@@ -584,3 +584,42 @@ The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open:
 
 - **2026-12-24, task 5 split into three.** Stock details and tags, catalogue creates and existing-Part changes were one PR, too much to review whole. Task 5 (PR-E) keeps the `/5` version, its capabilities and migration, and the stock line. Task 10 (PR-I) takes the catalogue creates and task 11 (PR-J) the existing-Part changes. Tasks 6 to 9 keep their numbers, so the new ones are out of order; the delivery map gives the merge order. Datasheets and provenance wait for task 11, since both attach to manufacturer parts it can create.
 - **2026-12-24, open decisions closed.** Merged tags past 32 block preparation. An `unknown` detail doesn't. Offered currencies aren't read at preparation. All three are in design "Risks and open decisions". PR-E and PR-H had the same branch name; each now has its own.
+
+### Decisions
+
+- **Read before every tags update.** D3 and the CLI update the tags without reading first. An update replaces every tag, and the app can resume the step long after the create, so each update now follows its own read. Any tag found before this run's first update is someone else's, the planned set included, and settles as `tags_conflict`.
+- **Resends aren't counted.** A link has one resend. A tags update sets the same values each time, so `resend_tags` needs only a newer read-back showing no tags.
+- **A deleted item** after an update was sent settles as `tags_item_missing`. Before one, `targetDeleted` already covers it.
+- **Tags compare without case for every letter,** not only ASCII, as InvenTree does.
+- **Text is sealed as InvenTree stores it:** trimmed, without control characters or direction marks, with a tab turned into spaces. Notes that no longer fit after that block with `stock_notes_too_long`.
+- **Undecided details** are named in the preview (`not_set`) but not bound in the review, since they write nothing.
+- **Preview size.** Long notes can fill the retained preview (240 KiB) before the plan, so `preview_capacity` blocks that instead of failing the insert.
+- **Approval waits for the details.** `accountsForPlan` holds approval unless the tree shows exactly the details and tags each `/5` line would write.
+- **The capability reaches the UI** as `ConnectionStatus.target.stock_details`. The "not applied" notes appear only once the server has said so.
+
+### Departures
+
+- **`/4` now blocks stock details.** A lot with a date code, packaging, condition, price, stock notes or tags, its own, a default or an accepted agent value, gets `stock_details_unavailable`. Before, `/4` left them out, and only a note in the UI said so. `pnpm dev` runs `/4` until task 8, so such lots can't be prepared there until then.
+- **Byte limits.** Migration `0089` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
+- **Refused creates.** The design called an unoffered currency "a known refusal". The executor keeps any 400 on a create as unknown (#1244), so `XAU` leaves the run `recovery_required` with nothing created. An integration test shows it, and the design now says so.
+- **`fifthFake` is gone.** `manualFixture({ fifth: true })` runs a real `/5` deployment. The fake gained `tagItem` and `itemTags`.
+
+### Left for later tasks
+
+- **Task 8:** the runner configuration, `deployments.service.ts`, designation and the dev state still name `/4`'s build and capabilities. A zero price's live reply is still unseen.
+- **Tasks 10 and 11:** a `/5` deployment refuses catalogue drafts and existing-Part changes as `/4` does.
+
+### Measurement (task 5.5)
+
+One preparation holds at most ten lots, so a 20-lot batch is two. A throwaway script built one through `buildRealServerPlan`: ten lots, each with its own new Part and a manufacturer, supplier, Part photo and two stock photos. Each stock line has every detail and three tags.
+
+| Ten lots                             | Catalogue effects | All steps | Plan bytes |
+| ------------------------------------ | ----------------- | --------- | ---------- |
+| Nine parameters, 200-character notes | 130               | 180       | 127,894    |
+| The same without details or tags     | 130               | 170       | 122,014    |
+| The same, 8192-character notes       | 130               | 180       | 207,814    |
+| Fifteen parameters                   | 190               | 240       | 164,054    |
+| Twenty parameters                    | 240               | 290       | 194,204    |
+| Existing Parts                       | 0                 | 50        | 39,906     |
+
+A 20-lot batch is twice each figure, over two plans. The notes were ASCII. The limits are 300 catalogue effects and 262,144 bytes. This task adds only stock steps, which don't count towards the 300. The estimate for tasks 10 and 11 is a Part image, four datasheets, three provenance files and three catalogue creates a lot, which gives about 240 with nine parameters. D9 stays as it is, and those tasks measure again.

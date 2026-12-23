@@ -18,7 +18,13 @@ import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
 import { editParameter } from './inventree-1.5.0-parameters.ts'
 import { initializeFifthFake } from './inventree-1.5.0-records.ts'
 import { FIRST_PKS, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
-import { commitDeferredTags, dropDeferredTags, holdTag } from './inventree-1.5.0-stock-details.ts'
+import {
+  commitDeferredTags,
+  dropDeferredTags,
+  holdTag,
+  itemTags,
+  tagItem,
+} from './inventree-1.5.0-stock-details.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
@@ -290,6 +296,14 @@ export async function inventoryFake(
     /** Drops the tags updates a `stock_tags_deferred` fault held back; returns how many. */
     async dropDeferredTags() {
       return change(() => dropDeferredTags(pool))
+    },
+    /** Sets an item's tags, as someone tagging it in InvenTree would. */
+    async tagItem(pk: string, tags: string[]) {
+      return change(() => tagItem(pool, pk, tags))
+    },
+    /** An item's stored tags, read without a request. */
+    async itemTags(pk: string) {
+      return change(() => itemTags(pool, pk))
     },
     /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
     async holdTag(name: string) {

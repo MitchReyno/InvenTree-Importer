@@ -30,6 +30,12 @@
     "why": "every case applies migration 0088 and asserts what it drops, narrows, keeps or refuses"
   },
   {
+    "file": "tests/operations/fifth-effects-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0089_fifth_effects.sql",
+    "why": "every case inserts deployments and designations under migration 0089 and asserts which it admits, refuses or keeps"
+  },
+  {
     "file": "tests/operations/migrate.integration.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/stale-allocations.ts",
@@ -337,6 +343,12 @@
     "reason": "cross-area",
     "areas": ["execution", "review", "operations"],
     "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification and the packaged upgradeRetainedApply step, plus migration 0065's refusals"
+  },
+  {
+    "file": "tests/execution/fifth-effects.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["execution", "review"],
+    "why": "cases apply /5 runs against the fake and assert the requests sent and each step's state, and most also assert what supportedEffectResultState offers for the tags step before recovering"
   },
   {
     "file": "tests/execution/fourth-effects.integration.test.ts",

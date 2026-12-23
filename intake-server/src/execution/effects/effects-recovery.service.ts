@@ -6,7 +6,13 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { resumable } from './state-rules.ts'
-import { linkChoicesOffered, linkRecovery, onlyLinkChoices } from './link-recovery.ts'
+import {
+  isStepChoice,
+  onlyStepChoices,
+  stepChoicesOffered,
+  stepRecovery,
+  type StepChoice,
+} from './step-recovery.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
 import { selectOtherSourceRuns } from '#/execution/runs.repository.ts'
@@ -14,6 +20,12 @@ import {
   insertSupportedRecovery,
   selectSupportedRecoveryKinds,
 } from './supported-recoveries.repository.ts'
+
+const NOT_OFFERED: Record<StepChoice, string> = {
+  resend_link: 'link_not_resendable',
+  settle_without_link: 'link_not_settleable',
+  resend_tags: 'tags_not_resendable',
+}
 
 export async function selectSupportedRecovery(
   client: PoolClient,
@@ -37,9 +49,9 @@ export async function selectSupportedRecovery(
   if (state.conflict) {
     throw new Error('effect_conflict_recorded')
   }
-  if (kind === 'resend_link' || kind === 'settle_without_link') {
-    if (linkRecovery(state, states) !== kind) {
-      throw new Error(kind === 'resend_link' ? 'link_not_resendable' : 'link_not_settleable')
+  if (isStepChoice(kind)) {
+    if (stepRecovery(state, states) !== kind) {
+      throw new Error(NOT_OFFERED[kind])
     }
   } else if (kind === 'verify_effect') {
     if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
@@ -71,21 +83,21 @@ export async function supportedVerificationOnly(client: PoolClient, runId: strin
 }
 
 /**
- * Whether a dispatch asks only for its run's links to be resent or settled, and whether the run
+ * Whether a dispatch asks only to resend or settle its run's links or tags, and whether the run
  * still offers that. Anything `other` is known from its kinds alone, with no state read.
  */
-export type LinkSelection = 'offered' | 'withdrawn' | 'other'
+export type ChoiceSelection = 'offered' | 'withdrawn' | 'other'
 
-export async function selectedLinks(
+export async function selectedChoices(
   client: PoolClient,
   runId: string,
   plan: EffectsPlan,
   ids: string[],
-): Promise<LinkSelection> {
+): Promise<ChoiceSelection> {
   const selected = ids.length ? await selectSupportedRecoveryKinds(client, runId, ids) : []
-  if (selected.length !== ids.length || !onlyLinkChoices(selected)) {
+  if (selected.length !== ids.length || !onlyStepChoices(selected)) {
     return 'other'
   }
   const states = await supportedStates(client, runId, plan)
-  return linkChoicesOffered(selected, states) ? 'offered' : 'withdrawn'
+  return stepChoicesOffered(selected, states) ? 'offered' : 'withdrawn'
 }

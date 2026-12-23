@@ -11,6 +11,8 @@ On a deployment whose capability admits stock details, preparation SHALL seal ea
 - unit price and currency;
 - tags.
 
+A lot whose quantity is marked approximate SHALL have its notes start with `Quantity is approximate.`. A detail left undecided SHALL NOT block preparation: the plan writes nothing for it, and the preview SHALL show it as not set. A lot whose own and default tags together exceed 32 SHALL be blocked with `stock_tags_limit`, naming the lot and the tags over the limit.
+
 The confirmed values SHALL be bound into the lot's review facts, so changing one needs the lot reviewed again.
 
 #### Scenario: Sealed new old stock
@@ -18,6 +20,18 @@ The confirmed values SHALL be bound into the lot's review facts, so changing one
 - **GIVEN** a lot with confirmed tags `NOS`, batch `8231`, packaging `Tube` sealed and condition `unopened`
 - **WHEN** it is prepared
 - **THEN** its stock line carries batch `8231`, packaging `Tube, sealed`, status 50 and tags `NOS`.
+
+#### Scenario: Too many tags once merged
+
+- **GIVEN** a lot with 30 tags of its own and three other default tags
+- **WHEN** it is prepared
+- **THEN** preparation is blocked with `stock_tags_limit`, naming the lot and the one tag over the limit.
+
+#### Scenario: Undecided batch
+
+- **GIVEN** a merged lot whose batch is undecided
+- **WHEN** it is prepared
+- **THEN** it is prepared, its stock line carries no batch, and the preview shows the batch as not set.
 
 #### Scenario: Edit after review
 

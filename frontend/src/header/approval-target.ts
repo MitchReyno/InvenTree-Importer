@@ -10,6 +10,8 @@ export interface ApprovalTarget {
   label: string | null
   /** The InvenTree user a designated target is written as. */
   writer: string | null
+  /** Whether approvals add stock with its stock details and tags. */
+  stockDetails: boolean
 }
 
 /** Undefined until a server that reports it has answered. */
@@ -23,6 +25,7 @@ export function approvalTarget(
     writes: target.writes,
     label: target.write_label ?? null,
     writer: target.writer_username ?? null,
+    stockDetails: target.stock_details === true,
   }
 }
 

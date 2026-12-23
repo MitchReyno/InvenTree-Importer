@@ -338,6 +338,25 @@ export async function dropDeferredTags(pool: Pool) {
   return (await pool.query('DELETE FROM fake_deferred_tags')).rowCount ?? 0
 }
 
+/** Someone else's update, stored as a `PATCH` stores it. A deleted item takes nothing. */
+export async function tagItem(pool: Pool, item: string, tags: string[]) {
+  return transaction(pool, async (client) => {
+    const found = await client.query('SELECT 1 FROM fake_stock WHERE pk = $1', [item])
+    if (!found.rowCount) {
+      return false
+    }
+    if (!(await patchStockTags(client, item, tags, false))) {
+      throw new Error('fake_unmodelled_tag_spelling')
+    }
+    return true
+  })
+}
+
+/** An item's stored tags; none once it is deleted. */
+export async function itemTags(pool: Pool, item: string) {
+  return transaction(pool, (client) => stockTags(client, item))
+}
+
 /** Another record on the server holds this tag, in this spelling. */
 export async function holdTag(pool: Pool, name: string) {
   await pool.query(

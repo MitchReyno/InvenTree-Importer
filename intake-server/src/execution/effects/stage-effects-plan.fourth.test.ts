@@ -5,11 +5,11 @@ import { sha256 } from '#/db/authority.ts'
 import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  buildFourthEffectsPlan,
+  buildRealServerPlan,
   buildStageEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 
@@ -75,7 +75,7 @@ describe('fourth-effects-plan', () => {
   }
 
   test('a /4 plan derives one link per stock line and one upload per stock attachment', () => {
-    const { plan } = buildFourthEffectsPlan(input(), 'owned-fake-effects/4')
+    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/4')
     assert.strictEqual(plan.version, 'bench-effects-plan/4')
     assert.strictEqual(plan.build, 'bench-effects/4')
     assert.deepEqual(
@@ -89,8 +89,8 @@ describe('fourth-effects-plan', () => {
   })
 
   test('both /4 capabilities share the build and keep their own manifests', () => {
-    const owned = buildFourthEffectsPlan(input(), 'owned-fake-effects/4').plan
-    const designated = buildFourthEffectsPlan(input(), 'inventree-effects/1').plan
+    const owned = buildRealServerPlan(input(), 'owned-fake-effects/4').plan
+    const designated = buildRealServerPlan(input(), 'inventree-effects/1').plan
     assert.strictEqual(designated.build, owned.build)
     assert.strictEqual(designated.capability, 'inventree-effects/1')
     assert.notStrictEqual(designated.manifestDigest, owned.manifestDigest)
@@ -100,7 +100,7 @@ describe('fourth-effects-plan', () => {
   })
 
   test('a /4 plan with a changed derived step or another capability digest is refused', () => {
-    const { plan } = buildFourthEffectsPlan(input(), 'owned-fake-effects/4')
+    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/4')
     const tampered = [
       { ...plan, effects: plan.effects.slice(1) },
       { ...plan, effects: plan.effects.map((effect) => ({ ...effect, dependencies: [] })) },
@@ -136,7 +136,7 @@ describe('fourth-effects-plan', () => {
 
   test('derived /4 steps do not use the catalogue effect budget', () => {
     const lines = Array.from({ length: 10 }, (_, n) => stock(n + 1))
-    const { plan } = buildFourthEffectsPlan(input({ operations: lines }), 'owned-fake-effects/4')
+    const { plan } = buildRealServerPlan(input({ operations: lines }), 'owned-fake-effects/4')
     assert.strictEqual(plan.effects.length, 11)
     assert.strictEqual(planCapacityIssue(plan), null)
   })

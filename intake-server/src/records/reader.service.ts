@@ -32,6 +32,8 @@ export interface RecordsReadOptions {
   stageEffects?: (client: PoolClient) => Promise<boolean>
   /** Whether the deployment can create catalogue drafts; absent means it can't. */
   catalogueCreation?: (client: PoolClient) => Promise<boolean>
+  /** Whether the deployment adds stock with its details and tags. */
+  stockDetails?: (client: PoolClient) => Promise<boolean>
   /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
   afterCapture?: () => Promise<void>
 }
@@ -89,6 +91,7 @@ export function recordsReader(
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false
       const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
+      const stockDetails = (await options.stockDetails?.(client)) ?? false
       const records = projectRecords({
         capture: snapshot,
         processing,
@@ -113,6 +116,7 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
         catalogueCreation,
+        stockDetails,
         settings,
       })
       // The stage counts, live lots and Match work count from this transaction alone, so a row's

@@ -24,7 +24,7 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fourth: true, fifthFake: true })` runs a `/4` deployment on it, for tests that send `/5` requests themselves: the database admits no `owned-fake-effects/5` deployment yet.
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fifth: true })` runs an `owned-fake-effects/5` deployment on it.
 `tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
 Four rules hold for every request, so a new one needs only its row, its handler and its replay:
@@ -90,7 +90,7 @@ The `/5` tables live in a test's own database:
 ### Faults and changes by others
 
 Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `scan_lost`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `attachment_large_404` (a download answers 404 with a page over 64 KiB, which is not recorded and stands for another proxy's error page), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404).
-`fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too. The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items.
+`fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.tagItem(pk, tags)` gives it another writer's tags, `fake.itemTags(pk)` reads the tags it holds, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too. The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items.
 The `part_read_*` and `own_read_*` faults (`detailReadFault`) answer a Part read, or an attachment or parameter read, with something that doesn't say whether the record exists.
 An attachment or parameter whose create names a deleted Part is stored all the same, on no record, and a deleted Part's stock items leave their attachments behind; both are read from 1.5.0's source, not recorded.
 `fake.deleteOwnRecord(model, pk)` and `fake.changeOwnRecord(model, pk)` delete or edit one attachment or parameter, and `fake.ownRecordExists(model, pk)` says whether it is still held.

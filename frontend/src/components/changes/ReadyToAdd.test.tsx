@@ -105,7 +105,12 @@ const treeNodes = [
   }),
 ]
 
-const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const OWNED: ApprovalTarget = {
+  writes: 'owned_test',
+  label: null,
+  writer: null,
+  stockDetails: false,
+}
 const DESTINATION_WAIT = /Approval waits until the connection check says where approvals write/
 
 function setup(
@@ -150,6 +155,7 @@ describe('ReadyToAdd', () => {
         writes: 'designated_server',
         label: 'Workshop InvenTree',
         writer: 'intake-writer',
+        stockDetails: false,
       },
     })
     expect(

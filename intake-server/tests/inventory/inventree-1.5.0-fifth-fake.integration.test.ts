@@ -2456,9 +2456,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
-  test('the manual fixture runs a /4 deployment on the /5 fake, and only that', async () => {
-    await expect(manualFixture({ fifthFake: true })).rejects.toThrow('fifth_fake_needs_fourth')
-    const fixture = await manualFixture({ fourth: true, fifthFake: true })
+  test('the manual fixture runs a /5 deployment on the /5 fake, and only that', async () => {
+    await expect(manualFixture({ fourth: true, fifth: true })).rejects.toThrow(
+      'one_effects_version',
+    )
+    const fixture = await manualFixture({ fifth: true })
     const list = async () => {
       const response = await fetch(
         `${fixture.fake.origin}/api/part/category/?top_level=true&ordering=name&limit=100`,
@@ -2472,7 +2474,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
         [fixture.runnerConfig.deploymentId],
       )
       assert.deepEqual(deployment.rows, [
-        { build: 'bench-effects/4', capability: 'owned-fake-effects/4' },
+        { build: 'bench-effects/5', capability: 'owned-fake-effects/5' },
       ])
       const empty = { count: 0, next: null, previous: null, results: [] }
       assert.deepEqual(await list(), { status: 200, body: empty })

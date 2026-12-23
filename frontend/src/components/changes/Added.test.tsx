@@ -175,11 +175,17 @@ function workspace(
   } as unknown as ManualWorkspaceDto
 }
 
-const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const OWNED: ApprovalTarget = {
+  writes: 'owned_test',
+  label: null,
+  writer: null,
+  stockDetails: false,
+}
 const WORKSHOP: ApprovalTarget = {
   writes: 'designated_server',
   label: 'Workshop InvenTree',
   writer: 'intake-writer',
+  stockDetails: false,
 }
 
 function setup(
@@ -239,7 +245,10 @@ describe('Added', () => {
   })
 
   it.each([
-    ['restarted read-only', { writes: 'none', label: null, writer: null } as ApprovalTarget],
+    [
+      'restarted read-only',
+      { writes: 'none', label: null, writer: null, stockDetails: false } as ApprovalTarget,
+    ],
     ['before the connection is read', undefined],
   ])('a /4 round keeps its own wording %s', (_, writesTo) => {
     render(
@@ -290,8 +299,8 @@ describe('Added', () => {
   /**
    * Each effect as the run projects it (`review/runs.service.ts` `supportedEffects`). The Part and
    * the link come from the plan's effects, labelled by `review/effects-preview.ts`, with the
-   * inputs and dependencies `partEffects` (`effects-plan.ts`) and `fourthEffects`
-   * (`fourth-effects-scope.ts`) give them. The stock create is a plan operation, not a plan
+   * inputs and dependencies `partEffects` (`effects-plan.ts`) and `stockSteps`
+   * (`stock-steps.ts`) give them. The stock create is a plan operation, not a plan
    * effect, so it takes its lot's label and has no dependencies or inputs.
    */
   const PROJECTED: Record<

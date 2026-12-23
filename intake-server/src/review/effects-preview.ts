@@ -18,6 +18,7 @@ const labels: Record<EffectKind, string> = {
   datasheet_fill: 'Add the datasheet to the Part',
   parameter_fill: 'Fill a missing key parameter',
   link_stock_barcode: 'Link the stock item to its intake barcode',
+  stock_tags: 'Set the stock item’s tags',
   stock_attachment: 'Attach selected photo to the stock item',
 }
 

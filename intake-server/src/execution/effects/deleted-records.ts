@@ -21,6 +21,7 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_tagged_part: 'Part',
   create_part: 'Part',
   get_stock: 'StockItem',
+  get_tagged_stock: 'StockItem',
   create_stock: 'StockItem',
 }
 

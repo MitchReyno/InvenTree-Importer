@@ -2,6 +2,7 @@ import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
   stageEffectsAdmitted,
+  stockDetailsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { selectSubjectReviews } from './reviews.repository.ts'
 import {
@@ -62,6 +63,12 @@ export async function deploymentBinding(
 export function stageEffectsDeployed(config: ManualConfig) {
   return async (client: PoolClient) =>
     stageEffectsAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
+/** Whether this deployment adds stock with its details and tags, as preparation decides. */
+export function stockDetailsDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    stockDetailsAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
 /**
