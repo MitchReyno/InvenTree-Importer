@@ -28,7 +28,7 @@ The check reads each file's top-level statements with the TypeScript parser:
 
 An intake-server `*.repository.ts` file owes no unit test: its logic is its SQL, which only a real database can prove, so its integration test covers it. A unit test for one is optional.
 
-Neither does an intake-server route module whose only exports, types aside, are `export function register…` declarations. A unit test may not import those, so its integration test covers it. Any other export, even of a constant, keeps the unit test. Move logic worth a unit test into a file of its own.
+Neither does an intake-server route module whose only exports, types aside, are `export function register…` declarations. A unit test may not import those, so its integration test covers it. With any other export, even of a constant, such a module owes the unit test unless it only forwards. Move logic worth a unit test into a file of its own.
 
 The rule is about syntax. A schema built by a call is declarations even when the call takes callbacks, and so is a `const` initialized by a call with a side effect.
 

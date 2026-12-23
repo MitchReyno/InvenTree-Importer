@@ -223,6 +223,7 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     'export const f = (a) => g(a)\nexport { type Row, h }\n',
     'export const f = (a) => g(a)\nconst [made = make()] = ""\n',
     'export const f = function g(a) {\n  return g(a)\n}\n',
+    'export const f = function again() {\n  return g(again)\n}\n',
     "export const f = (a) => g(a)\nexport { h } from './h.ts'\n",
   ]) {
     assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)

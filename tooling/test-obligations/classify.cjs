@@ -138,9 +138,7 @@ function forwards(definition, imported) {
   }
   const own = new Set(parameters.map(({ name }) => name.text))
   // A named function expression's name hides an import of the same name.
-  if (ts.isFunctionExpression(definition) && definition.name) {
-    own.add(definition.name.text)
-  }
+  const hidden = new Set([...own, definition.name?.text])
   const callee = call.expression
   const [target, names] = ts.isPropertyAccessExpression(callee)
     ? [callee.expression, imported.namespaces]
@@ -148,7 +146,7 @@ function forwards(definition, imported) {
   return (
     ts.isIdentifier(target) &&
     names.has(target.text) &&
-    !own.has(target.text) &&
+    !hidden.has(target.text) &&
     call.arguments.every((argument) => {
       const value = ts.isSpreadElement(argument) ? argument.expression : argument
       return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
