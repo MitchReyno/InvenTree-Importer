@@ -21,6 +21,10 @@ const batch = {
   notes: [],
 } as unknown as CaptureSnapshotDto
 
+const report = vi.fn()
+
+const reportFor = () => report
+
 function target(fill: object): BatchRecordDto {
   return {
     key: `part:${id(12)}`,
@@ -73,6 +77,7 @@ describe('ParameterFillEditor', () => {
       template_pk: '205',
       value: '32 KB',
       source: { kind: 'proposal', proposal_id: id(750) },
+      base: null,
     })
   })
 
@@ -141,7 +146,7 @@ describe('ParameterFillEditor', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Flash to fill').value).toBe('64 KB')
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ value: null, source: { kind: 'operator' } }),
+      expect.objectContaining({ value: null, source: { kind: 'operator' }, base: '64 KB' }),
     )
   })
 
@@ -167,5 +172,34 @@ describe('ParameterFillEditor', () => {
     )
     expect(reload).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText<HTMLInputElement>('Flash to fill').value).toBe('64 KB')
+  })
+
+  it('waits for the operator when another value was confirmed over the one they saw', async () => {
+    const save = vi.fn(async () => true)
+
+    const view = (value: string) => (
+      <RecordDetail
+        batch={batch}
+        record={target({ confirmed: { value, source: { kind: 'operator' } } })}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />
+    )
+
+    const { rerender } = render(view('32 KB'))
+    const field = screen.getByLabelText('Flash to fill')
+    await userEvent.clear(field)
+    await userEvent.type(field, '64 KB')
+    rerender(view('128 KB'))
+
+    const changed = screen.getByRole('group', { name: 'Flash changed since you started editing' })
+    expect(changed).toHaveTextContent('now 128 KB')
+    expect(screen.getByRole('button', { name: 'Confirm Flash' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm Flash' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ value: '64 KB', base: '128 KB' }),
+    )
   })
 })

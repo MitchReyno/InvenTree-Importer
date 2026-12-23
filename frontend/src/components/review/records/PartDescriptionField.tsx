@@ -1,6 +1,7 @@
 import type { CaptureSnapshotDto, RecordFieldDto } from '@invimport/contracts'
 import { DESCRIPTION_LIMIT, DescriptionField } from '#/components/ui'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 import { FieldSourceChip } from './FieldSourceChip'
 
 type Props = {
@@ -29,22 +30,27 @@ export function PartDescriptionField({
   disabled,
   report,
 }: Props) {
-  const [value, setValue, dirty] = useDraft(saved, report)
+  const {
+    value,
+    setValue,
+    dirty,
+    changed,
+    reset,
+    keep,
+    save: saveDraft,
+  } = useFieldDraft(saved, report, { normalize: oneLine })
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const normalized = oneLine(value)
   const over = Array.from(normalized).length > DESCRIPTION_LIMIT.default
 
-  async function submit() {
-    const accepted = await send({
-      kind: 'record',
-      target: { kind: 'part', part_subject_id: partId },
-      operation: { op: 'set_description', value: normalized || null },
-    })
-    // Keep what the server stored, so the accepted value reads as saved.
-    if (accepted) {
-      setValue(normalized)
-    }
-  }
+  const submit = () =>
+    saveDraft((next, base) =>
+      send({
+        kind: 'record',
+        target: { kind: 'part', part_subject_id: partId },
+        operation: { op: 'set_description', value: next || null, base: base || null },
+      }),
+    )
 
   return (
     <>
@@ -57,13 +63,22 @@ export function PartDescriptionField({
         disabled={disabled || busy}
         onChange={setValue}
       />
+      {changed && (
+        <FieldChanged
+          label="Description"
+          now={saved || 'empty'}
+          disabled={disabled || busy}
+          onKeep={keep}
+          onTake={reset}
+        />
+      )}
       <SaveRow
         label="Save description"
-        disabled={disabled || !dirty || over}
+        disabled={disabled || !dirty || changed || over}
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={submit}
+        onSave={() => void submit()}
       />
     </>
   )

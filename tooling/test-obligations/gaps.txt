@@ -17,7 +17,6 @@ contracts/src/match-outcome.ts unit-test
 contracts/src/match.ts unit-test
 contracts/src/operator-review.ts unit-test
 contracts/src/preparation-tree.ts unit-test
-contracts/src/records-proposed.ts unit-test
 contracts/src/records-stock.ts unit-test
 contracts/src/scalars.ts unit-test
 contracts/src/session-failure-text.ts unit-test
@@ -104,7 +103,6 @@ frontend/src/components/capture/PurchaseOrderPreview.tsx unit-test
 frontend/src/components/capture/QuantityField.tsx unit-test
 frontend/src/components/capture/ReferenceField.tsx unit-test
 frontend/src/components/capture/StockDefaults.tsx unit-test
-frontend/src/components/capture/StockFieldChanged.tsx unit-test
 frontend/src/components/capture/SupplierField.tsx unit-test
 frontend/src/components/capture/fixtures/CaptureSettingsProof.tsx unit-test
 frontend/src/components/changes/AttachmentOutcome.tsx unit-test
@@ -156,7 +154,6 @@ frontend/src/components/operator/ReviewFilters.tsx unit-test
 frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/TableWorkspace.tsx unit-test
 frontend/src/components/operator/fixtures/EvidenceViewerProof.tsx unit-test
-frontend/src/components/operator/observation-names.ts unit-test
 frontend/src/components/processing/ActivitySubject.tsx unit-test
 frontend/src/components/processing/JobEarlierAttempts.tsx unit-test
 frontend/src/components/processing/LotDetails.tsx unit-test
@@ -520,7 +517,6 @@ intake-server/src/header/work.service.ts unit-test
 intake-server/src/inbox/projection.service.ts integration-test
 intake-server/src/inbox/projection.service.ts unit-test
 intake-server/src/inventory/credential-routes.ts integration-test
-intake-server/src/inventory/credential-store.ts functional-test
 intake-server/src/live/projection-gate.service.ts integration-test
 intake-server/src/live/projection.repository.ts integration-test
 intake-server/src/live/projection.service.ts integration-test

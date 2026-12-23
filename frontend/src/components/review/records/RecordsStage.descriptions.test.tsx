@@ -649,7 +649,7 @@ describe('Descriptions on records', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_description', value: 'x'.repeat(250) },
+      operation: { op: 'set_description', value: 'x'.repeat(250), base: 'Through-hole' },
     })
   })
 

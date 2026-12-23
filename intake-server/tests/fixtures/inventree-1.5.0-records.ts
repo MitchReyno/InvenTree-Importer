@@ -9,7 +9,6 @@ import {
 import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
-  generated,
   hasFields,
   notFoundAnswer,
   optionalText,
@@ -22,6 +21,7 @@ import {
   type Json,
   type Turn,
 } from './inventree-1.5.0-shared.ts'
+import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
 import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
@@ -211,9 +211,7 @@ export async function choiceRefusal({ client, query }: Turn): Promise<Answer | n
   const refused: Json = {}
   for (const [name, value] of query) {
     if (Object.hasOwn(CHOICES, name) && !(await CHOICES[name]!(client, value))) {
-      refused[name] = [
-        'Select a valid choice. That choice is not one of the available choices.',
-      ]
+      refused[name] = ['Select a valid choice. That choice is not one of the available choices.']
     }
   }
   return Object.keys(refused).length > 0 ? { status: 400, body: refused } : null
@@ -310,26 +308,9 @@ export function createCompanyPart(family: CompanyPartFamily) {
   }
 }
 
-async function locationReply(client: Client, pk: string): Promise<Json | null> {
-  const result = await client.query(
-    "SELECT pk, body FROM fake_record WHERE pk = $1 AND family = 'location'",
-    [pk],
-  )
-  const row = result.rows[0] as { pk: string; body: Json } | undefined
-  return row ? { pk: Number(row.pk), ...row.body } : null
-}
-
 /** Whether a detail read would answer for this location; none can be seeded. */
 export async function locationKnown(client: Client, pk: string) {
-  return !generated(pk, 'record') || (await locationReply(client, pk)) !== null
-}
-
-export async function locationDetail({ client, pk }: Turn): Promise<Answer> {
-  if (!(await locationKnown(client, pk))) {
-    return unmodelledAnswer('location_missing')
-  }
-  const body = (await locationReply(client, pk)) ?? { pk: Number(pk), name: `Location ${pk}` }
-  return { status: 200, body }
+  return (await locationRead(client, pk)) !== null
 }
 
 /**
@@ -361,6 +342,6 @@ export async function createLocation({ client, body, requestId }: Turn): Promise
     "INSERT INTO fake_record (family, request_id, body) VALUES ('location', $1, $2) RETURNING pk",
     [requestId, stored],
   )
-  const reply = await locationReply(client, made.rows[0].pk as string)
+  const reply = await locationCreated(client, made.rows[0].pk as string)
   return { status: 201, body: reply, stored: 'record_create' }
 }

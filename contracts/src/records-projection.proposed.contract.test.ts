@@ -1,5 +1,5 @@
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
-import { assert, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import {
   applyRecordChange,
   projectRecords,
@@ -355,7 +355,11 @@ test('confirming makes a proposed value the Part’s own, still credited to the 
         {
           kind: 'record',
           target: { kind: 'part', part_subject_id: crystalPart },
-          operation: { op: 'set_description', value: '16 MHz quartz crystal, HC-49/S' },
+          operation: {
+            op: 'set_description',
+            value: '16 MHz quartz crystal, HC-49/S',
+            base: null,
+          },
         },
       ],
     ],
@@ -401,7 +405,11 @@ test('a proposal never overwrites the operator’s value: it shows beside it as 
   assert.deepEqual(name?.confirm, {
     kind: 'record',
     target: { kind: 'part', part_subject_id: diodePart },
-    operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
+    operation: {
+      op: 'set_name',
+      value: 'Fast switching diode SOD-123',
+      base: 'Switching diode',
+    },
   })
   // The MPN agrees with the operator's, so nothing is proposed for it.
   assert.strictEqual(
@@ -436,7 +444,12 @@ test('a confirmed MPN differing from the lot’s merged identity is flagged as a
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
-    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148WS-7-F' },
+    operation: {
+      op: 'set_mpn',
+      company: ref(909, 'company'),
+      mpn: '1N4148WS-7-F',
+      base: diodeSpec.manufacturer,
+    },
   })
 })
 
@@ -478,7 +491,7 @@ test('the merged identity proposes an MPN with the observed company its maker na
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
-    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148W-7-F' },
+    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148W-7-F', base: null },
   })
 })
 
@@ -1074,4 +1087,305 @@ test('confirming a value over one naming a draft carries the value it replaces',
   for (const field of ['mpn', 'parameter']) {
     applyRecordChange(withDrafts, confirm(field) as never)
   }
+})
+
+const frequency = (value: string, confidence: string) => ({
+  name: 'Frequency',
+  value,
+  template: ref(903, 'parameter_template'),
+  category_mapping: ref(905, 'category_parameter'),
+  sources: [note],
+  confidence,
+})
+
+test('a template Research gives twice is one proposed value, its other reading an alternative', () => {
+  const values = {
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'low')],
+  }
+  const projected = (spec: InventoryPartSpecDto) => {
+    const capture = captureWith(
+      [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+      [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+    )
+    const result = project({
+      capture,
+      processing: processing([
+        job(701, diodeLots[0], 'research', [proposal(720, research(diodeLots[0], values))]),
+      ]),
+    })
+    return { capture, result }
+  }
+
+  const { capture, result } = projected(diodeSpec)
+  const part = byKey(result, `part:${diodePart}`)
+  const proposed = part.proposed_values?.filter((value) => value.field === 'parameter') ?? []
+  assert.deepEqual(
+    proposed.map((value) => [value.value, value.confidence, value.sources?.conflict]),
+    [['16 MHz', 'high', true]],
+  )
+  assert.deepEqual(
+    proposed[0].sources?.others.map((other) => [other.value, other.from[0].confidence]),
+    [['8 MHz', 'low']],
+  )
+  assert.deepEqual(
+    applyRecordChange(capture, proposed[0].confirm as never)
+      .specs.get(diodePart)
+      ?.parameters.map((parameter) => parameter.value),
+    ['16 MHz'],
+  )
+
+  // Once confirmed, the parameter still offers the other reading.
+  const confirmed = projected({
+    ...diodeSpec,
+    parameters: [
+      {
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        value: '16 MHz',
+      },
+    ],
+  }).result
+  const origin = byKey(confirmed, `parameter:${diodePart}:201`).fields[0].origin
+  assert.strictEqual(origin.kind, 'step')
+  assert.deepEqual(origin.kind === 'step' ? origin.alternatives : undefined, [
+    { value: '8 MHz', confidence: 'low' },
+  ])
+  assert.deepEqual(
+    byKey(confirmed, `part:${diodePart}`).proposed_values?.filter(
+      (value) => value.field === 'parameter',
+    ) ?? [],
+    [],
+  )
+})
+
+test('a repeated template shows a reading its Part can take, and lists each value when there is none', () => {
+  const unlinked = { ...frequency('8 MHz', 'low'), category_mapping: null }
+  const part = (parameters: object[], spec = diodeSpec, catalogueCreation = false) =>
+    project({
+      catalogueCreation,
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+      ),
+      processing: processing([
+        job(701, diodeLots[0], 'research', [
+          proposal(
+            720,
+            research(diodeLots[0], {
+              category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+              parameters,
+            }),
+          ),
+        ]),
+      ]),
+    })
+  const listed = byKey(part([frequency('16 MHz', 'high'), unlinked]), `part:${diodePart}`)
+  assert.deepEqual(
+    (listed.unsupported ?? []).filter((item) => item.field === 'parameter'),
+    [],
+  )
+
+  // With no reading the Part can take, each different value is still listed, or offered.
+  const neither = [{ ...unlinked, value: '16 MHz' }, unlinked, unlinked]
+  const apart = byKey(part(neither), `part:${diodePart}`)
+  assert.deepEqual(
+    (apart.unsupported ?? []).map((item) => item.value),
+    ['Frequency: 16 MHz', 'Frequency: 8 MHz'],
+  )
+  const offered = byKey(part(neither, diodeSpec, true), `part:${diodePart}`)
+  assert.deepEqual(
+    (offered.draft_offers ?? []).map((item) => item.value),
+    ['16 MHz', '8 MHz'],
+  )
+
+  // A link the Part's category can't use doesn't hide a later reading it can.
+  const misfit = {
+    ...frequency('16 MHz', 'high'),
+    category_mapping: { ...ref(905, 'category_parameter'), pk: '999' },
+  }
+  const usable = part([misfit, frequency('8 MHz', 'low')])
+  const [value] = byKey(usable, `part:${diodePart}`).proposed_values!.filter(
+    (item) => item.field === 'parameter',
+  )
+  assert.deepEqual(
+    [value.value, value.sources?.others.map((other) => other.value)],
+    ['8 MHz', ['16 MHz']],
+  )
+  assert.isEmpty(byKey(usable, `part:${diodePart}`).unsupported ?? [])
+  const taken = part([misfit, frequency('8 MHz', 'low')], {
+    ...diodeSpec,
+    parameters: [
+      {
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        value: '8 MHz',
+      },
+    ],
+  })
+  assert.strictEqual(byKey(taken, `parameter:${diodePart}:201`).fields[0].origin.kind, 'step')
+
+  const readings = ['16 MHz', '16 MHz', '1 MHz', '1 MHz', '2 MHz', '3 MHz', '4 MHz', '5 MHz']
+  const confirmed = part(
+    readings.map((value) => frequency(value, 'high')),
+    {
+      ...diodeSpec,
+      parameters: [
+        {
+          template: ref(903, 'parameter_template'),
+          category_mapping: ref(905, 'category_parameter'),
+          value: '16 MHz',
+        },
+      ],
+    },
+  )
+  const { origin } = byKey(confirmed, `parameter:${diodePart}:201`).fields[0]
+  assert.deepEqual(
+    origin.kind === 'step' ? origin.alternatives?.map((other) => other.value) : undefined,
+    ['1 MHz', '2 MHz', '3 MHz', '4 MHz'],
+  )
+})
+
+describe('a template Research gives twice or three times', () => {
+  const links = {
+    usable: ref(905, 'category_parameter'),
+    unusable: { ...ref(905, 'category_parameter'), pk: '999' },
+    missing: null,
+  }
+  const readings = ['16 MHz', '8 MHz'].flatMap((value) =>
+    Object.values(links).map((link) => ({ ...frequency(value, 'high'), category_mapping: link })),
+  )
+  const pairs = readings.flatMap((one) => readings.map((two) => [one, two]))
+  const lists = [...pairs, ...pairs.flatMap((pair) => readings.map((next) => [...pair, next]))]
+  const valuesOf = (parameters: { value: string }[]) => [
+    ...new Set(parameters.map((item) => item.value)),
+  ]
+  const named = (parameters: typeof readings) =>
+    JSON.stringify(parameters.map((item) => [item.value, item.category_mapping?.pk ?? null]))
+
+  const batchOf = (parameters: object[], spec = diodeSpec, catalogueCreation = false) =>
+    project({
+      catalogueCreation,
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+      ),
+      processing: processing([
+        job(701, diodeLots[0], 'research', [
+          proposal(
+            720,
+            research(diodeLots[0], {
+              category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+              parameters,
+            }),
+          ),
+        ]),
+      ]),
+    })
+
+  test.each([false, true])(
+    'shows each different reading exactly once, whichever its Part can take (creation %s)',
+    (catalogueCreation) => {
+      for (const parameters of lists) {
+        const part = byKey(batchOf(parameters, diodeSpec, catalogueCreation), `part:${diodePart}`)
+        const proposed = (part.proposed_values ?? []).filter((item) => item.field === 'parameter')
+        const shown = [
+          ...proposed.flatMap((item) => [
+            item.value,
+            ...(item.sources?.others.map((other) => other.value) ?? []),
+          ]),
+          ...(part.unsupported ?? []).map((item) => item.value.replace('Frequency: ', '')),
+          ...(part.draft_offers ?? []).map((item) => item.value),
+        ]
+        assert.sameMembers(shown, valuesOf(parameters), named(parameters))
+        const first = parameters.find((item) => item.category_mapping === links.usable)
+        assert.strictEqual(proposed[0]?.value, first?.value, named(parameters))
+      }
+    },
+  )
+
+  const holding = (value: string) => ({
+    ...diodeSpec,
+    parameters: [
+      { template: ref(903, 'parameter_template'), category_mapping: links.usable, value },
+    ],
+  })
+
+  test('gives a parameter the Part holds each other value once, and none when all agree', () => {
+    for (const parameters of lists) {
+      for (const value of ['16 MHz', '8 MHz', '4 MHz']) {
+        const { origin } = byKey(batchOf(parameters, holding(value)), `parameter:${diodePart}:201`)
+          .fields[0]
+        if (origin.kind === 'step') {
+          assert.sameMembers(
+            [value, ...(origin.alternatives?.map((other) => other.value) ?? [])],
+            valuesOf(parameters),
+            named(parameters),
+          )
+        }
+      }
+      const shown = parameters.find((item) => item.category_mapping === links.usable)
+      if (shown) {
+        const held = byKey(batchOf(parameters, holding(shown.value)), `parameter:${diodePart}:201`)
+          .fields[0]
+        assert.strictEqual(held.origin.kind, 'step', named(parameters))
+      }
+    }
+  })
+
+  test('lists no other value when a reading’s own alternative repeats it', () => {
+    const repeated = {
+      ...frequency('16 MHz', 'high'),
+      alternatives: [{ value: '16 MHz', sources: [note], confidence: 'low' }],
+    }
+    const { origin } = byKey(batchOf([repeated], holding('16 MHz')), `parameter:${diodePart}:201`)
+      .fields[0]
+    assert.strictEqual(origin.kind, 'step')
+    assert.notProperty(origin, 'alternatives')
+  })
+})
+
+test('a gap fill shows every reading Research gave its template', () => {
+  const fillsFor = (values: object) =>
+    byKey(
+      project({
+        processing: processing([
+          job(703, fillLot, 'research', [proposal(750, research(fillLot, values))]),
+        ]),
+        match: match([
+          decided(
+            fillLot,
+            'fill_gaps',
+            { pk: '12', name: 'MCU-0012' },
+            {
+              part: { pk: '12', name: 'MCU-0012', has_image: true },
+              missing: [{ kind: 'parameter', template: '201', name: 'Frequency' }],
+            },
+          ),
+        ]),
+      }),
+      `part:${fillPart}`,
+    ).fills ?? []
+  const fills = fillsFor({
+    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'medium')],
+  })
+  assert.strictEqual(fills.length, 1)
+  assert.strictEqual(fills[0].proposed?.value, '16 MHz')
+  assert.deepEqual(
+    fills[0].proposed?.sources?.others.map((other) => other.value),
+    ['8 MHz'],
+  )
+
+  // The same reading a lot's fields show: the first the category can use.
+  const [usable] = fillsFor({
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+    parameters: [
+      {
+        ...frequency('16 MHz', 'high'),
+        category_mapping: { ...ref(905, 'category_parameter'), pk: '999' },
+      },
+      frequency('8 MHz', 'medium'),
+    ],
+  })
+  assert.strictEqual(usable.proposed?.value, '8 MHz')
 })

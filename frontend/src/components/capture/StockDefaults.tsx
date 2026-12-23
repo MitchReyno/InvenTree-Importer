@@ -5,7 +5,7 @@ import { Small } from '#/components/ui'
 import { TextField } from '#/forms'
 import type { SettingsValues } from '#/capture/settings-model'
 import type { StockConflict } from '#/records/stock-details'
-import { StockFieldChanged } from './StockFieldChanged'
+import { FieldChanged } from './FieldChanged'
 import { space, type } from '#/theme/generated/tokens'
 
 type Props = {
@@ -41,7 +41,7 @@ export function StockDefaults({
     const conflict = conflicts.find((item) => item.field === field)
     return (
       conflict && (
-        <StockFieldChanged
+        <FieldChanged
           label={label}
           now={conflict.now}
           disabled={resolving}
