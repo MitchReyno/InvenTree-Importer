@@ -10,6 +10,8 @@ export type ProcessingMediaAvailability =
   | {
       available: false
       blockedCode: Extract<ProcessingBlockerDto, 'media_not_ready' | 'media_input_capacity'>
+      /** Whether the lot's Part also has a selected attachment. */
+      partAttachment?: true
     }
 
 /** Every scope is captured before a Processing lane/job/question lock. Empty scopes also pin. */
@@ -41,7 +43,11 @@ export async function readProcessingMediaScopes(
       const availability: ProcessingMediaAvailability =
         result.kind === 'ready'
           ? { available: true, inputs: result.inputs }
-          : { available: false, blockedCode: result.code }
+          : {
+              available: false,
+              blockedCode: result.code,
+              partAttachment: result.partAttachment,
+            }
       return [subjectId, availability]
     }),
   )

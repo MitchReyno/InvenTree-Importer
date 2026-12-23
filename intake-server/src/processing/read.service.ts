@@ -16,8 +16,8 @@ import {
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { readProcessingMediaScopes } from './media.service.ts'
-import { fail } from './model.ts'
+import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
+import { fail, waitingInputBlocker } from './model.ts'
 import {
   MAX_JOB_RESULTS,
   MAX_JOBS_PER_BATCH,
@@ -253,6 +253,22 @@ async function earlierSessions(
   return new Map(result.rows.map((row) => [row.job_id, Number(row.earlier)]))
 }
 
+/** Why the claim leaves a waiting lot out for its own inputs, by the check the claim makes. */
+function waitingBlocker(
+  capture: CaptureSnapshotDto,
+  media: ReadonlyMap<string, ProcessingMediaAvailability>,
+  job: { subjectId: string | null },
+) {
+  const own = job.subjectId === null ? undefined : media.get(job.subjectId)
+  if (!own?.available) {
+    return own?.partAttachment ? ('unsupported_processing_input' as const) : undefined
+  }
+  return waitingInputBlocker(capture, job.subjectId!, {
+    manifest: own.inputs.bytes.toString('utf8'),
+    sha256: own.inputs.digest.toString('hex'),
+  })
+}
+
 export async function processingSnapshot(
   client: PoolClient,
   config: ProcessingConfig,
@@ -265,7 +281,13 @@ export async function processingSnapshot(
   { startFresh = false, sessions = true }: { startFresh?: boolean; sessions?: boolean } = {},
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
-  const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(retainedJobs))
+  const waiting = await unclaimedJobs(client, capture.id)
+  const media = await readProcessingMediaScopes(
+    client,
+    config,
+    capture,
+    lotSubjects([...retainedJobs, ...waiting]),
+  )
   const batchLots = new Set(capture.lots.map((lot) => lot.id))
   const batchSubjects = new Set([...batchLots, ...capture.parts.map((part) => part.id)])
   const sessionStates = new Map(
@@ -305,7 +327,6 @@ export async function processingSnapshot(
     retainedJobs.map((job) => job.id),
   )
   // A lot back in the queue keeps the questions its earlier sessions asked, for their Answered folds.
-  const waiting = await unclaimedJobs(client, capture.id)
   const groupedQuestions = sessions
     ? await questionsByJob(
         client,
@@ -396,6 +417,7 @@ export async function processingSnapshot(
   }
   // TODO(#454): a lot whose queue entry was cancelled before a claim is in neither list.
   for (const job of waiting) {
+    const blocker = waitingBlocker(capture, media, job)
     jobs.push({
       id: job.id,
       subject_id: job.subjectId,
@@ -404,6 +426,7 @@ export async function processingSnapshot(
       state: 'unclaimed',
       // Cancel takes an unclaimed lot by its job and revision.
       can_cancel: !capture.archived,
+      ...(blocker ? { blocked_code: blocker } : {}),
       proposals: [],
       questions: projectQuestionsForJob(
         { attemptId: null, subjectId: job.subjectId },

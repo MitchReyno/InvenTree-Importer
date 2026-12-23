@@ -572,4 +572,4 @@ Counts and outcomes per round are on the PR.
 
 ## Open items
 
-- \#1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.
+- None. #1156, listed here before, is fixed.
