@@ -96,7 +96,7 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 
 ### Requirement: Access refusals name their cause
 
-Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. Otherwise, when no earlier grant may still be used, an unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
 
 #### Scenario: Missing permissions page
 

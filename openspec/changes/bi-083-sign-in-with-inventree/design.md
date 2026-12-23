@@ -161,7 +161,7 @@ Some requests don't use a stored check:
 
 Other rules:
 
-- One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives, and goes ahead only if that check's grant was stored.
+- One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives, and goes ahead only if that check's grant was stored. Otherwise it answers with the stored refusal, or `access_unverified` if there is none, and the operator can try again.
 - Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one. An unreachable check stores nothing and doesn't count as completed here.
 - If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
 - What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set is treated as none.
@@ -188,27 +188,30 @@ The live connection closes every five minutes, and the page then reads bootstrap
 
 Drafts stay in memory in all three. As on the server, only "allowed" widens access, so nothing else uncovers a page:
 
-| What happens                                                | Working                                    | Paused  | Covered |
-| ----------------------------------------------------------- | ------------------------------------------ | ------- | ------- |
-| Allowed, same operator, target and context                  | Working                                    | Working | Working |
-| Allowed, but a different operator, target or context        | Reloads, after warning about unsaved edits | Same    | Same    |
-| `sign_in_required`, `access_unverified` or `setup_required` | Paused                                     | Paused  | Covered |
-| `access_denied`                                             | Covered                                    | Covered | Covered |
-| Signed out in another tab, with unsaved edits here          | Covered                                    | Covered | Covered |
-| Signed out in another tab, with none                        | Cleared, and the sign-in page shows        | Same    | Same    |
-| The operator chooses to discard their edits after that      | Not offered                                | Same    | Cleared |
+| What happens                                                | Working                                         | Paused  | Covered                      |
+| ----------------------------------------------------------- | ----------------------------------------------- | ------- | ---------------------------- |
+| Allowed, same operator, target and context                  | Working                                         | Working | Working                      |
+| Allowed, but a different operator, target or context        | Paused, warns about unsaved edits, then reloads | Same    | Covered, warns, then reloads |
+| `sign_in_required`, `access_unverified` or `setup_required` | Paused                                          | Paused  | Covered                      |
+| `access_denied`                                             | Covered                                         | Covered | Covered                      |
+| Signed out in another tab, with unsaved edits here          | Covered                                         | Covered | Covered                      |
+| Signed out in another tab, with none                        | Cleared                                         | Same    | Same                         |
+| Signed out in this tab, after any warning                   | Cleared                                         | Same    | Same                         |
+| The operator chooses to discard their edits after that      | Not offered                                     | Same    | Cleared                      |
 
 A paused or covered page says why, using the latest answer, and offers what helps: signing in through a new tab, checking again, or discarding the edits after a sign-out. A covered page clears its stored reads.
 
 Bootstrap includes the session's CSRF token whenever there is a session, whatever its access, and the page always adopts it. **Check again** and signing out need it.
 
-Full access pages appear only in a tab that has not shown a workspace.
+A cleared page has dropped the workspace and its drafts, and shows the sign-in page. It then counts as a tab that has not shown a workspace. Full access pages appear only in such a tab.
 
-The page uses a bootstrap answer only if it asked for it after the last answer it used and after any sign-out it has heard of. Otherwise an "allowed" already on its way when another tab signed out would uncover the page.
+The page ignores an answer to a request that started before the request whose answer it last used, or before a sign-out it has heard of. Otherwise an "allowed" already on its way when another tab signed out would uncover the page.
+
+The page asks for bootstrap again when another tab signs in, when it returns to the foreground without access, and after ignoring an answer. It never joins a request that started before a sign-out.
 
 Only a bootstrap answer or a sign-out changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
-Tabs learn of a sign-out through a `BroadcastChannel` message. The tab signing out warns first if it has unsaved edits. "Unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
+Tabs learn of a sign-in or a sign-out through a `BroadcastChannel` message. A sign-out is announced only after the server confirms that the session has ended. The tab signing out warns first if it has unsaved edits. "Unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
 
 ### The gate refuses by default
 
