@@ -44,7 +44,6 @@ async function storing<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Probes before saving: only a token InvenTree accepts is written. */
 /** Longest part list answer read while checking a token, in bytes. */
 const MAX_CHECK_BODY_BYTES = 64 * 1024
 /** How long the check's answer may take to arrive in full, in ms. */
