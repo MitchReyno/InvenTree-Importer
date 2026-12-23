@@ -105,7 +105,7 @@ Physical apply SHALL start only from the explicit runner process after a durable
 
 ### Requirement: Apply single physical writer
 
-Before any request, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. The read-only verification entry point for an earlier run is exempt: it holds no writer claim, sends only reads, journals each read intent before sending it, and can't dispatch a mutation; every mutation-capable path keeps both claims.
+Before any of a run's requests, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. The read-only verification entry point for an earlier run is exempt: it holds no writer claim, sends only reads, journals each read intent before sending it, and can't dispatch a mutation; every mutation-capable path keeps both claims.
 
 #### Scenario: Database connection lost
 
@@ -139,11 +139,11 @@ Every mutation SHALL require a matching private activation record held outside t
 
 - **GIVEN** a deployment with no external activation record
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request.
+- **THEN** it refuses before any of the run's requests.
 
 ### Requirement: Apply one committed intent per actual request
 
-Each actual target request, including precondition reads, verification reads and transfers, SHALL have its own committed request intent before it is sent. The transport SHALL make exactly one HTTP request per intent, with no implicit retry, redirect following or connection reuse, and with five-second transport and body deadlines. Record responses SHALL be bounded at 64 KiB; attachment downloads are bounded at the 20 MiB media maximum plus an 8 KiB frame.
+Each of a run's target requests, including precondition reads, verification reads and transfers, SHALL have its own committed request intent before it is sent. On a designated server, the writer's identity read that the runner sends before it claims a dispatch isn't one of the run's requests: it changes nothing, and needs no writer claim, activation or intent. The transport SHALL make exactly one HTTP request per intent, with no implicit retry, redirect following or connection reuse, and with five-second transport and body deadlines. Record responses SHALL be bounded at 64 KiB; attachment downloads are bounded at the 20 MiB media maximum plus an 8 KiB frame.
 
 #### Scenario: HTTP 421
 
@@ -373,7 +373,7 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 Under `bench-effects-plan/4`, an unknown link SHALL offer one recovery whenever its run has no queued or running request:
 
-- `verify_effect`, until a read-back finds no owner after the latest link and after any item read that stopped a resend;
+- `verify_effect`, unless the latest read-back found no owner and came after the latest link and after any item read that stopped a resend;
 - then `resend_link`, while its one resend is unused, no item read has stopped it, its stock line is confirmed and nothing else is unknown. The resend's own item read can still stop it;
 - otherwise `settle_without_link`.
 
@@ -433,7 +433,7 @@ Under `bench-effects-plan/4`, a create's own reply SHALL confirm it only when it
 
 - a stock create answers with a one-element list;
 - quantities compare as decimals, whole numbers as text, and a sent `model_type` of `part` as `part.part`;
-- every approved tag is present, ignoring ASCII case, and other tags are allowed;
+- every approved tag is present, and other valid tags are allowed. Case is ignored only between tags written wholly in ASCII;
 - a company sent with a logo shows an image, whose content isn't checked;
 - `copy_category_parameters` and fields the plan didn't send aren't compared.
 

@@ -6,7 +6,7 @@ Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown p
 
 #### Scenario: Untick a lot
 
-- **GIVEN** six ready lots
+- **GIVEN** a current preparation of six lots
 - **WHEN** the operator unticks one
 - **THEN** a new preparation is made for five lots, the summary and button update, and approval stays disabled until that preparation is current.
 

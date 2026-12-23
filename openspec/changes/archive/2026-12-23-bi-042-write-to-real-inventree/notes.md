@@ -202,7 +202,7 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
   - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
   - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here. Filed as #1154 (Medium) and marked `TODO(#1154)` in `runner.service.ts`.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
-- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
+- A stock photo held by a lot found changed is sent only if a later check finds the lot as created; otherwise the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
 - \#1153 (merged code): an effect left unknown with its PK, whose own record is then deleted, never settles. It covers a create, since `inspectKnownEffect` records only that it is missing (found by reading the code during the #632 fix; not reproduced), and an attachment, datasheet or parameter fill whose Part or stock item still exists, since `settleDeletedParent` needs both gone (`deleted-part-effects.integration.test.ts` shows it staying unknown). Marked `TODO(#1153)` in `effects-apply.service.ts` and `deleted-parent.service.ts`.
@@ -220,6 +220,12 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
 - \#1246 (Low): cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 - \#1248 (Medium, `TODO(#1248)` in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
 - \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked `TODO(#1244)` in `supported-effect-result.ts`.
+- \#1249 (Low, `TODO(#1249)` in `designate.service.ts`): a designation can report a refusal although its activation was published.
+- \#1250 (Low, `TODO(#1250)` in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
+- \#1251 (Low, `TODO(#1251)` in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
+- \#1252 (Low, `TODO(#1252)` in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
+- \#1253 (Medium, `TODO(#1253)` in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
+- \#1254 (Low, `TODO(#1254)` in `InvenTreeSection.tsx` and `ConnectionDetails.tsx`): a configured server reads as not configured until the connection is read.
 - \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
 - \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
 
@@ -1566,3 +1572,20 @@ GPT-6.3 Astra found five blocking points: spec text that says more than the code
 - **Checked.** The agents' main evidence was read again before their wording was used. One proposed sentence, that a reply never confirms a file, was left out: a company created with a logo is confirmed by its reply.
 - **Siblings.** BI-043 modifies five of these requirements, and its text has each correction that applies. `git grep "in one step\|reaches only\|sends something new"` over the specs, active changes, docs and packages leaves no other claim about these behaviours.
 - **Tried.** The block comparison (25 requirements, none different), strict validation, and the overlap check for BI-043. The code edits are comments only.
+
+### Review round 3 (archive, reviewed `838b662f..d82d80c0`), 2026-12-23
+
+GPT-6.3 Astra found six blocking points, all fixed. Four are text beside a corrected requirement that no longer agreed with it, two are corrections still too loose.
+
+1. **The writer's identity read was exempt in one requirement only.** The rule is now stated once, in "Apply one committed intent per actual request": that read comes before the claim, changes nothing and isn't one of the run's requests. "Apply single physical writer", "Apply external activation gate" and the four writer scenarios use the same words. The first three are new to this change's delta, which now has 17 modified requirements.
+2. **An unreadable settle offers a check again.** The requirement, `effects.md` and `linkRecovery`'s comment now speak of the latest read-back.
+3. **Unticking prepares again only when a preparation is shown.** The scenario starts from one.
+4. **Tag case is ignored only between wholly ASCII tags.**
+5. **A held photo can be released by a later matching check.** `effects.md`, BI-082 and the open items now say so.
+6. **The six new issues were missing from the open items.** Added.
+
+### Coordinator's pre-review pass (archive, round 3 fixes), 2026-12-23
+
+- **Checked against the code.** `attemptManualDispatch` runs the writer check before `retainDispatch` claims. `linkRecovery` compares the latest receipt only. `ReadyToAdd` prepares on a tick only when a preview exists. `asciiTagKey` folds only wholly ASCII names. `recordUsable` reads the latest verification.
+- **Siblings.** Every line with "any request", "any HTTP request", "sends nothing", "nothing sent" or "no request" in the four apply and target specs and in BI-043's and BI-011's deltas. The rest are about one effect, the transport, the designation command or the launcher, or are covered by the rule in point 1. `git grep -i "nothing releases"`: only the two corrected places.
+- **Tried.** The block comparison (28 requirements, none different), strict validation of BI-011, BI-043 and BI-049, and the overlap check. No finding.

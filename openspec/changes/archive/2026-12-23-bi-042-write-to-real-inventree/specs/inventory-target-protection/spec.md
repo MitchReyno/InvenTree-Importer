@@ -278,27 +278,27 @@ A designated server's writer token SHALL be used only by the designation command
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+- **THEN** the runner sends nothing but its identity check, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
 
 #### Scenario: Writer identity unconfirmed
 
 - **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
+- **THEN** the runner sends nothing but its identity check, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
 - **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
 
 #### Scenario: Cancelled while waiting for the writer
 
 - **GIVEN** a started run that is waiting because the writer check fails
 - **WHEN** the operator cancels it
-- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with nothing sent and its source released, even while another run's dispatch is waiting
+- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with none of the run's requests sent and its source released, even while another run's dispatch is waiting
 - **AND** a later passing check does not start it.
 
 #### Scenario: Check cancelled while waiting for the writer
 
 - **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails, which the round shows as a request queued and waiting for the writer check
 - **WHEN** the operator cancels it, which the round offers only while the request is queued
-- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
+- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with none of the run's requests sent
 - **AND** the run then needs checking again and offers the check again, which runs once chosen.
 
 #### Scenario: A request under way on a run that needs checking
