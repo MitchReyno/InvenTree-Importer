@@ -1113,3 +1113,5 @@ Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. E
 The storage requirement and design here said a store or sweep that fails or is cut loses the raw output connection until the worker restarts. A backup's lock reached that in normal use, so the connection is now rolled back and kept while it still answers. The main spec, this change's delta and the design's rule on losing the client were amended together.
 
 Left open: #1264 (Low), the startup logging check can accept an answer handled after its deadline. Marked at the check.
+
+Review rounds 3 to 6 of that change also found older statements in the design's trailer and storage sections that the code had since outgrown. They are corrected against the code.
