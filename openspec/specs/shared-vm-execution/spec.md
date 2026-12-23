@@ -152,7 +152,7 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** Codex signed in and a draft holding a sign-out
 - **WHEN** the page saves
-- **THEN** new turns stop using the sign-in, turns already running keep it, and it is logged out and deleted once none uses it
+- **THEN** new turns stop using the sign-in, turns already running keep it, and once none uses it, clean-up logs it out and deletes it, unless it is the guest's shared default, which stays
 
 ### Requirement: Claude VM tool surface
 
@@ -611,7 +611,7 @@ Each provider's display status read SHALL reach that provider's credential proce
 
 - **GIVEN** a paired VM that has run no turns, with a Codex sign-in pending
 - **WHEN** the server reads provider status
-- **THEN** it reports Codex as signing in, and Claude's token as stored or not
+- **THEN** it reports whether Codex has a committed account, without the pending sign-in, and Claude's token as stored or not
 
 #### Scenario: Older image after an upgrade
 
@@ -913,11 +913,11 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 - **GIVEN** a Codex subscription turn running with the ChatGPT sign-in in use
 - **WHEN** a save puts a sign-in for another account in use
-- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in is logged out and deleted once no turn uses it
+- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and once no turn uses the old one, clean-up logs it out and deletes it, unless it is the guest's shared default, which stays
 
 #### Scenario: Delete while a turn uses the version
 
-- **GIVEN** a replaced Claude token version that a running turn still uses
+- **GIVEN** a replaced Claude token version that this database owns and a running turn still uses
 - **WHEN** the server's clean-up asks the guest to delete it
 - **THEN** the guest refuses, and a later clean-up deletes it after the turn ends
 
@@ -943,7 +943,7 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 - **GIVEN** Codex on and the default provider, Claude off with its token in use, and the agent VM stopped
 - **WHEN** the operator removes Claude's token and saves
-- **THEN** the save succeeds without calling the guest, no new turn uses the token, and clean-up deletes its version once the VM is back
+- **THEN** the save succeeds without calling the guest, no new turn uses the token, and once the VM is back, clean-up deletes its version, unless it is the guest's shared default, which stays
 
 #### Scenario: Two scopes change one credential
 

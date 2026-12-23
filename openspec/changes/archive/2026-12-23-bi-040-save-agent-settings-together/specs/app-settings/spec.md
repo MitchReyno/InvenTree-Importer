@@ -514,7 +514,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 Each provider card SHALL show the status of its selected sign-in method as a state pill read from the agent VM when the section opens, after a save that changes a credential, and on "Check again", with no key needed. The pill SHALL say only what the VM can report:
 
 - Claude subscription: "Token saved" or "No token".
-- Codex subscription: "Signed in", "Signing in" or "Not signed in".
+- Codex subscription: "Signed in" or "Not signed in". A sign-in in progress shows in its dialog, not here.
 - An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider; "No key chosen" where no key was ever chosen for the method, so there is no version to ask the VM about.
 - Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
 

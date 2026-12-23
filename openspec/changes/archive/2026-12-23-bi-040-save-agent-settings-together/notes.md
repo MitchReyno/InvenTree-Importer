@@ -3666,6 +3666,8 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 
 **Review round 4 (Codex, `d2bee6cb9`).** Two blocking findings. BI-034's flowchart restated the claim rules and had drifted from them; it now refers to them. "A turn can't read holds" said the manifest names the credential version, but the start line selects it at dispatch. A search of the synced specs found no other place that said so.
 
+**Review round 5 (Codex, `00349277f`), a pass over every synced requirement.** One blocking finding: three scenarios promised that clean-up deletes a replaced or removed credential, but it never deletes the guest's shared default. All now say so. One non-blocking finding: the card's Codex pill no longer has "Signing in". A search for the same claims found one more, "Before any turn" in "Status reads never change the guest", which this change's delta had missed. It is corrected in the main spec and in BI-011's copy of that requirement.
+
 **Departures.**
 
 - Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.
