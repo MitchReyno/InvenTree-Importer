@@ -93,6 +93,8 @@ export function fakeLotClaim({
     },
     tables: {
       processing_match_search: LOTS.map(({ lot }) => searchRow(lot)),
+      processing_match_question: [],
+      processing_match_answer: [],
       command: [],
       outbox: [],
       agent_session_lineage: [],
@@ -133,6 +135,8 @@ export function fakeLotClaim({
         reply: () => work.find('processing_job', { state: 'unclaimed' }),
       },
       { match: 'AND unclaimed_since > now()', reply: () => (state.recent ? [{}] : []) },
+      // `selectLeadInput`: the batch has no lead, so it follows the configuration
+      { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
       // `selectClaimableJobs`
       {
         match: 'AS waited_ms',
@@ -284,5 +288,5 @@ export function fakeLotClaim({
         }),
       )
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
-  return { ...work, claim, groups, state, states }
+  return { ...work, claim, config, groups, state, states }
 }
