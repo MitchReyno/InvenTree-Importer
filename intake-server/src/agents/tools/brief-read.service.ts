@@ -8,7 +8,7 @@ import type {
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
-import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/inputs.service.ts'
+import { readBatchMediaContext, readMediaInputScopeResults } from '#/media/inputs.service.ts'
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -20,6 +20,7 @@ import {
   briefViewKeepable,
   keepCurrentView,
   keptCurrentView,
+  lastReadEntries,
   pageToken,
   readPageToken,
   sealedBriefPage,
@@ -28,6 +29,7 @@ import {
 import { ProcessingError, processingSubjectScope } from '#/processing/model.ts'
 import { briefScope } from '#/processing/session-input.ts'
 import type { SessionPrincipal } from './capability.service.ts'
+import { estimateEvidenceMoved } from './estimate-evidence.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { lockBriefView, selectDeliveredVersions } from './history.repository.ts'
 
@@ -77,7 +79,7 @@ async function currentVersions(client: PoolClient, principal: StagePrincipal) {
 }
 
 /**
- * The group and evidence notes of the session's media scope now. When the scope can't be read
+ * The group and evidence notes of the session's media scope now. When a lot's scope can't be read
  * (its media isn't ready, or is over the input limits), the sealed ones that still apply: of
  * evidence with a version not removed, and of groups not retired.
  */
@@ -90,14 +92,12 @@ async function currentMediaContext(
   versions: readonly BriefVersion[],
 ): Promise<MediaInputContextDto> {
   const lotId = principal.manifest.subject_id
-  const result =
-    lotId === null
-      ? await readBatchMediaInputResult(client, config, principal.batchId)
-      : (
-          await readMediaInputScopeResults(client, config, principal.batchId, [
-            processingSubjectScope(snapshot, lotId),
-          ])
-        )[0]
+  if (lotId === null) {
+    return readBatchMediaContext(client, config, principal.batchId)
+  }
+  const [result] = await readMediaInputScopeResults(client, config, principal.batchId, [
+    processingSubjectScope(snapshot, lotId),
+  ])
   if (result.kind === 'ready') {
     return result.inputs.context
   }
@@ -145,6 +145,28 @@ async function currentBrief(
     ),
   }
   return assembleBrief(client, config, capture.snapshot, scope)
+}
+
+/**
+ * Refuses a lot's estimate unless what it could rest on is still what the session last read. The
+ * caller holds the capture batch lock, which Review's removals, notes and edits take too.
+ */
+export async function requireEstimateEvidenceRead(
+  client: PoolClient,
+  config: ProcessingConfig,
+  session: SessionPrincipal,
+  lotId: string,
+) {
+  const principal = stagePrincipal(session)
+  const { attemptId, inputId, manifest } = principal
+  const read = await lastReadEntries(client, attemptId, inputId, manifest.brief)
+  const now = await currentBrief(client, config, principal)
+  if (estimateEvidenceMoved(read, now.entries, lotId)) {
+    refuse(
+      'stale',
+      'The lot’s photos, notes, answers or observations changed since you last read your brief; read your brief again and count the lot from it.',
+    )
+  }
 }
 
 /**

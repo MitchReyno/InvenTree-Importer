@@ -42,7 +42,8 @@ export async function inventoryBody(
     return Buffer.concat(chunks)
   } finally {
     cancelTimer()
-    await reader.cancel().catch(() => undefined)
+    // Not awaited: a cancel that never settles must not hold the read open.
+    void reader.cancel().catch(() => undefined)
   }
 }
 
