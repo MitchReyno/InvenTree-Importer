@@ -151,7 +151,11 @@ class Statement {
     }
     const type = this.words[this.at]
     this.at += 1
-    const casts: Record<string, (found: unknown) => unknown> = { text: String, int: Number }
+    const casts: Record<string, (found: unknown) => unknown> = {
+      text: String,
+      int: Number,
+      timestamptz: (found) => new Date(found as string),
+    }
     const convert = casts[type!] ?? this.refuse()
     return (found: unknown) => ((found ?? null) === null ? null : convert(found))
   }
@@ -267,6 +271,13 @@ class Statement {
       const other = this.operand()
       return (scope, values) =>
         comparable(left(scope, values) ?? null) !== comparable(other(scope, values) ?? null)
+    }
+    if (this.take('like')) {
+      const pattern = this.operand()
+      return (scope, values) => {
+        const found = left(scope, values) ?? null
+        return found !== null && like(String(pattern(scope, values))).test(String(found))
+      }
     }
     const negated = this.take('not')
     if (this.take('in')) {
@@ -412,9 +423,9 @@ class Statement {
         return !seen.has(key) && seen.add(key)
       })
     }
-    if (this.take('limit')) {
-      scopes = scopes.slice(0, Number(this.operand()({}, this.values)))
-    }
+    const limit = this.take('limit') ? Number(this.operand()({}, this.values)) : undefined
+    const offset = this.take('offset') ? Number(this.operand()({}, this.values)) : 0
+    scopes = scopes.slice(offset, limit === undefined ? undefined : offset + limit)
     if (this.take('for', 'update') && this.take('of')) {
       this.name()
     }
@@ -453,6 +464,9 @@ class Statement {
     })
     const ignored = this.take('on', 'conflict', 'do', 'nothing')
     const rows = this.rows(table)
+    if (this.take('on', 'conflict', '(')) {
+      return this.upsert(table, added)
+    }
     const kept = added.filter((row, index) => {
       const earlier = [...rows, ...added.slice(0, index)]
       const taken = earlier.some((held) => this.sameKey(table, held, row))
@@ -464,6 +478,30 @@ class Statement {
     rows.push(...kept)
     kept.forEach((row) => this.schema.written?.(table, row))
     return this.returning(kept, table)
+  }
+
+  /** What follows `on conflict (`: the key's columns and what to change in a row already there. */
+  private upsert(table: string, added: Row[]) {
+    const key = this.list(() => this.name())
+    this.need(')', 'do', 'update', 'set')
+    const changes = this.list(() => {
+      const column = this.name()
+      this.need('=')
+      return { column, read: this.sum() }
+    })
+    const rows = this.rows(table)
+    const written = added.map((row) => {
+      const held = rows.find((other) =>
+        key.every((column) => compare(value(other, column), value(row, column)) === 0),
+      )
+      if (!held) {
+        rows.push(row)
+        return row
+      }
+      const set = changes.map(({ column, read }) => [column, read({ [table]: held }, this.values)])
+      return Object.assign(held, Object.fromEntries(set))
+    })
+    return this.returning(written, table)
   }
 
   private sameKey(table: string, held: Row, row: Row) {
@@ -513,6 +551,12 @@ function value(row: Row, column: string) {
     throw new Error(`fake_tables_missing_column: ${column}`)
   }
   return row[column]
+}
+
+/** A `like` pattern: `%` is any text and `_` any one character. */
+function like(pattern: string) {
+  const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^${literal.replaceAll('%', '.*').replaceAll('_', '.')}$`, 's')
 }
 
 function holds(operator: string, order: number) {

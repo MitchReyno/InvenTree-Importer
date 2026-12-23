@@ -14,7 +14,13 @@ export const LOTS = STOCK_PLAN.operations.map((line) => line.operationKey)
 const [PART_READ, LOCATION_READ] = [testId('8', 2), testId('8', 3)]
 const AT = new Date('2026-01-01T00:00:00.000Z')
 
-const observation = (id: string, model: string, pk: string, label: string): Row => ({
+export const observation = (
+  id: string,
+  model: string,
+  pk: string,
+  label: string,
+  mapping: object | null = null,
+): Row => ({
   id,
   batch_id: BATCH,
   target_id: STOCK_PLAN.targetId,
@@ -23,7 +29,7 @@ const observation = (id: string, model: string, pk: string, label: string): Row 
   pk,
   label,
   observed_at: AT,
-  mapping: null,
+  mapping,
 })
 
 /** A setting the operator chose, as a capture edit keeps it. */
@@ -92,7 +98,11 @@ export const targetReads =
  * A batch ready to review, and the commands that take it to an approved run. What each command
  * leaves is what the next one reads.
  */
-export function fakeManualBatch({ plan, routes = [] }: Pick<FakeExecutor, 'plan' | 'routes'> = {}) {
+export function fakeManualBatch({
+  plan,
+  routes = [],
+  tables: added = {},
+}: Pick<FakeExecutor, 'plan' | 'routes' | 'tables'> = {}) {
   // The store has no rollback, so a savepoint's is kept here.
   let saved: Tables = {}
   const copy = (tables: Tables) =>
@@ -119,7 +129,7 @@ export function fakeManualBatch({ plan, routes = [] }: Pick<FakeExecutor, 'plan'
     plan,
     approved: false,
     activeRun: null,
-    tables: captureTables(),
+    tables: { ...captureTables(), ...added },
     routes: [...routes, ...savepoints],
   })
   const { config, pool, tables } = run

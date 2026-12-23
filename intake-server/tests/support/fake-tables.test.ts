@@ -7,6 +7,7 @@ import {
   eq,
   inArray,
   isNull,
+  like,
   ne,
   notInArray,
   sql,
@@ -42,6 +43,8 @@ describe('fake-tables', () => {
     assert.deepEqual(ids(await select().orderBy(desc(lots.id)).limit(1)), [10])
     assert.deepEqual(ids(await select().where(and(ne(lots.id, 1), isNull(lots.bag)))), [2])
     assert.deepEqual(ids(await select().where(inArray(lots.label, ['a', 'c']))), [1, 10])
+    assert.deepEqual(ids(await select().where(like(lots.label, '_'))), [1, 2, 10])
+    assert.deepEqual(ids(await select().where(like(lots.label, 'a%'))), [1])
     // A null is neither in a list nor out of one.
     assert.deepEqual(ids(await select().where(notInArray(lots.bag, [1]))), [10])
     assert.deepEqual(ids(await select().where(eq(lots.bag, 1)).for('update')), [1])

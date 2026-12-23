@@ -471,11 +471,8 @@ intake-server/src/api/server.ts unit-test
 intake-server/src/attention/reader.service.ts unit-test
 intake-server/src/capture/batch-defaults.service.ts integration-test
 intake-server/src/capture/batch.repository.ts integration-test
-intake-server/src/capture/capture.service.ts unit-test
 intake-server/src/capture/catalogue-drafts.repository.ts integration-test
-intake-server/src/capture/catalogue-drafts.service.ts unit-test
 intake-server/src/capture/evidence-observations.repository.ts integration-test
-intake-server/src/capture/evidence-observations.service.ts unit-test
 intake-server/src/capture/grants.ts integration-test
 intake-server/src/capture/instructions.repository.ts integration-test
 intake-server/src/capture/lot-evidence.repository.ts integration-test

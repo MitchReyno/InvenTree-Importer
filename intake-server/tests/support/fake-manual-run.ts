@@ -222,6 +222,17 @@ const LOT: Row = {
   changed_revision: '1',
 }
 
+/** What the database gives a new observation (`capture_evidence_observation`'s defaults). */
+const OBSERVATION: Row = {
+  page: 1,
+  visible_count: null,
+  same_item_as: null,
+  status: 'active',
+  supersedes_observation_id: null,
+  agent_session_id: null,
+  operator_edited: false,
+}
+
 /** The batch's lots, one for each line of `plan`, and the Part they share. */
 function subjectRows(plan: ExecutablePlan): Tables {
   const subject = (id: string, kind: string, label: string): Row => ({
@@ -280,6 +291,9 @@ export function dispatchRow({
   }
 }
 
+const ABSENT =
+  /\b(processing|media|capture_evidence|capture_lot_evidence|capture_fill|manual_match|manual_list)_\w+/
+
 /**
  * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
  * 0053 and 0065; a result names its run through its intent, in the table given.
@@ -318,6 +332,7 @@ export function fakeManualRun({
   routes = [],
   ...state
 }: FakeExecutor & { dispatches?: Row[] } = {}) {
+  const photos = 'capture_evidence_observation' in tables
   const written = (table: string, row: Row) => {
     const intents = PROJECTED[table]
     if (intents === undefined) {
@@ -380,8 +395,11 @@ export function fakeManualRun({
       idempotency_record: ['actor_id', 'action', 'resource_key', 'key'],
       ui_event: ['stream_id', 'sequence'],
       capture_revision: ['batch_id', 'revision'],
+      capture_reference_draft_identity: ['batch_id', 'draft_id'],
+      capture_catalogue_draft_identity: ['batch_id', 'draft_id'],
       capture_lot_lineage: ['predecessor_lot_id', 'successor_lot_id'],
       capture_lot_retirement: ['lot_id'],
+      capture_lot_evidence_observation: ['lot_id', 'evidence_observation_id'],
       manual_prepare_outcome: ['command_id'],
       manual_read_result: ['intent_id'],
       manual_preparation_media: ['batch_id', 'preparation_id', 'subject_id'],
@@ -390,6 +408,12 @@ export function fakeManualRun({
     },
     written,
     defaults: (table, count) => ({
+      ...(table === 'capture_batch'
+        ? { revision: '1', archived: false, updated_at: new Date(AT), creation_notices: null }
+        : {}),
+      ...(table === 'ui_stream' ? { head: '0' } : {}),
+      ...(table === 'capture_part' ? { kind: 'part' } : {}),
+      ...(table === 'capture_evidence_observation' ? OBSERVATION : {}),
       ...(table === 'manual_dispatch'
         ? { sequence: String(100 + count), state: 'queued', safe_code: null }
         : {}),
@@ -399,6 +423,9 @@ export function fakeManualRun({
     routes: [
       ...routes,
       { match: 'pg_advisory_xact_lock', reply: () => [] },
+      // `canReadMatches` and `canReadExecutorRuns`: no Match has run, and an executor has.
+      { match: "has_table_privilege('processing_match'", reply: () => [{ match: false }] },
+      { match: "has_table_privilege('executor_run'", reply: () => [{ executor: true }] },
       // `selectRunStream`
       {
         match: 'FROM public.manual_run WHERE id=$1',
@@ -406,10 +433,9 @@ export function fakeManualRun({
       },
       // `shareTargetDispatches`
       { match: 'FOR SHARE OF d', reply: () => [] },
-      // No photo was added and no agent ran, so what reads either finds nothing.
+      // No agent ran, nor was a photo added unless `tables` holds some, so reading them finds nothing.
       {
-        match:
-          /\b(processing|media|capture_evidence|capture_lot_evidence|capture_fill|manual_match|manual_list)_\w+/,
+        match: photos ? /\b(processing|media|capture_fill|manual_match|manual_list)_\w+/ : ABSENT,
         reply: () => [],
       },
     ] satisfies Route[],
