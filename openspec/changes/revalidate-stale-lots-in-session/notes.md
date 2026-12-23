@@ -544,6 +544,10 @@ BI-072 design D13 (NS-9) decided that a stale `research/1` that only gave a sear
 - D3's list of unchanged readers names functions, since their lines moved.
 - The proposal no longer says that a stale match note must be published again.
 
+## Correction from BI-072's republishing rule (2026-12-24)
+
+BI-072 design D15 (NS-10) decided that a lot's match notes stand until its identity revision or Capture binding changes. D1 keeps the revision for an equal identity, but `onLeadIdentity` requests the search with no notes, so the lot would have lost them. D1, task 2's cases and the `processing-match` requirement now say that a kept revision keeps the notes.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

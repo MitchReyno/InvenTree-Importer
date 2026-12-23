@@ -470,11 +470,8 @@ intake-server/src/api/server.ts unit-test
 intake-server/src/attention/reader.service.ts unit-test
 intake-server/src/capture/batch-defaults.service.ts integration-test
 intake-server/src/capture/batch.repository.ts integration-test
-intake-server/src/capture/capture.service.ts unit-test
 intake-server/src/capture/catalogue-drafts.repository.ts integration-test
-intake-server/src/capture/catalogue-drafts.service.ts unit-test
 intake-server/src/capture/evidence-observations.repository.ts integration-test
-intake-server/src/capture/evidence-observations.service.ts unit-test
 intake-server/src/capture/grants.ts integration-test
 intake-server/src/capture/instructions.repository.ts integration-test
 intake-server/src/capture/lot-evidence.repository.ts integration-test
@@ -574,14 +571,11 @@ intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
-intake-server/src/processing/brief/brief-removal.service.ts unit-test
 intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test
-intake-server/src/processing/delivery.service.ts unit-test
 intake-server/src/processing/examine-evidence.service.ts unit-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
 intake-server/src/processing/examine-trigger.service.ts unit-test
-intake-server/src/processing/identity-basis.service.ts unit-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/images-review.service.ts unit-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test
@@ -590,7 +584,6 @@ intake-server/src/processing/jobs/jobs.service.ts unit-test
 intake-server/src/processing/lanes.repository.ts integration-test
 intake-server/src/processing/lot-claim.service.ts unit-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
-intake-server/src/processing/lot-groups.service.ts unit-test
 intake-server/src/processing/lot-work.service.ts unit-test
 intake-server/src/processing/match/answers.service.ts integration-test
 intake-server/src/processing/match/answers.service.ts unit-test
@@ -598,7 +591,6 @@ intake-server/src/processing/match/attempt-modes.repository.ts integration-test
 intake-server/src/processing/match/gate.service.ts unit-test
 intake-server/src/processing/match/held.repository.ts integration-test
 intake-server/src/processing/match/identity-work.repository.ts integration-test
-intake-server/src/processing/match/identity-work.service.ts integration-test
 intake-server/src/processing/match/identity-work.service.ts unit-test
 intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/local-reads.service.ts unit-test
@@ -619,7 +611,6 @@ intake-server/src/processing/match/start.service.ts unit-test
 intake-server/src/processing/match/sweep.service.ts unit-test
 intake-server/src/processing/match/ui-events-channel.ts integration-test
 intake-server/src/processing/match/validation.service.ts integration-test
-intake-server/src/processing/media.service.ts unit-test
 intake-server/src/processing/messages.repository.ts integration-test
 intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/processing.service.ts unit-test
@@ -629,11 +620,8 @@ intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/answers.service.ts integration-test
 intake-server/src/processing/questions/answers.service.ts unit-test
 intake-server/src/processing/questions/question-details.repository.ts integration-test
-intake-server/src/processing/questions/question-figures.service.ts unit-test
 intake-server/src/processing/questions/questions.repository.ts integration-test
 intake-server/src/processing/read.service.ts unit-test
-intake-server/src/processing/regroup.service.ts unit-test
-intake-server/src/processing/scope.service.ts unit-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/sessions/session-answers.service.ts unit-test
 intake-server/src/processing/sessions/session-attempts.service.ts unit-test
@@ -642,8 +630,6 @@ intake-server/src/processing/sessions/session-replacement.service.ts integration
 intake-server/src/processing/sessions/session-replacement.service.ts unit-test
 intake-server/src/processing/stable-identity.service.ts unit-test
 intake-server/src/processing/stage-config.repository.ts integration-test
-intake-server/src/processing/state.service.ts unit-test
-intake-server/src/processing/supersede.service.ts unit-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/reader.service.ts unit-test
 intake-server/src/records/routes.ts integration-test

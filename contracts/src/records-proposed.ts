@@ -113,7 +113,7 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
-type Evidence = Pick<
+export type Evidence = Pick<
   RecordProposedValueDto,
   'confidence' | 'source_kind' | 'sources' | 'stated_reason'
 >
@@ -124,6 +124,9 @@ interface CitingValue {
   confidence?: ConfidenceDto
   source_kind?: SourceKindDto
   sources: readonly Cited[]
+  /** Why it was chosen: over its alternatives, or, for a category, at all. */
+  chosen_because?: string
+  reason?: string
   alternatives?: readonly { value: string; confidence?: ConfidenceDto; sources: readonly Cited[] }[]
 }
 
@@ -153,7 +156,7 @@ function citingEvidence(
   })
   return {
     ...(value.source_kind ? { source_kind: value.source_kind } : {}),
-    ...said(value.confidence, sources),
+    ...said(value.confidence, sources, value.chosen_because ?? value.reason),
   }
 }
 
@@ -504,22 +507,22 @@ export function mergedValue(
 /**
  * The MPN or manufacturer Examine's identity names, with the level of the entry that names it:
  * the first candidate with an MPN, and the maker when it has a name, otherwise the first candidate
- * with a manufacturer.
+ * with a manufacturer. `candidate` is that candidate's place.
  */
 export function examinePickEntry(
   identity: ExamineIdentityV2Dto,
   field: 'mpn' | 'manufacturer',
-): { value: string; confidence: ConfidenceDto } | undefined {
+): { value: string; confidence: ConfidenceDto; candidate?: number } | undefined {
   if (field === 'manufacturer') {
     const maker = asKey(identity.maker?.name)
     if (maker && identity.maker) {
       return { value: maker, confidence: identity.maker.confidence }
     }
   }
-  for (const candidate of identity.candidates) {
+  for (const [index, candidate] of identity.candidates.entries()) {
     const value = asKey(field === 'mpn' ? candidate.mpn : candidate.manufacturer)
     if (value) {
-      return { value, confidence: candidate.confidence }
+      return { value, confidence: candidate.confidence, candidate: index }
     }
   }
   return undefined
@@ -593,11 +596,11 @@ function earlierValues(
   return earlier.map(asOther)
 }
 
-function identitySaid(
+export function identitySaid(
   value: string,
   compare: ValueComparison,
   shown: Pick<IdentityValue, 'confidence' | 'entries' | 'reason'>,
-  others: { alternatives?: OtherValue[]; earlier: OtherValue[] },
+  others: { alternatives?: OtherValue[]; earlier: OtherValue[] } = { earlier: [] },
 ): Evidence {
   return said(
     shown.confidence,

@@ -44,6 +44,8 @@ import { systemClock } from '#/time/clock.ts'
 import { fastClock, useSystemClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
 import type { Pool, PoolClient, QueryResult } from 'pg'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -1420,6 +1422,92 @@ describe('match', () => {
       deferred.rows.map((row) => row.attempts),
       [1, 1],
     )
+  })
+
+  /** An operator lot whose question its own key opened, or that key's clear search. */
+  async function withResearch(t: TestHooks, mpn: string, step: string, option?: string) {
+    const { fixture, reader, fake } = await matchFixture(t, RES_0144)
+    const { capture, part, a } = await operatorLots(fixture, mpn)
+    const batchId = capture.batch.id
+    const settle = () => settleMatch(fixture, reader)
+    assert.deepEqual(await settle(), [step, step])
+    const decide = async (chosen: string) => {
+      const question = openQuestion(await readMatch(fixture, batchId), a.id)!
+      const answered = await fixture.http(
+        `/batches/${batchId}/match/questions/${question.id}/answers`,
+        answer(question, chosen),
+      )
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    }
+    if (option) {
+      await decide(option)
+    }
+    const session = sessionTools({
+      pool: fixture.runner.pool,
+      writerPool: fixture.writer.pool,
+      config: fixture.config,
+      statusIntervalMs: 0,
+      imageBudget: new Map(),
+      deliveredMedia: new Map(),
+      figurePreviewWaitMs: 0,
+    })
+    /** Research, as queued now, publishes a match note naming the part number. */
+    const note = async (key: { kind: string; value: string }) => {
+      const job = (await stageJobs(fixture, a.id)).find((item) => item.stage === 'research')!
+      const { manifest } = await inputOf(fixture, job.attemptId)
+      const published = await session.propose(await running(fixture, job.attemptId), {
+        proposal: researchOutput(a.id, manifest, {
+          match_notes: [{ kind: 'alias', text: 'Cross-reference', key }],
+        }),
+      })
+      assert.strictEqual(published.result.ok, true, JSON.stringify(published.result))
+      assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+        'merged',
+      ])
+    }
+    const checkAgain = async () => {
+      const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id] })
+      assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+      return settle()
+    }
+    const now = async () =>
+      (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
+    const gate = (stage: 'research' | 'images') =>
+      transaction(fixture.runner.pool, (client) => matchGate(client, a.id, stage))
+    return { fixture, fake, batchId, part, a, settle, decide, note, checkAgain, now, gate }
+  }
+
+  test('a match note Research adds while filling an operator lot’s Part leaves the decision in force', async (t) => {
+    const lot = await withResearch(t, MPN, 'question', 'fill_gaps_1')
+    await lot.note({ kind: 'mpn', value: '0603-10K' })
+    assert.deepEqual(await lot.settle(), ['keep'])
+    assert.strictEqual((await lot.gate('images')).allowed, true)
+    assert.strictEqual((await lot.gate('research')).allowed, true)
+    assert.deepEqual(await lot.checkAgain(), ['keep'])
+    assert.strictEqual((await lot.gate('images')).allowed, true)
+  })
+
+  test('add stock on the Part a note found for an operator lot stands when checked again, and a relink drops the note', async (t) => {
+    const lot = await withResearch(t, 'HOUSE-10K', 'clear')
+    await lot.note({ kind: 'ipn', value: 'RES-0144' })
+    assert.deepEqual(await lot.settle(), ['question'])
+    await lot.decide('add_stock_1')
+    assert.strictEqual((await lot.gate('images')).allowed, true)
+    const { identity } = await lot.now()
+    assert.deepEqual(await lot.checkAgain(), ['keep'])
+    assert.deepEqual((await lot.now()).identity, identity)
+    assert.strictEqual((await lot.gate('images')).allowed, true)
+    // Back on their draft, the lot is searched by what the operator confirmed alone.
+    const current = (await lot.fixture.http(`/batches/${lot.batchId}`)).value as CaptureSnapshotDto
+    const moved = await lot.fixture.http(`/batches/${lot.batchId}/edits`, {
+      expected_revision: current.revision,
+      change: { kind: 'lot', id: lot.a.id, part_subject_id: lot.part.id },
+    })
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    await lot.settle()
+    const after = await lot.now()
+    assert.strictEqual(after.identity.notes, undefined)
+    assert.notInclude(JSON.stringify(after.keys), 'RES-0144')
   })
 
   test('a lot relinked in Capture away from its decided Part is asked about again before work runs', async (t) => {

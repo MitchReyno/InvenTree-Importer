@@ -97,7 +97,7 @@ export {
   type AgentValueUse,
   type LotAgentUse,
 } from './records-outcomes.ts'
-export type { FillConfirmation } from './records-proposed.ts'
+export { examinePickEntry, type FillConfirmation } from './records-proposed.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
 export * from './identifiers.ts'

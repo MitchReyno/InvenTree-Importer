@@ -223,7 +223,7 @@ const valueSaid = {
   source_kind: Type.Optional(SourceKind),
   sources: Type.Optional(RecordSources),
   /** The agent's own reason for the value, such as a quantity's basis. */
-  stated_reason: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  stated_reason: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
 }
 
 /** Why an agent's value is provisional: each reason that applies (design D1 rule 5). */
@@ -237,12 +237,22 @@ export const RecordProvisionalReason = choice([
   'no_sources',
 ])
 /**
+ * An MPN and its manufacturer are saved together, so one that would be used waits while the other
+ * is held or unconfirmed, and one is only shown while the other is missing: the one it waits for,
+ * in place of reasons of its own.
+ */
+const waitsOn = Type.Union([Type.Literal('mpn'), Type.Literal('manufacturer')])
+
+/**
  * A `/7` agent value that fills its field itself, not by the operator's edit: `accepted`, or
  * `provisional` and marked unconfirmed, with why.
  */
 const agentUse = {
   used: Type.Optional(choice(['accepted', 'provisional'])),
   reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
+  waits_on: Type.Optional(waitsOn),
+  /** Approval waits until the operator confirms or replaces the unconfirmed value. */
+  blocks: Type.Optional(Type.Literal(true)),
 }
 
 /**
@@ -424,6 +434,28 @@ export const RecordConfirmChange = Type.Union([
 const ProposingStep = choice(['examine', 'research', 'context'])
 
 /**
+ * How a `/7` lot's proposed value is used (design D1): `provisional` until confirmed, `held` until
+ * its question is answered, `shown` and never imported. An accepted value fills its field instead.
+ */
+const proposedUse = {
+  used: Type.Optional(choice(['provisional', 'held', 'shown'])),
+  reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
+  waits_on: Type.Optional(waitsOn),
+  /** Approval waits until the operator confirms or replaces the unconfirmed value. */
+  blocks: Type.Optional(Type.Literal(true)),
+}
+
+/** An agent's MPN or manufacturer for a lot, with how the lot uses it. */
+export const RecordIdentityValue = object({
+  value: text,
+  step: choice(['examine', 'research']),
+  proposal_id: Id,
+  ...valueSaid,
+  ...agentUse,
+  used: choice(['accepted', 'provisional', 'held', 'shown']),
+})
+
+/**
  * A value a `/7` stage proposed for a record, shown with its stage and source until the
  * operator confirms it. `proposed`: the record has no value of its own for the field yet;
  * `suggestion`: the operator's value stands and differs.
@@ -462,19 +494,16 @@ export const RecordProposedValue = object({
   /** An agent's level, medium and sources summary; context and combined values carry none. */
   ...valueSaid,
   /** The manufacturer an MPN is proposed with: the stage that gave it, its level and sources. */
-  manufacturer: Type.Optional(object({ value: text, step: ProposingStep, ...valueSaid })),
+  manufacturer: Type.Optional(
+    object({ value: text, step: ProposingStep, ...valueSaid, ...proposedUse }),
+  ),
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
   blocked: Type.Optional(reasonText),
   /** Confirming it differs from the lot's merged identity, so Match searches again. */
   identity_correction: Type.Optional(Type.Literal(true)),
-  /**
-   * How a `/7` lot's value is used (design D1): `provisional` until confirmed, `held` until its
-   * question is answered, `shown` and never imported. An accepted value fills its field instead.
-   */
-  used: Type.Optional(choice(['provisional', 'held', 'shown'])),
-  reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
+  ...proposedUse,
 })
 
 /** What one approval can add to an existing Part a `/7` lot adds stock to or fills. */
@@ -571,6 +600,16 @@ export const BatchRecord = object({
       }),
       { minItems: 1, maxItems: 6 },
     ),
+  ),
+  /**
+   * On a `/7` lot's stock item: the agents' MPN and manufacturer, each as the lot uses it. They
+   * fill its Part, not the stock item, and one can stand here before the Part has a pair to show.
+   */
+  identity: Type.Optional(
+    object({
+      mpn: Type.Optional(RecordIdentityValue),
+      manufacturer: Type.Optional(RecordIdentityValue),
+    }),
   ),
   /** `/7` values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),

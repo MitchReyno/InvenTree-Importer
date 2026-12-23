@@ -9,7 +9,12 @@ import {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import type { processingMatches } from './schema.ts'
-import { insertSearch, selectKeysDigest, selectRequestBytes } from './searches.repository.ts'
+import {
+  insertSearch,
+  selectKeysDigest,
+  selectRequestBytes,
+  selectRequestOf,
+} from './searches.repository.ts'
 import {
   lockMatchRow,
   selectBinding,
@@ -162,6 +167,24 @@ export async function requestSearch(
     keysDigest: keysDigest(input.coreKeys ?? input.keys),
   })
   return { generation, request, identityRevision }
+}
+
+/**
+ * The operator's identifiers alone, as this revision of their identity was searched before
+ * Research's amendments and notes joined it. Capture no longer has them once a decision puts the
+ * lot on an existing Part.
+ */
+export async function operatorKeysOf(
+  client: PoolClient,
+  lotId: string,
+  identity: MatchIdentityDto,
+): Promise<MatchKeyDto[]> {
+  if (identity.kind !== 'operator') {
+    return []
+  }
+  const { kind, revision } = identity
+  const rows = await selectRequestOf(client, lotId, { kind, revision })
+  return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).keys : []
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */

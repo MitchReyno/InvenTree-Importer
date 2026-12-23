@@ -8171,6 +8171,9 @@ export interface components {
             chosen_because?: string;
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         } | {
             /** @constant */
             kind: "estimate";
@@ -8185,6 +8188,9 @@ export interface components {
             stated_reason?: string;
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         } | {
             /** @constant */
             kind: "undetermined";
@@ -8265,6 +8271,11 @@ export interface components {
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
                 sources?: components["schemas"]["RecordSources"];
                 stated_reason?: string;
+                used?: "provisional" | "held" | "shown";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                waits_on?: "mpn" | "manufacturer";
+                /** @constant */
+                blocks?: true;
             };
             state: "proposed" | "suggestion";
             confirm: components["schemas"]["RecordConfirmChange"] | null;
@@ -8273,6 +8284,9 @@ export interface components {
             identity_correction?: true;
             used?: "provisional" | "held" | "shown";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         };
         RecordSources: {
             count: number;
@@ -8408,6 +8422,40 @@ export interface components {
                 field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 line: "question" | "holds_stages" | "holds_approval";
             }[];
+            identity?: {
+                mpn?: {
+                    value: string;
+                    step: "examine" | "research";
+                    proposal_id: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    sources?: components["schemas"]["RecordSources"];
+                    stated_reason?: string;
+                    used: "accepted" | "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                    waits_on?: "mpn" | "manufacturer";
+                    /** @constant */
+                    blocks?: true;
+                };
+                manufacturer?: {
+                    value: string;
+                    step: "examine" | "research";
+                    proposal_id: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    sources?: components["schemas"]["RecordSources"];
+                    stated_reason?: string;
+                    used: "accepted" | "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                    waits_on?: "mpn" | "manufacturer";
+                    /** @constant */
+                    blocks?: true;
+                };
+            };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */

@@ -37,7 +37,6 @@ import { selectAnyFreshProposal, selectProposalStaleRow } from './proposal-stale
 import {
   selectProposalSealedValue,
   selectProposalValueBytes,
-  selectProposalMatches,
   selectProposalMatchOfLot,
 } from './proposals.repository.ts'
 import {
@@ -255,10 +254,6 @@ export function jobCurrentAttempt(client: PoolClient, lineageId: string) {
 
 export function memberSealedBinding(client: PoolClient, attemptId: string, jobId: string) {
   return selectMemberSealedBinding(client, attemptId, jobId)
-}
-
-export function proposalMatches(client: PoolClient, notes: readonly string[]) {
-  return selectProposalMatches(client, notes)
 }
 
 export function ownProposalsCount(client: PoolClient, added: string[], jobJobId: string) {

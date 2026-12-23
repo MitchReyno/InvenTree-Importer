@@ -929,6 +929,13 @@ test('a link to one version of a photo opens its viewer at that version, and fol
   expect(await screen.findByText('Linked version: Front label · original')).toBeInTheDocument()
   expect(cropped).not.toHaveAttribute('aria-current')
   expect(scrolled).toEqual(['Front label · crop 1', 'Front label · original'])
+
+  // Opened again from its own tile, the photo marks no version.
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Open Front label' }))
+  expect(screen.getByRole('group', { name: 'Front label · original' })).not.toHaveAttribute(
+    'aria-current',
+  )
 })
 
 test('a photo link opens that photo’s viewer, and a removed photo says so', async () => {

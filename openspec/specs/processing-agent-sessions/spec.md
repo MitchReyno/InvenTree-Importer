@@ -1787,7 +1787,7 @@ A value MAY say what kind of source it came from: a label, a packing slip, handw
 
 - **GIVEN** a Research session that read a part's page on its manufacturer's site
 - **WHEN** it proposes the Part's name citing that page as a manufacturer's page
-- **THEN** the proposal is accepted, and Review names the source kind "Manufacturer page" and lists the page as reported by the agent
+- **THEN** the proposal is accepted, and Review names the source kind "Manufacturer page" beside the proposed value and lists the page as reported by the agent
 
 #### Scenario: A label kind with only a web page
 

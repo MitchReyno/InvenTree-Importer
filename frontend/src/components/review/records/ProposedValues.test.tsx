@@ -244,6 +244,64 @@ describe('ProposedValues', () => {
     expect(details).toHaveTextContent('Texas Instruments · from Examine')
   })
 
+  it('says in each source popover why the MPN and its manufacturer are unconfirmed', async () => {
+    const user = userEvent.setup()
+    const evidence = {
+      count: 1,
+      kinds: [{ kind: 'photo', count: 1 }],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    const record = {
+      ...proposedPart,
+      proposed_values: [
+        {
+          field: 'mpn',
+          label: 'MPN',
+          value: 'LTST-C191KRKT',
+          step: 'examine',
+          proposal_id: id(900),
+          confidence: 'low',
+          sources: evidence,
+          used: 'provisional',
+          reasons: ['low'],
+          state: 'proposed',
+          confirm: null,
+          manufacturer: {
+            value: 'Lite-On',
+            step: 'examine',
+            confidence: 'high',
+            sources: evidence,
+            used: 'provisional',
+            waits_on: 'mpn',
+          },
+        },
+      ],
+    } as unknown as BatchRecordDto
+    render(
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const list = within(screen.getByRole('region', { name: 'Proposed values' }))
+    expect(list.getByText('Lite-On')).toHaveAttribute('data-used', 'provisional')
+    await user.click(list.getByRole('button', { name: /^MPN: Low/ }))
+    expect(await screen.findByRole('dialog', { name: /^MPN/ })).toHaveTextContent(
+      'Unconfirmed because its confidence is Low.',
+    )
+    await user.keyboard('{Escape}')
+    await user.click(list.getByRole('button', { name: /^Manufacturer: High/ }))
+    expect(await screen.findByRole('dialog', { name: /^Manufacturer/ })).toHaveTextContent(
+      'Unconfirmed because the MPN it is saved with is.',
+    )
+  })
+
   it('keeps the operator’s value and offers a differing proposal as a suggestion', async () => {
     const save = vi.fn(async () => true)
     const suggestion = {

@@ -15566,7 +15566,7 @@
               },
               "stated_reason": {
                 "minLength": 1,
-                "maxLength": 512,
+                "maxLength": 2048,
                 "type": "string"
               },
               "alternatives": {
@@ -15687,6 +15687,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -15761,7 +15777,7 @@
               },
               "stated_reason": {
                 "minLength": 1,
-                "maxLength": 512,
+                "maxLength": 2048,
                 "type": "string"
               },
               "used": {
@@ -15812,6 +15828,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16240,7 +16272,7 @@
           },
           "stated_reason": {
             "minLength": 1,
-            "maxLength": 512,
+            "maxLength": 2048,
             "type": "string"
           },
           "manufacturer": {
@@ -16323,8 +16355,77 @@
               },
               "stated_reason": {
                 "minLength": 1,
-                "maxLength": 512,
+                "maxLength": 2048,
                 "type": "string"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  },
+                  {
+                    "const": "held",
+                    "type": "string"
+                  },
+                  {
+                    "const": "shown",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16411,6 +16512,22 @@
                 }
               ]
             }
+          },
+          "waits_on": {
+            "anyOf": [
+              {
+                "const": "mpn",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              }
+            ]
+          },
+          "blocks": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },
@@ -17277,6 +17394,332 @@
               }
             }
           },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "mpn": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              },
+              "manufacturer": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
           "proposed_values": {
             "minItems": 1,
             "maxItems": 64,
@@ -17471,7 +17914,7 @@
                     },
                     "stated_reason": {
                       "minLength": 1,
-                      "maxLength": 512,
+                      "maxLength": 2048,
                       "type": "string"
                     }
                   }

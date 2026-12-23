@@ -85,6 +85,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
                 step="research"
                 confidence={proposed.confidence}
                 sources={proposed.sources}
+                why={proposed.stated_reason}
               />{' '}
             </>
           )}

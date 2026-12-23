@@ -20,11 +20,7 @@ import {
   searchPending,
   type MatchRow,
 } from './state.service.ts'
-import {
-  memberSealedBinding,
-  jobCurrentAttempt,
-  proposalMatches,
-} from '#/processing/reads.service.ts'
+import { memberSealedBinding, jobCurrentAttempt } from '#/processing/reads.service.ts'
 import {
   insertAttemptMode,
   selectAppliedMode,
@@ -312,7 +308,7 @@ export async function restartIdentity(
  * Whether the parts of a lot's identity that say what the lot is are current: Examine's base and
  * the amendments, or the amendments alone where the caller checks the base itself. The one rule
  * for what stops a lot's work. A noted research/1 is never asked: it may go stale, but the search
- * keys it gave stand until `notesCurrent` ends them.
+ * keys it gave stand until `requestSearch` drops them.
  */
 export async function identityPartsCurrent(
   client: PoolClient,
@@ -344,29 +340,4 @@ export async function reliesOnMovedOutcome(client: PoolClient, proposalIds: read
   }
   const rows = await selectReliesOnMovedOutcome(client, proposalIds)
   return rows.rows[0]?.moved === true
-}
-
-/**
- * Whether every Research note an identity names was published under the lot's identity revision
- * now, and, given the outcome's basis, under a binding its work carries on under: only such
- * notes' keys may stand behind a decision.
- */
-export async function notesCurrent(
-  client: PoolClient,
-  row: MatchRow,
-  notes: readonly string[],
-  binding?: { basis: MatchOutcomeDto['basis'] },
-) {
-  if (!notes.length) {
-    return true
-  }
-  const rows = await proposalMatches(client, notes)
-  return (
-    rows.rows.length === new Set(notes).size &&
-    rows.rows.every(
-      (note) =>
-        BigInt(note.identity_revision) === row.identityRevision &&
-        (!binding || bindingContinues(note.binding, row.binding, binding.basis)),
-    )
-  )
 }

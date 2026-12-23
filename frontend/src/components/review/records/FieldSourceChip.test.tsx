@@ -81,6 +81,7 @@ describe('FieldSourceChip', () => {
             ...said,
             stated_reason: 'Two rows of 20.',
             used: 'provisional',
+            reasons: ['medium'],
           },
           '40',
         )}
@@ -89,7 +90,7 @@ describe('FieldSourceChip', () => {
     await user.click(screen.getByRole('button', { name: /^Quantity: High confidence/ }))
     expect(
       screen.getByText(
-        'Two rows of 20. Examine’s estimate, unconfirmed; confirm or replace it on the lot.',
+        'Two rows of 20. Examine’s estimate. Unconfirmed because its confidence is Medium. Not imported unless confirmed.',
       ),
     ).toBeInTheDocument()
   })

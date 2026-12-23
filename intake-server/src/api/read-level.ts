@@ -26,12 +26,14 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   refused_tool: 5,
   stated_reason: 6,
   removed_versions: 6,
+  // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
 /**
  * The read level that added each later value of a field an older build already reads. Such a build
  * refuses a value it doesn't know, so the field is taken out with it. Every read that can hold the
- * value has the field optional.
+ * value has the field optional. The header requires its `blocked_code`, but lists only claimed jobs,
+ * and these two codes belong to unclaimed ones.
  */
 const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },

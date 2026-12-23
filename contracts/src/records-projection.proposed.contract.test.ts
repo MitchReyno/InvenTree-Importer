@@ -482,6 +482,31 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
+test('a proposed category and parameter keep the reason Research chose them, at its full length', () => {
+  const reason = 'The other crystals are here.'
+  // The longest a proposal can give, which the read must still carry.
+  const chosen = 'x'.repeat(2048)
+  const [frequency] = (crystalResearch as unknown as { parameters: object[] }).parameters
+  const reasoned = research(crystalLot, {
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note], reason },
+    parameters: [{ ...frequency, chosen_because: chosen }],
+  })
+  const result = project({
+    processing: processing([
+      job(700, crystalLot, 'research', [proposal(710, reasoned as typeof crystalResearch)]),
+    ]),
+  })
+  const values = byKey(result, `part:${crystalPart}`).proposed_values
+  assert.deepEqual(
+    values?.map((value) => [value.field, value.stated_reason]),
+    [
+      ['category', reason],
+      ['parameter', chosen],
+    ],
+  )
+  validate('BatchRecords', result)
+})
+
 test('a stale proposal and a retained /6 proposal fill no proposed value', () => {
   const retained = {
     schema_version: 'bench-intake-proposal/6',

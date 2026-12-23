@@ -552,7 +552,7 @@ type ValueSource = {
   field: string
   value: string
   provenance: Provenance
-  /** Examine's estimate, which the operator accepts or replaces. */
+  /** Examine's estimate, which is used or waits for the operator, by its confidence. */
   estimated?: boolean
   openEvidence?: () => void
 }
@@ -567,7 +567,7 @@ function valueSource({ field, value, provenance, estimated = false, openEvidence
         tone="likely"
         field={field}
         value={value}
-        why="Examine’s estimate from the evidence; accept or replace it on the lot."
+        why="Examine’s estimate from the evidence. One it is sure of is used as the quantity; confirm or replace any other."
         onOpen={openEvidence}
       />
     )

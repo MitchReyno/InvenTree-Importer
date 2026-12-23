@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { questionFigureImage, type QuestionFigureSize } from '#/media/types'
+import type { QuestionFigureSize } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
 import { FigureThumbnails } from './FigureThumbnails'
 import { FigureTile } from './FigureTile'
@@ -10,8 +10,8 @@ import { QuestionFigureDialog } from './QuestionFigureDialog'
 export type QuestionFiguresProps = {
   figures: readonly ProcessingQuestionFigureDto[]
   batchId: string
-  jobId: string
-  questionId: string
+  /** Where a picture is served, counting from 0 in the agent's order. */
+  src: (index: number, size: QuestionFigureSize) => string
   /** The question's title, which the larger view names beside each picture. */
   questionTitle: string
   /** The lot the question is about, when it is one. */
@@ -35,16 +35,13 @@ function galleryLayout(count: number) {
  * three to five as one large picture with a thumbnail strip. Each opens the larger view.
  */
 export function QuestionFigures(props: QuestionFiguresProps) {
-  const { figures, batchId, jobId, questionId } = props
+  const { figures, src } = props
   const [shown, setShown] = useState(0)
   // The picture the larger view opened on, or null while it is closed.
   const [opened, setOpened] = useState<number | null>(null)
   const count = figures.length
   const layout = galleryLayout(count)
   const current = Math.min(shown, count - 1)
-
-  const src = (index: number, size: QuestionFigureSize) =>
-    questionFigureImage(batchId, jobId, questionId, index + 1, size)
 
   function tile(index: number, badge?: string) {
     return (
@@ -85,12 +82,7 @@ export function QuestionFigures(props: QuestionFiguresProps) {
         )}
       </Gallery>
       {opened !== null && (
-        <QuestionFigureDialog
-          {...props}
-          initial={opened}
-          src={src}
-          onClose={() => setOpened(null)}
-        />
+        <QuestionFigureDialog {...props} initial={opened} onClose={() => setOpened(null)} />
       )}
     </>
   )

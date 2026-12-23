@@ -243,6 +243,68 @@ describe('a /7 lot’s identity', () => {
       { field: 'manufacturer', line: 'holds_stages' },
     ])
   })
+
+  test('once Match settles, a maker read without its MPN says it is not imported without one', () => {
+    const maker = { name: 'Lite-On', method: 'text', confidence: 'high', sources: [photoRef] }
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      HOLDING,
+      onPart(),
+      examineIdentity({
+        candidates: [],
+        maker,
+        undetermined: { mpn: { why: 'The label is worn.' } },
+        questions: { mpn: material },
+      }),
+      { merged: merged(null, 'Lite-On') },
+    )
+    assert.strictEqual(record.identity?.manufacturer?.used, 'shown')
+    assert.strictEqual(record.identity?.manufacturer?.waits_on, 'mpn')
+  })
+
+  test('a maker read without its MPN is on the lot’s record with how it is used', () => {
+    const maker = { name: 'Lite-On', method: 'text', confidence: 'low', sources: [photoRef] }
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      HOLDING,
+      onPart(),
+      examineIdentity({
+        candidates: [],
+        maker,
+        undetermined: { mpn: { why: 'The label is worn.' } },
+        questions: { mpn: material, manufacturer: material },
+      }),
+      { state: 'searching', settled: false },
+    )
+    const { manufacturer, mpn } = record.identity ?? {}
+    assert.isUndefined(mpn)
+    assert.strictEqual(manufacturer?.value, 'Lite-On')
+    assert.strictEqual(manufacturer?.used, 'held')
+    assert.strictEqual(manufacturer?.confidence, 'low')
+    assert.strictEqual(manufacturer?.sources?.count, 1)
+  })
+})
+
+test('a lot’s identity keeps the reason its Examine candidate gave, before and after Match', () => {
+  const identity = examineIdentity({
+    candidates: [
+      {
+        mpn: 'LTST-C191KRKT',
+        manufacturer: 'Lite-On',
+        confidence: 'high',
+        reason: 'The reel label names both.',
+        sources: [photoRef],
+      },
+    ],
+  })
+  for (const outcome of [
+    { state: 'searching', settled: false },
+    { merged: merged('LTST-C191KRKT', 'Lite-On') },
+  ]) {
+    const record = stockRecord(examineFacts(quantity('high')), HOLDING, onPart(), identity, outcome)
+    assert.strictEqual(record.identity?.mpn?.stated_reason, 'The reel label names both.')
+    assert.strictEqual(record.identity?.manufacturer?.stated_reason, 'The reel label names both.')
+  }
 })
 
 describe('an earlier batch', () => {
@@ -414,7 +476,7 @@ describe('a /7 Part’s values', () => {
     assert.isUndefined(part.proposed_values?.find((value) => value.field === 'parameter'))
   })
 
-  test('a High Research description fills a started Part that has none, and a Medium one stays proposed', () => {
+  test('a Research description fills a started Part that has none, and a Medium one stays proposed too', () => {
     const described = (confidence: string, own: object = {}) =>
       partRecords(capture({ choice: { mode: 'create', spec: { ...spec, ...own } } }), [
         researchJob(
@@ -433,14 +495,16 @@ describe('a /7 Part’s values', () => {
     assert.isUndefined(proposedOf(accepted, 'description'))
 
     const medium = described('medium')
-    assert.isNull(fieldOf(medium, 'description')!.value)
+    const shown = fieldOf(medium, 'description')!
+    assert.strictEqual(shown.value, 'Adjustable regulator')
+    assert.deepInclude(shown.origin, { used: 'provisional', reasons: ['medium'] })
     assert.deepInclude(proposedOf(medium, 'description'), { used: 'provisional' })
     // The operator's own description is theirs, whatever Research gives.
     const own = described('high', { description: 'Mine' })
     assert.strictEqual(fieldOf(own, 'description')!.value, 'Mine')
   })
 
-  test('a searched Research MPN and manufacturer fill a started Part that has none, only when both are accepted', () => {
+  test('a searched Research MPN and manufacturer fill a started Part that has none, unconfirmed unless both are accepted', () => {
     const chosen = (maker: string) =>
       partRecords(
         capture({ choice: { mode: 'create', spec } }),
@@ -482,8 +546,15 @@ describe('a /7 Part’s values', () => {
         'mpn',
       ),
     )
-    // One edit writes both, so an unconfirmed manufacturer keeps the MPN out too.
-    assert.isUndefined(chosen('medium').find((item) => item.type === 'manufacturer_part'))
+    // One edit writes both, so an unconfirmed manufacturer leaves the MPN unconfirmed too.
+    const unconfirmed = chosen('medium')
+    const shown = unconfirmed.find((item) => item.type === 'manufacturer_part')
+    assert.ok(shown, 'the provisional MPN has no record')
+    for (const name of ['mpn', 'company']) {
+      assert.deepInclude(fieldOf(shown, name)!.origin, { used: 'provisional' })
+    }
+    // Nothing is planned with that company yet, so it isn't one the batch uses.
+    assert.isUndefined(unconfirmed.find((item) => item.type === 'company'))
   })
 
   test('an accepted identity from Match fills a started Part as the agent’s, not the operator’s', () => {
@@ -678,11 +749,14 @@ describe('a /7 Part’s values', () => {
     }
   })
 
-  test('a Medium Research parameter stays proposed and unconfirmed, and is not planned', () => {
+  test('a Medium Research parameter shows unconfirmed in its own field, and stays proposed', () => {
     const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
       researchJob(proposal(720, output('medium'))),
     ])
-    assert.isUndefined(records.find((item) => item.type === 'parameter'))
+    const parameter = records.find((item) => item.type === 'parameter')
+    assert.ok(parameter, 'the provisional parameter has no record')
+    assert.deepInclude(parameter.fields[0].origin, { used: 'provisional', reasons: ['medium'] })
+    assert.isUndefined(records.find((item) => item.type === 'parameter_template'))
     const part = records.find((item) => item.key === `part:${id(10)}`)!
     assert.deepInclude(
       part.proposed_values?.find((value) => value.field === 'parameter'),
@@ -713,7 +787,12 @@ describe('a /7 Part’s values', () => {
         ),
       ),
     ])
-    assert.isUndefined(records.find((item) => item.type === 'manufacturer_part'))
+    const shown = records.find((item) => item.type === 'manufacturer_part')
+    assert.ok(shown, 'the provisional MPN has no record')
+    assert.deepInclude(fieldOf(shown, 'mpn')!.origin, {
+      used: 'provisional',
+      reasons: ['unsearched'],
+    })
     assert.isNull(records.find((item) => item.key === `stock_item:${lot}`)!.decision)
   })
 

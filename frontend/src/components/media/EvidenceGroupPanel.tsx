@@ -131,10 +131,13 @@ export function EvidenceGroupPanel({
   // A link to another photo while Capture stays mounted opens it, unless a note draft is open.
   const link = `${initialOpenId}/${linkedVersionId}`
   const [openedLink, setOpenedLink] = useState(link)
+  // Marked only for the visit the link made; opening the file again from its tile marks nothing.
+  const [linkVisited, setLinkVisited] = useState(false)
   // Closing the viewer would unmount the note editor and lose its draft.
   const [noteDirty, setNoteDirty] = useState(false)
   if (openedLink !== link && !noteDirty) {
     setOpenedLink(link)
+    setLinkVisited(false)
     setOpenId(namedHere(initialOpenId))
   }
   const [instructions, setInstructions] = useState(false)
@@ -178,6 +181,7 @@ export function EvidenceGroupPanel({
   function closeViewer() {
     setNoteId(null)
     setOpenId(null)
+    setLinkVisited(true)
   }
 
   const label = `${name} · ${evidence.length} files`
@@ -365,7 +369,9 @@ export function EvidenceGroupPanel({
           <MediaEvidenceCard
             labels={labels}
             names={displayLabels}
-            linkedVersionId={opened.id === initialOpenId ? linkedVersionId : undefined}
+            linkedVersionId={
+              opened.id === initialOpenId && !linkVisited ? linkedVersionId : undefined
+            }
             batchId={batch.id}
             evidence={opened}
             disabled={blocked('crop')}
