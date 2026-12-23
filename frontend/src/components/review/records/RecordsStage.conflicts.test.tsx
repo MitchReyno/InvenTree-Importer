@@ -11,7 +11,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
-import { pickOption } from '#/test/picker'
+import { pickOption, pickerText } from '#/test/picker'
 import { render } from '#/test/render'
 import { batch, open, partA, partB, records, ref } from '#/test/records-stage'
 import { RecordsStage } from './RecordsStage'
@@ -365,6 +365,65 @@ describe('moving a Part to another category', () => {
   })
 })
 
+describe('a save that was stored though its answer was lost', () => {
+  const type = {
+    template: ref(904, 'parameter_template'),
+    category_mapping: ref(906, 'category_parameter'),
+  }
+
+  it('leaves no category move to send again', async () => {
+    const user = userEvent.setup()
+    stage({ lost: true })
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Move to category', 'Capacitors')
+    await user.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+    await user.click(screen.getByRole('button', { name: 'Save category' }))
+    await load(user)
+    await waitFor(() => expect(pickerText('Move to category')).toBe('Keep Capacitors'))
+    expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leaves no new parameter to add again', async () => {
+    const user = userEvent.setup()
+    stage({ lost: true })
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Add a parameter', 'Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await user.type(screen.getByLabelText('Value'), 'Axial')
+    await user.click(screen.getByRole('button', { name: 'Add parameter' }))
+    await load(user)
+    expect(await screen.findByLabelText('Resistor type')).toHaveValue('Axial')
+    expect(screen.queryByLabelText('Value')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
+  })
+
+  it('lets a new parameter’s value change after it, without asking', async () => {
+    const user = userEvent.setup()
+    const sent = stage({ lost: true })
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Add a parameter', 'Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await user.type(screen.getByLabelText('Value'), 'Axial')
+    await user.click(screen.getByRole('button', { name: 'Add parameter' }))
+    await screen.findByRole('button', { name: 'Load current values, keep this draft' })
+    await user.type(screen.getByLabelText('Value'), ' 5 mm')
+    await load(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add parameter' })).toBeEnabled())
+    expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
+    sent.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Add parameter' }))
+    expect(sent).toHaveBeenCalledExactlyOnceWith({
+      op: 'set_parameter',
+      ...type,
+      value: 'Axial 5 mm',
+      base: { ...type, value: 'Axial' },
+    })
+  })
+})
+
 describe('an edit across Parts another Part joined', () => {
   /** Part B starts with no supplier or parameter, so it joins only when saved elsewhere. */
   const start = structuredClone(batch)
@@ -427,5 +486,22 @@ describe('an edit across Parts another Part joined', () => {
     const choice = await changed('Parts using this template')
     expect(choice).toHaveTextContent('also used by Ceramic capacitor')
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+})
+
+describe('a template choice the operator empties again', () => {
+  it('is no unsaved change', async () => {
+    const user = userEvent.setup()
+    stage()
+    await open(user, /^Parameter templates/, 'Composition')
+    const exclude = screen.getByRole('checkbox', { name: 'Exclude Ceramic capacitor' })
+    await user.click(exclude)
+    await user.click(exclude)
+    await pickOption(user, 'Use another template', 'Resistor type')
+    await pickOption(user, 'Use another template', 'Not chosen')
+
+    await user.click(screen.getByRole('button', { name: /^Parts/ }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Carbon film resistor' })).toBeVisible()
   })
 })

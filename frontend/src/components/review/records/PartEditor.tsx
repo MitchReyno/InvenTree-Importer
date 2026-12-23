@@ -1,6 +1,5 @@
 import {
   referenceKey,
-  sameValue,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -342,7 +341,7 @@ function CategoryField({
     ? []
     : spec.parameters.filter((parameter) => {
         const read = draft.drop[referenceKey(parameter.template)] as Parameter | undefined
-        return read !== undefined && !sameValue(read, parameter)
+        return read !== undefined && read.value !== parameter.value
       })
 
   const templateLabel = (template: Template) =>
@@ -368,7 +367,10 @@ function CategoryField({
           : { template_draft_id: template.draft_id, category_mapping: link.reference },
       ]
     })
-    const dropped = Object.keys(draft.drop)
+    const drops = spec.parameters.filter(
+      (parameter) => referenceKey(parameter.template) in draft.drop,
+    )
+    const dropped = drops.map((parameter) => referenceKey(parameter.template))
     const droppedDrafts = droppedKeys(dropped, 'draft:')
     setDraft({ ...draft, sent: category.reference })
     void send({
@@ -381,7 +383,7 @@ function CategoryField({
         drop_parameters: droppedKeys(dropped, 'pk:'),
         ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
         base: spec.category,
-        base_dropped: Object.values(draft.drop),
+        base_dropped: drops,
       },
     })
   }

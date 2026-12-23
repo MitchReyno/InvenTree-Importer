@@ -7,6 +7,7 @@ import {
   type CaptureSnapshotDto,
   type RecordChangeDto,
 } from '@invimport/contracts'
+import { executedTuples, runs } from '@invimport/test-kit'
 import { describe, expect, it } from 'vitest'
 import { batch as fixture, partA } from '#/test/records-stage'
 import {
@@ -428,24 +429,27 @@ function run(seed: number, steps: number) {
     try {
       events[name](tabs[index])
     } catch (error) {
-      throw new Error(
-        `Seed ${seed} failed at step ${step} after [${trace.slice(-60).join(', ')}]`,
-        {
-          cause: error,
-        },
-      )
+      throw new Error(`Seed ${seed} failed at step ${step} after [${trace.join(', ')}]`, {
+        cause: error,
+      })
     }
   }
   return counts
 }
 
 describe('record edits from two tabs, with proposals, Undo, lost answers and retries', () => {
-  it.each([20261224, 7, 424242, 1, 99, 31337])(
-    'seed %i never replaces a value its operator neither saw nor chose to replace',
-    (seed) => {
-      for (const [event, count] of Object.entries(run(seed, 2000))) {
-        expect(count, event).toBeGreaterThan(0)
+  it('never replaces a value its operator neither saw nor chose to replace', () => {
+    const executed = executedTuples('frontend/record-edits', 'default')
+    const total: Record<string, number> = {}
+    for (let seed = 1; seed <= runs('frontend/record-edits'); seed += 1) {
+      executed.add(seed, 1000)
+      for (const [event, count] of Object.entries(run(seed, 1000))) {
+        total[event] = (total[event] ?? 0) + count
       }
-    },
-  )
+    }
+    executed.report()
+    for (const [event, count] of Object.entries(total)) {
+      expect(count, event).toBeGreaterThan(0)
+    }
+  })
 })

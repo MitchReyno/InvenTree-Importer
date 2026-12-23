@@ -1159,6 +1159,50 @@ test('a template Research gives twice is one proposed value, its other reading a
   )
 })
 
+test('a repeated template’s other reading is not also listed apart, and an origin holds four alternatives', () => {
+  const { category_mapping: _link, ...unlinked } = frequency('8 MHz', 'low')
+  const part = (parameters: object[], spec = diodeSpec) =>
+    project({
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+      ),
+      processing: processing([
+        job(701, diodeLots[0], 'research', [
+          proposal(
+            720,
+            research(diodeLots[0], {
+              category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+              parameters,
+            }),
+          ),
+        ]),
+      ]),
+    })
+  const listed = byKey(part([frequency('16 MHz', 'high'), unlinked]), `part:${diodePart}`)
+  assert.deepEqual(
+    (listed.unsupported ?? []).filter((item) => item.field === 'parameter'),
+    [],
+  )
+
+  const readings = ['16 MHz', '1 MHz', '2 MHz', '3 MHz', '4 MHz', '5 MHz']
+  const confirmed = part(
+    readings.map((value) => frequency(value, 'high')),
+    {
+      ...diodeSpec,
+      parameters: [
+        {
+          template: ref(903, 'parameter_template'),
+          category_mapping: ref(905, 'category_parameter'),
+          value: '16 MHz',
+        },
+      ],
+    },
+  )
+  const { origin } = byKey(confirmed, `parameter:${diodePart}:201`).fields[0]
+  assert.lengthOf(origin.kind === 'step' ? (origin.alternatives ?? []) : [], 4)
+})
+
 test('a gap fill shows every reading Research gave its template', () => {
   const gaps = research(fillLot, {
     parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'medium')],

@@ -1430,13 +1430,20 @@ export function projectRecords({
 
     const unsupported: Unsupported[] = []
     const offers: RecordDraftOfferDto[] = []
+    // A repeated template's other readings are alternatives of the one shown, not values apart.
+    const shownReadings = new Set(
+      parameterReadings(catalogue.parameters).map(({ index }) => `parameters.${index}`),
+    )
     // BI-006's shared catalogue rule, so every value that cannot enter a spec is shown.
     for (const item of assessCatalogue(
       catalogue as unknown as CatalogueProposalDto,
       capture.target_context_id,
       capture.observations,
     )) {
-      if (item.status !== 'unsupported') {
+      if (
+        item.status !== 'unsupported' ||
+        (item.path.startsWith('parameters.') && !shownReadings.has(item.path))
+      ) {
         continue
       }
       const companyDecision =

@@ -44,6 +44,11 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   const target = { kind: 'parameter_template' as const, pk }
   const partIds = recordScope(batch, target).partIds
   const seen = draft.parts ?? partIds
+
+  // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
+  const edit = (next: Draft) =>
+    next.template || next.exclude.length ? setDraft({ ...next, parts: seen }) : reset()
+
   const joined = busy ? [] : partIds.filter((id) => !seen.includes(id))
   // A Part in a draft category has no existing mapping to take, and one whose parameter uses a
   // draft link would leave the draft with no base, so both are always left out.
@@ -109,7 +114,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         choices={templates.map((item) => ({ value: item.id, label: item.label }))}
         value={draft.template}
         disabled={disabled || busy}
-        onChange={(value) => setDraft({ ...draft, template: value, mappings: {}, parts: seen })}
+        onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
         categories.map(([category, label]) => (
@@ -142,9 +147,8 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
               disabled={disabled || busy || leftOut.includes(id)}
               onChange={(event) =>
-                setDraft({
+                edit({
                   ...draft,
-                  parts: seen,
                   exclude: event.target.checked
                     ? [...draft.exclude, id]
                     : draft.exclude.filter((item) => item !== id),
