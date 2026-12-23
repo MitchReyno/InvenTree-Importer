@@ -1,5 +1,10 @@
 import { assert, describe, test } from 'vitest'
-import { validate, type SessionContinuationDto } from '@invimport/contracts'
+import {
+  CLAUDE_ERROR_KINDS,
+  CODEX_ERROR_KINDS,
+  validate,
+  type SessionContinuationDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { MANUAL_WALL_START, manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import {
@@ -79,12 +84,52 @@ describe('failure-model', () => {
       }),
       { provider: 'claude' },
     )
-    assert.strictEqual(reported.category, 'provider_network')
+    assert.strictEqual(reported.category, 'resources')
+    assert.match(reported.recovery, /Wait a while/)
     assert.deepEqual(reported.provider_error, {
       kind: 'rate_limit',
       result: null,
       http_status: 429,
     })
+  })
+
+  test('every listed provider error reads within the contract, and names no connection it did not prove', () => {
+    for (const [provider, kinds] of [
+      ['claude', CLAUDE_ERROR_KINDS],
+      ['codex', CODEX_ERROR_KINDS],
+    ] as const) {
+      for (const kind of kinds) {
+        const turn = failure(
+          new NativeSessionError('agent_turn_failed', {
+            providerError: providerError(provider, { kind }),
+          }),
+          { provider },
+        )
+        const connection = /^(http|responseStream|responseTooMany)/.test(kind)
+        assert.strictEqual(
+          turn.summary === 'The provider connection or protocol failed.',
+          connection,
+          kind,
+        )
+        assert.strictEqual(
+          turn.recovery ===
+            'Check provider availability and connection settings before explicitly retrying.',
+          connection,
+          kind,
+        )
+      }
+    }
+  })
+
+  test('a login failure keeps its own advice beside a provider error', () => {
+    const login = failure(
+      new NativeSessionError('agent_login_required', {
+        providerError: providerError('claude', { kind: 'rate_limit', httpStatus: 401 }),
+      }),
+      { provider: 'claude' },
+    )
+    assert.strictEqual(login.category, 'authentication')
+    assert.strictEqual(login.summary, 'The provider needs authentication.')
   })
 
   test('up to four causes are kept by code, a longer chain is marked, and a loop ends', () => {

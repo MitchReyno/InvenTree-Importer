@@ -33,8 +33,9 @@ const archived = S.batch(4)
 const overloaded: SessionFailureSummaryDto = {
   id: S.failure(1),
   category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
-  recovery: 'Claude was busy or unreachable. Start a fresh session when it’s back.',
+  summary: 'The provider had no capacity for the request.',
+  recovery:
+    "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
   details_available: true,
   failed_at: '2026-11-06T08:17:00.000Z',
   cause: {
@@ -388,7 +389,7 @@ test('opening failure details reads only, shows the advice behind help and never
   fireEvent.click(within(row).getByRole('button', { name: 'Failure details' }))
   const failure = within(row).getByRole('region', { name: 'Session failure' })
   fireEvent.click(within(failure).getByRole('button', { name: 'What to do' }))
-  expect(await screen.findByText(/Claude was busy or unreachable/)).toBeVisible()
+  expect(await screen.findByText(/Wait a while, then run the step again/)).toBeVisible()
   expect(within(failure).getByText(/provider_network · agent_turn_failed/)).toBeVisible()
   fireEvent.click(within(failure).getByRole('button', { name: 'Show details' }))
   await waitFor(() =>
