@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { createServer, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
@@ -46,7 +46,9 @@ describe('database.cancel-statement', () => {
     try {
       const pool = { options: { host: '127.0.0.1', port: peer.port } } as unknown as Pool
       const sent = Date.now()
-      cancelRunningStatement(pool, runningClient(), 200)
+      let settled = 0
+      cancelRunningStatement(pool, runningClient(), 200, () => (settled += 1))
+      assert.strictEqual(settled, 0)
       for (let tries = 0; !peer.closed.length && tries < 100; tries += 1) {
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
@@ -57,6 +59,7 @@ describe('database.cancel-statement', () => {
       assert.strictEqual(request.readInt32BE(8), 4242)
       assert.strictEqual(request.readInt32BE(12), 99)
       assert.strictEqual(peer.closed.length, 1, 'the socket was closed')
+      await expect.poll(() => settled).toBe(1)
       assert.ok(peer.closed[0] - sent < 1_000, `closed after ${peer.closed[0] - sent} ms`)
     } finally {
       await peer.close()

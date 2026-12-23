@@ -1107,3 +1107,7 @@ Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. E
 ## Requirements superseded by bi-058-keep-agent-reasoning-in-raw-output (2026-12-12)
 
 `bi-058-keep-agent-reasoning-in-raw-output` modified four of this change's synced requirements ("Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output", "VM turns carry their raw output") and synced them when it archived. This change's delta now carries the same text, so the overlap check still reads it as already applied and its archive changes nothing in the main spec.
+
+## A failed statement no longer loses the connection (2026-12-23, #688)
+
+The storage requirement and design here said a store or sweep that fails or is cut loses the raw output connection until the worker restarts. A backup's lock reached that in normal use, so the connection is now rolled back and kept while it still answers. The main spec, this change's delta and the design's rule on losing the client were amended together.

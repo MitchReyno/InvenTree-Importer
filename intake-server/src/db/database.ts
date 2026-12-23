@@ -237,6 +237,11 @@ export function cancelRunningStatement(
   pool: ConnectionOptions,
   target: PoolClient,
   lifetimeMs = CANCEL_SOCKET_LIFETIME_MS,
+  /**
+   * Runs once a request that was sent has been handled or given up. Until then it can still stop
+   * a later statement on the same client. Not called when this returns false.
+   */
+  onSettled?: () => void,
 ): boolean {
   const running = (target as PoolClient & { activeQuery?: unknown }).activeQuery
   if (!running) {
@@ -249,7 +254,10 @@ export function cancelRunningStatement(
     unref: true,
   })
   canceller.connection.stream.unref()
-  canceller.connection.on('end', cancelLifetime)
+  canceller.connection.on('end', () => {
+    cancelLifetime()
+    onSettled?.()
+  })
   canceller.connection.on('error', () => undefined)
   canceller.cancel(target, running)
   return true

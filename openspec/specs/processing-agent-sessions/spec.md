@@ -1246,7 +1246,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. It SHALL store records only when a startup check on that connection finds that the database can't log a bound value; otherwise it SHALL store none, and still sweep while that connection stays open. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. A record SHALL read as unavailable 14 days after capture, and an hourly sweep SHALL delete it after that; application archives SHALL NOT contain records.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. It SHALL store records only when a startup check on that connection finds that the database can't log a bound value; otherwise it SHALL store none, and still sweep while that connection stays open. If that connection can't be opened, or is lost, storage and the sweep SHALL stop until the worker restarts. A store or sweep whose statement fails or is cut, as behind a lock, SHALL lose only that record or run while the connection still answers. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. A record SHALL read as unavailable 14 days after capture, and an hourly sweep SHALL delete it after that; application archives SHALL NOT contain records.
 
 #### Scenario: Each settled state stores its record
 
@@ -1271,6 +1271,12 @@ The runner SHALL store a turn's record in a transaction of its own after that tu
 - **GIVEN** a turn whose record the database refuses
 - **WHEN** the turn settles
 - **THEN** the outcome, capability revocation and slot release commit, and the turn shows no saved output.
+
+#### Scenario: A backup holds the table
+
+- **GIVEN** a running worker, and a backup whose share lock on the raw output table outlasts a store's and a sweep's lock waits
+- **WHEN** a turn's store and a sweep run behind the lock, and the backup then finishes
+- **THEN** the turn settles as it would have, that store's record is lost, the sweep's run ends without deleting, and later stores and sweeps work on the same connection without a restart.
 
 #### Scenario: A later claim moves past the turn first
 

@@ -1,5 +1,16 @@
 import type { Pool } from 'pg'
 
+/** The database the packaged deployment creates; must match `tooling/deployment/host.compose.yaml`. */
+export const PACKAGED_DATABASE = 'intake'
+
+/**
+ * Maintenance refuses a database that isn't named as intake's own, such as `postgres` or
+ * `inventree` on a shared server. Restore narrows this further, to `intake_restore_*`.
+ */
+function intakeDatabaseName(name: string) {
+  return name === PACKAGED_DATABASE || /^intake_[a-z0-9_]{1,80}$/.test(name)
+}
+
 /** Intake maintenance never uses libpq connection-string expansion or ambient credential lookup. */
 export function operationalDatabase(raw: string) {
   const url = new URL(raw)
@@ -11,7 +22,7 @@ export function operationalDatabase(raw: string) {
     url.hash ||
     !url.username ||
     !url.password ||
-    !/^intake_[a-z0-9_]{1,80}$/.test(name)
+    !intakeDatabaseName(name)
   ) {
     throw new Error('explicit_local_operational_database_required')
   }
