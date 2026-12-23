@@ -4,6 +4,13 @@ import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
+import {
+  forgetRefused,
+  keepRefused,
+  refusedKey,
+  useRefusedAnswer,
+  type RefusedAnswer,
+} from '#/records/refused-answers'
 import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
@@ -28,7 +35,7 @@ type Props = {
 }
 
 /** What an open form answers and starts from, as the operator saw it when they opened it. */
-type Answering = Pick<FieldQuestionDto, 'basis' | 'identity'> & { categoryId?: string }
+type Answering = RefusedAnswer['answering']
 
 /** Each option with the value it stands for: its label may be shortened or read "Keep …". */
 function choicesOf(question: FieldQuestionDto | undefined) {
@@ -91,7 +98,21 @@ export function IdentityAnswer({
   // An MPN brings its own manufacturer until the operator gives one.
   const [makerSet, setMakerSet] = useState(false)
 
+  const key = refusedKey(batch.id, lotId)
+  const refused = useRefusedAnswer(key)
+  const adopt = useEffectEvent((answer: RefusedAnswer) => {
+    setAnswering(answer.answering)
+    setMakerSet(true)
+    setDraft(answer.draft)
+  })
+  useEffect(() => {
+    if (refused) {
+      adopt(refused)
+    }
+  }, [refused])
+
   const close = () => {
+    forgetRefused(key)
     reset()
     setMakerSet(false)
     setAnswering(null)
@@ -129,6 +150,8 @@ export function IdentityAnswer({
     const next = identityAnswerEdits(saved, lotId, draft, () => crypto.randomUUID())
     if ('edits' in next && (await send(next.edits[0], answers, saved.revision))) {
       close()
+    } else {
+      keepRefused(key, { answering, draft })
     }
   }
 

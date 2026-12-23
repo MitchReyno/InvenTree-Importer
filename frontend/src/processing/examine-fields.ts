@@ -1,4 +1,5 @@
 import {
+  examinePickEntry,
   recordSources,
   referencedEntries,
   type ConfidenceDto,
@@ -39,6 +40,8 @@ export type ExamineField =
       why?: string
       /** A candidate's or maker's MPN and manufacturer, apart from the words shown. */
       names?: string[]
+      /** Which of the identity's fields the lot takes from this value. */
+      picks?: ('mpn' | 'manufacturer')[]
     }
   | { key: string; label: string; kind: 'undetermined'; why: string }
 
@@ -113,8 +116,11 @@ const SEAL: Record<'sealed' | 'opened' | 'unknown', string> = {
   unknown: '',
 }
 
-const named = (names: string[], shown: ExamineField): ExamineField =>
-  shown.kind === 'value' ? { ...shown, names } : shown
+const named = (
+  names: string[],
+  picks: ('mpn' | 'manufacturer')[],
+  shown: ExamineField,
+): ExamineField => (shown.kind === 'value' ? { ...shown, names, picks } : shown)
 
 const unread = (key: string, label: string, why: string): ExamineField => ({
   key,
@@ -124,6 +130,10 @@ const unread = (key: string, label: string, why: string): ExamineField => ({
 })
 
 function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof field>[5]) {
+  const picked = (['mpn', 'manufacturer'] as const).map((asks) => ({
+    asks,
+    from: examinePickEntry(value, asks),
+  }))
   const candidates = value.candidates.flatMap((candidate, index) => {
     // Every name the candidate gives: Match reads its manufacturer apart from its part number.
     const name = [candidate.manufacturer, candidate.mpn, candidate.type, candidate.description]
@@ -137,6 +147,7 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
     return [
       named(
         names,
+        picked.filter(({ from }) => from?.candidate === index).map(({ asks }) => asks),
         field(
           `candidate:${index}`,
           label,
@@ -161,6 +172,7 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
       ? [
           named(
             [value.maker.name],
+            ['manufacturer'],
             field(
               'maker',
               'Manufacturer',

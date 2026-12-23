@@ -102,6 +102,7 @@ function ProposedValue({
             step={value.step}
             confidence={value.confidence}
             sources={value.sources}
+            why={outcome}
           />
           <Small>From {source}</Small>
         </Said>
@@ -121,7 +122,10 @@ function ProposedValue({
       )}
       {value.manufacturer && (
         <Said aria-label={`Manufacturer: ${value.manufacturer.value}`}>
-          <Small>Manufacturer {value.manufacturer.value}</Small>
+          <Small>
+            Manufacturer{' '}
+            <OutcomeValue used={value.manufacturer.used}>{value.manufacturer.value}</OutcomeValue>
+          </Small>
           {value.manufacturer.confidence && value.manufacturer.sources && (
             <AgentValueChip
               known={known}
@@ -130,6 +134,7 @@ function ProposedValue({
               step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
+              why={outcomeWords({ ...value.manufacturer, blocks })}
             />
           )}
         </Said>

@@ -14,22 +14,21 @@ export function lotOfRecords(
   return records && record ? { record, records } : undefined
 }
 
-/** The question asked on a field of Examine's list; an MPN is asked on the first candidate. */
-export function askedBy(field: Pick<ExamineField, 'key'>): AskingField | undefined {
+/** The questions asked on a field of Examine's list: a candidate can give both identity fields. */
+export function askedBy(field: ExamineField): readonly AskingField[] {
+  if (field.kind === 'value' && field.picks) {
+    return field.picks
+  }
   switch (field.key) {
-    case 'candidate:0':
     case 'mpn':
-      return 'mpn'
-    case 'maker':
     case 'manufacturer':
-      return 'manufacturer'
     case 'quantity':
     case 'packaging':
     case 'date_code':
     case 'condition':
-      return field.key
+      return [field.key]
     default:
-      return undefined
+      return []
   }
 }
 
@@ -45,7 +44,8 @@ export function outcomeOf(
   examined: ExamineRecord,
   field: ExamineField,
 ): Outcome | undefined {
-  const asks = askedBy(field)
+  // A candidate giving both shows its MPN's: the two are used together.
+  const [asks] = askedBy(field)
   if (!lot || !asks || examined.stale || field.kind !== 'value') {
     return undefined
   }

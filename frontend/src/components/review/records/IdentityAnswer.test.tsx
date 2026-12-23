@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
@@ -78,6 +78,8 @@ describe('IdentityAnswer', () => {
     return {
       save,
       report,
+      onUnsaved,
+      unmount: view.unmount,
       lines: screen.getByRole('group', { name: 'Answer: identity' }),
       rerender: (next: CaptureSnapshotDto, asking?: FieldQuestionDto[]) =>
         view.rerender(at(next, asking)),
@@ -215,6 +217,16 @@ describe('IdentityAnswer', () => {
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
   })
 
+  /** The batch once a save has drafted the manufacturer the catalogue lacked. */
+  const withMaker = (draftId: string) =>
+    ({
+      ...identityBatch(),
+      revision: '10',
+      catalogue_drafts: [
+        { draft_id: draftId, kind: 'manufacturer', value: { name: 'Kingbright' } },
+      ],
+    }) as unknown as CaptureSnapshotDto
+
   /** Answers with a manufacturer the catalogue lacks, whose draft a save returns in the batch. */
   async function answerWithNewMaker(start: () => Promise<CaptureSnapshotDto | boolean>) {
     const user = userEvent.setup()
@@ -223,15 +235,7 @@ describe('IdentityAnswer', () => {
       if (change.kind !== 'catalogue_draft' || change.op !== 'create') {
         return start()
       }
-      return {
-        ...identityBatch(),
-        revision: '10',
-        catalogue_drafts: change.drafts.map(({ draft_id }) => ({
-          draft_id,
-          kind: 'manufacturer',
-          value: { name: 'Kingbright' },
-        })),
-      } as unknown as CaptureSnapshotDto
+      return withMaker(change.drafts[0].draft_id)
     })
     await user.click(within(shown.lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
     await user.click(within(shown.lines).getByRole('button', { name: 'Kingbright' }))
@@ -269,6 +273,31 @@ describe('IdentityAnswer', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     expect(report).toHaveBeenLastCalledWith(true)
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Kingbright')
+  })
+
+  it('gives a refused start’s answer to the form mounted after Processing reloads', async () => {
+    let refuse: (saved: boolean) => void = () => undefined
+
+    const { save, unmount } = await answerWithNewMaker(
+      () => new Promise((resolve) => (refuse = resolve)),
+    )
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    // The first save reloads Processing, so its form is gone when the second is refused.
+    unmount()
+    const [drafted] = save.mock.calls[0]
+    const next = show(withMaker((drafted as { drafts: { draft_id: string }[] }).drafts[0].draft_id))
+    await act(async () => refuse(false))
+    expect(within(next.lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue(
+      'Kingbright',
+    )
+    expect(next.onUnsaved).toHaveBeenLastCalledWith(true)
+    await userEvent.click(within(next.lines).getByRole('button', { name: 'Confirm identity' }))
+    // The manufacturer is saved, so only the start is sent again.
+    expect(next.save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'start_part' }),
+      { lot_id: lotId, basis: identityBasis },
+    )
+    expect(within(next.lines).queryByRole('textbox')).toBeNull()
   })
 
   it('sets a started Part’s MPN and manufacturer, asking no name or category', async () => {

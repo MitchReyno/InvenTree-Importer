@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { AskingField, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { QuestionLine } from '#/components/operator/QuestionLine'
 import type { Asked } from '#/records/field-rows'
+import { forgetRefused, refusedKey, useRefusedAnswer } from '#/records/refused-answers'
 import type { Save } from './draft'
 import { IdentityAnswer } from './IdentityAnswer'
 
@@ -47,15 +48,22 @@ export function useIdentityQuestion({
   const [opened, setOpened] = useState<IdentityField>()
   const [unsaved, setUnsaved] = useState(false)
   const panel = useId()
+  const key = refusedKey(batch.id, lotId)
+  const refused = useRefusedAnswer(key) !== undefined
 
   const askedOn = (field: IdentityField) => asked.find((item) => item.field === field)
 
   // Both while either is asked: the record and the questions are read apart, and one form answers.
   const own =
     askedOn('mpn') || askedOn('manufacturer') ? questions.filter((item) => item.field in NAMES) : []
-  const expanded = opened !== undefined || unsaved
+  const expanded = opened !== undefined || unsaved || refused
   const under =
     opened && (askedOn(opened) || unsaved) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
+
+  function toggle(field: IdentityField) {
+    setOpened(expanded ? undefined : field)
+    forgetRefused(key)
+  }
 
   function line(field: IdentityField) {
     const item = askedOn(field)
@@ -67,9 +75,7 @@ export function useIdentityQuestion({
           prompt={own.find((question) => question.field === field)?.prompt}
           open={expanded}
           // An unsaved answer keeps the question open.
-          onToggle={
-            own.length && !unsaved ? () => setOpened(opened ? undefined : field) : undefined
-          }
+          onToggle={own.length && !unsaved ? () => toggle(field) : undefined}
           controls={panel}
           compact={compact}
         />

@@ -8170,6 +8170,7 @@ export interface components {
             chosen_because?: string;
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
         } | {
             /** @constant */
             kind: "estimate";
@@ -8183,6 +8184,7 @@ export interface components {
             sources?: components["schemas"]["RecordSources"];
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
         } | {
             /** @constant */
             kind: "undetermined";
@@ -8261,6 +8263,9 @@ export interface components {
                 /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                 sources?: components["schemas"]["RecordSources"];
+                used?: "provisional" | "held" | "shown";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                waits_on?: "mpn" | "manufacturer";
             };
             state: "proposed" | "suggestion";
             confirm: components["schemas"]["RecordConfirmChange"] | null;
@@ -8269,6 +8274,7 @@ export interface components {
             identity_correction?: true;
             used?: "provisional" | "held" | "shown";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+            waits_on?: "mpn" | "manufacturer";
         };
         RecordSources: {
             count: number;

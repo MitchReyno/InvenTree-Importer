@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type {
   AskingField,
@@ -71,10 +71,7 @@ export function LotFields({ known, records, review }: Props) {
   })
 
   /** The question under a field, or under the row a field without one gets while it is asked. */
-  function question(asks: AskingField | undefined): ReactNode {
-    if (!asks) {
-      return null
-    }
+  function question(asks: AskingField): ReactNode {
     if (asks === 'mpn' || asks === 'manufacturer') {
       return identity.line(asks)
     }
@@ -93,7 +90,7 @@ export function LotFields({ known, records, review }: Props) {
   }
 
   return records.map((record) => {
-    const shown = new Set(record.fields.map(askedBy))
+    const shown = new Set(record.fields.flatMap(askedBy))
     const asked = record.kind === 'identity' ? identityAsked : factsAsked
     // A question whose field this record doesn't list still shows, on a row of its own.
     const unlisted =
@@ -122,12 +119,16 @@ export function LotFields({ known, records, review }: Props) {
         {record.provisional && !asked.length && <Note>A question about it is open.</Note>}
         <Fields $dim={record.stale !== undefined}>
           {record.fields.map((field) => (
-            <Row key={askedBy(field) ?? field.key}>
+            <Row key={askedBy(field)[0] ?? field.key}>
               <dt>{field.label}</dt>
               <dd>
                 <FieldValue known={known} field={field} outcome={outcomeOf(lot, record, field)} />
               </dd>
-              <Under>{question(askedBy(field))}</Under>
+              <Under>
+                {askedBy(field).map((asks) => (
+                  <Fragment key={asks}>{question(asks)}</Fragment>
+                ))}
+              </Under>
             </Row>
           ))}
           {extra.map((field) => (

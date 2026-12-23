@@ -106,6 +106,30 @@ describe('examineRecords', () => {
     ])
   })
 
+  it('says which candidate the lot takes each identity field from', () => {
+    const [{ sources }] = examinedIdentity.candidates
+
+    const picksOf = (value: object) =>
+      examineRecords(
+        [proposal('i', { ...examinedIdentity, ...value }, { state: 'current' })],
+        examineIds.lot,
+        photos,
+      )[0].fields.map((field) => field.kind === 'value' && field.picks)
+
+    const candidates = [
+      { type: 'Regulator', confidence: 'low', sources },
+      { mpn: 'LM337T', manufacturer: 'ST', confidence: 'low', sources },
+      { mpn: 'LM317T', confidence: 'low', sources },
+    ]
+    expect(picksOf({ candidates })).toEqual([[], ['mpn', 'manufacturer'], []])
+    expect(
+      picksOf({
+        candidates,
+        maker: { name: 'ON Semi', method: 'text', confidence: 'high', sources },
+      }),
+    ).toEqual([[], ['mpn'], [], ['manufacturer']])
+  })
+
   it('keeps the lot’s identity when a newer record only reads its markings', () => {
     const { maker: _maker, nsn: _nsn, match_notes: _notes, ...rest } = examinedIdentity
     const markingsOnly = {

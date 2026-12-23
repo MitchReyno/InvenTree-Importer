@@ -495,22 +495,22 @@ export function mergedValue(
 /**
  * The MPN or manufacturer Examine's identity names, with the level of the entry that names it:
  * the first candidate with an MPN, and the maker when it has a name, otherwise the first candidate
- * with a manufacturer.
+ * with a manufacturer. `candidate` is that candidate's place.
  */
 export function examinePickEntry(
   identity: ExamineIdentityV2Dto,
   field: 'mpn' | 'manufacturer',
-): { value: string; confidence: ConfidenceDto } | undefined {
+): { value: string; confidence: ConfidenceDto; candidate?: number } | undefined {
   if (field === 'manufacturer') {
     const maker = asKey(identity.maker?.name)
     if (maker && identity.maker) {
       return { value: maker, confidence: identity.maker.confidence }
     }
   }
-  for (const candidate of identity.candidates) {
+  for (const [index, candidate] of identity.candidates.entries()) {
     const value = asKey(field === 'mpn' ? candidate.mpn : candidate.manufacturer)
     if (value) {
-      return { value, confidence: candidate.confidence }
+      return { value, confidence: candidate.confidence, candidate: index }
     }
   }
   return undefined

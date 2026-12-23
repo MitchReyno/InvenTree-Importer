@@ -1135,6 +1135,20 @@ A scratch server over a `/7` batch, with one lot Examine is unsure about, was ch
 - **Readers of the outcome,** found by searching for `outcomeFor`, `usedValues`, `agentOrigin`, `waits_on` and `reasons`: Confirm all, the catalogue choice, the projection's origins, the chip, the proposed values, the record's rows and Examine. All agree.
 - **Found and fixed:** the five differences above, and those already listed under "PR-C: the display".
 
+### PR-C: review round 1 (GPT-6.2 Sol, `ffa3dc5c4`)
+
+Three findings, all blocking and all fixed.
+
+1. **A refused second save lost the identity answer in Examine.** The first save reloads Processing, so the form was gone when the Part start was refused. `records/refused-answers.ts` now keeps the answer and the form mounted next takes it. It is dropped once saved, closed or discarded.
+2. **Examine marked the first candidate, whichever one the lot used.** The rule that picks each identity field (`examinePickEntry`) now also says which candidate it came from, and Examine marks and asks there.
+3. **Proposed values gave their reason below the chip but not in its popover,** and a proposed manufacturer showed no outcome. Both do now.
+
+**Impact check of the fixes**
+
+- **Same cause, found by searching for what re-keys Processing:** `Batch` reloaded everything when the server said a question had changed, which dropped any answer typed in Examine. The refusal means the batch is unchanged, so it now re-reads the questions and records and keeps the answer. The other reloads are ones the operator asks for.
+- **Refused answers:** a conflict, a changed question and a lost connection on the second save each leave the answer in the new form; its next save sends the start alone, since the manufacturer is saved. Restoring a backup and discarding changes clear it.
+- **Readers of `examinePickEntry`:** the publish check and `examinePick` read only the value and level. **Other uses of the source chip** all pass their reason.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

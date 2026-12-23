@@ -16,7 +16,17 @@ import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
-import { captureSnapshot, nextCapture, processingSnapshot } from '@invimport/contracts/testing'
+import {
+  captureSnapshot,
+  examineFacts,
+  nextCapture,
+  processingJob,
+  processingSnapshot,
+  testId,
+} from '@invimport/contracts/testing'
+import { agentSettings } from './test/agent-settings'
+import { sessionList } from './test/agent-sessions'
+import { builtinModelCatalog } from './test/model-catalog'
 import { fail } from './test/fake-intake'
 import { captureFrom } from './test/capture-history'
 import {
@@ -448,8 +458,8 @@ test('a dirty Review subject editor fences sibling lot commands that would remou
   expect(screen.getByRole('button', { name: 'Add shared Part proposal' })).toBeDisabled()
 })
 
-test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
-  const user = userEvent.setup()
+/** A lot whose quantity is asked and holds approval, until it is answered. */
+function askedQuantityServer() {
   const server = batchServer(
     editedRead(fixture, (read) => ({
       ...read,
@@ -520,6 +530,12 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
     }))
     return server.batch
   })
+  return { server, answers }
+}
+
+test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
+  const user = userEvent.setup()
+  const { answers } = askedQuantityServer()
 
   location.hash = `${batchId}/changes`
   render(<App />)
@@ -536,4 +552,41 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
   expect(answers).toEqual([
     expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: 'opt-1' } }),
   ])
+})
+
+test('an answer typed in Processing › Examine stays when its question has changed', async () => {
+  const user = userEvent.setup()
+  const { server } = askedQuantityServer()
+  const settings = agentSettings('7', {
+    provider: 'claude',
+    authentication: 'subscription',
+    model: 'sonnet',
+  })
+  server.on('GET /api/v1/agent-settings', () => settings)
+  server.on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
+  server.on('GET /api/v1/agent-sessions', () => sessionList())
+  const facts = examineFacts({ subject_id: lotId })
+  server.on('GET /api/v1/batches/{id}/processing', () =>
+    processingSnapshot(server.batch, {
+      pipeline: 'match',
+      jobs: [
+        processingJob({
+          subject_id: null,
+          stage: 'examine',
+          proposals: [{ id: testId('f', 1), message_id: testId('f', 2), value: facts }],
+        }),
+      ],
+    }),
+  )
+  server.on('POST /api/v1/batches/{id}/field-answers', () =>
+    fail(409, 'field_question_changed', 'refresh'),
+  )
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/The question changed since it was shown/)).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('48')
 })

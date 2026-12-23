@@ -21,14 +21,19 @@ const sources = {
   others: [],
 }
 
-const value = (key: string, label: string, text: string, names?: string[]): ExamineField => ({
+const value = (
+  key: string,
+  label: string,
+  text: string,
+  given: { names?: string[]; picks?: ('mpn' | 'manufacturer')[] } = {},
+): ExamineField => ({
   key,
   label,
   kind: 'value',
   value: text,
   confidence: 'medium',
   sources,
-  ...(names ? { names } : {}),
+  ...given,
 })
 
 const facts = (...fields: ExamineField[]): ExamineRecord => ({
@@ -175,13 +180,21 @@ describe('LotFields', () => {
         {
           kind: 'identity',
           proposalId: 'i',
-          fields: [value('candidate:0', 'Candidate', 'LM337T · TO-220', ['LM337T'])],
+          fields: [
+            value('candidate:0', 'Candidate', 'Regulator', { picks: [] }),
+            value('candidate:1', 'Other candidate', 'LM337T · TO-220', {
+              names: ['LM337T'],
+              picks: ['mpn'],
+            }),
+          ],
         },
       ],
       [stock({ asked: [{ field: 'mpn', line: 'holds_stages' }] }), part],
       [{ ...question('mpn', 'Is it LM337T?'), identity: { options: [], mpn: 'LM337T' } }],
     )
     expect(screen.getByText('LM337T · TO-220')).toHaveAttribute('data-used', 'held')
+    // The first candidate names no part number, so it is neither marked nor asked about.
+    expect(screen.getByText('Regulator')).not.toHaveAttribute('data-used')
     const line = screen.getByRole('group', { name: 'MPN: Holds Research and Images' })
     await userEvent.click(within(line).getByRole('button', { name: 'Answer MPN' }))
     const answer = screen.getByRole('group', { name: 'Answer: identity' })

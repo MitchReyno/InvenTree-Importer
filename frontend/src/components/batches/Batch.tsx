@@ -35,6 +35,7 @@ import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
 import type { ManualClient, ManualStage } from '#/manual/types'
 import { clearPending } from '#/processing/pending-messages'
+import { forgetRefused } from '#/records/refused-answers'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
 import {
@@ -422,7 +423,10 @@ export function Batch({
     }
     if (reread) {
       void queryClient.invalidateQueries({ queryKey: processingKey })
-      await reloadSavedValues()
+      void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'records', id) })
+      void queryClient.invalidateQueries({ queryKey: operatorKey })
+      // The answer stays: a full reload would remount Processing and drop it.
+      await retrySavedValues()
     }
     return false
   }
@@ -548,6 +552,7 @@ export function Batch({
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
       clearPending(`${id}:ask:`)
+      forgetRefused(id)
       setDiscarded((count) => count + 1)
     }
   }

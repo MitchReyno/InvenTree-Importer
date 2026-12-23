@@ -15658,6 +15658,18 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
               }
             }
           },
@@ -15770,6 +15782,18 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
               }
             }
           },
@@ -16257,6 +16281,71 @@
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  },
+                  {
+                    "const": "held",
+                    "type": "string"
+                  },
+                  {
+                    "const": "shown",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
               }
             }
           },
@@ -16343,6 +16432,18 @@
                 }
               ]
             }
+          },
+          "waits_on": {
+            "anyOf": [
+              {
+                "const": "mpn",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              }
+            ]
           }
         }
       },
