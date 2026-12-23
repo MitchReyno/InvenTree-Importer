@@ -149,20 +149,26 @@ describe('shared-vm-ask-resume', () => {
       assert.equal(await journaled(session, 2), 'done')
       assert.equal(await pending(made, session), 0, 'the answer was acknowledged')
       assert.equal(made.commandsRecorded(session), 2)
-      const mounted = await made.pool.query<{ turn: string; provider: string; version: string }>(
+      // The version `seed-versions.sh` made the default, which the keeper mounts.
+      const store = `${process.env.INTAKE_TEST_VM_GUEST}/claude-versions/token/store.json`
+      const seeded = JSON.parse(await inVm(['cat', store])) as { default: string }
+      const mounted = await made.pool.query<{
+        turn: string
+        provider: string
+        version: string | null
+      }>(
         `SELECT turn_count::text AS turn, provider || ' ' || authentication AS provider,
-           version_id::text AS version
+           version_id AS version
          FROM agent_attempt_credential WHERE attempt_id=$1 ORDER BY turn_count`,
         [session.attempt],
       )
       assert.deepEqual(
-        mounted.rows.map((row) => [row.turn, row.provider]),
+        mounted.rows.map((row) => [row.turn, row.provider, row.version]),
         [
-          ['1', 'claude subscription'],
-          ['2', 'claude subscription'],
+          ['1', 'claude subscription', seeded.default],
+          ['2', 'claude subscription', seeded.default],
         ],
       )
-      assert.equal(mounted.rows[1].version, mounted.rows[0].version)
       assert.deepEqual(await failureCodes(made.pool, session.attempt), [])
       await made.noGuestLeft()
       assertionPassed(t.name)

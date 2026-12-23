@@ -624,6 +624,12 @@ The written-lines rule found that unit tests ran 8 of the 39 lines this change w
 
 **Impact and adversarial pass.** `git grep -n "recordChild" -- intake-server/tests intake-server/src`: the smoke world is the only wrapper around the real recorder; the others are stand-ins. The new replacement check was run by hand on both routes, and `ask-resume` on the VM.
 
+### 2026-12-23T23:59:05+11:00: PR-C review round 4 (Codex gpt-6.2-sol, on `e7425b92`)
+
+0 blocking, 1 non-blocking, fixed. The new credential check compared the two turns with each other, so two missing versions would have passed. It now compares both with the default that `seed-versions.sh` wrote.
+
+All six scenario modes pass on the VM with the credential recorded.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
