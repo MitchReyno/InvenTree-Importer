@@ -17444,7 +17444,7 @@ export interface components {
                 state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 input_current: boolean | null;
                 occupies_lane: boolean;
-                blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
+                blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required") | null;
                 /** @constant */
                 parked?: true;
                 /** @constant */
@@ -30588,7 +30588,7 @@ export interface components {
             version_id: string;
             sha256: string;
         };
-        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
         ProcessingActivity: {
             jobs: {
                 batch_id: string;
@@ -30597,7 +30597,7 @@ export interface components {
                 state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 input_current: boolean;
                 occupies_lane: boolean;
-                blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
                 /** @constant */
                 parked?: true;
             }[];
@@ -33721,7 +33721,7 @@ export interface components {
             attempt_number?: string;
             qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
-            blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+            blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
             /** @constant */
             parked?: true;
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -36612,7 +36612,7 @@ export interface components {
                 attempt_number?: string;
                 qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
-                blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+                blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
                 /** @constant */
                 parked?: true;
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";

@@ -15,7 +15,7 @@ import { resolveSelection } from '#/agents/resolve-selection.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
-import { ProcessingError, processingSubjectScope } from './model.ts'
+import { ProcessingError, processingSubjectScope, waitingInputBlocker } from './model.ts'
 import { sealedMatchFor } from './match-outcome.ts'
 import { matchGate } from './match/gate.service.ts'
 import { pinsOf } from './match/queue.service.ts'
@@ -90,10 +90,18 @@ const GROUPS_PER_PAIR = 10
 /** A stage's lots that become ready within this long of each other share a session. */
 export const LOT_CLAIM_QUIET_PERIOD_MS = 20_000
 
+/**
+ * A lot that has waited this long no longer waits for the quiet period, so another lot queued
+ * again and again can't keep it unclaimed. Three quiet periods still group lots that arrive in a run.
+ */
+export const LOT_CLAIM_MAX_WAIT_MS = 3 * LOT_CLAIM_QUIET_PERIOD_MS
+
 /** When the claim seals a group, apart from what its lots allow. */
 export interface LotClaimPacing {
   /** How long a stage's queue must go without a new lot before a group under the cap is sealed. */
   quietMs: number
+  /** How long a lot waits, at most, for its stage's queue to go quiet. */
+  maxWaitMs: number
   /** How many more sessions could take a slot if they were queued now. */
   slotsToSpare: (client: PoolClient, config: ProcessingConfig) => Promise<number>
 }
@@ -101,6 +109,7 @@ export interface LotClaimPacing {
 /** The session worker's pacing. */
 export const WORKER_CLAIM_PACING: LotClaimPacing = {
   quietMs: LOT_CLAIM_QUIET_PERIOD_MS,
+  maxWaitMs: LOT_CLAIM_MAX_WAIT_MS,
   slotsToSpare: sessionSlotsToSpare,
 }
 
@@ -109,6 +118,7 @@ interface Candidate {
   /** The queue entry the claim read, so neither its claim nor a failure changes a newer one. */
   generation: string
   lotId: string
+  waitedMs: number
   pins: string[]
   match: SealedMatchDto
   mode: string
@@ -236,9 +246,17 @@ async function claimGroup(
     return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
-  // Fewer rows than the cap can't fill a group, so a pace that needs a full one waits here.
   const pace = await groupPace(client, config, pacing, batchId, stage)
-  if (pace === 'wait' || (pace === 'full' && jobs.rows.length < cap)) {
+  if (pace === 'wait') {
+    return 'waiting' as const
+  }
+
+  // Oldest first, so the first of any of them says whether one has waited out the bound.
+  const needsFullGroup = (oldestWaitedMs: number) =>
+    pace === 'full' && oldestWaitedMs < pacing.maxWaitMs
+
+  // Fewer rows than the cap can't fill a group, so a pace that needs a full one waits here.
+  if (jobs.rows.length < cap && needsFullGroup(jobs.rows[0].waited_ms)) {
     return 'waiting' as const
   }
   const retired = new Set(
@@ -271,7 +289,9 @@ async function claimGroup(
       versions.add(version)
     }
   }
-  if (!chosen.length || (pace === 'full' && chosen.length < cap)) {
+  // Asked again of the chosen lots: one that Match or its inputs hold back must not end the
+  // quiet period for the others, however long it has waited.
+  if (!chosen.length || (chosen.length < cap && needsFullGroup(chosen[0].waitedMs))) {
     return 'waiting' as const
   }
   let lotIds = chosen.map((candidate) => candidate.lotId)
@@ -290,7 +310,7 @@ async function claimGroup(
     }
     await client.query('ROLLBACK TO SAVEPOINT group_media')
     // One lot alone is short of a full group, so it waits out the quiet period like any other.
-    if (pace === 'full') {
+    if (needsFullGroup(chosen[0].waitedMs)) {
       return 'waiting' as const
     }
     chosen.splice(1)
@@ -350,9 +370,10 @@ async function claimGroup(
 
 /**
  * What the pass may seal for the stage: nothing (`wait`) while no session sealed now could take a
- * slot, only a full group (`full`) while a lot joined the queue within the quiet period, and
- * otherwise any group. A sealed group takes no more lots, so waiting lets lots that become ready
- * seconds apart, or while every slot is busy, share a session.
+ * slot, only a full group (`full`) while a lot joined the queue within the quiet period, unless
+ * the group's oldest lot has waited `maxWaitMs`, and otherwise any group. A sealed group takes no
+ * more lots, so waiting lets lots that become ready seconds apart, or while every slot is busy,
+ * share a session.
  */
 async function groupPace(
   client: PoolClient,
@@ -368,7 +389,6 @@ async function groupPace(
   if (pacing.quietMs <= 0) {
     return 'any' as const
   }
-  // TODO(#1039): a lot requeued more often than the quiet period keeps the others unclaimed.
   const recent = await selectRecentlyUnclaimedJob(client, batchId, stage, pacing.quietMs)
   return recent.rows.length ? ('full' as const) : ('any' as const)
 }
@@ -376,8 +396,9 @@ async function groupPace(
 /**
  * Whether Match lets the lot's stage start now, and with what: its outcome and mode, the identity
  * it is pinned to and the lot's media. A lot Match holds, whose identity isn't current or whose
- * media isn't ready stays unclaimed; one whose own media is over the limits fails, and one whose
- * stage the outcome skips ends.
+ * media isn't ready stays unclaimed, and so does one whose inputs no session can take until the
+ * operator changes them; one whose own media is over the limits fails, and one whose stage the
+ * outcome skips ends.
  */
 async function claimable(
   client: PoolClient,
@@ -439,6 +460,11 @@ async function claimable(
     }
     throw error
   }
+  // The input is sealed from this snapshot and media, so a change after this check can't undo it.
+  const descriptor = { manifest: media.manifest, sha256: media.manifestDigest }
+  if (waitingInputBlocker(snapshot, job.subject_id, descriptor)) {
+    return undefined
+  }
   const inputs = decodeMediaInputs(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.manifestDigest, 'hex'),
@@ -448,6 +474,7 @@ async function claimable(
     jobId: job.id,
     generation: job.generation,
     lotId: job.subject_id,
+    waitedMs: job.waited_ms,
     pins,
     match,
     mode: canonical(match.mode).toString(),
@@ -533,7 +560,6 @@ async function sealLot<T>(jobId: string, generation: string, seal: () => Promise
   try {
     return await seal()
   } catch (error) {
-    // TODO(#1156): a selected Part attachment also can't be sealed, but its claim retries forever.
     if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
       throw new UnsealableLot(jobId, generation)
     }

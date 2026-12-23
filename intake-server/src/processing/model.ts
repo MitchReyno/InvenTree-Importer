@@ -1,5 +1,6 @@
 import {
   type CaptureSnapshotDto,
+  type ProcessingBlockerDto,
   type ProcessingJobDto,
   type SealedMatchDto,
   type SessionStateDto,
@@ -82,6 +83,8 @@ export interface QueuedLot {
   retry_match: SealedMatchDto | null
   /** The step's instructions saved when the lot was queued; null for none. */
   step_instructions: string | null
+  /** How long it has waited since it was last queued, by the database's clock. */
+  waited_ms: number
 }
 
 /** The stages whose `/7` sessions serve a lot group. */
@@ -316,4 +319,32 @@ export function sessionCaptureFields(
   }
 
   return { ...fields, notes }
+}
+
+/** What a waiting lot's own inputs can hold it back for, until the operator changes them. */
+const WAITING_INPUT_BLOCKERS = [
+  'unsupported_processing_input',
+  'retained_evidence_required',
+] as const satisfies readonly ProcessingBlockerDto[]
+
+export type WaitingInputBlocker = (typeof WAITING_INPUT_BLOCKERS)[number]
+
+/**
+ * Why no session can take the lot's inputs as they are, or undefined. The claim leaves such a lot
+ * waiting and the Processing read says why. Any other refusal is left to sealing.
+ */
+export function waitingInputBlocker(
+  snapshot: CaptureSnapshotDto,
+  subjectId: string,
+  media: RetainedMediaDescriptor,
+): WaitingInputBlocker | undefined {
+  try {
+    sessionCaptureFields(snapshot, subjectId, media)
+    return undefined
+  } catch (error) {
+    if (!(error instanceof ProcessingError)) {
+      throw error
+    }
+    return WAITING_INPUT_BLOCKERS.find((code) => code === error.code)
+  }
 }

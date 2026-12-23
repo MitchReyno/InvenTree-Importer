@@ -898,6 +898,9 @@ export const ProcessingBlocker = Type.Union([
   Type.Literal('media_not_ready'),
   Type.Literal('media_input_capacity'),
   Type.Literal('worker_version_conflict'),
+  // Only for an unclaimed lot: no session takes its inputs until the operator changes them.
+  Type.Literal('unsupported_processing_input'),
+  Type.Literal('retained_evidence_required'),
 ])
 
 /** What an answer changed in capture: a lot's quantity, a note, or both. */

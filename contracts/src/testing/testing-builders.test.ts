@@ -980,6 +980,17 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
   ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
+  // Its own inputs can keep it waiting; a claimed row's blockers are others.
+  const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
+  assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [blocked] }))
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
+    /is unclaimed but blocked by media_not_ready/,
+  )
+  assert.throws(
+    () => processingJob({ blocked_code: 'retained_evidence_required' }),
+    /is queued but blocked by retained_evidence_required/,
+  )
   // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
   const { can_cancel, ...silent } = waiting
   void can_cancel

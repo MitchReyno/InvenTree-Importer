@@ -1,12 +1,24 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import {
+  researchJobs,
+  requeue,
+  waitedFor,
+  type ResearchJob,
+} from '#test/support/queued-research.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
-import { queueLotWork } from './lot-work.service.ts'
-import { claimLotGroups, lotClaimRuns, type LotClaimPacing } from './lot-claim.service.ts'
+import {
+  claimLotGroups,
+  LOT_CLAIM_MAX_WAIT_MS,
+  LOT_CLAIM_QUIET_PERIOD_MS,
+  lotClaimRuns,
+  type LotClaimPacing,
+  WORKER_CLAIM_PACING,
+} from './lot-claim.service.ts'
 
 useSystemClock()
 
@@ -25,48 +37,9 @@ describe('lot claim pacing', () => {
     })
   }
 
-  async function researchJobs(fixture: Fixture, batchId: string) {
-    const rows = await fixture.db.pool.query<{
-      id: string
-      subject_id: string
-      state: string
-      current_attempt_id: string | null
-    }>(
-      `SELECT id, subject_id, state, current_attempt_id FROM processing_job
-       WHERE batch_id=$1 AND stage='research' ORDER BY id`,
-      [batchId],
-    )
-    return rows.rows
-  }
-
-  type Job = Awaited<ReturnType<typeof researchJobs>>[number]
-
-  async function jobNow(fixture: Fixture, batchId: string, job: Job) {
+  async function jobNow(fixture: Fixture, batchId: string, job: ResearchJob) {
     const jobs = await researchJobs(fixture, batchId)
     return jobs.find((item) => item.id === job.id)!
-  }
-
-  /** Queues a lot's Research again, as Match or Start does. */
-  async function requeue(fixture: Fixture, batchId: string, job: Job, stepText?: string) {
-    await transaction(fixture.api.pool, (client) =>
-      queueLotWork(
-        client,
-        fixture.config,
-        batchId,
-        { id: job.id, subject_id: job.subject_id, stage: 'research' },
-        { requeue: true, ...(stepText === undefined ? {} : { step: { kept: stepText } }) },
-      ),
-    )
-  }
-
-  /** Moves the time a job joined the queue into the past. */
-  async function waitedFor(fixture: Fixture, job: Job, ms: number) {
-    const moved = await fixture.db.pool.query(
-      `UPDATE processing_job SET unclaimed_since = now() - $2::double precision * interval '1 millisecond'
-       WHERE id=$1 AND state='unclaimed'`,
-      [job.id, ms],
-    )
-    assert.strictEqual(moved.rowCount, 1)
   }
 
   function claim(fixture: Fixture, pacing: LotClaimPacing) {
@@ -100,13 +73,13 @@ describe('lot claim pacing', () => {
     const [first, second] = await researchJobs(fixture, batchId)
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
-    const pacing = { quietMs: 20_000, slotsToSpare: SLOT_TO_SPARE }
+    const pacing = { quietMs: 20_000, maxWaitMs: 60_000, slotsToSpare: SLOT_TO_SPARE }
 
     assert.strictEqual(await claim(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
 
     // The older lot alone has waited long enough; the newer one still holds the group back.
-    await waitedFor(fixture, first, 60_000)
+    await waitedFor(fixture, first, 50_000)
     await waitedFor(fixture, second, 15_000)
     assert.strictEqual(await claim(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
@@ -120,10 +93,34 @@ describe('lot claim pacing', () => {
     assert.strictEqual(sealedSecond.current_attempt_id, sealedFirst.current_attempt_id)
   })
 
+  test('a lot requeued again and again holds the others back only until the oldest has waited the bound', async (t) => {
+    const { fixture, batchId } = await threeLots(t, { research: 5, images: 8 })
+    const [first, second, third] = await researchJobs(fixture, batchId)
+    const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
+    await requeue(fixture, batchId, first)
+    await requeue(fixture, batchId, second)
+
+    // Queued again just now, the third restarts the quiet period while the others wait on.
+    await requeue(fixture, batchId, third)
+    await waitedFor(fixture, first, LOT_CLAIM_MAX_WAIT_MS - 10_000)
+    await waitedFor(fixture, second, LOT_CLAIM_QUIET_PERIOD_MS + 10_000)
+    assert.strictEqual(await claim(fixture, pacing), 0)
+
+    await requeue(fixture, batchId, third)
+    await waitedFor(fixture, first, LOT_CLAIM_MAX_WAIT_MS)
+    assert.strictEqual(await claim(fixture, pacing), 1)
+    const sealed = await researchJobs(fixture, batchId)
+    assert.ok(sealed[0].current_attempt_id)
+    assert.deepEqual(
+      sealed.map((job) => job.current_attempt_id),
+      sealed.map(() => sealed[0].current_attempt_id),
+    )
+  })
+
   test('a queue holding a full group is sealed without waiting', async (t) => {
     const { fixture, batchId } = await threeLots(t, { research: 2, images: 8 })
     const [first, second, third] = await researchJobs(fixture, batchId)
-    const pacing = { quietMs: 600_000, slotsToSpare: SLOT_TO_SPARE }
+    const pacing = { quietMs: 600_000, maxWaitMs: 1_800_000, slotsToSpare: SLOT_TO_SPARE }
 
     // One lot is short of the cap of two, so it waits.
     await requeue(fixture, batchId, third)
@@ -143,7 +140,7 @@ describe('lot claim pacing', () => {
   test('lots that cannot share a session do not count towards a full group', async (t) => {
     const { fixture, batchId } = await threeLots(t, { research: 2, images: 8 })
     const [first, second, third] = await researchJobs(fixture, batchId)
-    const pacing = { quietMs: 600_000, slotsToSpare: SLOT_TO_SPARE }
+    const pacing = { quietMs: 600_000, maxWaitMs: 1_800_000, slotsToSpare: SLOT_TO_SPARE }
 
     // Two rows wait, as many as the cap, but the second's step text keeps it out of the first's group.
     await requeue(fixture, batchId, first)
@@ -168,7 +165,7 @@ describe('lot claim pacing', () => {
     const lotsPerSession = { research: 1, images: 8 }
     const { fixture, batchId } = await threeLots(t, lotsPerSession)
     const [first, second, third] = await researchJobs(fixture, batchId)
-    const pacing = { quietMs: 0, slotsToSpare: sessionSlotsToSpare }
+    const pacing = { quietMs: 0, maxWaitMs: 0, slotsToSpare: sessionSlotsToSpare }
 
     // Three one-lot Research sessions and one Images session wait, and no slot is held.
     await saveConcurrency(fixture, 8, lotsPerSession)

@@ -62917,6 +62917,14 @@
                             {
                               "const": "worker_version_conflict",
                               "type": "string"
+                            },
+                            {
+                              "const": "unsupported_processing_input",
+                              "type": "string"
+                            },
+                            {
+                              "const": "retained_evidence_required",
+                              "type": "string"
                             }
                           ]
                         },
@@ -137714,6 +137722,14 @@
           {
             "const": "worker_version_conflict",
             "type": "string"
+          },
+          {
+            "const": "unsupported_processing_input",
+            "type": "string"
+          },
+          {
+            "const": "retained_evidence_required",
+            "type": "string"
           }
         ]
       },
@@ -137819,6 +137835,14 @@
                     },
                     {
                       "const": "worker_version_conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unsupported_processing_input",
+                      "type": "string"
+                    },
+                    {
+                      "const": "retained_evidence_required",
                       "type": "string"
                     }
                   ]
@@ -155596,6 +155620,14 @@
               {
                 "const": "worker_version_conflict",
                 "type": "string"
+              },
+              {
+                "const": "unsupported_processing_input",
+                "type": "string"
+              },
+              {
+                "const": "retained_evidence_required",
+                "type": "string"
               }
             ]
           },
@@ -172279,6 +172311,14 @@
                     },
                     {
                       "const": "worker_version_conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unsupported_processing_input",
+                      "type": "string"
+                    },
+                    {
+                      "const": "retained_evidence_required",
                       "type": "string"
                     }
                   ]

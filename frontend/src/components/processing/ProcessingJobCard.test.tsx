@@ -270,3 +270,20 @@ it.each([
     expect(screen.getByText(word, { selector: 'span' })).toBeVisible()
   },
 )
+
+it.each([
+  ['unsupported_processing_input', /In Review, set that attachment to Not chosen/],
+  ['retained_evidence_required', /Add one in Capture/],
+] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
+  render(
+    <ProcessingJobCard
+      job={{ ...job('l1'), state: 'unclaimed', blocked_code: code }}
+      batch={batch}
+      disabled={false}
+      cancel={vi.fn()}
+      chooseQuestion={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('Waiting for a session.')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent(advice)
+})

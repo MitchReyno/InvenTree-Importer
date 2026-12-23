@@ -1452,15 +1452,25 @@ A session whose input is `/7` SHALL start from a brief sealed into its input: th
 
 For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot jobs of its stage, all in the same mode at claim, in one batch, taken at claim, oldest first, from queued lots that Match allows and that are neither superseded nor stale. N SHALL be the attempt's sealed cap for its stage. A lot that becomes ready after the claim SHALL go to a new session. Each lot SHALL keep its own job, and the session SHALL hold one concurrency slot.
 
+A lot whose own inputs no session can take SHALL stay queued with no session and SHALL NOT delay the stage's other lots: one whose linked Part has a selected attachment, or one with no photo or meaningful note left. Processing SHALL show such a lot's reason and what to change. Once the operator changes the input, the next claim SHALL be able to take the lot with no other action.
+
 #### Scenario: Three lots in one session
 
 - **GIVEN** a Research cap of 5 and three lots decided as new Parts while a fourth waits on its match question
 - **WHEN** a Research session is claimed
 - **THEN** it serves the three decided lots, and the fourth joins a later session once decided.
 
+#### Scenario: A lot whose Part has a selected attachment
+
+- **GIVEN** two lots queued for Research, one of them linked to a Part with a selected attachment
+- **WHEN** the claim runs
+- **THEN** a session serves the other lot, and the linked lot stays queued with a reason naming its Part's attachment.
+- **WHEN** the operator sets the attachment to Not chosen
+- **THEN** a later claim takes the linked lot.
+
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap. Until then the lots SHALL stay queued with no session.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
 
 #### Scenario: Lots that become ready seconds apart
 
@@ -1479,6 +1489,12 @@ The claim SHALL seal a lot group only when a session queued now could take a con
 - **GIVEN** a Research cap of 2, a concurrency slot to spare and three lots queued for Research within a second
 - **WHEN** the claim next runs
 - **THEN** one session is claimed with the two oldest lots, and the third waits for the quiet period.
+
+#### Scenario: One lot is queued again and again
+
+- **GIVEN** a Research cap of 5, a concurrency slot to spare, one lot queued for Research and another that is queued again every 10 seconds
+- **WHEN** the first lot has been queued for 60 seconds
+- **THEN** the next claim seals a session that serves it.
 
 ### Requirement: Lots per session settings
 

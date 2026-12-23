@@ -52,6 +52,10 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
     'Relevant media exceeds the supported input limit. Reduce the selected evidence scope before starting a new attempt.',
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
+  unsupported_processing_input:
+    'A session can’t take the attachment chosen for this lot’s Part. In Review, set that attachment to Not chosen, and the lot joins the next session.',
+  retained_evidence_required:
+    'This lot has no photo or note left to work from. Add one in Capture, and the lot joins the next session.',
 }
 
 export function ProcessingJobCard({
