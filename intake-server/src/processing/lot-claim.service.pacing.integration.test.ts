@@ -71,7 +71,7 @@ describe('lot claim pacing', () => {
     const [first, second] = await researchJobs(fixture, batchId)
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
-    const pacing = { quietMs: 20_000, maxWaitMs: 60_000, slotsToSpare: SLOT_TO_SPARE }
+    const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
 
     assert.strictEqual(await claim(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')

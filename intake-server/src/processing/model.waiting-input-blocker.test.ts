@@ -2,25 +2,36 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  TEST_IDS,
+  testId,
+} from '@invimport/contracts/testing'
 import { scopeMediaInputs } from '#/media/inputs.service.ts'
 import { decodedPhoto } from '#test/support/noted-media.ts'
 import { processingSubjectScope, waitingInputBlocker } from '#/processing/model.ts'
-import { manualInputFixture } from '#test/support/processing-input.ts'
 
 useSystemClock()
 
 describe('waiting input blocker', () => {
-  const PART = randomUUID()
+  const PART = testId('3', 1)
 
-  /** One lot linked to a Part, and its media with the Part's attachment when one is selected. */
-  function linkedLot(options: { attached: boolean }) {
-    const base = manualInputFixture()
-    const snapshot: CaptureSnapshotDto = {
-      ...base,
+  /** One lot linked to a Part, with the notes Capture writes for the batch and the lot. */
+  function linkedLot(options: { attached: boolean; lotNote?: string }) {
+    const lot = captureLot({ part_subject_id: PART })
+    const snapshot = captureSnapshot({
+      revision: '3',
       parts: [{ id: PART, label: 'Shared', revision: '1', choice: { mode: 'unset' } }],
-      lots: base.lots.map((lot) => ({ ...lot, part_subject_id: PART })),
-    }
-    return { snapshot, lotId: base.lots[0].id, media: mediaOf(snapshot, options.attached) }
+      lots: [lot],
+      notes: [
+        captureNote(),
+        captureNote({ id: testId('3', 2), subject_id: lot.id, text: options.lotNote ?? '17 pcs' }),
+      ],
+      cursor: { stream_id: TEST_IDS.stream, sequence: '3' },
+    })
+    return { snapshot, lotId: lot.id, media: mediaOf(snapshot, options.attached) }
   }
 
   function mediaOf(snapshot: CaptureSnapshotDto, attached: boolean) {
@@ -60,22 +71,26 @@ describe('waiting input blocker', () => {
       waitingInputBlocker(attached.snapshot, attached.lotId, attached.media),
       'unsupported_processing_input',
     )
-    const { snapshot, lotId, media } = linkedLot({ attached: false })
-    const blank = snapshot.notes.map((note) => ({ ...note, text: '' }))
+    const bare = linkedLot({ attached: false, lotNote: '' })
     assert.strictEqual(
-      waitingInputBlocker({ ...snapshot, notes: blank }, lotId, media),
+      waitingInputBlocker(bare.snapshot, bare.lotId, bare.media),
       'retained_evidence_required',
     )
   })
 
-  test('an input over its limits is left to sealing, and a broken descriptor is thrown', () => {
+  test('an input over its limits is left to sealing, unless an attachment holds the lot anyway', () => {
     const { snapshot, lotId, media } = linkedLot({ attached: false })
-    const notes = Array.from({ length: 1001 }, () => ({
-      ...snapshot.notes[0],
-      id: randomUUID(),
-      subject_id: null,
-    }))
-    assert.strictEqual(waitingInputBlocker({ ...snapshot, notes }, lotId, media), undefined)
+    const batchNotes = Array.from({ length: 1000 }, () => captureNote({ id: randomUUID() }))
+    const crowded = { ...snapshot, notes: [...snapshot.notes, ...batchNotes] }
+    assert.strictEqual(waitingInputBlocker(crowded, lotId, media), undefined)
+    assert.strictEqual(
+      waitingInputBlocker(crowded, lotId, mediaOf(crowded, true)),
+      'unsupported_processing_input',
+    )
+  })
+
+  test('a broken descriptor is thrown', () => {
+    const { snapshot, lotId, media } = linkedLot({ attached: false })
     assert.throws(() => waitingInputBlocker(snapshot, lotId, { ...media, sha256: '00'.repeat(32) }))
   })
 })

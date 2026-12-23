@@ -8,9 +8,11 @@ import type {
 } from '@invimport/contracts'
 import {
   captureLot,
+  captureNote,
   captureSnapshot,
   processingJob,
   processingSnapshot,
+  TEST_IDS,
   testId,
 } from '@invimport/contracts/testing'
 import { ProcessingJobCard } from './ProcessingJobCard'
@@ -283,7 +285,10 @@ it.each([
     'unsupported_processing_input',
     /set that attachment to Not chosen. The lot then joins the next session if it still has a photo or note/,
   ],
-  ['retained_evidence_required', /write a note for it, or add a photo and choose this lot/],
+  [
+    'retained_evidence_required',
+    /add a photo and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
+  ],
 ] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
   const part = {
     id: testId('3', 1),
@@ -291,10 +296,14 @@ it.each([
     revision: '1',
     choice: { mode: 'unset' as const },
   }
+  const lot = captureLot({ part_subject_id: part.id })
+  // The batch, its Part and its lot, with the empty notes Capture writes for the batch and the lot.
   const capture = captureSnapshot({
     revision: '3',
     parts: [part],
-    lots: [captureLot({ part_subject_id: part.id })],
+    lots: [lot],
+    notes: [captureNote(), captureNote({ id: testId('3', 2), subject_id: lot.id })],
+    cursor: { stream_id: TEST_IDS.stream, sequence: '3' },
   })
   const { jobs } = processingSnapshot(capture, {
     jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],

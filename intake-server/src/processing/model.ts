@@ -282,14 +282,15 @@ export function sessionCaptureFields(
   subjectId: string,
   media: RetainedMediaDescriptor,
 ) {
-  const fields = captureInputFields(snapshot, subjectId)
   const decodedMedia = decodeMediaInputs(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.sha256, 'hex'),
   )
+  // Before any limit: a limit fails the lot, and an attachment only holds it until it is cleared.
   if (decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')) {
     fail('unsupported_processing_input')
   }
+  const fields = captureInputFields(snapshot, subjectId)
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
   const subjectScopeMatches = canonical(decodedMedia.subjectIds) === canonical(expectedSubjectIds)
   if (decodedMedia.batchId !== snapshot.id || !subjectScopeMatches) {
