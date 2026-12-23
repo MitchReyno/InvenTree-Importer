@@ -1,3 +1,4 @@
+import { validate } from '@invimport/contracts'
 import { EventEmitter } from 'node:events'
 import type { ServerResponse } from 'node:http'
 import type { SessionToolOutput } from './session-tool-context.ts'
@@ -76,11 +77,20 @@ describe('host-releases', () => {
   })
 
   describe('a followed response', () => {
-    const photo = (view: string) =>
-      ({
-        result: { ok: true, view_seq: view, pending_inbox: 0 },
-        images: [{}],
-      }) as SessionToolOutput
+    const SENT = [{ mediaType: 'image/jpeg', base64: 'AAAA' }]
+    const DESCRIBED = {
+      width: 1,
+      height: 1,
+      media_type: 'image/jpeg' as const,
+      sha256: 'a'.repeat(64),
+      scale: 1,
+    }
+
+    /** A photo as `fetchEvidenceImage` answers a stage session (`image-delivery.service.ts`). */
+    const photo = (view_seq: string): SessionToolOutput => ({
+      result: { ok: true, pending_inbox: 0, view_seq, delivered: { page: 1, ...DESCRIBED } },
+      images: SENT,
+    })
 
     function followed() {
       const recorded: string[] = []
@@ -88,7 +98,14 @@ describe('host-releases', () => {
         recorded.push(`${attempt}:${view}`)
       })
       const response = new EventEmitter() as ServerResponse
-      return { recorded, response, replies: releases.follow('a', response) }
+      const follower = releases.follow('a', response)
+      const replies = {
+        answered(id: number, tool: string, output: SessionToolOutput) {
+          validate('SessionToolResult', output.result)
+          follower.answered(id, tool, output)
+        },
+      }
+      return { recorded, response, replies }
     }
 
     test('releases each fetched photo once the whole response has gone', () => {
@@ -107,16 +124,26 @@ describe('host-releases', () => {
       assert.deepEqual(recorded, [])
     })
 
-    test('releases no view but a fetched photo’s, and only the last reply to one request', () => {
+    test('releases nothing for a reply that carries no photo view', () => {
       const { recorded, response, replies } = followed()
-      const refused = { result: { ok: false, view_seq: '1' }, images: [{}] }
-      replies.answered(1, 'fetch_evidence', refused as unknown as SessionToolOutput)
-      replies.answered(2, 'fetch_evidence', { ...photo('2'), images: [] })
-      replies.answered(3, 'preview_images', photo('3'))
+      // An exhausted image budget sends the metadata alone (`image-delivery.service.ts`).
+      replies.answered(1, 'fetch_evidence', { result: { ok: true, pending_inbox: 0 } })
+      replies.answered(2, 'fetch_evidence', {
+        result: {
+          ok: false,
+          error: 'outcome_uncertain',
+          message: 'The image was withheld.',
+          pending_inbox: 0,
+        },
+      })
+      // A preview is not a photo view (`image-stage-tools.service.ts`).
+      replies.answered(3, 'preview_images', {
+        result: { ok: true, pending_inbox: 0, images: [DESCRIBED] },
+        images: SENT,
+      })
       replies.answered(4, 'fetch_evidence', photo('4'))
-      replies.answered(4, 'fetch_evidence', photo('5'))
       response.emit('finish')
-      assert.deepEqual(recorded, ['a:5'])
+      assert.deepEqual(recorded, ['a:4'])
     })
   })
 })

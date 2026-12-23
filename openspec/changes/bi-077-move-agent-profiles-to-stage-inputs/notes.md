@@ -458,6 +458,10 @@ On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the 
 
 **Checked for the move:** the response's `finish` listener is still attached before the hold, and a session that isn't a host stage session still attaches none. An ungated Codex turn still records its start before anything is sent.
 
+### 2026-12-23T18:33:36+11:00: PR-B review round 10 (Codex gpt-6.2-sol, on `dc9826e6` and the merge `941b5ed5`)
+
+0 blocking, 1 non-blocking, fixed: the new photo-release tests used replies the tools can't return. Each reply there now has the shape its tool sends and is checked against `SessionToolResult`. The review found no change in behaviour from the refactor.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
