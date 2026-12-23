@@ -26,12 +26,18 @@ const WRAPPERS = new Set([
   ts.SyntaxKind.TypeAssertionExpression,
 ])
 
-/** Whether an expression is itself a function or a class, under parentheses and type wrappers. */
-function definesCode(expression) {
+/** An expression without its parentheses and type wrappers. */
+function unwrapped(expression) {
   let inner = expression
   while (inner && WRAPPERS.has(inner.kind)) {
     inner = inner.expression
   }
+  return inner
+}
+
+/** Whether an expression is itself a function or a class, under parentheses and type wrappers. */
+function definesCode(expression) {
+  const inner = unwrapped(expression)
   return (
     inner !== undefined &&
     (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner) || ts.isClassExpression(inner))
@@ -76,13 +82,102 @@ function isLogic(statement) {
   return true
 }
 
+const LITERALS = new Set([
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.NumericLiteral,
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+])
+
+/** The one expression a function returns or runs, or undefined when it does more. */
+function onlyExpression(body) {
+  if (!ts.isBlock(body)) {
+    return body
+  }
+  const [statement] = body.statements
+  const single =
+    body.statements.length === 1 &&
+    (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement))
+  return single ? statement.expression : undefined
+}
+
+/** Whether a function only calls another by name, with its own parameters and literals. */
+function forwards(definition) {
+  const { body, parameters } = definition
+  if (!body || parameters.some(({ name, initializer }) => !ts.isIdentifier(name) || initializer)) {
+    return false
+  }
+  let call = unwrapped(onlyExpression(body))
+  while (call && ts.isAwaitExpression(call)) {
+    call = unwrapped(call.expression)
+  }
+  if (!call || !ts.isCallExpression(call) || call.questionDotToken) {
+    return false
+  }
+  const own = new Set(parameters.map(({ name }) => name.text))
+  // A function of the module or one it imports, or a member of a namespace it imports.
+  const callee = ts.isPropertyAccessExpression(call.expression)
+    ? call.expression.expression
+    : call.expression
+  return (
+    ts.isIdentifier(callee) &&
+    !own.has(callee.text) &&
+    call.arguments.every((argument) => {
+      const value = ts.isSpreadElement(argument) ? argument.expression : argument
+      return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
+    })
+  )
+}
+
+/** Whether a statement that makes its file logic holds only functions that forward. */
+function onlyForwards(statement) {
+  if (ts.isFunctionDeclaration(statement)) {
+    return forwards(statement)
+  }
+  if (!ts.isVariableStatement(statement)) {
+    return false
+  }
+  return statement.declarationList.declarations
+    .map(({ initializer }) => unwrapped(initializer))
+    .filter(definesCode)
+    .every((definition) => !ts.isClassExpression(definition) && forwards(definition))
+}
+
 /**
  * `logic` when the file has a top-level function or class, a `const` initialized by one, or a
  * statement that runs; `declarations` otherwise. A `const` initialized by a call is declarations
  * whatever the call does: the rule is about syntax.
+ *
+ * `forwarding` is a file whose only logic is functions that each make one call with their own
+ * parameters and literals, such as a module's published names for its repository's reads.
  */
 function classOf(text, fileName) {
-  return parse(text, fileName).statements.some(isLogic) ? 'logic' : 'declarations'
+  const logic = parse(text, fileName).statements.filter(isLogic)
+  if (logic.length === 0) {
+    return 'declarations'
+  }
+  const isConstant = (statement) =>
+    !ts.isVariableStatement(statement) ||
+    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
+  return logic.every((statement) => isConstant(statement) && onlyForwards(statement))
+    ? 'forwarding'
+    : 'logic'
 }
 
-module.exports = { classOf, parse }
+/** The names of the functions and classes a file exports where it defines them. */
+function exportedCode(text, fileName) {
+  const exported = (statement) =>
+    (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0
+  return parse(text, fileName)
+    .statements.filter((statement) => isLogic(statement) && exported(statement))
+    .flatMap((statement) =>
+      ts.isVariableStatement(statement)
+        ? statement.declarationList.declarations
+            .filter(({ initializer }) => definesCode(initializer))
+            .map(({ name }) => name.getText())
+        : [statement.name?.text ?? 'default'],
+    )
+}
+
+module.exports = { classOf, exportedCode, parse }
