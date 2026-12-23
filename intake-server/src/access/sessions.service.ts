@@ -158,13 +158,17 @@ export function sessionTokens(context: AccessContext) {
       case 'refreshed': {
         const { tokens } = outcome
         refreshes.succeeded()
-        const kept = await storeRefreshed(pool, idHash, startedAt, {
-          sealedTokens: keys.seal(tokens, idHash),
-          tokenExpiresAt: tokens.expiresAt,
-        })
-        if (kept.length === 0) {
-          // Signed out meanwhile.
-          await revokeTokens(context, tokens.refreshToken)
+        let kept: unknown[] = []
+        try {
+          kept = await storeRefreshed(pool, idHash, startedAt, {
+            sealedTokens: keys.seal(tokens, idHash),
+            tokenExpiresAt: tokens.expiresAt,
+          })
+        } finally {
+          if (kept.length === 0) {
+            // Signed out meanwhile, or not stored: nobody holds this pair.
+            await revokeTokens(context, tokens.refreshToken)
+          }
         }
         return
       }

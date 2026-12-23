@@ -48,6 +48,12 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T07:20+11:00, impact check of the round 2 fixes:** `client()` has four users. Only `exchange` reads an ID token, and it still checks the signature. `settle` is the only reader of the new reason.
 
+- **2026-12-24T08:00+11:00, PR-B review round 3 (`95c7e0c96`):** No blocking finding. A refreshed pair that can't be stored is now revoked, as a new session's pair already was. Two rare limits are accepted, and neither gives anyone access:
+  - If ending the replaced session fails at sign-in, that session lasts until its 12-hour limit.
+  - If two tabs finish signing in at the same moment, the session whose cookie lost also lasts until that limit.
+
+- **2026-12-24T08:00+11:00, impact check of the round 3 fix:** `storeRefreshed` and `createSession` are the only writers of sealed tokens, and both now revoke a pair they couldn't store.
+
 ## Decisions made during implementation
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.

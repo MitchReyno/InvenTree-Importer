@@ -222,6 +222,27 @@ describe('session token refresh', () => {
     assert.deepStrictEqual(refreshesSent(), [])
   })
 
+  test('a pair that can’t be stored is revoked, and the spent token isn’t sent again', async (t) => {
+    const logs = captureLogs(t)
+    const advance = movingClock(t)
+    const context = world.context()
+    const id = await signIn(context)
+    advance(NEARLY_EXPIRED_MS)
+    await world.db.pool.query(`CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+      CREATE TRIGGER refuse_write BEFORE UPDATE OF sealed_tokens ON access_session
+        FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+    try {
+      await sessionTokens(context).accessToken(id)
+    } finally {
+      await world.db.pool.query('DROP FUNCTION refuse_write() CASCADE')
+    }
+    assert.deepStrictEqual(world.issuer.pairs, [])
+    await sessionTokens(context).accessToken(id)
+    assert.strictEqual(refreshesSent().length, 1)
+    assert.ok(logs.records.some((record) => record.event === 'sign_in_refresh_failed'))
+  })
+
   test('signing out during a refresh revokes the pair it brings back', async (t) => {
     const advance = movingClock(t)
     const context = world.context()
