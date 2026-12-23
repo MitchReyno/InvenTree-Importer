@@ -25,6 +25,7 @@ import {
   identitySaid,
   mergedOf,
   mergedValue,
+  parameterReadings,
   proposalsBySubject,
   type Candidate,
   type Evidence,
@@ -954,8 +955,6 @@ interface ResearchValue {
   path: string
   /** Its JSON pointer in Research's output. */
   pointer: string
-  /** For a parameter, whether it is the first reading of its template, which Review's fill takes. */
-  fills?: boolean
   text: string
   value: unknown
   confidence: ConfidenceDto
@@ -965,6 +964,8 @@ interface ResearchValue {
     confidence: ConfidenceDto
     sources: readonly unknown[]
   }[]
+  /** Each alternative's JSON pointer, for a parameter whose template Research gave more than once. */
+  alternativePointers?: readonly string[]
   template_pk?: string
   /** The candidate Review makes of it, when it has an import target. */
   candidate?: Candidate
@@ -1027,27 +1028,24 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       ...(candidate ? { candidate } : {}),
     })
   }
-  const parameters = value.parameters ?? []
-  for (const [index, parameter] of parameters.entries()) {
+  for (const { index, parameter, origins } of parameterReadings(
+    value.parameters ?? [],
+    // The reading Review makes the Part's value, so both show the same one.
+    (at) => ofField('parameter', at) !== undefined,
+  )) {
     const template = parameter.template?.pk
     const candidate = ofField('parameter', index)
-    // A template given once keys the field by it; one repeated keys each reading by its index.
-    const once =
-      template !== undefined &&
-      parameters.filter((other) => other.template?.pk === template).length === 1
     out.push({
       field: 'parameter',
-      key: once ? `parameter:template:${template}` : `parameter:index:${index}`,
+      key: template === undefined ? `parameter:index:${index}` : `parameter:template:${template}`,
       path: 'research/1:parameters[]',
       pointer: `/parameters/${index}`,
-      fills:
-        template !== undefined &&
-        parameters.findIndex((other) => other.template?.pk === template) === index,
       text: parameter.value,
       value: parameter.value,
       confidence: parameter.confidence,
       sources: parameter.sources,
       ...(parameter.alternatives ? { alternatives: parameter.alternatives } : {}),
+      alternativePointers: origins,
       ...(template ? { template_pk: template } : {}),
       ...(candidate ? { candidate } : {}),
     })
@@ -1073,15 +1071,18 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
         ? given.candidate.current(context.spec) !== undefined
         : shownOnly === 'gap_fill_unconfirmed' &&
           parameterFillState(context, given.template_pk) === 'ready'
-    const alternatives = (given.alternatives ?? []).map((other, index) => ({
-      value: other.value,
-      text: other.value,
-      confidence: other.confidence,
-      sources: count(other.sources),
-      path: `${given.path}.alternatives[]`,
-      origin: originOf(research.id, `${given.pointer}/alternatives/${index}`),
-      editable: true,
-    }))
+    const alternatives = (given.alternatives ?? []).map((other, index) => {
+      const pointer = given.alternativePointers?.[index] ?? `${given.pointer}/alternatives/${index}`
+      return {
+        value: other.value,
+        text: other.value,
+        confidence: other.confidence,
+        sources: count(other.sources),
+        path: pointer.includes('/alternatives/') ? `${given.path}.alternatives[]` : given.path,
+        origin: originOf(research.id, pointer),
+        editable: true,
+      }
+    })
     fields.push({
       key: given.key,
       field: given.field,
@@ -1134,6 +1135,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
       stageEffects: true,
     },
     context.part.media,
+    context.part.capture,
   )
   return fills.find(
     (fill) =>
@@ -1143,7 +1145,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
 
 function researchShownOnly(context: LotContext, given: ResearchValue): ShownOnlyReason | undefined {
   if (context.mapped) {
-    const state = given.fills ? parameterFillState(context, given.template_pk) : undefined
+    const state = parameterFillState(context, given.template_pk)
     return state === 'needs_confirmation' || state === 'ready'
       ? 'gap_fill_unconfirmed'
       : 'existing_part'

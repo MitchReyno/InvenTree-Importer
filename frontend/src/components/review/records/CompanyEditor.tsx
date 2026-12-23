@@ -1,7 +1,9 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { companiesFor, referenceTo } from '#/records/model'
+import { recordScope } from '@invimport/contracts'
+import { companiesFor, partName, referenceTo } from '#/records/model'
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { PartsJoined } from './PartsJoined'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -15,10 +17,17 @@ type Props = {
 
 /** Points every Part using this company, in this role, at another observed company. */
 export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props) {
-  const [choice, setChoice, , reset] = useDraft('', report)
+  const [draft, setDraft, , reset] = useDraft<{ choice: string; parts?: string[] }>(
+    { choice: '' },
+    report,
+  )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const options = companiesFor(batch, role).filter((item) => item.pk !== pk)
-  const chosen = options.find((item) => item.id === choice)
+  const chosen = options.find((item) => item.id === draft.choice)
+  const target = { kind: 'company' as const, role, pk }
+  const { partIds } = recordScope(batch, target)
+  const seen = draft.parts ?? partIds
+  const joined = busy ? [] : partIds.filter((id) => !seen.includes(id))
 
   return (
     <>
@@ -28,12 +37,19 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
         noun={`${role}s`}
         placeholder={`Choose an observed ${role}…`}
         choices={options.map((item) => ({ value: item.id, label: item.label }))}
-        value={choice}
+        value={draft.choice}
         disabled={disabled || busy}
-        onChange={setChoice}
+        onChange={(choice) => setDraft(choice ? { choice, parts: seen } : { choice })}
+      />
+      <PartsJoined
+        label={`Parts using this ${role}`}
+        parts={joined.map((id) => partName(batch, id))}
+        disabled={disabled || busy}
+        onKeep={() => setDraft({ ...draft, parts: partIds })}
+        onTake={reset}
       />
       <SaveRow
-        disabled={disabled || !chosen}
+        disabled={disabled || !chosen || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}
@@ -42,8 +58,12 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
             chosen &&
             send({
               kind: 'record',
-              target: { kind: 'company', role, pk },
-              operation: { op: 'map_to_existing', reference: referenceTo(chosen) },
+              target,
+              operation: {
+                op: 'map_to_existing',
+                reference: referenceTo(chosen),
+                base_parts: seen,
+              },
             })
           )
         }

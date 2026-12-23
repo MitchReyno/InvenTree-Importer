@@ -51,7 +51,7 @@ describe('capture.service', () => {
       const after = await edit({
         kind: 'record',
         target,
-        operation: { op: 'set_name', value: '10 kΩ resistor' },
+        operation: { op: 'set_name', value: '10 kΩ resistor', base: SPEC.name },
       })
 
       const [part] = after.parts
@@ -62,7 +62,7 @@ describe('capture.service', () => {
         await refusal({
           kind: 'record',
           target: { kind: 'part', part_subject_id: testId('c', 9) },
-          operation: { op: 'set_name', value: 'Lost' },
+          operation: { op: 'set_name', value: 'Lost', base: SPEC.name },
         }),
         'record_not_found',
       )

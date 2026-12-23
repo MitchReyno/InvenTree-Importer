@@ -25,7 +25,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('7'), value), value)
+    assert.strictEqual(forReadLevel(at('8'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -88,6 +88,23 @@ describe('read-level', () => {
       ],
       values: [{}, {}, { source_kind: 'distributor_page' }, { kind: 'datasheet' }],
     })
+  })
+
+  test('a record edit’s base is taken out only where an older level doesn’t know it', () => {
+    const confirms = [
+      { kind: 'record', operation: { op: 'set_name', value: 'New', base: 'Old' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New', base: null } },
+      { kind: 'record', operation: { op: 'set_mpn', mpn: 'New', base: null } },
+      // A stock edit has always carried its base, and its schema requires it.
+      { kind: 'lot', stock: { set: { packaging: 'Reel' }, base: { packaging: null } } },
+    ]
+    assert.deepEqual(forReadLevel(at('8'), confirms), confirms)
+    assert.deepEqual(forReadLevel(at('7'), confirms) as unknown, [
+      { kind: 'record', operation: { op: 'set_name', value: 'New' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New' } },
+      confirms[2],
+      confirms[3],
+    ])
   })
 
   test('a missing or unreadable level is a build from before levels', () => {

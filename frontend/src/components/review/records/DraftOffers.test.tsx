@@ -178,6 +178,28 @@ describe('taking a proposal the batch already drafts', () => {
     ])
   })
 
+  it('offers both readings of one template apart', () => {
+    const errors = vi.spyOn(console, 'error')
+    const reading = { field: 'parameter', name: 'Resistance', reason: null, template: resistance }
+    show(
+      batchWith(),
+      partRecord([
+        { ...reading, value: '1%' },
+        { ...reading, value: '5%' },
+      ]),
+    )
+    for (const value of ['1%', '5%']) {
+      expect(
+        screen.getByRole('button', {
+          name: `Link Resistance to this Part’s category and set it to ${value}`,
+        }),
+      ).toBeVisible()
+    }
+    // React reports two children with one key here.
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
   it('uses a template drafted under another case, adding only the value', async () => {
     const user = userEvent.setup()
     const save = show(
@@ -219,6 +241,7 @@ describe('choosing drafts on a Part', () => {
         ],
         drop_parameters: [],
         base: resistors,
+        base_dropped: [],
       },
     })
   })
@@ -404,6 +427,7 @@ describe('mapping a template across Parts', () => {
         template: ref(904, 'parameter_template', '202'),
         category_mappings: [ref(906, 'category_parameter', '302')],
         exclude_parts: [otherPart],
+        base_parts: [partId],
       },
     })
   })
@@ -479,6 +503,7 @@ describe('mapping a template a Part uses through a link draft', () => {
         template: ref(904, 'parameter_template', '202'),
         category_mappings: [ref(906, 'category_parameter', '302')],
         exclude_parts: [otherPart],
+        base_parts: [partId],
       },
     })
   })
