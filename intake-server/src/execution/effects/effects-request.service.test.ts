@@ -3,6 +3,7 @@ import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { EMPTY_PARAMETER, EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import type { EffectStep } from './effects-step.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
@@ -141,11 +142,19 @@ describe('effects-request.service', () => {
     })
     assert.deepEqual(kept(), ['response', 201, 'unknown'])
 
-    const other = await sending(4)
-    const link = { kind: 'link_stock_barcode', linkedPk: '7101', body: {} }
-    await other.request('create', link, json(201, { pk: '7101' }), { key: keys.link })
-    assert.deepEqual(other.kept(), ['response', 201, 'unknown'])
-    assert.deepEqual((await other.state(keys.link)).remotePks, ['7101'])
+    const { response } = caseNamed('barcode_link_free')
+    const body = { barcode: 'bi1:key', stockitem: '7101' }
+    const link = { kind: 'link_stock_barcode', linkedPk: '7101', body }
+    for (const [status, reply] of [
+      [response.status, response.body],
+      // No InvenTree sends this; it is the reply that would confirm any other create.
+      [201, { pk: '7101', ...body }],
+    ] as const) {
+      const other = await sending(4)
+      await other.request('create', link, json(status, reply), { key: keys.link })
+      assert.deepEqual(other.kept(), ['response', status, 'unknown'])
+      assert.deepEqual((await other.state(keys.link)).remotePks, ['7101'])
+    }
   })
 
   test('a claim lost after the intent sends nothing, and says so', async () => {

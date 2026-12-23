@@ -155,8 +155,15 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     sendStockLink: (barcode: string, pk: string) => {
       const barcode_hash = keyHash(barcode)
-      if ([...records.values()].some((row) => row.barcode_hash === barcode_hash && row.pk !== pk)) {
-        return caseNamed('barcode_link_taken').response
+      // A key already on any item is refused, the asked item included.
+      const owner = [...records.values()].find((row) => row.barcode_hash === barcode_hash)
+      if (owner) {
+        const taken = caseNamed('barcode_link_taken').response
+        const held = { pk: owner.pk, api_url: `/api/stock/${owner.pk}/`, instance: owner }
+        return {
+          ...taken,
+          body: { ...(taken.body as Fields), stockitem: held, barcode_data: barcode },
+        }
       }
       Object.assign(item(pk)!, { barcode_hash })
       const linked = caseNamed('barcode_link_free').response

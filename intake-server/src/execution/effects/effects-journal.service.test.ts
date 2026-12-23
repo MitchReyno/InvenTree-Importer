@@ -144,7 +144,9 @@ describe('effects-journal.service', () => {
   test('a check is kept against the create it looked for', async () => {
     const { authorize, context, location, pool, settle, step } = await journal()
     const sent = await authorize()
-    await settle(sent!.intentId, 'transport_loss', { pks: ['12001'], confirmed: false })
+    // The reply named the record without repeating what was sent.
+    const partial = { status: 201, bytes: Buffer.from('{"pk":"12001"}') }
+    await settle(sent!.intentId, 'response', { pks: ['12001'], confirmed: false }, partial)
     const asked = { kind: 'create_location', pk: '12001' }
     const look = (await authorize('verify', undefined, asked))!.intentId
     const reply = { status: 200, bytes: Buffer.from('{"pk":"12001"}') }

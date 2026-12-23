@@ -129,13 +129,20 @@ export async function newRecordsRun(records: NewRecords = {}, instead?: Instead)
 
 /** Journals a datasheet fill that found a datasheet already on its Part, so sent nothing. */
 export async function withholdDatasheet(context: SupportedJournalContext, step: EffectOperation) {
+  const settle = (intentId: string, body: unknown) => {
+    const reply = { status: 200, bytes: Buffer.from(JSON.stringify(body)) }
+    const nothing = { pks: [], confirmed: false }
+    return checkpointSupportedRequest(context, step, 'read', intentId, 'response', reply, nothing)
+  }
+  const part = { kind: 'get_part', pk: EXISTING_PART }
+  const found = await authorizeSupportedRequest(context, step, 'read', part, undefined)
+  await settle(found!.intentId, { pk: EXISTING_PART })
   const asked = { kind: 'list_part_attachments', part: EXISTING_PART, limit: '100', offset: '0' }
   const read = (await authorizeSupportedRequest(context, step, 'read', asked, undefined))!.intentId
-  const row = { pk: 1, model_type: 'part', model_id: Number(EXISTING_PART), comment: 'Datasheet' }
+  const file = { comment: 'Datasheet', attachment: '/media/other.pdf', link: null }
+  const row = { pk: 1, model_type: 'part', model_id: Number(EXISTING_PART), ...file }
   const page = { count: 1, next: null, previous: null, results: [row] }
-  const reply = { status: 200, bytes: Buffer.from(JSON.stringify(page)) }
-  const nothing = { pks: [], confirmed: false }
-  await checkpointSupportedRequest(context, step, 'read', read, 'response', reply, nothing)
+  await settle(read, page)
   await recordSupportedConflict(
     context.pool,
     context.runId,
