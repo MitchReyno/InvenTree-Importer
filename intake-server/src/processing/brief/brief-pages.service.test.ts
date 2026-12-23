@@ -10,6 +10,7 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import {
+  BRIEF_ENTRY_MAX_BYTES,
   BRIEF_PAGE_MAX_BYTES,
   BRIEF_VIEWS_PER_ATTEMPT,
   briefDigest,
@@ -153,6 +154,24 @@ describe('brief-pages.service', () => {
 
     assert.lengthOf(briefPages(wide(BRIEF_MAX_PAGES)), BRIEF_MAX_PAGES)
     assert.throws(() => briefPages(wide(BRIEF_MAX_PAGES + 1)), 'processing_input_capacity')
+  })
+
+  test('a single entry past the entry byte limit is over capacity', () => {
+    const tooLarge: BriefEntryDto = {
+      kind: 'instruction',
+      instruction_id: testId('c', 1),
+      group_id: null,
+      text: 'x'.repeat(BRIEF_ENTRY_MAX_BYTES + 100),
+    }
+    const oversized: SessionBriefDto = {
+      schema_version: 'bench-intake-brief/1',
+      stage: 'research',
+      lot_id: testId('b', 1),
+      revision: '1',
+      sections: [{ name: 'batch', count: 1 }],
+      entries: [tooLarge],
+    }
+    assert.throws(() => briefPages(oversized), 'processing_input_capacity')
   })
 
   test('the first pages are sealed in the manifest, and the rest are read from the store', async () => {

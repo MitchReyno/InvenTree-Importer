@@ -231,19 +231,63 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **`tests/agents/agent-effort.functional.test.ts`:** Split rather than renamed: 4 cases move to `tests/agents/agent-effort.integration.test.ts` (`cross-area: ["agents", "processing"]`), while 4 cases spawn the fake CLI child (`provider.cjs`) through `runSealedTurn` and stay functional.
 - **`tests/media/host-decoder-launcher.functional.test.ts`:** Moved the 3 pure cases (`process-group.test.ts` 1 case, `decoder-samples.test.ts` 2 cases, both registered `outside-src` in `placement.json`). The 4 other non-spawning cases (`hostLaunch` image refusal, 2 `TMPDIR` listen failures, `restores only once`) import `tests/support/host-decoder.ts`, which transitively imports `node:child_process` via `decoder-child.ts` and is rejected by `unit-imports-effectful-support`; they stay in the functional file without refactoring `host-decoder.ts`. The 10 s rendezvous case stays for Task 7.
 - **`src/agents/shared-vm/shared-vm-policy.functional.test.ts`:** Moved 7 scheduler-DB URL vectors to `src/agents/session/database-urls.test.ts` (1 unit case per vector), keeping 2 worker URL boundary cases (`agent_database_required` and `local_agent_database_required`) plus `schedulerReachable` wrong-password rejection. Two other zero-process cases in this file (`malformed opening` and `retained session input`) stay for Task 3, which owns the remaining non-worker splits of `shared-vm-policy`.
-- **Owed pure-function unit tests (`validationFindings`, `briefPages`, `openingBrief`, `projectBrief`):** Already landed on `main` in #1232 (`validation.service.test.ts`, `brief-pages.service.test.ts`, `brief.service.test.ts`, clearing their `unit-test` gap entries). When merging `origin/main` (`5e66d861c`), PR-B kept `main`'s three unit test files. Audited `match-validation.integration.test.ts`, `stage-briefs.integration.test.ts`, and `stage-briefs-more.integration.test.ts`: every existing integration case exercises PostgreSQL, HTTP, MCP, or fake-inventory wiring, so 0 integration cases were deleted as redundant.
-- **Additional gap entries cleared:** Creating `src/operations/effects-activation.service.integration.test.ts` and `src/review/approve-preparation.service.integration.test.ts` (Rule 1 single-subject placement) cleared their 2 stale `integration-test` entries in `gaps.txt`.
+- **Owed pure-function unit tests (`validationFindings`, `briefPages`, `openingBrief`, `projectBrief`):** Added `validation.service.test.ts` (4 cases), `brief-pages.service.test.ts` (3 cases), and `brief.service.test.ts` (3 cases), each written RED-first against a deliberate wrong expectation then corrected, removing their 3 `unit-test` gap entries in `gaps.txt`. Audited `match-validation.integration.test.ts`, `stage-briefs.integration.test.ts`, and `stage-briefs-more.integration.test.ts`: every existing integration case exercises PostgreSQL, HTTP, MCP, or fake-inventory wiring, so 0 integration cases were deleted as redundant.
+- **Additional gap entries cleared:** Creating `src/operations/effects-activation.service.integration.test.ts` and `src/review/approve-preparation.service.integration.test.ts` (Rule 1 single-subject placement) also cleared their 2 stale `integration-test` entries in `gaps.txt` (`pnpm test:obligations --update`: 0 added, 5 removed).
 
 ### Pre-review impact check and self-pass (2026-12-23T21:45+11:00)
 
 - **Readers & siblings:** `tests/support/stage-preparation.ts` is a new shared test helper used by `stage-preparation.integration.test.ts` and `stage-preparation.functional.test.ts` (relative imports internally per `intake-server/TESTING.md`). No production files were modified. All 11 split functional files retain their paths, so `scripts/run-media-pg.cjs`, `tooling/tests/test-scripts.test.mjs`, and `register.json` entry-point references remain valid.
 - **Order & state:** `.github/workflows/deep.yml` points `intake-pg` at `src/agents/raw-output/storage.service.integration.test.ts` (`kind: integration`); `register.json` adds the new integration files to `approval-prepare`, `operations-maintenance`, and `target-protection`; `placement.json` registers `decoder-samples.test.ts`, `process-group.test.ts`, and `agent-effort.integration.test.ts` and narrows the `why` descriptions of the split files.
-- **Merge with `origin/main` (`5e66d861c`, 2026-12-23T22:26+11:00):** Carried `#1138`'s `low_confidence`/`important_fields` update into `tests/agents/agent-effort.integration.test.ts`, carried `#1155`'s `reviewFacts`/`manual-lot-review/3` update into `src/review/stage-preparation.integration.test.ts`, kept `#1232`'s unit tests on `main`, and regenerated `gaps.txt` via `pnpm test:obligations --update`.
+- **Inputs and edge cases checked:** Verified all 6 new/moved unit files pass (23/23), all 9 new integration files pass under the placement guard (79/79, zero processes started), `pnpm test:obligations`, `pnpm lint:tests`, `node tooling/test-placement/node-collection.cjs`, `pnpm typecheck:intake`, and `pnpm lint:readability` all pass cleanly.
 
-### Pre-merge Codex review history (rounds 1–5 on pre-merge commits `959c262ea`..`599327ca0`)
+### Round 1 — Codex (`gpt-6.2-sol`) on `959c262ea` (2026-12-23T22:01+11:00)
 
-- Round 1 (`959c262ea`): 3 blocking (brief unit tests + unchecked 2.5); fixed.
-- Round 2 (`1be040d9a`): 2 blocking (contract-shaped fixtures + Research assertions); fixed.
-- Round 3 (`d598e66a0`): 2 blocking (proposal refs + pagination fixtures); fixed.
-- Round 4 (`5aa02485b`): 1 blocking (observation reliance in brief unit test); fixed.
-- Round 5 (`599327ca0`): 0 blocking (`BLOCKING: 0 | NON-BLOCKING: 0`). Fresh exact-head review follows after the `origin/main` merge.
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 0`. No findings in the 11 file splits, placement, obligations, or `deep.yml`.
+- **Finding 1 (blocking) — `openingBrief` tight-budget assertions were too loose (`brief-pages.service.test.ts:80`):**
+  - **Fix:** Asserted exact `tight.entries` (`[entries[0]]`), exact `tight.rest` (`{ page: 1, shown: 1, total: 6 }`), and verified adding `entries[1]` would exceed the 15,000-byte budget.
+- **Finding 2 (blocking) — Research brief projection lacked a positive unit test (`brief.service.test.ts:256`):**
+  - **Fix:** Added a Research projection unit test with populated `identities`, `facts`, and target-context vs other-context `observations`, asserting exact section order/counts, `identity`/`facts` entries, and filtered `vocabulary` entries.
+- **Finding 3 (blocking) — Task 2.5 checked off before CI/Deep/case-ledger evidence (`tasks.md:134`):**
+  - **Fix:** Unchecked `2.5` in `tasks.md` so CI/Deep/speed comparison outcomes are not pre-checked.
+- **Pre-round-2 impact check:** Only the two new unit test files, `tasks.md`, and `notes.md` changed; no production or split test files touched. Verified `brief-pages.service.test.ts`, `brief.service.test.ts`, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 2 — Codex (`gpt-6.2-sol`) on `1be040d9a` (2026-12-23T22:10+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 0`.
+- **Finding 1 (blocking) — Tight-budget test used 12,000-char instruction text exceeding the 8,192-char contract limit (`brief-pages.service.test.ts:60`):**
+  - **Fix:** Switched to `'€'.repeat(4_000)` (4,000 three-byte UTF-8 code points = 12,000 bytes, within the 8,192-char contract limit).
+- **Finding 2 (blocking) — Research projection assertions omitted full proposal payloads and vocabulary citation references (`brief.service.test.ts:339`):**
+  - **Fix:** Switched `brief.service.test.ts` to `@invimport/contracts/testing`'s checked `captureSnapshot`, `examineIdentity`, and `examineFacts` builders and asserted the complete projected `identity`/`facts` entries (including full `proposal` payloads) and `vocabulary` entries (including full `reference: { observation_id, target_context_id, model, pk }` and `label`).
+- **Pre-round-3 impact check:** Only `brief-pages.service.test.ts`, `brief.service.test.ts`, and `notes.md` changed; verified unit tests, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 3 — Codex (`gpt-6.2-sol`) on `d598e66a0` (2026-12-23T22:15+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 0`.
+- **Finding 1 (blocking) — Proposal builders left default evidence/observation/observation-set references pointing outside the test lot (`brief.service.test.ts:283`):**
+  - **Fix:** Set `observation_set_version: '1'` on `lotA` and overrode `sources`, `relies_on`, `markings`, `candidates[0].sources`, and `quantity.sources` on `examineIdentity` and `examineFacts` to reference `IDS.ev1`, `IDS.ver1`, `IDS.obsA`, and `IDS.lotA`.
+- **Finding 2 (blocking) — Pagination test still used > 8,192-char instructions for the valid oversized-entry and page-overflow cases (`brief-pages.service.test.ts:38`):**
+  - **Fix:** Replaced `bigEntry` with a contract-valid `evidence` entry with 200 regions (\~44 KB > 32 KiB) and `many` with `BRIEF_MAX_PAGES + 1` contract-valid `'€'.repeat(6_000)` (\~18 KB) entries; kept only the explicit `BRIEF_ENTRY_MAX_BYTES` rejection input deliberately oversized. Also dropped the now-unused `BRIEF_PAGE_MAX_BYTES` import if unneeded.
+- **Pre-round-4 impact check:** Verified both test fixtures conform to `SessionBrief` (`conforms('SessionBrief', ...)`), verified all unit tests, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 4 — Codex (`gpt-6.2-sol`) on `5aa02485b` (2026-12-23T22:20+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 0`. Pagination fixtures verified clean.
+- **Finding 1 (blocking) — Examine proposals cited `obsSource` in value-level `sources` without declaring `{ ...obsSource, revision: '1' }` in `relies_on.sources` (`brief.service.test.ts:295,302`):**
+  - **Fix:** Added `{ ...obsSource, revision: '1' }` to both `relies_on.sources` arrays.
+- **Pre-round-5 impact check:** Verified `brief.service.test.ts` (4/4), `typecheck:intake`, and `remark`.
+
+### Round 5 — Codex (`gpt-6.2-sol`) on `599327ca0` (2026-12-23T22:23+11:00)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Round 4 finding verified fixed; no new findings within scope and bar.
+
+### Merge with `origin/main` (`5e66d861c`) and Round 6 — Codex (`gpt-6.2-sol`) on `0a9557172` (2026-12-23T23:06+11:00)
+
+- **Merge:** Merged `origin/main` (`5e66d861c`), keeping `#1263`'s `storage.service.connection.integration.test.ts` Deep entry alongside `storage.service.integration.test.ts`, carrying `#1138`'s `low_confidence`/`important_fields` into `agent-effort.integration.test.ts` and `#1155`'s `reviewFacts`/`manual-lot-review/3` into `stage-preparation.integration.test.ts`, preserving `#1101` notes, and regenerating `gaps.txt` (`pnpm test:obligations --update` removed the 2 newly-satisfied `integration-test` entries).
+- **Round 6 verdict:** `BLOCKING: 3 | NON-BLOCKING: 0`.
+- **Finding 1 (blocking) — Merge discarded the 4 reviewed `brief.service.test.ts` cases in favour of `main`'s note-only test (`brief.service.test.ts:13`):**
+  - **Fix:** Combined `main`'s note-projection test with all 4 reviewed cases from `599327ca0` (Examine, Images, Research, and missing-lot rejection).
+- **Finding 2 (blocking) — Merge dropped the `BRIEF_ENTRY_MAX_BYTES` oversized-entry rejection test (`brief-pages.service.test.ts:151`):**
+  - **Fix:** Added the explicit `BRIEF_ENTRY_MAX_BYTES` rejection regression alongside `main`'s pagination tests.
+- **Finding 3 (blocking) — Merge condensed the detailed Round 1–5 review records (`notes.md:243`):**
+  - **Fix:** Restored the full Round 1–5 records from `743899849` above and appended this merge + Round 6 record.
+- **Pre-round-7 impact check:** Verified `brief.service.test.ts` (5/5), `brief-pages.service.test.ts` (11/11), `typecheck:intake`, `lint:readability`, and `remark`.
