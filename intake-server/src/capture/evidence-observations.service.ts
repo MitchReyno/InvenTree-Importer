@@ -810,6 +810,7 @@ type ObservationChange = Extract<
 /** Marks a lot as changed by the operator, so the lead session only suggests for it from now on. */
 /** Touches the row only when the mark changes, so the agent guard sees no idle writes. */
 async function setReexamine(client: PoolClient, lotId: string, reexamine: boolean) {
+  // TODO(#1295): only `propose_lot` clears it, so it outlives facts published as asked.
   await setLotReexamine(client, lotId, { was: !reexamine, reexamine })
 }
 
@@ -1241,6 +1242,7 @@ async function applyOneObservationEdit(
   const suggestion = suggestions[0] ?? fail('suggestion_not_found', 404)
   if (change.decision === 'accept') {
     // The edited observation keeps its ID and memberships and takes the suggested content.
+    // TODO(#1294): a confidence the suggestion adds counts as a changed reading.
     const target = await lockActiveObservation(client, batchId, suggestion.supersedesObservationId!)
     await retainCorrection(
       client,

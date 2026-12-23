@@ -60,6 +60,12 @@
     "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
   },
   {
+    "file": "tests/processing/observation-corrections.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases correct observations in Capture and assert proposalCurrentnessFacts, pinnedIdentityCurrent and group memberships (processing) plus the revision items each session's inbox receives and runSessionTurn's claim (agents)"
+  },
+  {
     "file": "tests/processing/research-value-sources.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents", "records"],
