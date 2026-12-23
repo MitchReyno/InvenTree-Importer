@@ -60,7 +60,7 @@ Round 4 (on `58538e60`) found three more blocking cases and one follow-up:
 - An embedded property name holding a serialized reasoning block was redacted but never checked for reasoning, and parsing the span exempted it from the residue check. The same class as earlier rounds. Fixed in one place for both walkers: a property name that holds reasoning refuses the frame to a size marker, as a property collision already does.
 - The JSON Web Token pattern backtracked from every `eyJ` start in a long run with no dot, which is quadratic and could hold the worker past the capture wait (a 240 KB run took 42 s). A new class. Tokens are now found by `jwtSpans`, which reads each run of token characters once; a seeded test checks it matches the old pattern exactly, and a timing test through `take()` fails with the old pattern.
 - A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up #431.
-- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up #427, marked at `AgentChild.refuseInvalidLine`.
+- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up #427, fixed in #1302.
 
 Two rounds in a row have found cases of the same class, and the loop is not converging case by case. The class shares one rule: a value is either fully inspected or not kept. What remains open after round 4 falls into the documented limits (plain-text reasoning, reformatted secrets), so the rule is enforced as the design states it rather than widened again.
 
@@ -1084,7 +1084,7 @@ PR-F review round 8 (GPT-6.2 Sol, at `ee8bef21f`): two P3, fixed, and one filed.
 
 1. P3: round 4's rewording put an opening line too long for the head among the lines left out, but it goes to the tail and is kept whole when it fits there (the 40 KiB opening-frame regression in `raw-output.test.ts`). The requirement now says a line that doesn't fit the head is offered to the tail. A repeat of round 4's case: I described the head without reading `keep` through to `buildTail`.
 2. P3: the guide sized only `max_connections`. The startup check also counts the database's `CONNECTION LIMIT`, and the server's reserved slots. The guide now names both limits.
-3. Filed as #690 (High by the register's definitions, though visual only): a failed session's page shows two Raw output buttons in debug mode, a PR-D defect. Marked `TODO(#690)` in `SessionPageHeader.tsx`.
+3. Filed as #690 (High by the register's definitions, though visual only): a failed session's page shows two Raw output buttons in debug mode, a PR-D defect. Fixed in #1302.
 
 PR-F review round 9 (GPT-6.2 Sol, at `a08188c59`): one P3 and one Low, fixed.
 
@@ -1098,7 +1098,7 @@ PR-F review round 11 (GPT-6.2 Sol, at `d8205a767`): one P3 and one Low, fixed. T
 PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed.
 
 1. P3: the capture requirement promised a marker for every refusal; refused stderr is counted only (`stderrChunk`). It now says so.
-2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Marked `TODO(#701)` in `RawOutputDialog.tsx`.
+2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Fixed in #1302.
 
 Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
 
