@@ -622,6 +622,18 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   expect(screen.getByRole('button', { name: 'Approve 0 lots and add to InvenTree' })).toBeDisabled()
 })
 
+test('a shortened list of preparations says so and how to approve an older one', async () => {
+  const client = fakeClient()
+  const read = await client.workspace(batchId)
+  vi.mocked(client.workspace).mockResolvedValue({ ...read, preparations_truncated: true })
+
+  render(<ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />)
+
+  expect(
+    await screen.findByText(/Only the most recent unapproved preparations are shown/),
+  ).toHaveTextContent('To approve an older one, prepare its lots again.')
+})
+
 test(
   'poll failure retains the selected review and disables commands until a later verified read',
   { timeout: 10000 },

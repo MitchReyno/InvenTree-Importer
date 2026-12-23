@@ -6,6 +6,7 @@ import {
   lotStockSelections,
   type CaptureStockDetailsDto,
   type ManualPreparationResultDto,
+  type ManualWorkspaceDto,
   type PreparationTreeDto,
 } from '@invimport/contracts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
@@ -131,5 +132,40 @@ describe('stock details through review, preparation and apply', () => {
     await fourth.save({ batch: set('9402') })
     await fourth.review()
     assert.include(codes(await fourth.prepare()), 'stock_details_unavailable')
+  })
+
+  test('repeated preparations with the longest notes leave the batch readable, newest first', async (t) => {
+    const { fixture, capture, save, review, prepare } = await seeded(t, 'fifth')
+    // 32 KiB of notes in each preview, so an eighth no longer fits beside seven.
+    await save({ notes: set('😀'.repeat(8192)) })
+    assert.isTrue(await review())
+    const workspace = async () => {
+      const read = await fixture.http(`/batches/${capture.batch.id}/manual`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      return read.value as ManualWorkspaceDto
+    }
+    const prepared: string[] = []
+    const prepareAgain = async () => {
+      const result = await prepare()
+      assert(result.status === 'prepared', JSON.stringify(codes(result)))
+      prepared.unshift(result.preparation.id)
+    }
+    for (let count = 0; count < 7; count += 1) {
+      await prepareAgain()
+    }
+    const full = await workspace()
+    assert.deepEqual(
+      full.preparations.map((value) => value.id),
+      prepared,
+    )
+    assert.isFalse(full.preparations_truncated)
+
+    await prepareAgain()
+    const over = await workspace()
+    assert.deepEqual(
+      over.preparations.map((value) => value.id),
+      prepared.slice(0, 7),
+    )
+    assert.isTrue(over.preparations_truncated)
   })
 })
