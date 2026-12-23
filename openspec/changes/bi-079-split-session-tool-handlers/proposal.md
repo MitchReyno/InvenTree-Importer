@@ -42,7 +42,7 @@ In scope:
 
 - Move the helpers into layered modules under `agents/tools/` (design), with `handlers.service.ts` keeping `sessionTools` and each tool's orchestration.
 - Colocated unit tests for each new module's pure logic, and `testedBy` entries naming the existing suites that cover the SQL paths.
-- Update `agents/tools/README.md`, `agents/stages.md` and `docs/tech-debt.md` where they name moved functions.
+- Update `agents/tools/README.md` and `agents/stages.md` where they name moved functions. The change clears [#1191](https://github.com/MitchReyno/InvenTree-Importer/issues/1191).
 
 Non-goals:
 

@@ -3,6 +3,7 @@ import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { fakePool } from '@invimport/test-kit/fake-pool'
+import { deferred } from '@invimport/test-kit'
 import { observePartTransfers } from './part-attachments.service.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 
@@ -101,6 +102,47 @@ describe('part-attachments-budgets', () => {
     )
     assert.deepEqual(issues, [])
     assert.deepEqual(outcomes, ['verified', 'verified'])
+  })
+
+  // An uncaught cancel failure would end the process; Vitest fails the run on one.
+  test('a reply after its deadline is cancelled, and a cancel that fails is ignored', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const { pool, outcomes } = transferPool()
+    const asked = deferred()
+    const reply = deferred<Response>()
+    let cancelled = false
+    const observed = observePartTransfers(
+      pool,
+      {
+        async metadata() {
+          asked.resolve()
+          return reply.promise
+        },
+        async file() {
+          throw new Error('unexpected_file_read')
+        },
+      },
+      input,
+      manual.clock.now() + 100,
+    )
+    await asked.promise
+    manual.advance(100)
+    assert.strictEqual((await observed).length, 1)
+    reply.resolve(
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true
+            throw new Error('cancel')
+          },
+        }),
+      ),
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.ok(cancelled)
+    assert.deepEqual(outcomes, ['unavailable'])
   })
 
   test('sub-1-ms remaining budget cancels response body instead of passing invalid timeout to inventoryBody', async (t) => {

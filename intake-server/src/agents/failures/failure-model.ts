@@ -72,6 +72,7 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
     summary: 'Required evidence could not be delivered.',
     recovery: 'Check that the evidence is available in this batch before explicitly retrying.',
   },
+  // TODO(#1131): a provider's usage limit is reported as this connection failure.
   provider_network: {
     summary: 'The provider connection or protocol failed.',
     recovery: 'Check provider availability and connection settings before explicitly retrying.',
