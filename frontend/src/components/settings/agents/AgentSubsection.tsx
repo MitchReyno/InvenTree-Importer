@@ -10,6 +10,7 @@ export const SUBSECTION_TITLE: Record<AgentSubsectionId, string> = {
   models: 'Provider and model per step',
   instructions: 'Instructions',
   descriptions: 'Descriptions and naming',
+  confidence: 'Unsure values',
   tags: 'Tag suggestions',
   research: 'Web research',
 }

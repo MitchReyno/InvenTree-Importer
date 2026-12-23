@@ -46,6 +46,8 @@ export type MatrixCell = {
   conflict?: MatrixConflict
   /** The step's level and sources summary, when it gave them. */
   said?: { step: StepOrigin['step']; confidence: ConfidenceDto; sources: RecordSourcesDto }
+  /** An agent's value that fills the Part itself: as accepted, or unconfirmed and why. */
+  outcome?: Pick<StepOrigin, 'used' | 'reasons'>
 }
 
 export type MatrixGroup = {
@@ -110,7 +112,10 @@ export function parameterMatrix(
           : {}),
       }
     }
-    // An agent's accepted values fill the Part without being in its captured spec.
+    const partRecord = records.find(
+      (item) => item.target?.kind === 'part' && item.target.part_subject_id === part.id,
+    )
+    // An agent's values fill the Part without being in its captured spec.
     for (const record of records) {
       const { target } = record
       const value = record.fields.find((field) => field.name === 'value')
@@ -124,12 +129,14 @@ export function parameterMatrix(
         continue
       }
       const pk = target.template_pk
-      const { step, confidence, sources } = value.origin
+      const { step, confidence, sources, used, reasons } = value.origin
       if (!group.templates.some((template) => template.pk === pk)) {
         const known = records.find(
           (item) => item.type === 'parameter_template' && item.mapped?.pk === pk,
         )
-        group.templates.push({ pk, label: known?.label ?? `Template #${pk}` })
+        // An unconfirmed value's template is no record of the batch's, so its proposal names it.
+        const proposed = partRecord?.proposed_values?.find((item) => item.template_pk === pk)
+        group.templates.push({ pk, label: known?.label ?? proposed?.label ?? `Template #${pk}` })
       }
       cells[pk] = {
         value: value.value ?? undefined,
@@ -137,12 +144,11 @@ export function parameterMatrix(
         missing: false,
         added: false,
         ...(confidence && sources ? { said: { step, confidence, sources } } : {}),
+        ...(used ? { outcome: { used, reasons } } : {}),
       }
     }
     // Templates the category needs that the Part's step found no value for.
-    const required = records.find(
-      (item) => item.target?.kind === 'part' && item.target.part_subject_id === part.id,
-    )?.required_missing
+    const required = partRecord?.required_missing
     for (const missing of required ?? []) {
       const known = group.templates.find((template) => template.pk === missing.template_pk)
       if (known) {

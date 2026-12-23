@@ -1,12 +1,13 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
 import type { BatchRecordsDto } from '@invimport/contracts'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from '#/test/render'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import { forgetSent, keepSent, sentKey, useSentAnswer } from '#/records/sent-answers'
 import { batchCommands } from '#/test/batch-commands'
 import {
   batch,
@@ -620,6 +621,35 @@ describe('RecordsStage', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     await user.click(screen.getByRole('button', { name: /^Parts/ }))
     expect(screen.queryByRole('region', { name: 'Yageo' })).not.toBeInTheDocument()
+  })
+
+  it('discards a refused identity answer with its record, and leaves another lot’s', async () => {
+    const user = userEvent.setup()
+    onTestFinished(() => forgetSent(''))
+    const [lot, another] = batch.lots
+    const [own, other] = [sentKey(batch.id, lot.id), sentKey(batch.id, another.id)]
+    const stock = entry({
+      key: `stock_item:${lot.id}`,
+      type: 'stock_item',
+      label: 'Refused lot',
+      lot_ids: [lot.id],
+    })
+    const refused = {
+      answering: { basis: 'a'.repeat(64) },
+      edits: { mpn: 'NEW-1', manufacturer: 'Kingbright' },
+      makerSet: true,
+      sending: false,
+    }
+    keepSent(own, refused)
+    keepSent(other, refused)
+    const answers = renderHook(() => [useSentAnswer(own), useSentAnswer(other)])
+    stageWith({ ...records, records: [...records.records, stock] })
+    await open(user, /^Stock items/, stock.label)
+    expect(screen.getByRole('group', { name: 'Answer: identity' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.queryByRole('group', { name: 'Answer: identity' })).toBeNull()
+    expect(answers.result.current).toEqual([undefined, refused])
   })
 
   it('keeps offering the retry when loading current values fails', async () => {

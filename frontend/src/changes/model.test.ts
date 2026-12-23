@@ -4,6 +4,7 @@ import {
   byType,
   categoryTree,
   flatten,
+  issuesToSettle,
   leftOutLots,
   locationTree,
   readyLotIds,
@@ -234,6 +235,28 @@ describe('lots for Ready to add', () => {
       { lotId: lot(3), reason: 'Set it', filter: 'blocking' },
       { lotId: lot(5), reason: 'Check the warning', filter: 'warnings' },
       { lotId: lot(6), reason: 'An earlier run blocks it', filter: 'all' },
+    ])
+  })
+
+  it('lists every issue to settle, but not a lot that is excluded, changed or already added', () => {
+    const found = (code: string, id = lot(1)) => ({ code, message: code, lot_id: id, run_id: null })
+
+    const lots = [
+      {
+        issues: [
+          found('field_unanswered'),
+          found('value_unconfirmed'),
+          found('changed_after_review'),
+        ],
+      },
+      { issues: [found('lot_excluded'), found('quantity_required')] },
+      { issues: [found('original_contribution_already_approved'), found('quantity_required')] },
+      { issues: [found('changed_after_review')] },
+      { issues: [] },
+    ]
+    expect(issuesToSettle({ lots } as never).map(({ code }) => code)).toEqual([
+      'field_unanswered',
+      'value_unconfirmed',
     ])
   })
 })
