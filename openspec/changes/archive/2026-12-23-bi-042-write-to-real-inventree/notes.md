@@ -178,6 +178,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 ## Open items
 
+Final at archive, 2026-12-23. Every open defect or limit in merged code below has an issue, or says why it needs none. [BI-082](../../bi-082-release-held-stock-photos/README.md) owns the held stock photo, [BI-011](../../bi-011-remove-unused-legacy-code/proposal.md) PR-K the cutover and activation code, and [BI-043](../../bi-043-import-parity-with-cli/tasks.md) task 8 the `resend_link` count if a target ever switches from `/4`. No decision, blocker or prerequisite is left open.
+
 - \#592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
 - \#607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
 - For task 5 (PR-D), from task 4 (all resolved in PR-D):
@@ -200,22 +202,30 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
   - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here. Filed as #1154 (Medium) and marked `TODO(#1154)` in `runner.service.ts`.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
-- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
-  - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
+- A stock photo held by a lot found changed is sent only if a later check finds the lot as created; otherwise the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
+  - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
 - \#1153 (merged code): an effect left unknown with its PK, whose own record is then deleted, never settles. It covers a create, since `inspectKnownEffect` records only that it is missing (found by reading the code during the #632 fix; not reproduced), and an attachment, datasheet or parameter fill whose Part or stock item still exists, since `settleDeletedParent` needs both gone (`deleted-part-effects.integration.test.ts` shows it staying unknown). Marked `TODO(#1153)` in `effects-apply.service.ts` and `deleted-parent.service.ts`.
 - \#1157 (merged code): an update of an existing Part (an image or a parameter value) interrupted after it was sent and before its result was kept, as by a crash, stays unknown with no PK, so no check is offered and its source stays blocked. It needs no deletion. Marked `TODO(#1157)` in `effects-state.service.ts`; `deleted-part-effects-sequence.integration.test.ts` exempts it by name.
 - \#1160 (merged code): a new Part's parameter create re-reads its template but not its Part, so one sent after the Part was deleted, and before any read has said so, is stored on no Part and confirmed. Its manufacturer and supplier creates re-read only the company (design "Risks and open decisions", "A Part deleted before InvenTree has said so"). Reproduced for the parameter against the fake, with the round 2 rule disabled; the other two are read from the code. Marked `TODO(#1160)` in `effects-preconditions.service.ts`.
 - \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
-- A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
+- \#1245 (Low, `TODO(#1245)` in `stock-attribution.service.ts`): a barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
-- Candidate follow-up, removing the cutover and activation machinery now that development data is wiped rather than migrated (overlaps BI-011's "effects cutover and activation" candidate). Estimate, on `main` after PR-E:
+- Owned by BI-011 PR-K: removing the cutover and activation machinery now that development data is wiped rather than migrated (overlaps BI-011's "effects cutover and activation" candidate). Estimate, on `main` after PR-E:
   - delete about 1,800 lines of source: `execution/cutover-policy.service.ts` (198), `cutover.service.ts` (228), `cutover-bind.service.ts` (110), `cutover.repository.ts` (162), `review/cutover.service.ts` (87), `operations/effects-activation.service.ts` (850) and its `-main.ts` (70), `operations/retained-apply*.ts` (69), `activation-lock.repository.ts` (27) and `dev/retained-grants.ts`;
   - delete about 4,100 lines of tests: `tests/execution/effects-cutover*.functional.test.ts` (2,344), `tests/support/effects-cutover.ts` (231), `operations/effects-activation*.functional.test.ts` (1,504) and `dev/retained-grants.integration.test.ts`;
   - edit about 15 readers: verify-only runner support (`runner-config.ts`, `runner-main.ts`, `runner.service.ts`), `authority.service.ts`, `verification-entry.service.ts`, `selection.service.ts`, the effects and attachment recovery services, `deployments.repository.ts`, `ownership.service.ts`, `execution/grants.ts`, `designate.service.ts`, `tooling/dev/wipe-batches.cjs`, the `apply-verify` and `apply-upgrade` Compose profiles and `tooling/deployment/release.md`;
   - one forward migration dropping `executor_retained_deployment` and the fence state, and replacing `0065`'s partial unique indexes with one deployment per target (checking `0069`'s references), plus `execution/cutover.md` and the architecture sections that cite it.
   - About a medium change: roughly 6,000 lines removed, mostly tests. A retained `/2` or `/3` target would then need wiping, which the decision allows.
-- Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
+- \#1246 (Low): cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
+- \#1248 (Medium, `TODO(#1248)` in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
+- \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked `TODO(#1244)` in `supported-effect-result.ts`.
+- \#1249 (Low, `TODO(#1249)` in `designate.service.ts`): a designation can report a refusal although its activation was published.
+- \#1250 (Low, `TODO(#1250)` in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
+- \#1251 (Low, `TODO(#1251)` in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
+- \#1252 (Low, `TODO(#1252)` in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
+- \#1253 (Medium, `TODO(#1253)` in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
+- \#1254 (Low, `TODO(#1254)` in `InvenTreeSection.tsx` and `ConnectionDetails.tsx`): a configured server reads as not configured until the connection is read.
 - \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
 - \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
 
@@ -1499,3 +1509,101 @@ Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, wh
 **Page wording from the #1152 fix, read again now that a resend and a settle run:**
 - Queued, waiting, running and cancelled: the heading, strip, banners and cancel text are true of both.
 - A settle's result is recorded just before the runner finishes its dispatch. In that moment the run is unfinished with a running dispatch, so the round says "Adding to InvenTree" and the strip "Adding now". The same can happen after a resend when another effect was never sent. This is \#1211's case, and those labels predate both fixes.
+
+### Sync and archive (task 9), 2026-12-23
+
+- **Drift.** Five of the seven main specs changed after the plan (`3dac5d591`), through the archives of BI-022, BI-040, BI-065 and BI-069 and two feature PRs (#704 and the structured logging one). The deltas had been rebased onto each as it landed. A word-level comparison of the sync with `main` shows only wording this change replaces.
+- **Overlap.** Before the sync, `pnpm openspec:overlap` reported four requirements also changed by BI-043. BI-043 is planned on this change's text and syncs after it (its task 9), so the order was settled. BI-011, BI-033, BI-050, BI-071, BI-072 and `load-inventory-details-on-demand` touch the same capabilities but other requirements.
+- **Sync.** One rename, 14 modified and 11 added requirements. Afterwards the check found all 26 operations applied and no conflict. The `inventory-target-protection` Purpose, edited by hand, now also names a server the operator has designated.
+- **Scenario renamed.** "Owned fake moves to the fourth version" is now "Owned fake on the current version", here, in the main spec and in BI-043's delta. BI-043 had renamed it for `/5`, which the CLI refuses as a dropped scenario.
+- **Tasks.** 1.8, 4.5, 5.7, 6.5, 7.6 and 8.6 are ticked on the evidence of #596, #613, #649, #1145, #687 and #1150: each was reviewed, green and merged. 8.4's evidence was on #1150 but not collapsed; it is now.
+- **Issues filed for limits that had none:** \#1244, \#1245 and \#1246, and \#1248 from review round 1.
+
+### Coordinator's pre-review pass (archive, `7767a88b`), 2026-12-23
+
+- **Readers.** The impact report named every moved or synced file. Links to the old path were repaired in `ARCHITECTURE.md`, BI-011, BI-043 and BI-082. The two source edits are TODO comments.
+- **Tried.** The overlap check for BI-043 and strict validation of BI-011 and BI-043 after the move: one dropped-scenario refusal, fixed by the rename above. The backlog validator on the Done record: it needed a `delivery` block and quoted text, both fixed. A block-by-block comparison of the sync: every requirement equals its delta and no other changed.
+- **Searches.** `git grep "changes/bi-042-write-to-real-inventree\|\.\./bi-042-write-to-real-inventree"`, the renamed requirement's old name, and every code name in the deltas that the source lacks. None was left.
+
+### Review round 1 (archive, reviewed `63914b42..7767a88b`), 2026-12-23
+
+GPT-6.3 Astra found six blocking points, no lost requirement among them. All are fixed.
+
+1. **A refused designation can leave a deployment.** The spec said it creates nothing. That holds for the checks, but not when publishing the activation fails. The requirement now says so, with a scenario.
+2. **Approve can omit the server's name.** The button falls back to "InvenTree" until the header's connection request answers. The spec now says so, and the gap is filed as \#1248.
+3. **The read-only mock writes nowhere.** The connection status scenario said `owned_test` for any mock. Fixed here, in the main spec and in BI-043's delta. Readiness's scenario already said "writable mock".
+4. **The drift note was wrong.** It compared from a later commit than the plan. Corrected above.
+5. **The pre-review pass wasn't recorded.** It is now, above.
+6. **A reference and two owner links were missed.** BI-049's design named the delta by a bare path, which the link searches didn't match. A search for `bi-042-write-to-real-inventree` alone, in every active change, `docs` and the packages, shows no other path; the rest name the change.
+
+### Coordinator's pre-review pass (archive, round 1 fixes), 2026-12-23
+
+- **Checked against the code.** `writeActivation` runs last in `designate`, after the deployment is recorded, and `designation.functional.test.ts` completes the same designation after a refused gate. `applyTarget` returns `none` with no deployment ID, which `stack.cjs` omits for any read-only target. `approvalDestination` falls back to "InvenTree".
+- **Siblings.** `git grep "owned_test"` in the specs: readiness's scenario already named the writable mock. `git grep "in one step\|create nothing"` in the main target specs: no other claim about designation. It didn't cover BI-043's delta, which still had one (review round 2).
+- **Tried.** The block comparison again for all seven specs, and strict validation of BI-043 and BI-049. No finding.
+
+### Review round 2 (archive, reviewed `7767a88b..838b662f`), 2026-12-23
+
+GPT-6.3 Astra found five blocking points: spec text that says more than the code does, as in round 1. Two rounds of one class, so single sentences are no longer fixed one at a time. The rule: **every claim in a requirement this change synced has code that makes it true, or an open issue.** All 25 modified and added requirements were checked against `838b662f`, claim by claim: the coordinator took the target ones, and two agents who know the code took the rest, read-only.
+
+**Round 2's five points, all fixed:**
+1. A publish that fails after the activation is linked still reports a refusal. The requirement no longer promises otherwise, and \#1249 tracks the wrong report.
+2. BI-043's designation text still said "in one step". Corrected there.
+3. The read list left out reads the transport has.
+4. The stock plan's create checks for an owned target, not a capability.
+5. The reply comparison has exceptions the spec didn't name.
+
+**Also corrected by the check:**
+
+| Capability | Claims corrected | Evidence |
+| ---------- | ---------------- | -------- |
+| `inventory-target-protection` | The writer's roles as InvenTree names them; where the writer token is used; the identity check is itself a request; Part image paths; what the health and token checks read | `REQUIRED_ROLES`, `checkServer`, `requireDesignatedWriter`, `qualifiedMediaPath`, `verifyCandidate` |
+| `apply-execution` | What precedes a plan's refusal; which `/2` runs block the switch; what a run may look up by its own key; the list of recoveries; a scan before a create against one after a link; what an item read settles; the order of a link's recoveries; reply comparison; a photo after its lot is restored; effects with no known key; unsent effects that keep their offer | `runner.service.ts`, `cutover.service.ts`, `attachment-apply.service.ts`, `effects-recovery.service.ts`, `stock-attribution.service.ts`, `link-recovery.ts`, `effects-evidence.ts`, `deleted-parent.service.ts`, `state-rules.ts` |
+| `changes-commit` | The default ticks stop at 10 lots; which rows and records link; the test-target note's place; the server a lost create names | `ReadyToAdd.tsx`, `RoundOutcome.tsx`, `approval-target.ts` |
+| `app-settings`, `header-connection-status` | A stale token check reads Unavailable; nothing is said about writes before the connection is read | `ApiTokenRow.tsx`, `approvalSentence` |
+| `approval-preparation`, `operations-backup-restore` | None: every claim held | `stage-plan.service.ts`, `fourth-effects-scope.ts`, `readiness.ts` |
+
+`effects.md` and `linkRecovery`'s comment made the same claim about a link's recoveries, and are corrected.
+
+**Defects the check found, filed with a TODO at each site:** \#1249 (Low), \#1250 (Low, goes with BI-011's PR-K), \#1251 (Low, a lost create doesn't name the record to look for), \#1252 (Low, a refused gaps fill links to Capture), \#1253 (Medium, Dev mode always says approvals write only to the test InvenTree) and \#1254 (Low, a configured server reads as not configured until the connection is read). The spec states the intended behaviour for \#1251, \#1252 and \#1254.
+
+### Coordinator's pre-review pass (archive, round 2 fixes), 2026-12-23
+
+- **Checked.** The agents' main evidence was read again before their wording was used. One proposed sentence, that a reply never confirms a file, was left out: a company created with a logo is confirmed by its reply.
+- **Siblings.** BI-043 modifies five of these requirements, and its text has each correction that applies. `git grep "in one step\|reaches only\|sends something new"` over the specs, active changes, docs and packages leaves no other claim about these behaviours.
+- **Tried.** The block comparison (25 requirements, none different), strict validation, and the overlap check for BI-043. The code edits are comments only.
+
+### Review round 3 (archive, reviewed `838b662f..d82d80c0`), 2026-12-23
+
+GPT-6.3 Astra found six blocking points, all fixed. Four are text beside a corrected requirement that no longer agreed with it, two are corrections still too loose.
+
+1. **The writer's identity read was exempt in one requirement only.** The rule is now stated once, in "Apply one committed intent per actual request": that read comes before the claim, changes nothing and isn't one of the run's requests. "Apply single physical writer", "Apply external activation gate" and the four writer scenarios use the same words. The first three are new to this change's delta, which now has 17 modified requirements.
+2. **An unreadable settle offers a check again.** The requirement, `effects.md` and `linkRecovery`'s comment now speak of the latest read-back.
+3. **Unticking prepares again only when a preparation is shown.** The scenario starts from one.
+4. **Tag case is ignored only between wholly ASCII tags.**
+5. **A held photo can be released by a later matching check.** `effects.md`, BI-082 and the open items now say so.
+6. **The six new issues were missing from the open items.** Added.
+
+### Coordinator's pre-review pass (archive, round 3 fixes), 2026-12-23
+
+- **Checked against the code.** `attemptManualDispatch` runs the writer check before `retainDispatch` claims. `linkRecovery` compares the latest receipt only. `ReadyToAdd` prepares on a tick only when a preview exists. `asciiTagKey` folds only wholly ASCII names. `recordUsable` reads the latest verification.
+- **Siblings.** Every line with "any request", "any HTTP request", "sends nothing", "nothing sent" or "no request" in the four apply and target specs and in BI-043's and BI-011's deltas. The rest are about one effect, the transport, the designation command or the launcher, or are covered by the rule in point 1. `git grep -i "nothing releases"`: only the two corrected places.
+- **Tried.** The block comparison (28 requirements, none different), strict validation of BI-011, BI-043 and BI-049, and the overlap check. No finding.
+
+### Review round 4 (archive, reviewed `a6d325d2..4323232a`), 2026-12-23
+
+GPT-6.3 Astra found three blocking points, all fixed.
+
+1. **A lost settle reply keeps the settle on offer.** The requirement now speaks of the latest recorded read-back, and says what an unreadable and a lost reply each do.
+2. **`linkRecovery`'s comment was still too loose.** It repeated the rule for the third time in different words. It no longer does: the code states the rule, and `effects.md` and the requirement give it in full.
+3. **BI-082 named `dependencyReady`, which is now `dependencyMet` in `state-rules.ts`.**
+
+### Coordinator's pre-review pass (archive, round 4 fixes), 2026-12-23
+
+- **Checked against the code.** `readBack` returns before any assessment when a scan has no reply, and records `unavailable` for an unreadable one; `noOwnerAfter` compares the recorded receipt with the latest link and with the item read that stopped a resend.
+- **Siblings.** Every file and code name that BI-082 and `effects.md` cite was looked up in the source. None is missing.
+- **Tried.** A settle whose scan is lost, unreadable, unowned, or names this or another item, read through the requirement and then through `linkRecovery`: they agree.
+
+### Review round 5 (archive, reviewed `4323232a..f57e11d3`), 2026-12-23
+
+GPT-6.3 Astra found one blocking point: "Resent link lost again" said that selecting a settle settles the run, though a settle whose scan is lost or unreadable doesn't. The scenario now needs the scan to find no owner. The coordinator read the other link scenarios for the same assumption; each already names what its scan or read answers. This one-clause fix and a merge of `main` were not reviewed again.

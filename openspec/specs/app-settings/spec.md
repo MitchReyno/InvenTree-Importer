@@ -194,8 +194,9 @@ These controls SHALL render disabled, each with a one-line `DisabledFeature` exp
 **Settings › InvenTree** SHALL:
 
 - show the existing server label, connection state, last check time and an Open InvenTree link, without showing credentials;
-- show the API token's last known status (Accepted, Refused or Unavailable) and its check time, with a working Check now;
+- show the API token's status from a fresh check (Accepted or Refused, otherwise Unavailable) and its check time, with a working Check now;
 - show whether reads use the environment token or a token saved here, and offer Replace token: a write-only field whose value is checked against InvenTree before it is saved, plus "Use the environment token" when a saved token exists. Approvals keep the runner's own credential, and the row says so;
+- once the connection is read, show where approvals write (the owned test inventory, the local development InvenTree, the designated server, or nowhere) and, for a designated target, the writer user's name from designation, never its token, with no control to change either;
 - show the import reference format read-only, with an example, and no edit control.
 
 **Settings › Batch defaults** SHALL edit, with one explicit Save and a revision check:
@@ -272,6 +273,12 @@ Each batch created after a save SHALL start with them.
 - **GIVEN** batch defaults were changed in another tab
 - **WHEN** this tab saves
 - **THEN** the save is refused as a conflict, the edit stays, and Reload is offered
+
+#### Scenario: Where approvals write
+
+- **GIVEN** a target designated as writable with writer user `intake-writer`
+- **WHEN** Settings › InvenTree opens
+- **THEN** the row says approvals write to this server as `intake-writer`, and no token or edit control is shown
 
 ### Requirement: Electronics animation switch
 

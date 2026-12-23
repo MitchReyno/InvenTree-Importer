@@ -46,7 +46,7 @@ A designated origin SHALL be either the local development InvenTree origin `http
 
 ### Requirement: Target effect capability gating
 
-Each mutation kind SHALL require a capability whose manifest admits that kind, held by the profile that sends it.
+Each effects send, and each stock attachment of the media plan, SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The stock plan's create, which predates capabilities, SHALL be sent only by an `owned-disposable` profile.
 
 - Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/4`) SHALL be held only by `owned-disposable` profiles.
 - `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
@@ -85,11 +85,13 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 ### Requirement: Target semantic read allowlist
 
-The transport SHALL accept only named semantic reads with a validated positive primary key no larger than the signed 64-bit maximum. The reads are Part, tagged Part, location, stock, category, parameter template, category parameter, company, and Part or stock attachment metadata or file. It SHALL also accept:
+The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and Part or stock attachment metadata. It SHALL also accept:
 
+- an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
+- on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations` and `list_supplier_companies` list reads;
 - the Match search reads in "Match search reads";
-- the server identity reads (API root, current user and current user's roles) used to designate a server;
+- the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.
 
 It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any other value.
@@ -102,7 +104,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Non-semantic or malformed read
 
-- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page or an attachment path outside same-origin `/media/attachments/`
+- **GIVEN** an unknown operation kind, a zero, negative, non-decimal or out-of-range PK, an over-limit page, an attachment path outside same-origin `/media/attachments/` or a Part image path outside same-origin `/media/part_images/`
 - **WHEN** the read is requested
 - **THEN** it is refused before any request is sent.
 
@@ -164,7 +166,7 @@ The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Deve
 
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
-- **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
+- **THEN** reads still use the reader token. The local writer token is used only to designate and in the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
 
 #### Scenario: Mock takes precedence
 
@@ -192,7 +194,7 @@ The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Deve
 
 #### Scenario: Owned fake target label
 
-- **GIVEN** the mock target, the writable local development InvenTree, a designated external server, or a read-only local or external target
+- **GIVEN** the writable mock, the writable local development InvenTree, a designated external server, or any read-only target, the mock included
 - **WHEN** connection status is read
 - **THEN** `target.kind` is `owned_test` for the mock, `configured` otherwise, and `target.writes` is `owned_test`, `local_inventree`, `designated_server` or `none` respectively.
 
@@ -216,15 +218,21 @@ An operator command SHALL designate an InvenTree server as writable for one targ
 
 - the server reports a supported API version;
 - the writer token authenticates as a user other than the read token's;
-- that user's roles grant add and change on parts, stock, stock locations, companies, parameters and attachments.
+- that user's roles grant add and change on parts, stock, stock locations and purchase orders, and view on Part categories. In InvenTree the part role covers parameters and the purchase order role covers companies.
 
-An external origin SHALL also require the operator to retype it. A refused designation MUST create nothing.
+An external origin SHALL also require the operator to retype it. A designation refused by any of these checks MUST create nothing. If it stops after recording the deployment, that deployment can't write until its activation is in place, and repeating the same designation finishes one that has none.
 
 #### Scenario: Token missing a permission
 
 - **GIVEN** a writer token whose roles lack add on stock
 - **WHEN** designation runs
 - **THEN** it refuses with `designation_permission_missing` naming the missing role, and no deployment, gate or activation exists afterwards.
+
+#### Scenario: Activation can't be published
+
+- **GIVEN** a designation that passed every check, and a gate directory that can't be written when the activation is published
+- **WHEN** designation runs
+- **THEN** it refuses with `designation_gate_refused`, the recorded deployment has no activation and so can't write, and repeating the same designation once the directory is writable completes it.
 
 #### Scenario: Unsupported server version
 
@@ -246,7 +254,7 @@ An external origin SHALL also require the operator to retype it. A refused desig
 
 ### Requirement: Designation creates one bound deployment
 
-A successful designation SHALL create the deployment, the private external gate and its enabled activation in one step, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
+A successful designation SHALL create the deployment, the private external gate and then its enabled activation, published last, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
 
 A second designation for the same target SHALL be refused while a deployment for it still holds write authority.
 
@@ -264,33 +272,33 @@ A second designation for the same target SHALL be refused while a deployment for
 
 ### Requirement: Runner write credential
 
-The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
+A designated server's writer token SHALL be used only by the designation command and by the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing but that identity check while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
 
 #### Scenario: Writer token replaced by another user's
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+- **THEN** the runner sends nothing but its identity check, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
 
 #### Scenario: Writer identity unconfirmed
 
 - **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
+- **THEN** the runner sends nothing but its identity check, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
 - **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
 
 #### Scenario: Cancelled while waiting for the writer
 
 - **GIVEN** a started run that is waiting because the writer check fails
 - **WHEN** the operator cancels it
-- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with nothing sent and its source released, even while another run's dispatch is waiting
+- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with none of the run's requests sent and its source released, even while another run's dispatch is waiting
 - **AND** a later passing check does not start it.
 
 #### Scenario: Check cancelled while waiting for the writer
 
 - **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails, which the round shows as a request queued and waiting for the writer check
 - **WHEN** the operator cancels it, which the round offers only while the request is queued
-- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
+- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with none of the run's requests sent
 - **AND** the run then needs checking again and offers the check again, which runs once chosen.
 
 #### Scenario: A request under way on a run that needs checking

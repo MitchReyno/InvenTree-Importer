@@ -87,6 +87,7 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
     )
     return stock?.certainty === 'confirmed' && attachment.certainty === 'none'
   })
+  // TODO(#1250): a deleted item's attachment, or a create with several PKs, blocks this for good.
   if (!recoveryRequired && (unsentWrite || repairable)) {
     return 'write_recovery_offered'
   }
