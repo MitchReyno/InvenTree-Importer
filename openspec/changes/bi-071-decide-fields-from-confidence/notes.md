@@ -1216,8 +1216,16 @@ One finding, blocking and fixed. A typed identity answer was kept but could not 
 - **The form:** shown while asked or held (round 2).
 - **Its row:** listed while its field is in the record, asked or kept, in Records and Examine (rounds 2 and 5).
 - **Its group in Examine:** as above.
-- **Its lot in Examine:** listed while it has observations or a record. A lot loses both only by being retired or regrouped away, which ends the question.
+- **Its lot in Examine:** listed while it has observations or a record. A lot loses both only by being retired or regrouped away, which ends the question. Examine lists five lots at first, which round 7 found and is fixed below.
 - **The page:** leaving it is guarded as unsaved, and Processing's reload after a save is covered by `refused-answers.ts`.
+
+### PR-C: review round 7 (GPT-6.2 Sol, `911dd6c30`)
+
+One finding, blocking and fixed. After a refused second save, Processing's reload listed only the first five lots again, so a refused answer on a later lot was off the screen and leaving the page was not guarded. A lot with a refused answer is now always listed. Its form opens there and reports the answer as unsaved, which restores the guard.
+
+I listed the lot's gate in round 6 but missed its limit. The other limits on the way were then searched for (`slice(`, "Show more", `LOTS_SHOWN`): Records lists every record, and nothing else in Examine cuts the lots or their fields.
+
+Eight new files also lacked a unit test beside them, which CI's obligations check caught. Their tests were at the screens that use them. Each now has its own.
 
 ## Open items
 

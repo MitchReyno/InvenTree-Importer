@@ -43,3 +43,16 @@ export function forgetRefused(prefix: string) {
 
 export const useRefusedAnswer = (key: string) =>
   useSyncExternalStore(subscribe, () => refused.get(key))
+
+/** The batch's lots with a refused answer, which stay on screen until it is settled. */
+export function useRefusedLots(batchId: string): ReadonlySet<string> {
+  const prefix = refusedKey(batchId, '')
+  // Joined, so the snapshot is equal until the lots change.
+  const lots = useSyncExternalStore(subscribe, () =>
+    [...refused.keys()]
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+      .join(' '),
+  )
+  return new Set(lots.split(' '))
+}

@@ -64,6 +64,7 @@ beforeAll(async () => {
   await Promise.all([
     import('./components/settings/Settings'),
     import('./components/agents/AgentSessions'),
+    import('./components/processing/ProcessingStage'),
   ])
   await warmUpBatchRoute()
 })

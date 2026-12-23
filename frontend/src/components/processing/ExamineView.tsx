@@ -30,6 +30,7 @@ import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
 import type { Save } from '#/components/review/records/draft'
+import { useRefusedLots } from '#/records/refused-answers'
 import { LotFields } from './LotFields'
 import { ReadingMark } from '#/components/operator/ReadingMark'
 import type { CaptureEdit } from '#/capture/types'
@@ -140,6 +141,7 @@ export function ExamineView({
 }) {
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
   const [allLots, setAllLots] = useState(false)
+  const refusedLots = useRefusedLots(batch.id)
   const known = knownSources(batch)
   const mediaKinds = mediaKindsOf(media?.evidence ?? [])
   const [editing, setEditing] = useState<string | null>(null)
@@ -195,6 +197,10 @@ export function ExamineView({
   const formed = batch.lots.filter(
     (lot) =>
       !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examinedLots.has(lot.id)),
+  )
+  // A refused answer reopens in its lot, so that lot shows wherever it comes in the list.
+  const shownLots = formed.filter(
+    (lot, index) => allLots || index < LOTS_SHOWN || refusedLots.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
   if (!observations.length && !formed.length) {
@@ -415,7 +421,7 @@ export function ExamineView({
             Open the map
           </Button>
         </FormedHead>
-        {formed.slice(0, allLots ? undefined : LOTS_SHOWN).map((lot) => {
+        {shownLots.map((lot) => {
           const examined = examineRecords(lead?.proposals ?? [], lot.id, mediaKinds)
           // The field list stands for every record of its kind: older ones are superseded, and
           // the session history keeps them. A kind it doesn't show keeps its summary line.
@@ -504,9 +510,9 @@ export function ExamineView({
             </LotBlock>
           )
         })}
-        {formed.length > LOTS_SHOWN && !allLots && (
+        {shownLots.length < formed.length && (
           <Button size="sm" variant="ghost" onClick={() => setAllLots(true)}>
-            Show {plural(formed.length - LOTS_SHOWN, 'more lot')}
+            Show {plural(formed.length - shownLots.length, 'more lot')}
           </Button>
         )}
       </Card>
