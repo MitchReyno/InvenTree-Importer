@@ -1,8 +1,9 @@
 import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import type { WorkState } from '#/components/ui'
-import { openBatchView, otherOpenWork } from './openBatch'
-import { workSummary } from './workSummary'
+import { importRun } from '#/test/header-work'
+import { chipView } from './chip'
+import { openBatchView, type OpenBatchInput } from './openBatch'
 import { mostPressing, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
@@ -222,18 +223,11 @@ function listedJobs(snapshot: Server): Work[] {
 function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
   const counts = countsOf(snapshot)
   const work: Work[] = listedJobs(snapshot)
-  for (const [index, state] of ['running', 'queued', 'recovery_required', 'settled_complete']
-    .filter(() => rng.chance(0.1))
-    .entries()) {
-    work.push({
-      kind: 'import',
-      id: uuid('d', index),
-      batch_id: batch,
-      stage: 'inventory',
-      state,
-      steps: [],
-      steps_complete: true,
-    } as Work)
+  const runs = (['running', 'queued', 'recovery_required', 'settled_complete'] as const).filter(
+    () => rng.chance(0.1),
+  )
+  for (const [index, state] of runs.entries()) {
+    work.push(importRun({ id: uuid('d', index), batch_id: batch, state }))
   }
   // The header's own Processing jobs and sessions, possibly older than the attention read.
   // A session per running job's current attempt, and now and then an earlier, cancelled attempt
@@ -307,11 +301,11 @@ const PAUSED_LOTS = {
   sent_back: { jobs: { ...noJobs, research: 'ready', images: 'ready' }, match: 'something_else' },
 } satisfies Record<string, Lot>
 
-/** Adds other batches' queued jobs and held slots, then checks every open entry counts just once. */
+/** Adds other batches' queued jobs and held slots, then checks what the chip shows and counts. */
 function expectOtherWork(
   rng: Random,
   header: HeaderWorkDto,
-  view: ReturnType<typeof openBatchView>,
+  reads: Pick<OpenBatchInput, 'attention' | 'countsFromAttention'>,
   context: string,
 ) {
   const template = header.active_sessions[0]
@@ -366,41 +360,48 @@ function expectOtherWork(
     ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
     ...holders,
     ...neighbours.filter(({ lot }) => lot !== 'untouched').map(({ id }) => id),
-    ...(view.listed ? [batch] : []),
   ])
-
-  const expectRest = (chip: Parameters<typeof otherOpenWork>[0], shown: (string | undefined)[]) => {
-    const rest = [...open].filter((name) => !shown.includes(name))
-    expect(otherOpenWork(chip), `${context} shown ${JSON.stringify(shown)}`).toBe(rest.length)
+  const view = openBatchView({ ...reads, data, batchId: batch, unavailable: false, fresh: true })
+  if (view.listed) {
+    open.add(batch)
   }
+  expectOneChoice(data, batch, view, open, context)
+}
 
-  const chip = { data, batchId: batch, view }
-  const lane = { headline: 'Agent lane in use', idle: false, heldSlot: true as const }
-  // The bars draw the batch's own rows, or any listed job, whatever the headline is about.
-  for (const named of [undefined, ...data.work.filter(isOpen)]) {
-    const drawn = named ? entry(named) : batch
-    const bars = { ...chip, named, ownShown: !named }
-    if (view.summary.importId) {
-      expectRest({ ...bars, summary: view.summary }, [drawn, view.summary.importId])
-    }
-    if (holders.length) {
-      // The headline is the slot of the drawn entry, else of the batch, else of one other.
-      const slot = [drawn, batch].find((name) => holders.includes(name)) ?? holders[0]
-      expectRest({ ...bars, summary: lane }, [drawn, slot])
-    }
-    expectRest(
-      {
-        ...bars,
-        summary: {
-          headline: 'Research queued',
-          idle: false,
-          batchId: batch,
-          subject: 'processing',
-        },
-      },
-      [drawn, batch],
-    )
+/** The chip's bars and count are its headline's subject's; the open entries are the rest. */
+function expectOneChoice(
+  data: HeaderWorkDto,
+  batchId: string | undefined,
+  view: ReturnType<typeof openBatchView>,
+  open: ReadonlySet<string>,
+  context: string,
+) {
+  const { summary } = view
+  const chip = chipView({ data, batchId, view, fresh: true })
+  const where = `${context} chip ${JSON.stringify({ summary, chip })}`
+  const run = data.work.find((item) => item.kind === 'import' && item.id === summary.importId)
+  const bars = chip.segments.map((step) => step.state)
+
+  expect(chip.subject?.run, where).toBe(run)
+  expect(run !== undefined, where).toBe(/^Import/.test(summary.headline))
+  if (run) {
+    expect(bars, where).toEqual(run.steps.map((step) => workState(step.state)))
+  } else if (summary.subject === 'processing') {
+    expect(chip.subject?.batchId, where).toBe(summary.batchId)
+  } else if (summary.idle) {
+    expect(chip.subject, where).toBeUndefined()
   }
+  if (!run && batchId && chip.subject?.batchId === batchId) {
+    expect(bars, where).toEqual(view.rows.map((row) => row.state))
+  }
+  expect(chip.running, where).toBe(bars.includes('working'))
+
+  const shown = [
+    run?.id ?? chip.subject?.batchId,
+    // The headline is the slot, so its holder is shown whichever bars stand beside it.
+    ...(summary.heldSlot ? [summary.batchId] : []),
+  ]
+  expect(chip.more, where).toBe([...open].filter((name) => !shown.includes(name)).length)
 }
 
 /** Match work that needs no listed job: a search, a question, a choice, or a researched lot. */
@@ -414,11 +415,9 @@ function matchWaits({ match }: BatchCounts) {
 
 /** The same read with no batch open, counted or not: the headline picks its own batch. */
 function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
-  // Away from a batch the server lists active jobs only, and counts a batch for one or its pause.
+  // Away from a batch the server lists active jobs only; its counts are bounded, so one can be left out.
   const listed = header.work.filter((item) => item.kind === 'import' || item.state !== 'failed')
-  const countable =
-    header.batch_steps![0].paused || listed.some((item) => item.kind === 'processing')
-  const counted = countable && rng.chance(0.5)
+  const counted = rng.chance(0.5)
   const running = header.active_sessions[0]
   const cancelledOnly = !counted && running && rng.chance(0.3)
   const data: HeaderWorkDto = {
@@ -428,7 +427,7 @@ function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
     active_sessions: cancelledOnly ? [{ ...running, state: 'cancelled' }] : header.active_sessions,
   }
   const reading = { data, unavailable: false, fresh: true }
-  const summary = workSummary(reading)
+  const view = openBatchView({ ...reading, batchId: undefined, countsFromAttention: false })
   const own = openBatchView({ ...reading, batchId: batch, countsFromAttention: false })
   const jobs = data.work.filter((item) => item.kind === 'processing')
   const open = new Set([
@@ -442,23 +441,7 @@ function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
       : []),
   ])
 
-  // The headline's own words say which entry it is, and the chip draws that entry's job if any.
-  const run = data.work.find((item) => item.id === summary.importId)
-  const names = !summary.batchId ? undefined : /^Import/.test(summary.headline) ? run?.id : batch
-  if (names) {
-    open.delete(names)
-  }
-  const chip = {
-    data,
-    summary,
-    batchId: summary.batchId,
-    view: { counts: undefined, listed: false },
-    named: run ?? jobs[0],
-    ownShown: false,
-  }
-  if (summary.batchId) {
-    expect(otherOpenWork(chip), `${context} away ${JSON.stringify(data)}`).toBe(open.size)
-  }
+  expectOneChoice(data, undefined, view, open, `${context} away`)
 }
 
 describe('openBatchView over two reads in either order', () => {
@@ -495,7 +478,7 @@ describe('openBatchView over two reads in either order', () => {
       expect(view.pill, context).toBe(activeRows.length ? mostPressing(activeRows) : undefined)
       expect(view.listed, context).toBe(activeRows.length > 0)
       expect(view.spinning, context).toBe(fresh && rows.includes('working'))
-      expectOtherWork(rng, header, view, context)
+      expectOtherWork(rng, header, { attention, countsFromAttention }, context)
       expectAwayWork(rng, header, context)
 
       if (!fresh) {

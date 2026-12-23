@@ -1,0 +1,92 @@
+import type { HeaderWorkDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import { describe, expect, it } from 'vitest'
+import { headerRead, importRun } from '#/test/header-work'
+import { chipView } from './chip'
+import { openBatchView } from './openBatch'
+
+const batch = testId('b', 1)
+const other = testId('b', 2)
+const none = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+
+/** A counted batch of one lot whose Research has these jobs. */
+function counted(id: string, research: Partial<typeof none> = {}) {
+  return {
+    batch_id: id,
+    paused: false,
+    lots: 1,
+    steps: { examine: none, research: { ...none, ...research }, images: none, inventory: none },
+  }
+}
+
+/** The chip for a read, inside `batchId` or outside any batch. */
+function chip(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
+  const data = headerRead({
+    actor_id: testId('e', 1),
+    target_id: testId('e', 2),
+    target_context_id: testId('e', 3),
+    observed_at: '2026-12-11T10:00:00Z',
+    work: [],
+    active_sessions: [],
+    paused_batches: [],
+    paused_truncated: false,
+    work_truncated: false,
+    sessions_truncated: false,
+    ...read,
+  })
+  const view = openBatchView({
+    data,
+    batchId,
+    countsFromAttention: false,
+    unavailable: false,
+    fresh,
+  })
+  return chipView({ data, batchId, view, fresh })
+}
+
+describe('chipView', () => {
+  it('draws the import run its headline names and counts the batch’s Processing beside it', () => {
+    const run = importRun({ id: testId('d', 1), batch_id: batch, state: 'running' })
+    const shown = chip(
+      { work: [run], batch_steps: [counted(batch, { jobs: 1, queued: 1 })] },
+      batch,
+    )
+
+    expect(shown.subject).toEqual({ batchId: batch, run })
+    expect(shown.segments.map((step) => step.label)).toEqual(['Approval', 'Dispatch', 'Inventory'])
+    expect([shown.running, shown.progress, shown.more]).toEqual([true, '', 1])
+  })
+
+  it('draws a counted batch with no job listed, with its progress', () => {
+    const shown = chip({ batch_steps: [counted(other, { jobs: 1, running: 1 })] })
+
+    expect(shown.subject).toEqual({ batchId: other })
+    expect(shown.segments.map((step) => step.state)).toContain('working')
+    expect([shown.running, shown.agents, shown.more]).toEqual([true, false, 0])
+    expect(shown.progress).toBe('Research: 0 of 1')
+  })
+
+  it('draws nothing for an idle open batch, and counts the batch at work elsewhere', () => {
+    const shown = chip(
+      { batch_steps: [counted(batch), counted(other, { jobs: 1, queued: 1 })] },
+      batch,
+    )
+
+    expect([shown.subject, shown.segments, shown.more]).toEqual([undefined, [], 1])
+  })
+
+  it('shows and counts nothing from a read that isn’t current', () => {
+    const shown = chip({ batch_steps: [counted(batch, { jobs: 1, running: 1 })] }, batch, false)
+
+    expect([shown.subject, shown.segments, shown.more]).toEqual([undefined, [], 0])
+  })
+})

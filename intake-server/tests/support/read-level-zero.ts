@@ -25,6 +25,8 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   cited_observations: 4,
   revision_source: 4,
   change_kinds: 4,
+  batch_archived: 6,
+  waiting_truncated: 6,
 }
 
 /** The schemas a build at `level` validates these reads with: today's, without later fields. */

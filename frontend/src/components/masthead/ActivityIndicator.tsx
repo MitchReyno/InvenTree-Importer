@@ -2,22 +2,14 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import type { HeaderWorkDto } from '@invimport/contracts'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import { observationFresh, preferredWork } from '#/header/observations'
+import { observationFresh } from '#/header/observations'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import { useServerScope } from '#/context'
 import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
-import {
-  batchPaused,
-  batchStepCounts,
-  isMatchBatch,
-  jobGroup,
-  processingProgress,
-  processingSegments,
-  segmentSteps,
-} from '#/header/workSegments'
 import { type WorkSummary } from '#/header/workSummary'
-import { openBatchView, otherOpenWork } from '#/header/openBatch'
+import { chipView } from '#/header/chip'
+import { openBatchView } from '#/header/openBatch'
 import {
   AiMark,
   Skeleton,
@@ -91,76 +83,21 @@ export function ActivityIndicator({
     fresh,
   })
   const summary = view.summary
-  // The open batch's counted Processing work, Match's or jobs awaiting a claim, is shown first.
-  const openMatch = !!batchId && view.listed
-  const preferred = shownWork(data, batchId, summary, openMatch, !!view.counts)
-  const ownBatch = !!batchId && preferred?.batch_id === batchId
+  // Everything beside the headline, from the headline's own subject.
+  const chip = chipView({ data, batchId, view, fresh })
+  const { segments, running, progress, more } = chip
+  const elsewhere = chip.subject?.batchId === batchId ? undefined : chip.subject?.batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
-  const shown = useCachedBatchReads(ownBatch ? undefined : preferred?.batch_id)
-  // The open batch's questions and progress, unless the pill names another batch's work.
-  const attention = batchId && (!preferred || ownBatch) ? cached.attention : undefined
-  // Each retained Processing job is one step, so the pill reads all of the batch's jobs.
-  const jobs =
-    fresh && data && preferred
-      ? data.work.filter((item) => jobGroup(item) === jobGroup(preferred))
-      : []
+  const shown = useCachedBatchReads(elsewhere)
+  const pausedTitle = data?.paused_batches.find((entry) => entry.batch_id === elsewhere)?.title
   const idle = summary.idle
   const headline = summary.headline
-  const name = summaryName(summary, batchId, preferred && !ownBatch ? shown.title : undefined)
-  // Processing work is agent work, so a fresh desktop pill for it leads with the AI mark. The phone
-  // button is the agents status button, so it always carries it.
-  const showMark = layout !== 'bar' || (fresh && preferred?.kind === 'processing')
-  // With no work of its own listed, the open batch's Match work still draws its Processing bars.
-  // Outside a batch, a counted batch's Processing headline with no job of its own listed draws
-  // that batch's bars, as the open batch's does.
-  const awayCounted =
-    !batchId &&
-    !preferred &&
-    summary.subject === 'processing' &&
-    !!batchStepCounts(data, summary.batchId, undefined)
-  const matchOnly = !preferred && (openMatch || awayCounted)
-  const barsBatch = matchOnly ? (batchId ?? summary.batchId) : preferred?.batch_id
-  const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
-  // The open batch's counted bars are the view's rows, the same as its headline's.
-  const ownCounted = barsBatch === batchId && !!view.counts
-  const segments =
-    ownCounted && (preferred?.kind === 'processing' || matchOnly)
-      ? view.rows
-      : (preferred?.kind === 'processing' || matchOnly) && barsBatch
-        ? processingSegments(
-            jobs,
-            counts,
-            batchPaused(data, barsBatch, counts),
-            [],
-            isMatchBatch(data, barsBatch),
-          )
-        : preferred
-          ? segmentSteps(preferred)
-          : []
-  // Only steps actually running spin, and only while the read is current; counted bars spin from
-  // the view's rows.
-  const running =
-    ownCounted && (preferred?.kind === 'processing' || matchOnly)
-      ? view.spinning
-      : fresh &&
-        (preferred?.kind === 'processing' || matchOnly
-          ? segments.some((step) => step.state === 'working')
-          : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
-  const progress =
-    fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
-  const more =
-    fresh && data
-      ? otherOpenWork({
-          data,
-          summary,
-          batchId: batchId ?? summary.batchId,
-          view,
-          named: preferred,
-          ownShown: matchOnly,
-        })
-      : 0
+  const name = summaryName(summary, batchId, elsewhere && (shown.title ?? pausedTitle))
+  // Agent work leads a fresh desktop pill with the AI mark. The phone button is the agents status
+  // button, so it always carries it.
+  const showMark = layout !== 'bar' || chip.agents
   const compact = !fresh ? compactWord(unavailable, !!data) : compactSummaryWord(summary)
-  const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'
+  const showSegments = segments.length > 0 && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
     .join(', ')
@@ -255,51 +192,6 @@ export function ActivityIndicator({
       />
     </HeaderDisclosure>
   )
-}
-
-/**
- * The work the pill's segments show. Outside a batch it is only the headline's batch's work, so a
- * name, spinner and segments never come from another batch; a batch with only sessions shows none.
- */
-function shownWork(
-  data: HeaderWorkDto | undefined,
-  batchId: string | undefined,
-  summary: WorkSummary,
-  openMatch = false,
-  /** The open batch's counts decide its Processing, so its listed jobs can't be named for it. */
-  ownCounted = false,
-) {
-  // An open batch with Match work keeps the pill on its own Processing stages: its listed
-  // Processing jobs if any, else its Match work alone. An import or another batch never takes it.
-  if (batchId && openMatch) {
-    const own = (data?.work ?? []).filter(
-      (item) => item.batch_id === batchId && item.kind === 'processing',
-    )
-    return own.length && data ? preferredWork({ ...data, work: own }, batchId) : undefined
-  }
-  // TODO(#589): an import headline's `importId` isn't honoured here, so another run can draw the bars.
-  if (batchId && data && ownCounted) {
-    const others = data.work.filter(
-      (item) => !(item.batch_id === batchId && item.kind === 'processing'),
-    )
-    return preferredWork({ ...data, work: others }, batchId)
-  }
-  if (batchId || !data) {
-    return preferredWork(data, batchId)
-  }
-  if (!summary.batchId) {
-    return undefined
-  }
-  // A counted batch's headline names its subject, so the bars show that work, not another kind.
-  if (summary.importId) {
-    return data.work.find((item) => item.id === summary.importId)
-  }
-  const own = data.work.filter(
-    (item) =>
-      item.batch_id === summary.batchId && (!summary.subject || item.kind === summary.subject),
-  )
-
-  return own.length ? preferredWork({ ...data, work: own }, summary.batchId) : undefined
 }
 
 /**

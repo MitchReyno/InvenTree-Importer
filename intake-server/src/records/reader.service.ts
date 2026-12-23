@@ -127,6 +127,7 @@ export function recordsReader(
       const stageWork = processing
         ? {
             lots: live.size,
+            archived: snapshot.archived,
             steps: countStageWork(jobs, live, fieldQuestions.length),
           }
         : undefined

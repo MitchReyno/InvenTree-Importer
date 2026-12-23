@@ -766,7 +766,7 @@ describe('projection', () => {
       review,
       manual,
       records,
-      stageWork: { lots: 2, steps },
+      stageWork: { lots: 2, archived: true, steps },
       matchWork: {
         examine: { ...quiet, searching: 2, unsettled: 2 },
         research: quiet,
@@ -778,5 +778,6 @@ describe('projection', () => {
     validate('BatchAttention', attention)
     assert.strictEqual(attention.processing.lots, 2)
     assert.deepEqual(attention.processing.steps, steps)
+    assert.strictEqual(attention.processing.batch_archived, true)
   })
 })

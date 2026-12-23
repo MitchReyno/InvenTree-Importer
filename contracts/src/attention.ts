@@ -78,6 +78,8 @@ export const BatchAttention = object({
     lots: count,
     /** The batch's agents are paused. */
     paused: Type.Boolean(),
+    /** The batch is archived: its agents can't resume until it is restored. */
+    batch_archived: Type.Optional(Type.Literal(true)),
     /** A `/7` batch's Match step: its open questions and lots being searched. */
     match: Type.Optional(object({ questions: count, searching: count })),
     /** The same batch's Match work as the header read counts it, for the activity popover. */

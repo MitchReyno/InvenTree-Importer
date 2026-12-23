@@ -1,5 +1,6 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import { importRun } from '#/test/header-work'
 import type { BatchCounts } from './workSegments'
 import { workSummary } from './workSummary'
 
@@ -285,15 +286,11 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
     })
 
-    const failedImport = {
-      kind: 'import',
+    const failedImport = importRun({
       id: 'd0000000-0000-4000-8000-0000000000f1',
       batch_id: batch,
-      stage: 'inventory',
       state: 'recovery_required',
-      steps: [{ name: 'approval', state: 'confirmed' }],
-      steps_complete: false,
-    } as Work
+    })
 
     it('names a failed import after Processing finished, never idle', () => {
       const summary = workSummary({
@@ -356,7 +353,7 @@ describe('workSummary inside a batch', () => {
     })
 
     it('names the working row, not an older read’s import', () => {
-      const importRunning = { ...failedImport, state: 'running' } as Work
+      const importRunning = importRun({ ...failedImport, state: 'running' })
       const summary = workSummary({
         ...inBatch,
         data: read({ work: [importRunning] }),

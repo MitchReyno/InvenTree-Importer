@@ -8656,6 +8656,8 @@ export interface components {
             batch_steps?: {
                 batch_id: string;
                 paused: boolean;
+                /** @constant */
+                batch_archived?: true;
                 lots: number;
                 steps: {
                     examine: {
@@ -8707,6 +8709,8 @@ export interface components {
             }[];
             paused_truncated: boolean;
             match_batches?: string[];
+            /** @constant */
+            waiting_truncated?: true;
             work_truncated: boolean;
             sessions_truncated: boolean;
         };
@@ -8742,6 +8746,8 @@ export interface components {
                 running: number;
                 lots: number;
                 paused: boolean;
+                /** @constant */
+                batch_archived?: true;
                 match?: {
                     questions: number;
                     searching: number;
