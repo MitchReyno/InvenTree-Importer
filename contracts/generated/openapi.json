@@ -24101,6 +24101,10 @@
                 "type": "string"
               },
               {
+                "const": "native-agent/3",
+                "type": "string"
+              },
+              {
                 "const": "shared-vm-agent/1",
                 "type": "string"
               },
@@ -52562,6 +52566,10 @@
           {
             "const": "tool_unavailable",
             "type": "string"
+          },
+          {
+            "const": "web_source_unavailable",
+            "type": "string"
           }
         ]
       },
@@ -66938,6 +66946,645 @@
               },
               "instruction_version": {
                 "const": "shared-vm-agent/4",
+                "type": "string"
+              },
+              "agent": {
+                "$ref": "#/components/schemas/AgentSelection"
+              },
+              "settings_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "tool_profile_version": {
+                "const": "native-session-stage-tools/1",
+                "type": "string"
+              },
+              "stage_instructions_sha256": {
+                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                "type": "string"
+              },
+              "brief": {
+                "$ref": "#/components/schemas/SealedBrief"
+              },
+              "stage": {
+                "anyOf": [
+                  {
+                    "const": "research",
+                    "type": "string"
+                  },
+                  {
+                    "const": "images",
+                    "type": "string"
+                  }
+                ]
+              },
+              "subject_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "subject": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "revision",
+                      "contribution_key",
+                      "part_subject_id",
+                      "quantity",
+                      "location"
+                    ],
+                    "properties": {
+                      "id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "label": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "contribution_key": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "part_subject_id": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "quantity": {
+                        "$ref": "#/components/schemas/CaptureQuantity"
+                      },
+                      "location": {
+                        "$ref": "#/components/schemas/CaptureLocation"
+                      },
+                      "retired": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "origin": {
+                        "const": "agent",
+                        "type": "string"
+                      },
+                      "agent_session_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "operator_edited": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "reexamine": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "excluded": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "reason",
+                          "at"
+                        ],
+                        "properties": {
+                          "reason": {
+                            "minLength": 1,
+                            "maxLength": 500,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]*$",
+                            "type": "string"
+                          },
+                          "at": {
+                            "maxLength": 40,
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "formed_at": {
+                        "maxLength": 40,
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                        "type": "string"
+                      },
+                      "estimated_quantity": {
+                        "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "quantity_basis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      },
+                      "evidence_observation_ids": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      },
+                      "observation_set_version": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "revision",
+                      "choice"
+                    ],
+                    "properties": {
+                      "id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "label": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "choice": {
+                        "$ref": "#/components/schemas/CapturePartChoice"
+                      },
+                      "location": {
+                        "$ref": "#/components/schemas/CaptureAssignedLocation"
+                      }
+                    }
+                  }
+                ]
+              },
+              "linked_part": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "revision",
+                      "choice"
+                    ],
+                    "properties": {
+                      "id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "label": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "choice": {
+                        "$ref": "#/components/schemas/CapturePartChoice"
+                      },
+                      "location": {
+                        "$ref": "#/components/schemas/CaptureAssignedLocation"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "match": {
+                "$ref": "#/components/schemas/SealedMatch"
+              },
+              "group": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "lot_ids",
+                  "lots_per_session"
+                ],
+                "properties": {
+                  "lot_ids": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "uniqueItems": true,
+                    "type": "array",
+                    "items": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    }
+                  },
+                  "lots_per_session": {
+                    "minimum": 1,
+                    "maximum": 20,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "schema_version",
+              "batch_id",
+              "source_id",
+              "capture_revision",
+              "defaults",
+              "notes",
+              "observations",
+              "instruction_sha256",
+              "media",
+              "pinned_proposal_ids",
+              "web",
+              "session_route",
+              "profile_id",
+              "instruction_version",
+              "agent",
+              "settings_revision",
+              "tool_profile_version",
+              "stage_instructions_sha256",
+              "brief",
+              "stage",
+              "subject_id",
+              "subject",
+              "linked_part"
+            ],
+            "properties": {
+              "schema_version": {
+                "const": "bench-intake-input/7",
+                "type": "string"
+              },
+              "batch_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "source_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "capture_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "defaults": {
+                "$ref": "#/components/schemas/CaptureDefaults"
+              },
+              "notes": {
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "subject_id",
+                    "text",
+                    "actor_id",
+                    "created_at",
+                    "producer"
+                  ],
+                  "properties": {
+                    "id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "subject_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "maxLength": 8192,
+                      "type": "string"
+                    },
+                    "actor_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "producer": {
+                      "const": "human",
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "observations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CaptureObservation"
+                }
+              },
+              "instruction_sha256": {
+                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                "type": "string"
+              },
+              "media": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "sha256"
+                ],
+                "properties": {
+                  "manifest": {
+                    "minLength": 1,
+                    "maxLength": 245760,
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                }
+              },
+              "pinned_proposal_ids": {
+                "maxItems": 16,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "web": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "public_pages",
+                  "prefer_datasheets"
+                ],
+                "properties": {
+                  "public_pages": {
+                    "type": "boolean"
+                  },
+                  "prefer_datasheets": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "part_description_style": {
+                "minLength": 1,
+                "maxLength": 500,
+                "type": "string"
+              },
+              "stage_instructions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "session_route": {
+                "const": "local",
+                "type": "string"
+              },
+              "profile_id": {
+                "const": "native-agent/3",
+                "type": "string"
+              },
+              "instruction_version": {
+                "const": "native-agent/3",
+                "type": "string"
+              },
+              "agent": {
+                "$ref": "#/components/schemas/AgentSelection"
+              },
+              "settings_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "tool_profile_version": {
+                "const": "native-session-stage-tools/1",
+                "type": "string"
+              },
+              "stage_instructions_sha256": {
+                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                "type": "string"
+              },
+              "brief": {
+                "$ref": "#/components/schemas/SealedBrief"
+              },
+              "stage": {
+                "const": "examine",
+                "type": "string"
+              },
+              "subject_id": {
+                "type": "null"
+              },
+              "subject": {
+                "type": "null"
+              },
+              "linked_part": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "schema_version",
+              "batch_id",
+              "source_id",
+              "capture_revision",
+              "defaults",
+              "notes",
+              "observations",
+              "instruction_sha256",
+              "media",
+              "pinned_proposal_ids",
+              "web",
+              "session_route",
+              "profile_id",
+              "instruction_version",
+              "agent",
+              "settings_revision",
+              "tool_profile_version",
+              "stage_instructions_sha256",
+              "brief",
+              "stage",
+              "subject_id",
+              "subject",
+              "linked_part",
+              "match"
+            ],
+            "properties": {
+              "schema_version": {
+                "const": "bench-intake-input/7",
+                "type": "string"
+              },
+              "batch_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "source_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "capture_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "defaults": {
+                "$ref": "#/components/schemas/CaptureDefaults"
+              },
+              "notes": {
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "subject_id",
+                    "text",
+                    "actor_id",
+                    "created_at",
+                    "producer"
+                  ],
+                  "properties": {
+                    "id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "subject_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "maxLength": 8192,
+                      "type": "string"
+                    },
+                    "actor_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "producer": {
+                      "const": "human",
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "observations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CaptureObservation"
+                }
+              },
+              "instruction_sha256": {
+                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                "type": "string"
+              },
+              "media": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "sha256"
+                ],
+                "properties": {
+                  "manifest": {
+                    "minLength": 1,
+                    "maxLength": 245760,
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                }
+              },
+              "pinned_proposal_ids": {
+                "maxItems": 16,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "web": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "public_pages",
+                  "prefer_datasheets"
+                ],
+                "properties": {
+                  "public_pages": {
+                    "type": "boolean"
+                  },
+                  "prefer_datasheets": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "part_description_style": {
+                "minLength": 1,
+                "maxLength": 500,
+                "type": "string"
+              },
+              "stage_instructions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "session_route": {
+                "const": "local",
+                "type": "string"
+              },
+              "profile_id": {
+                "const": "native-agent/3",
+                "type": "string"
+              },
+              "instruction_version": {
+                "const": "native-agent/3",
                 "type": "string"
               },
               "agent": {

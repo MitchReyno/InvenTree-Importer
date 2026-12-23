@@ -150,6 +150,7 @@ export const ProcessingCommandV5 = object({
   input_sha256: Digest,
   profile_id: Type.Union([
     Type.Literal('native-agent/2'),
+    Type.Literal('native-agent/3'),
     Type.Literal('shared-vm-agent/1'),
     Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),

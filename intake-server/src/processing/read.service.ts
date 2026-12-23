@@ -33,6 +33,7 @@ import {
   type RetainedQuestionSeal,
 } from './retained.service.ts'
 import { decodeSessionInput } from './session-input.ts'
+import { hostAgentProfile, vmAgentProfile } from './sessions/session-policy.ts'
 import { batchVersionBlobs } from '#/media/reads.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
@@ -660,9 +661,7 @@ function jobManifestQualification(
   digest: Buffer,
 ): ProcessingJobDto['qualification'] {
   const profileId = decodeSessionInput(bytes, digest).profile_id
-  return profileId === 'native-agent/2' ||
-    profileId === 'shared-vm-agent/4' ||
-    profileId === 'shared-vm-agent/1'
+  return hostAgentProfile(profileId) || vmAgentProfile(profileId)
     ? 'native_unverified'
     : 'fixture_only'
 }
@@ -719,9 +718,7 @@ function configuredRunnerStatus(
   if (!configured) {
     return 'unconfigured'
   }
-  return config.profileId === 'native-agent/2' ||
-    config.profileId === 'shared-vm-agent/4' ||
-    config.profileId === 'shared-vm-agent/1'
+  return hostAgentProfile(config.profileId) || vmAgentProfile(config.profileId)
     ? 'native_unverified'
     : 'fixture_only'
 }

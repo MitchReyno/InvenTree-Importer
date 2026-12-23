@@ -21,6 +21,9 @@ import {
 } from './capability.service.ts'
 import { sessionTools } from './handlers.service.ts'
 import type { DeliveredMedia, SessionToolOutput } from './session-tool-context.ts'
+import { hostReleases } from './host-releases.ts'
+import { recordPhotoRelease } from './photo-release.service.ts'
+import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
 import type { SessionImageOperations } from './image-tools.service.ts'
 import { log } from '#/events/log.ts'
@@ -110,6 +113,7 @@ const TOOLS = {
   },
   read_inbox: {
     schema: 'SessionReadInboxArgs',
+    // TODO(#1234): wrong for a lot group, which acknowledges by `read_token`.
     description:
       'Read pending inbox items after a sequence. Passing a sequence acknowledges every item up to it.',
   },
@@ -122,6 +126,10 @@ const STAGE_READ_BATCH = {
     'Examine lead session only. Read your brief one page at a time: the batch with its lots, Parts and observations with full readings, including operator edits and suggestions. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief. The returned revision is the brief’s; pass it as base_revision, and read the current brief again before writing when a page’s newer is set.',
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
+/** The stage `propose` text, with what a session may say of a web page as a source. */
+const stagePropose = (web: { source: string; rule: string }) =>
+  `Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources. Write each entry there whole, from your current brief: {"kind":"observation_set","lot_id":...,"version":<observation_set_version>}, {"kind":"evidence_observation","evidence_observation_id":...,"revision":...}, {"kind":"media_version","evidence_id":...,"version_id":...,"sha256":...}, {"kind":"note","note_id":...,"text_sha256":...}, {"kind":"inbox_item","inbox_item_id":...} for an answer or message in your inbox, or {"kind":"proposal","proposal_id":...} for an earlier one of yours or, in Research, the identity in your brief. An Examine output cites its own lot’s observation_set and observations. No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all. An Examine value names one by kind and ID alone, but never an observation_set or proposal. Top-level sources needs at least one entry: a delivered photo or note, written the same way${web.source}. In examine-identity/2 a marking is {observation_id, text: [one string per printed line]}, a candidate names its mpn, manufacturer, type or description, and the maker has a name and method; in examine-facts/1 a field is {value, confidence, sources}, with a basis for quantity, or {determined: false, why}. Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. ${web.rule} A refused kind or field is named in the result; correct it and retry.`
+
 /** A `/7` session publishes its stage's typed output and asks with a duplicate check. */
 const STAGE_TOOLS = {
   propose_lot: {
@@ -131,14 +139,25 @@ const STAGE_TOOLS = {
   },
   propose: {
     schema: 'SessionStageProposeArgs',
-    description:
-      'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources. Write each entry there whole, from your current brief: {"kind":"observation_set","lot_id":...,"version":<observation_set_version>}, {"kind":"evidence_observation","evidence_observation_id":...,"revision":...}, {"kind":"media_version","evidence_id":...,"version_id":...,"sha256":...}, {"kind":"note","note_id":...,"text_sha256":...}, {"kind":"inbox_item","inbox_item_id":...} for an answer or message in your inbox, or {"kind":"proposal","proposal_id":...} for an earlier one of yours or, in Research, the identity in your brief. An Examine output cites its own lot’s observation_set and observations. No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all. An Examine value names one by kind and ID alone, but never an observation_set or proposal. Top-level sources needs at least one entry: a delivered photo or note, written the same way, or for Research a web page. In examine-identity/2 a marking is {observation_id, text: [one string per printed line]}, a candidate names its mpn, manufacturer, type or description, and the maker has a name and method; in examine-facts/1 a field is {value, confidence, sources}, with a basis for quantity, or {determined: false, why}. Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. Research may list {"kind":"web_page","url":...} in top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources. A refused kind or field is named in the result; correct it and retry.',
+    description: stagePropose({
+      source: ', or for Research a web page',
+      rule: 'Research may list {"kind":"web_page","url":...} in top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources.',
+    }),
   },
   ask: {
     schema: 'SessionStageAskArgs',
     description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces.`,
   },
 } as const satisfies Record<string, { schema: keyof typeof schemas; description: string }>
+
+/** A host session has no web access, so its `propose` offers no web page source. */
+const HOST_PROPOSE = {
+  schema: STAGE_TOOLS.propose.schema,
+  description: stagePropose({
+    source: '',
+    rule: 'A proposal may carry no web address: a datasheet is a PDF of the batch.',
+  }),
+} as const satisfies { schema: keyof typeof schemas; description: string }
 
 const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'regroup'])
 /** Tools only a `/7` Research or Images session has. */
@@ -190,6 +209,9 @@ function toolDefinition(
   if (name === 'read_batch') {
     return STAGE_READ_BATCH
   }
+  if (name === 'propose' && hostStageInput(principal.manifest)) {
+    return HOST_PROPOSE
+  }
   if (name === 'propose' || name === 'ask' || name === 'propose_lot') {
     return STAGE_TOOLS[name]
   }
@@ -237,6 +259,10 @@ export interface SessionToolServerOptions {
   evidenceDelivery?: 'file' | 'inline'
   statusIntervalMs?: number
   imageOperations?: SessionImageOperations
+  /** Records a host session's photo release; `recordPhotoRelease` by default. */
+  recordRelease?: typeof recordPhotoRelease
+  /** How long a host session's request waits for releases under way; `RELEASE_HOLD_MS` by default. */
+  releaseHoldMs?: number
 }
 
 /**
@@ -281,6 +307,11 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     imageOperations: options.imageOperations,
     imageToolsRunning: { count: 0 },
   })
+  const recordRelease = options.recordRelease ?? recordPhotoRelease
+  const releases = hostReleases(
+    (attemptId, viewSeq) => recordRelease(options.pool, attemptId, viewSeq),
+    options.releaseHoldMs,
+  )
   const hostGuard = localhostHostValidation()
   const app = Fastify({
     ...requestLogging(),
@@ -311,6 +342,11 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
       return undefined
     }
     res.setHeader(evidenceFormatHeader, currentEvidenceFormat)
+    const host = hostStageInput(principal.manifest)
+    const replies = host ? releases.follow(principal.attemptId, res) : undefined
+    if (host) {
+      await releases.hold(principal.attemptId)
+    }
     const server = new McpServer({ name: 'intake', version: '1' })
     // Lot-forming tools exist only for the batch's Examine lead session, and the brief, guide and
     // vocabulary reads only for stage sessions; handlers check again.
@@ -322,9 +358,11 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
       server.registerTool(
         name,
         { description: definition.description, inputSchema: contractSchema(definition.schema) },
-        async (args: unknown) => {
+        async (args: unknown, call) => {
           try {
-            return toolResult(await tools[name as keyof typeof TOOLS](token, args))
+            const output = await tools[name as keyof typeof TOOLS](token, args)
+            replies?.answered(call.mcpReq.id, name, output)
+            return toolResult(output)
           } catch (error) {
             // The call's transaction rolled back; answer instead of leaving the agent waiting.
             log.warn({ event: 'session_tool_failed', tool: name, error })
