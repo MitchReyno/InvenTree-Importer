@@ -94,7 +94,8 @@ export function selectClaimableJobs(
   stage: 'research' | 'images',
 ) {
   return client.query<QueuedLot>(
-    `SELECT id, subject_id, queue_generation::text AS generation, retry_match, step_instructions
+    `SELECT id, subject_id, queue_generation::text AS generation, retry_match, step_instructions,
+       (extract(epoch FROM now() - unclaimed_since) * 1000)::double precision AS waited_ms
      FROM public.processing_job j
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
        AND NOT EXISTS (

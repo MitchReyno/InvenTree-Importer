@@ -26,7 +26,7 @@ const memoryMib = process.env.FAKE_GUEST_MEMORY_MIB
 // `bench-turn launch <run> <route> <kind> <delivery> <directory> <image> <selector>`, as
 // `relay.mjs` (`guestArgs`) sends it.
 const [, , runId, route, , , , , selector] = process.argv.slice(2)
-const mountsNothing = selector === 'probe' || route === 'none'
+const mountsNothing = selector === 'probe'
 const lane = {
   selector,
   route,

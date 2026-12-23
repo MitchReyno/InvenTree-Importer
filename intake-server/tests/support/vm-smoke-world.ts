@@ -246,9 +246,9 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
         // Counted at the call, so a command recorded and then cleared with the slot still counts.
         recordChild:
           recordChild &&
-          (async (child) => {
+          (async (child, mounted) => {
             recordCalls.set(attempt, (recordCalls.get(attempt) ?? 0) + 1)
-            return recordChild(child)
+            return recordChild(child, mounted)
           }),
       },
     )
