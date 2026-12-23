@@ -264,6 +264,9 @@ describe('stage-profile', () => {
     const researchPack = await packText(fixture, 'shared-vm-agent/4', 'research')
     assert.match(examinePack, /examine-identity\/2/)
     assert.match(examinePack, /examine-facts\/1/)
+    // Every low or undetermined field carries question material; the lead doesn't wait for answers.
+    assert.match(examinePack, /Give question material with every field you mark low/)
+    assert.match(examinePack, /Don't wait for answers/)
     for (const pack of [examinePack, researchPack]) {
       assert.match(pack, /high when .*, medium when .*, low when /)
       assert.notMatch(pack, /agreement|examine-identity\/1/)

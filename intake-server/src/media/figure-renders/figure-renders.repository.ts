@@ -63,6 +63,29 @@ export function selectProposalImageRender(
   )
 }
 
+/** Joined read: a field question's figure render, by the Examine record, field and index. */
+export function selectProposalFigureRender(
+  client: PoolClient,
+  batchId: string,
+  figure: { proposalId: string; field: string; index: number },
+  size: 'view' | 'thumb',
+) {
+  return client.query<{
+    removed: boolean
+    state: 'queued' | 'ready' | 'failed' | null
+    digest: string | null
+  }>(
+    `SELECT ${versionRemovedSql('v')} AS removed, r.state,
+             encode(CASE WHEN $4='view' THEN r.view_digest ELSE r.thumb_digest END,'hex') AS digest
+           FROM public.processing_proposal_figure f
+           JOIN public.media_version v ON v.batch_id=f.batch_id AND v.id=f.version_id
+           LEFT JOIN public.processing_figure_render r
+             ON r.purpose='view' AND r.recipe_digest=f.recipe_digest
+           WHERE f.proposal_id=$1 AND f.field=$2 AND f.figure_index=$3 AND f.batch_id=$5`,
+    [figure.proposalId, figure.field, figure.index, size, batchId],
+  )
+}
+
 /** The channel the ask transaction notifies so a waiting consumer claims at once. */
 export const FIGURE_RENDER_CHANNEL = 'processing_figure_render'
 
@@ -358,11 +381,16 @@ export async function insertFigureBlobRelease(client: PoolClient, digest: Buffer
   )
 }
 
-/** Processing-only fragment: SQL true when a stored question or an Images proposal shows the view render aliased `r`. */
+/**
+ * Processing-only fragment: SQL true when a stored question, an Images proposal or a field
+ * question's figure shows the view render aliased `r`.
+ */
 const VIEW_REFERENCED = `(EXISTS (
   SELECT 1 FROM public.processing_question_figure f WHERE f.recipe_digest=r.recipe_digest)
   OR EXISTS (
-  SELECT 1 FROM public.processing_proposal_image i WHERE i.recipe_digest=r.recipe_digest))`
+  SELECT 1 FROM public.processing_proposal_image i WHERE i.recipe_digest=r.recipe_digest)
+  OR EXISTS (
+  SELECT 1 FROM public.processing_proposal_figure pf WHERE pf.recipe_digest=r.recipe_digest))`
 
 /** Joined read fragment: views a question shows of a removed photo that still hold outputs, a lease or spent attempts. */
 const REQUEUE_CANDIDATES = `FROM public.processing_figure_render r

@@ -1,4 +1,6 @@
 import type { CaptureSnapshotDto } from './capture.ts'
+import type { CapturePartSpecDto } from './capture-catalogue.ts'
+import type { FieldOutcome } from './value-outcome.ts'
 import { effectiveLotStock } from './capture-stock.ts'
 import { tagKey } from './capture-primitives.ts'
 import { companiesAgree, confirmedSearched, partNumber } from './identifiers.ts'
@@ -35,6 +37,7 @@ import {
   stockFactConfirm,
   type StockFact,
 } from './records-stock.ts'
+import { outcomeFor, sourceOf, type AgentValueSource } from './records-outcomes.ts'
 import { targetAgrees } from './match-target.ts'
 import type { MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
@@ -94,6 +97,8 @@ export interface LotFieldValue {
   origin?: string
   /** An identity candidate's reason. */
   reason?: string
+  /** For another candidate's MPN, the manufacturer read with it, else the item's maker. */
+  manufacturer?: string
   /** Whether the field's operator edit takes the value as it stands. */
   editable: boolean
 }
@@ -262,6 +267,19 @@ export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
     ...amendmentFields(context),
   ]
   return [...placed, ...otherLevels(context, placed)]
+}
+
+/**
+ * Whether the operator has given the lot's identity and its quantity (rule 1), by the rules its
+ * fields follow, whether or not an agent proposed either: the ask dedupe reads it.
+ */
+export function operatorGiven(input: LotFieldsInput, lotId: string) {
+  const lot = input.capture.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return { identity: false, quantity: false }
+  }
+  const context = lotContext(input, lot)
+  return { identity: operatorIdentity(context), quantity: quantityGiven(context) }
 }
 
 // Every level
@@ -439,24 +457,27 @@ function identityAlternatives(
     })
   }
   for (const [index, candidate] of examine.value.candidates.entries()) {
+    const own = field === 'mpn' ? asKey(candidate.manufacturer ?? maker?.name) : undefined
     add(candidate[field], {
       confidence: candidate.confidence,
       sources: count(candidate.sources),
       path: 'examine-identity/2:candidates[]',
       origin: originOf(examine.id, `/candidates/${index}`),
       ...(candidate.reason ? { reason: candidate.reason } : {}),
+      ...(own ? { manufacturer: own } : {}),
+      // TODO(#1257): Capture refuses a new manufacturer's name over 100 characters, offered here.
       editable: true,
     })
   }
   return out
 }
 
-/** Where an identity value came from, by the proposal Review shows for it: path and origin. */
+/** Where an identity value came from, by the proposal Review shows for it, and Examine's reason. */
 function identityPlace(
   context: LotContext,
   pick: IdentityPick,
   field: 'mpn' | 'manufacturer',
-): Pick<LotFieldValue, 'path' | 'origin'> {
+): Pick<LotFieldValue, 'path' | 'origin' | 'reason'> {
   const found = [...context.part.proposals.values()]
     .flat()
     .find((entry) => entry.proposal.id === pick.proposal_id)
@@ -486,9 +507,14 @@ function identityPlace(
     const given = candidate[field]
     return given !== undefined && similar(given, pick.value)
   })
-  return index >= 0
-    ? at('examine-identity/2:candidates[]', `/candidates/${index}`)
-    : { path: 'examine-identity/2:candidates[]' }
+  if (index < 0) {
+    return { path: 'examine-identity/2:candidates[]' }
+  }
+  const reason = examine!.candidates[index].reason
+  return {
+    ...at('examine-identity/2:candidates[]', `/candidates/${index}`),
+    ...(reason ? { reason } : {}),
+  }
 }
 
 /** The other part numbers Research's catalogue choice gave, when Review chose its MPN. */
@@ -1220,4 +1246,71 @@ function amendmentFields(context: LotContext): LotField[] {
     }
   }
   return fields
+}
+
+/** A created Part's spec with accepted agent values, and the output that gave each one added. */
+export interface AcceptedPartSpec {
+  spec: CapturePartSpecDto
+  sources: AgentValueSource[]
+}
+
+/**
+ * The lot's created Part spec with each accepted agent value it lacks, applied as Confirm applies
+ * one (design D9): a description, parameters, and an MPN with its manufacturer, which are one edit
+ * and so go in only when both are accepted. Its name and category are never blank. Undefined when
+ * the Part isn't being created or nothing is added.
+ */
+export function acceptedPartSpec(
+  input: LotFieldsInput,
+  lotId: string,
+  outcomes: readonly FieldOutcome[],
+): AcceptedPartSpec | undefined {
+  const lot = input.capture.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return undefined
+  }
+  const context = lotContext(input, lot)
+  if (!context.spec) {
+    return undefined
+  }
+  const accepted = outcomes.filter(
+    ({ outcome }) => outcome.from === 'agent' && outcome.used === 'accepted',
+  )
+
+  /** The accepted values a candidate writes; none when it isn't accepted. */
+  const writes = (candidate: Candidate) => {
+    if (candidate.field === 'parameter') {
+      const origin = originOf(candidate.proposal_id, `/parameters/${candidate.entry}`)
+      return accepted.filter(({ field }) => field.origin === origin)
+    }
+    if (candidate.field !== 'description' && candidate.field !== 'mpn') {
+      return []
+    }
+    const keys = candidate.field === 'mpn' ? ['mpn', 'manufacturer'] : ['description']
+    return outcomeFor(outcomes, candidate)?.used === 'accepted'
+      ? accepted.filter(({ field }) => keys.includes(field.key))
+      : []
+  }
+
+  // Parameters go in by template, so an output that only reorders them gives the same spec.
+  const candidates = candidatesOf(context.part).sort((left, right) =>
+    (left.template_pk ?? '').localeCompare(right.template_pk ?? ''),
+  )
+  let spec = context.spec
+  const sources: AgentValueSource[] = []
+  for (const candidate of candidates) {
+    const values = writes(candidate)
+    if (values.length && candidate.current(spec) === undefined) {
+      spec = candidate.apply(spec)
+      sources.push(...values.map(sourceOf))
+    }
+  }
+  return spec === context.spec ? undefined : { spec, sources }
+}
+
+/** The lot whose values a Part's record and plan use: its first active lot, in Capture's order. */
+export function partLeadLot(capture: CaptureSnapshotDto, partId: string) {
+  return capture.lots.find(
+    (item) => item.part_subject_id === partId && !item.retired && !item.excluded,
+  )?.id
 }

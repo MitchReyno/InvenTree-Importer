@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
+  FieldQuestionDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
 import type { ExistingValuesState } from '#/records/useBatchRecords'
@@ -10,6 +11,7 @@ import {
   Banner,
   Button,
   Link,
+  Pill,
   Small,
   ReadState,
   Skeleton,
@@ -30,8 +32,9 @@ import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
 import { DraftOffers } from './DraftOffers'
-import { referenceKey } from '@invimport/contracts'
+import { isDraftReference, referenceKey } from '@invimport/contracts'
 import { PartDecision } from './PartDecision'
+import { FieldQuestionLines } from './FieldQuestionLines'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
@@ -76,6 +79,9 @@ const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
   tag: 'Tags are set per Part. Open a Part to change its tags.',
 }
 
+/** Shared records whose edit rewrites the operator's values on every Part using them. */
+const BULK_EDITED: ReadonlySet<BatchRecordDto['type']> = new Set(['company', 'parameter_template'])
+
 type Props = {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
@@ -92,6 +98,8 @@ type Props = {
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
   /** Present for a `/7` batch: Match replaces the Inventory step, so there is no Inventory ask. */
   pipeline?: 'match'
+  /** The record's lots' field questions, read once it has an asked field. */
+  questions?: readonly FieldQuestionDto[]
 }
 
 const EXISTING_COLUMNS: DataColumn[] = [
@@ -210,6 +218,7 @@ export function RecordDetail({
   ask,
   existing,
   pipeline,
+  questions,
 }: Props) {
   // A value not supported yet shows at its field when the record lists that field. A proposed
   // description shows in Not supported yet, as a description field with its count.
@@ -221,6 +230,13 @@ export function RecordDetail({
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
   const report = reportFor(record.key)
+  // Only an accepted agent value uses the record, so no edit of the operator's values reaches it.
+  const agentOnly =
+    (!target && record.mapped !== undefined && BULK_EDITED.has(record.type)) ||
+    (target?.kind === 'parameter' &&
+      'template_pk' in target &&
+      spec !== null &&
+      !spec.parameters.some((item) => referenceKey(item.template) === `pk:${target.template_pk}`))
   const stockLot =
     record.type === 'stock_item'
       ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
@@ -306,7 +322,18 @@ export function RecordDetail({
               name: `${label} as saved`,
               cells: {
                 field: { value: label },
-                value: { value: field.value ?? '—' },
+                value: {
+                  value: field.value ?? '—',
+                  ...(unconfirmed(field)
+                    ? {
+                        content: (
+                          <>
+                            {field.value ?? '—'} <Pill tone="warn">Unconfirmed</Pill>
+                          </>
+                        ),
+                      }
+                    : {}),
+                },
                 source: {
                   value: '',
                   content: (
@@ -344,6 +371,15 @@ export function RecordDetail({
           })}
         />
       )}
+      <FieldQuestionLines
+        batch={batch}
+        record={record}
+        questions={questions}
+        proposedCategoryId={startCategory(records, record)}
+        save={save}
+        disabled={disabled}
+        reportFor={(source) => reportFor(`${record.key}:${source}`)}
+      />
       {stockLot && (
         <StockDetailsEditor
           batch={batch}
@@ -476,16 +512,23 @@ export function RecordDetail({
               report={report}
             />
           ))}
-      {record.decision?.code === 'part_choice_required' && record.part_ids[0] && (
-        <PartDecision
-          batch={batch}
-          partId={record.part_ids[0]}
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
+      {record.decision?.code === 'part_choice_required' &&
+        (record.part_ids[0] || (record.type === 'part' && record.lot_ids.length > 0)) && (
+          <PartDecision
+            batch={batch}
+            subject={
+              record.part_ids[0] ? { partId: record.part_ids[0] } : { lotIds: record.lot_ids }
+            }
+            {...(proposedStart(record) ? { proposed: proposedStart(record) } : {})}
+            save={save}
+            disabled={disabled}
+            report={report}
+          />
+        )}
       {!target && EDITED_ELSEWHERE[record.type] && <Small>{EDITED_ELSEWHERE[record.type]}</Small>}
+      {agentOnly && (
+        <Small>This comes from an agent’s accepted value. Open its Part to replace it.</Small>
+      )}
     </Card>
   )
 }
@@ -533,3 +576,36 @@ const Unsupported = styled.section`
     gap: ${space[1]};
   }
 `
+
+/** The Part Confirm all would start, which prefills the start form: its name and category. */
+function proposedStart(record: BatchRecordDto) {
+  const change = record.confirm_all
+  const spec =
+    change?.kind === 'start_part'
+      ? change.spec
+      : change?.kind === 'part' && 'choice' in change && change.choice.mode === 'create'
+        ? change.choice.spec
+        : undefined
+  if (!spec) {
+    return undefined
+  }
+  const category = isDraftReference(spec.category) ? undefined : spec.category.observation_id
+  return { name: spec.name, ...(category ? { categoryId: category } : {}) }
+}
+
+/** The category the start proposed for the record's lot has, from the Part record offering it. */
+function startCategory(records: readonly BatchRecordDto[], record: BatchRecordDto) {
+  const part = records.find(
+    (item) =>
+      item.type === 'part' &&
+      item.confirm_all &&
+      (item.part_ids.some((id) => record.part_ids.includes(id)) ||
+        item.lot_ids.some((id) => record.lot_ids.includes(id))),
+  )
+  return part && proposedStart(part)?.categoryId
+}
+
+/** An agent's value that fills its field until the operator confirms or replaces it. */
+const unconfirmed = (field: BatchRecordDto['fields'][number]) =>
+  (field.origin.kind === 'step' || field.origin.kind === 'estimate') &&
+  field.origin.used === 'provisional'

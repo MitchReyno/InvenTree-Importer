@@ -15,6 +15,7 @@ import {
 } from '#/processing/brief/brief.service.ts'
 import { questionEvidence } from '#/processing/reads.service.ts'
 import { addQuestionBasis } from '#/processing/writes.service.ts'
+import { lotFieldState } from '#/processing/field-questions.service.ts'
 
 /** What a `/7` ask rests on besides its sealed question: evidence it names as new, its conflict. */
 export interface QuestionBasis {
@@ -118,4 +119,52 @@ export async function storeQuestionBasis(
     basis.evidence.map((named) => named.version_id),
     basis.conflict,
   )
+}
+
+/** The lot fields an ask's coarse field covers: MPN and manufacturer are `identity`. */
+const ASKED_AS: Partial<Record<string, readonly string[]>> = {
+  identity: ['mpn', 'manufacturer'],
+  quantity: ['quantity'],
+}
+
+/** The coarse fields the operator can give, as `operatorGiven` reads them. */
+const GIVEN = ['identity', 'quantity'] as const
+
+/**
+ * Why a `/7` ask about a lot repeats what its field questions already settle: the operator gave a
+ * field it covers and the ask names no conflict, or the field is asked and the ask brings neither
+ * evidence the question doesn't show nor a conflict. Null when the ask is new.
+ */
+export async function fieldAskedTwice(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  ask: SessionAskArgsV2Dto,
+  basis: QuestionBasis,
+): Promise<string | null> {
+  const names = new Set(ask.fields.flatMap((field) => ASKED_AS[field] ?? []))
+  if (!ask.subject_id || !names.size) {
+    return null
+  }
+  if (basis.conflict !== null) {
+    return null
+  }
+  const { given, fields, asked } = await lotFieldState(client, config, snapshot, ask.subject_id)
+  if (GIVEN.some((field) => ask.fields.includes(field) && given[field])) {
+    return 'The operator has given this field; ask again only to name a conflict with it.'
+  }
+  const open = asked.filter(({ question }) => names.has(question.field))
+  // The evidence the asked fields' questions show: their records' figures.
+  const shown = new Set(
+    fields
+      .filter((field) => open.some(({ question }) => question.field === field.field))
+      .flatMap((field) =>
+        (field.question?.figures ?? []).map((figure) => figure.source.version_id),
+      ),
+  )
+  const newEvidence = basis.evidence.some((named) => !shown.has(named.version_id))
+  if (open.length && !newEvidence) {
+    return 'The operator is already asked about this field; ask again only with new evidence or a conflict.'
+  }
+  return null
 }

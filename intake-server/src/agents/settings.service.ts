@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from 'pg'
 import {
   DEFAULT_MODEL_BEFORE_SAVE,
   AGENT_INSTRUCTION_STAGES,
+  DEFAULT_DECISION_SETTINGS,
   validate,
   type AgentProviderId,
   type AgentProviderSettingsDto,
@@ -78,6 +79,8 @@ export function unsavedAgentSettings(): AgentSettingsDto {
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,
+    ...DEFAULT_DECISION_SETTINGS,
+    important_fields: [...DEFAULT_DECISION_SETTINGS.important_fields],
     web: { public_pages: true, prefer_datasheets: true },
   }
 }
@@ -119,6 +122,8 @@ export async function readAgentSettings(
     new_batch_instructions: row.newBatchInstructions,
     part_description_style: row.partDescriptionStyle,
     auto_tags_default: row.autoTagsDefault,
+    low_confidence: row.lowConfidence,
+    important_fields: row.importantFields,
     web: { public_pages: row.webPublicPages, prefer_datasheets: row.webPreferDatasheets },
   }
 }
@@ -336,6 +341,8 @@ async function writeSettings(
     newBatchInstructions: input.new_batch_instructions,
     partDescriptionStyle: input.part_description_style,
     autoTagsDefault: input.auto_tags_default,
+    lowConfidence: input.low_confidence,
+    importantFields: input.important_fields,
     webPublicPages: input.web.public_pages,
     webPreferDatasheets: input.web.prefer_datasheets,
   }

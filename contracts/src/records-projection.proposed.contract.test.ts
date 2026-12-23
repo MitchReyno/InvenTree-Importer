@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   applyRecordChange,
@@ -248,6 +249,7 @@ const match = (lots: object[]) =>
 
 function project(input: Partial<RecordsInput>): BatchRecordsDto {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: undefined,
     lotGroups: null,
@@ -525,12 +527,18 @@ test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn o
     processing: processing([job(702, crystalLot, 'examine', [proposal(740, facts)])]),
   })
   const stock = byKey(current, `stock_item:${crystalLot}`)
+  const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
   assert.deepEqual(stock.fields[0], {
     name: 'quantity',
     value: '40',
-    origin: { kind: 'estimate', step: 'examine', proposal_id: id(740) },
+    origin: {
+      kind: 'estimate',
+      step: 'examine',
+      proposal_id: id(740),
+      confidence: 'medium',
+      sources: proposed?.sources,
+    },
   })
-  const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
   assert.strictEqual(proposed?.step, 'examine')
   assert.strictEqual(proposed?.confidence, 'medium')
   assert.deepEqual(proposed?.sources?.entries, [{ kind: 'note', note_id: id(800) }])

@@ -1,4 +1,5 @@
 import type {
+  FieldQuestionsDto,
   AgentModelCatalogDto,
   AgentModelCatalogRefreshDto,
   AgentModelCatalogRefreshReceiptDto,
@@ -37,6 +38,8 @@ export interface ProcessingClient {
   /** One turn's redacted raw output. */
   rawOutputTurn?(attemptId: string, turn: string, signal?: AbortSignal): Promise<RawOutputTurnDto>
   read(batchId: string): Promise<ProcessingSnapshotDto>
+  /** Each asked field's question in a `/7` batch. */
+  fieldQuestions?(batchId: string): Promise<FieldQuestionsDto>
   start(
     batchId: string,
     input: ProcessingStartDto,

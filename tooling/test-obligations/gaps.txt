@@ -249,7 +249,6 @@ frontend/src/components/review/records/PartDescriptionField.tsx unit-test
 frontend/src/components/review/records/PartEditor.tsx unit-test
 frontend/src/components/review/records/ProposedCompanyEditor.tsx unit-test
 frontend/src/components/review/records/RecordDescription.tsx unit-test
-frontend/src/components/review/records/RecordDetail.tsx unit-test
 frontend/src/components/review/records/RecordsSkeleton.tsx unit-test
 frontend/src/components/review/records/SourcingEditor.tsx unit-test
 frontend/src/components/review/records/StockDetailsEditor.tsx unit-test
@@ -553,7 +552,6 @@ intake-server/src/live/projection.service.ts integration-test
 intake-server/src/media/backfill.service.ts integration-test
 intake-server/src/media/batches.repository.ts integration-test
 intake-server/src/media/blobs/blobs.repository.ts integration-test
-intake-server/src/media/content.service.ts integration-test
 intake-server/src/media/decode.repository.ts integration-test
 intake-server/src/media/decoder-cleanup.ts functional-test
 intake-server/src/media/dispatcher-main.ts unit-test
@@ -563,7 +561,6 @@ intake-server/src/media/edit.service.ts integration-test
 intake-server/src/media/encoding.service.ts integration-test
 intake-server/src/media/evidence.repository.ts integration-test
 intake-server/src/media/figure-renders/figure-render-consumer.ts integration-test
-intake-server/src/media/figure-renders/figure-renders.repository.ts integration-test
 intake-server/src/media/figure-renders/figure-renders.service.ts integration-test
 intake-server/src/media/grants.ts integration-test
 intake-server/src/media/groups.repository.ts integration-test
@@ -660,7 +657,6 @@ intake-server/src/processing/messages.repository.ts integration-test
 intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/processing.service.ts unit-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
-intake-server/src/processing/proposals.repository.ts integration-test
 intake-server/src/processing/questions/answered-questions.service.ts unit-test
 intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/answers.service.ts integration-test
@@ -673,7 +669,6 @@ intake-server/src/processing/regroup.service.ts unit-test
 intake-server/src/processing/scope.service.ts unit-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/sessions/session-answers.service.ts unit-test
-intake-server/src/processing/sessions/session-attempts.repository.ts integration-test
 intake-server/src/processing/sessions/session-attempts.service.ts unit-test
 intake-server/src/processing/sessions/session-history-job.service.ts unit-test
 intake-server/src/processing/sessions/session-replacement.service.ts integration-test
@@ -683,7 +678,6 @@ intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/processing/state.service.ts unit-test
 intake-server/src/processing/supersede.service.ts unit-test
 intake-server/src/records/fills.repository.ts integration-test
-intake-server/src/records/reader.service.ts integration-test
 intake-server/src/records/reader.service.ts unit-test
 intake-server/src/records/routes.ts integration-test
 intake-server/src/review/approve-preparation.service.ts integration-test

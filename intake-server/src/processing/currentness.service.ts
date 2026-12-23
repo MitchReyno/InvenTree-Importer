@@ -346,6 +346,11 @@ export async function fieldsSuperseded(
     /** The fields' previous and new values, as a `/7` session is told them. */
     changes: readonly RevisionChangeDto[]
     context: RevisionContext
+    /**
+     * An answer, such as one in words, left the lot with no operator's quantity. Nothing then takes
+     * precedence over a facts record's quantity, so the record is stale and its session told.
+     */
+    quantityUnset?: boolean
   },
 ) {
   if (!(await processingVisible(client))) {
@@ -356,6 +361,7 @@ export async function fieldsSuperseded(
     input.batchId,
     input.subjectId,
     input.fields,
+    { factsQuantity: input.quantityUnset },
   )
   const ids = affected.rows.map((row) => row.id)
   if (ids.length) {

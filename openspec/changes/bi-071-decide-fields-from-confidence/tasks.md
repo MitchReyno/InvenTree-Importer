@@ -81,13 +81,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 2.1 RED: extend the settings integration tests for both fields, their defaults and a stale save.
+- [x] 2.1 RED: extend the settings integration tests for both fields, their defaults and a stale save.
 
-- [ ] 2.2 GREEN: the migration, the contract registration, storage, save and read.
+- [x] 2.2 GREEN: the migration, the contract registration, storage, save and read.
 
-- [ ] 2.3 Carry the fields through the frontend's page draft so a save keeps them.
+- [x] 2.3 Carry the fields through the frontend's page draft so a save keeps them.
 
-- [ ] 2.4 Verify the settings flow's tests and the typecheck.
+- [x] 2.4 Verify the settings flow's tests and the typecheck.
 
 ## 3. Field questions, answers, packs and the cutover
 
@@ -95,11 +95,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Examine's publish refuses a doubtful field without material; each asked field shows a question worked out from the field model; an answer, checked against its `basis`, sends the field's capture edit; Examine's packs ask for the material; existing batches are removed.
 
-- Scope and approach: `agents/tools/handlers.service.ts` (`publish` and the ask dedupe), `fieldQuestion` in `contracts` (design D5), the field-question figure route beside `media/content.service.ts` and the `processing_proposal_figure` reference table with the sweep's reference check, the field-question charge in `requireRoom` and `selectBatchResultBytes`, Review's identity confirmation opened prefilled from an identity question and carrying its `basis`, `confirmedIdentifiers` for a drafted manufacturer, a field-answer route for quantity and stock fields beside `processing/sessions/session-answers.service.ts` reusing Review's Confirm edits (design D6), Needs you's projection (`attention/projection.ts`), the pack and guide migration and pinned digests. Also `CaptureEdit.field_basis` and its check in `capture/capture.service.ts`, and the Part-start form in `frontend/src/components/review/records/`.
+- Scope and approach: `agents/tools/handlers.service.ts` (`publish` and the ask dedupe), `fieldQuestion` in `contracts` (design D5), the field-question figure route beside `media/content.service.ts` and the `processing_proposal_figure` reference table with the sweep's reference check, the field-questions read and its own size limit (DF-13), Review's identity confirmation opened prefilled from an identity question and carrying its `basis`, `confirmedIdentifiers` for a drafted manufacturer, a field-answer route for quantity and stock fields beside `processing/sessions/session-answers.service.ts` reusing Review's Confirm edits (design D6), Needs you's projection (`attention/projection.ts`), the pack and guide migration and pinned digests. Also `CaptureEdit.field_basis` and its check in `capture/capture.service.ts`, and the Part-start form in `frontend/src/components/review/records/`.
 
 - Prerequisites: 2.
 
-- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "A field question's assumption follows the outcome", "A field question offers only importable values", "The operator's value ends a field question", "A stale field answer is refused", "Field questions count toward the batch's results", "MPN and manufacturer are answered in Review", "An identity answer can start the Part", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
+- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "A field question's assumption follows the outcome", "A field question offers only importable values", "The operator's value ends a field question", "A stale field answer is refused", "Field questions take no room from the batch's results", "MPN and manufacturer are answered in Review", "An identity answer can start the Part", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
 
 - TDD approach: RED integration tests for each refusal, each change to the model that changes or ends a question, a stale `basis`, each answer effect (quantity, a stock field, an identity answer requesting the search, "Keep", a non-number) and the dedupe; GREEN.
 
@@ -107,21 +107,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the cutover removes every batch; the PR names the rows (design "Migration").
 
-- [ ] 3.1 RED: integration tests for the two publish refusals.
+- [x] 3.1 RED: integration tests for the two publish refusals.
 
-- [ ] 3.2 RED: integration tests for figures (queued and referenced at publish, served by proposal, field and index, kept by the render sweep while unanswered, requeued after a removed photo as question figures are, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the snapshot budget with the largest field questions: `FIELD_QUESTION_PROJECTION_BYTES` at least the serialized size of a question at every limit (escaping and multi-byte characters), `publish` refused for room when field questions would pass the batch limit, and cumulative publications near the limit leaving the Processing snapshot readable; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
+- [x] 3.2 RED: integration tests for figures (queued and referenced at publish, served by proposal, field and index, kept by the render sweep while unanswered, requeued after a removed photo as question figures are, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the field-questions read (DF-13): question material and figures not charged to the batch's results, many fields with material published without a refusal, the questions served by their own route and absent from the Processing snapshot, and no records within the result budget asking more than the read's own limit holds; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
 
-- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging alternative by its index in the model, an agent value or alternative the operator edit refuses shown in `read_as`, never offered (including "Keep") and never the assumption, `read_as` at its limits (eight entries of 80 characters, the projection allowance test included), with a typed answer whose assumption still follows the outcome when none qualifies, identity candidates offered before Match settles and a typed answer the capture edit refuses refused as invalid, the assumption for a Low quantity of 50 under each Low setting ("Uses 50 until answered" when provisional, "Held until answered" when holding) and an undetermined important quantity with no alternatives ("Held until answered"), a single Low quantity of 50 with no alternatives as a number step under each Low setting ("Uses 50 until answered" / "Held until answered"), an unmappable provisional condition ("Left blank until answered"), a typed quantity of 2.5 accepted and "about a hundred" refused by Review's `Quantity` validation, a later stage's ask about a field the operator answered (or edited) refused as asked twice when it cites the original or a newer photo without a conflict, and allowed when it names one; a preview and an ask replacing its own open question not checked, each answer's capture edit, an identity question on a lot with no Part opening Review's Part start prefilled with the choice (under both Low settings, the held one with no Research category so the operator gives it) and sending `start_part` with `field_basis`, a stale `field_basis` on `start_part` and on `set_mpn` refused with no Part or record change, an MPN asked with the manufacturer accepted and nothing changed, sending the basis echoed from the question projection, applied, the manufacturer changed by Research while only the MPN was asked refused, the form shown on a lot with no Part when Confirm all is blocked, the form on a lot linked to a Part with no spec sending a `part` create with the manufacturer and a current `field_basis` (and a stale one refused with no change), a drafted manufacturer before the start, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis` on either field, confirming an already-searched identity without a new search, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
+- [x] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging alternative by its index in the model, an agent value or alternative the operator edit refuses shown in `read_as`, never offered (including "Keep") and never the assumption, `read_as` at its limits (eight entries of 80 characters, the projection allowance test included), with a typed answer whose assumption still follows the outcome when none qualifies, identity candidates offered before Match settles and a typed answer the capture edit refuses refused as invalid, the assumption for a Low quantity of 50 under each Low setting ("Uses 50 until answered" when provisional, "Held until answered" when holding) and an undetermined important quantity with no alternatives ("Held until answered"), a single Low quantity of 50 with no alternatives as a number step under each Low setting ("Uses 50 until answered" / "Held until answered"), an unmappable provisional condition ("Left blank until answered"), a typed quantity of 2.5 accepted and "about a hundred" refused by Review's `Quantity` validation, a later stage's ask about a field the operator answered (or edited) refused as asked twice when it cites the original or a newer photo without a conflict, and allowed when it names one; a preview and an ask replacing its own open question not checked, each answer's capture edit, an identity question on a lot with no Part opening Review's Part start prefilled with the choice (under both Low settings, the held one with no Research category so the operator gives it) and sending `start_part` with `field_basis`, a stale `field_basis` on `start_part` and on `set_mpn` refused with no Part or record change, an MPN asked with the manufacturer accepted and nothing changed, sending the basis echoed from the question projection, applied, the manufacturer changed by Research while only the MPN was asked refused, the form shown on a lot with no Part when Confirm all is blocked, the form on a lot linked to a Part with no spec sending a `part` create with the manufacturer and a current `field_basis` (and a stale one refused with no change), a drafted manufacturer before the start, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis` on either field, confirming an already-searched identity without a new search, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
 
-- [ ] 3.4 GREEN: `fieldQuestion` in the projections and Needs you, the field-answer route, `CaptureEdit`'s optional `field_basis` and its check in `capture.service.ts` under the capture lock, and the Part-start form for a lot with no Part or a Part with no spec (prefilled, with a category picker, sending `start_part` or a `part` create) in its minimal form.
+- [x] 3.4 GREEN: `fieldQuestion` in the projections and Needs you, the field-answer route, `CaptureEdit`'s optional `field_basis` and its check in `capture.service.ts` under the capture lock, and the Part-start form for a lot with no Part or a Part with no spec (prefilled, with a category picker, sending `start_part` or a `part` create) in its minimal form.
 
-- [ ] 3.5 GREEN: the publish checks and the answer effects.
+- [x] 3.5 GREEN: the publish checks and the answer effects.
 
-- [ ] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
+- [x] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
 
-- [ ] 3.7 Fix the shared-Part `field_basis` limit (with or without a spec) (design risks), or file it as a Low `known-issue` and list it in the PR body.
+- [x] 3.7 Fix the shared-Part `field_basis` limit (with or without a spec) (design risks), or file it as a Low `known-issue` and list it in the PR body.
 
-- [ ] 3.8 Verify the named tests, the flows `processing-examine` and `agent-question-answer`, and the build.
+- [x] 3.8 Verify the named tests, the flows `processing-examine` and `agent-question-answer`, and the build.
 
 ## 4. The facts' currentness and the identity hold
 
@@ -141,13 +141,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: every gate caller must hold on the new reason; the test covers the claim, the turn start and the send. Identify-mode Research is not held (DF-10).
 
-- [ ] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
+- [x] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
 
-- [ ] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
+- [x] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
 
-- [ ] 4.3 GREEN: currentness and the gate.
+- [x] 4.3 GREEN: currentness and the gate.
 
-- [ ] 4.4 Verify the named tests and the flows `processing-rework`, `processing-stages` and `processing-match`.
+- [x] 4.4 Verify the named tests and the flows `processing-rework`, `processing-stages` and `processing-match`.
 
 ## 5. Review, preparation and the projections
 
@@ -167,15 +167,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
 
-- [ ] 5.1 RED: projection contract tests for each used state with and without a question, a batch default packaging neither asked nor blocking on an inheriting lot, a Medium Research parameter neither blocking nor planned until confirmed while a Medium condition blocks, a Research MPN on a started Part with no MPN neither blocking nor planned, an unstarted agent-made Part showing every value proposed with `part_choice_required` until Confirm all writes accepted and provisional values, never held ones, as the operator's, and a provisional Examine MPN settled by Confirm all ending its `value_unconfirmed` and question, accepted stock details prepared by the operator's path: planned where stock details are applied, left out with `stock_details_unapplied` where not, and, if `bi-043-import-parity-with-cli` task 5 has landed, blocking on a deployment that cannot apply them as the operator's do (the quantity planned in every case), a newer output changing a used value or its state voiding the lot's and Part's review, while a republish with the same values (a new proposal ID) keeps it, and a `/6` lot's fact bytes unchanged, an Images output getting no outcome and still needing confirmation before preparation, a Low observation reading getting no outcome and not blocking approval, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, no suggestion when the lot's tags include NOS, and Add then removal then a fresh read and preparation showing the suggestion again with no NOS planned, the same for an NSN tag at High, an NSN at any level never planned unless added, an unconfirmed existing-Part gap fill at High neither planned nor blocking and a confirmed one planned, and a High value that cannot be imported as given staying provisional and out of the plan.
+- [x] 5.1 RED: projection contract tests for each used state with and without a question, a batch default packaging neither asked nor blocking on an inheriting lot, a Medium Research parameter neither blocking nor planned until confirmed while a Medium condition blocks, a Research MPN on a started Part with no MPN neither blocking nor planned, an unstarted agent-made Part showing every value proposed with `part_choice_required` until Confirm all writes accepted and provisional values, never held ones, as the operator's, and a provisional Examine MPN settled by Confirm all ending its `value_unconfirmed` and question, accepted stock details prepared by the operator's path: planned where stock details are applied, left out with `stock_details_unapplied` where not, and, if `bi-043-import-parity-with-cli` task 5 has landed, blocking on a deployment that cannot apply them as the operator's do (the quantity planned in every case), a newer output changing a used value or its state voiding the lot's and Part's review, while a republish with the same values (a new proposal ID) keeps it, and a `/6` lot's fact bytes unchanged, an Images output getting no outcome and still needing confirmation before preparation, a Low observation reading getting no outcome and not blocking approval, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, no suggestion when the lot's tags include NOS, and Add then removal then a fresh read and preparation showing the suggestion again with no NOS planned, the same for an NSN tag at High, an NSN at any level never planned unless added, an unconfirmed existing-Part gap fill at High neither planned nor blocking and a confirmed one planned, and a High value that cannot be imported as given staying provisional and out of the plan.
 
-- [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
+- [x] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 
-- [ ] 5.3 GREEN: the projections, Review's material, preparation and approval.
+- [x] 5.3 GREEN: the projections, Review's material, preparation and approval.
 
-- [ ] 5.4 RED then GREEN: component tests for the minimal display (an accepted value shows no confirm prompt; a provisional one is marked "Unconfirmed"; an asked field has a question line with Answer), then build it.
+- [x] 5.4 RED then GREEN: component tests for the minimal display (an accepted value shows no confirm prompt; a provisional one is marked "Unconfirmed"; an asked field has a question line with Answer), then build it.
 
-- [ ] 5.5 Verify the named tests and the flows `review-lots-records`, `approval-prepare` and `capture-proposed-values`.
+- [x] 5.5 Verify the named tests and the flows `review-lots-records`, `approval-prepare` and `capture-proposed-values`.
 
 ## 6. Sequence test
 
@@ -195,9 +195,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 6.1 Write the generator (including Confirm all, and a Part start or `part` create from an identity answer with a current or stale `field_basis`) and the invariants, including those for a Part with no spec.
+- [x] 6.1 Write the generator (including Confirm all, and a Part start or `part` create from an identity answer with a current or stale `field_basis`) and the invariants, including those for a Part with no spec.
 
-- [ ] 6.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 6.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 7. Approve the rest of the display
 
@@ -241,7 +241,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
 
-- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display.
+- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
 
 - [ ] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
 

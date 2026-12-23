@@ -400,3 +400,53 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   await act(() => vi.advanceTimersByTimeAsync(1_100))
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
 })
+
+test('Examine marks a lot with a field question, read only for a batch whose pipeline has them', async () => {
+  const quiet: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: snapshot.jobs.map((job) => ({ ...job, questions: [] })),
+  }
+  const fieldQuestions = vi.fn().mockResolvedValue({
+    batch_id: batchId,
+    capture_revision: '8',
+    questions: [{ lot_id: subjectId, field: 'quantity' }],
+  })
+
+  const client = (read: ProcessingSnapshotDto) =>
+    ({
+      ...clientFixture(),
+      read: vi.fn().mockResolvedValue(read),
+      fieldQuestions,
+    }) as unknown as ProcessingClient
+
+  // A lot formed from an observation, so the step lists it.
+  const formedBatch = {
+    ...batch,
+    lots: batch.lots.map((lot) => ({ ...lot, evidence_observation_ids: [questionId] })),
+  }
+
+  const show = (read: ProcessingSnapshotDto) =>
+    render(
+      <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ProcessingWorkspace
+          batch={formedBatch}
+          client={client(read)}
+          view="examine"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ServerStateProvider>,
+    )
+
+  show(quiet)
+  const earlier = within(await screen.findByRole('region', { name: 'Lots formed' }))
+  expect(within(earlier.getByLabelText('Lot Packet A')).getByText('Stable')).toBeVisible()
+  expect(fieldQuestions).not.toHaveBeenCalled()
+  cleanup()
+
+  show({ ...quiet, pipeline: 'match' })
+  const formed = within(await screen.findByRole('region', { name: 'Lots formed' }))
+  expect(await within(formed.getByLabelText('Lot Packet A')).findByText('Question')).toBeVisible()
+  expect(fieldQuestions).toHaveBeenCalledWith(batchId)
+})

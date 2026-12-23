@@ -53,6 +53,14 @@ export const agentSettings = pgTable(
     newBatchInstructions: text('new_batch_instructions').notNull().default(''),
     partDescriptionStyle: text('part_description_style').notNull().default(''),
     autoTagsDefault: boolean('auto_tags_default').notNull().default(false),
+    lowConfidence: text('low_confidence')
+      .$type<AgentSettingsDto['low_confidence']>()
+      .notNull()
+      .default('provisional'),
+    importantFields: jsonb('important_fields')
+      .$type<AgentSettingsDto['important_fields']>()
+      .notNull()
+      .default(['quantity']),
     webPublicPages: boolean('web_public_pages').notNull().default(true),
     webPreferDatasheets: boolean('web_prefer_datasheets').notNull().default(true),
     /** The highest revision whose save receipt has been pruned; 0 while none has. */
