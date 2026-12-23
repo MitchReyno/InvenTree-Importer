@@ -18,6 +18,7 @@ import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { recordUsable } from '#/execution/effects/state-rules.ts'
+import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -516,12 +517,11 @@ export async function manualRunSnapshot(
       })
     : null
 
-  // A `/4` link or stock attachment names the confirmed item of the stock line it depends on.
+  // A link, tags step or stock attachment names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
-    const attributionStep = item.kind === 'link_stock_barcode' || item.kind === 'stock_attachment'
     const line = supported?.find((state) => state.operationKey === stockKey)
     const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1
-    if (!attributionStep || !lineCreatedOneItem) {
+    if (!isStockStepKind(item.kind) || !lineCreatedOneItem) {
       return {}
     }
     return { stock_item: line.remotePks[0] }

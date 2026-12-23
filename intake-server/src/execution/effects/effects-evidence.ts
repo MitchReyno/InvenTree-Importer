@@ -1,5 +1,6 @@
 import { attributionJson, strictJson } from '@invimport/contracts/json'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
+import { isRealServerVersion } from './effects-version.ts'
 import { responsePk } from '#/execution/response.ts'
 
 /** All trustworthy identities survive malformed or multiple output responses. */
@@ -20,7 +21,7 @@ export function attributedPks(value: unknown): string[] {
 }
 
 /**
- * How a create's reply is read. `/1`–`/3` compare sent values exactly. `/4` follows InvenTree
+ * How a create's reply is read. `/1`–`/3` compare sent values exactly. Later ones follow InvenTree
  * 1.5.0 (design D5): a stock create answers a one-element list, a quantity comes back as a number
  * and is compared as a decimal, and a model sent as `part` reads back as `part.part`.
  */
@@ -32,12 +33,12 @@ export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
 
 /** One decoder per plan version and kind, shared by a create's confirmation and its verification. */
 export function replyRules(version: string, kind: string, verification = false): ReplyRules {
-  const real = version === 'bench-effects-plan/4'
+  const real = isRealServerVersion(version)
   // A verification reads the record's detail, which is an object even for stock.
   return { real, list: real && kind === 'create_stock' && !verification }
 }
 
-/** InvenTree's content-type label for each model a `/4` create names. */
+/** InvenTree's content-type label for each model such a create names. */
 const MODEL_LABELS: Record<string, string> = { part: 'part.part' }
 
 /** A plan quantity and a reply's number name the same decimal; anything unclear does not. */
@@ -56,6 +57,16 @@ export function sameDecimal(observed: unknown, expected: string) {
   }
 
   return normal(text) === normal(expected)
+}
+
+/**
+ * InvenTree answers a price as a JSON number (`sequence_stock_create_details.json`), so a long one
+ * is compared as the same nearest double; as text it is compared as a decimal.
+ */
+function samePrice(observed: unknown, expected: string) {
+  return typeof observed === 'number'
+    ? observed === Number(expected)
+    : sameDecimal(observed, expected)
 }
 
 export function fieldsMatch(
@@ -79,6 +90,9 @@ export function fieldsMatch(
     }
     if (rules.real && key === 'quantity' && typeof expected === 'string') {
       return sameDecimal(row.quantity, expected)
+    }
+    if (rules.real && key === 'purchase_price' && typeof expected === 'string') {
+      return samePrice(row.purchase_price, expected)
     }
     if (rules.real && key === 'model_type' && typeof expected === 'string') {
       return row.model_type === (MODEL_LABELS[expected] ?? expected)

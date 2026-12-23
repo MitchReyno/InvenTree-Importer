@@ -78,6 +78,27 @@ export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
   qualification: 'designated_server',
 })
 
+/**
+ * `bench-effects-plan/5` on the owned fake: every `/4` effect, a stock create that carries the
+ * line's details, and its tags set after the barcode link and confirmed by reading them back.
+ */
+export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
+  ...FOURTH_EFFECTS_MANIFEST,
+  version: 'bench-effects-capability/5',
+  build: 'bench-effects/5',
+  capability: 'owned-fake-effects/5',
+  stockDetails: 'batch_packaging_status_notes_price_on_create',
+  stockTags: 'read_set_after_link_read_back',
+  catalogueEffectsPerPlan: '300',
+})
+
+/** The same `/5` scope on a designated InvenTree server. */
+export const DESIGNATED_FIFTH_EFFECTS_MANIFEST = Object.freeze({
+  ...FIFTH_EFFECTS_MANIFEST,
+  capability: 'inventree-effects/2',
+  qualification: 'designated_server',
+})
+
 /** A send the transport gates by capability. */
 export type CapabilityKind =
   | 'create_part'
@@ -93,6 +114,9 @@ export type CapabilityKind =
   | 'parameter_fill'
   | 'stock_attachment'
   | 'link_stock_barcode'
+  /** The detail fields of a stock create, beyond Part, quantity and location. */
+  | 'stock_details'
+  | 'stock_tags'
   /** Categories, templates, links and manufacturers from a batch's drafts; no gate admits it yet. */
   | 'catalogue_create'
 
@@ -126,6 +150,7 @@ const FOURTH_KINDS: readonly CapabilityKind[] = [
   'stock_attachment',
   'link_stock_barcode',
 ]
+const FIFTH_KINDS: readonly CapabilityKind[] = [...FOURTH_KINDS, 'stock_details', 'stock_tags']
 
 /**
  * Who may hold each capability and which sends it admits. Kept beside the manifests rather than in
@@ -137,9 +162,15 @@ export const CAPABILITY_GATES = Object.freeze({
   'owned-fake-effects/2': { holder: 'owned-disposable', admits: RECORD_KINDS },
   'owned-fake-effects/3': { holder: 'owned-disposable', admits: STAGE_KINDS },
   'owned-fake-effects/4': { holder: 'owned-disposable', admits: FOURTH_KINDS },
+  'owned-fake-effects/5': { holder: 'owned-disposable', admits: FIFTH_KINDS },
   'inventree-effects/1': {
     holder: 'designated-inventree',
     admits: FOURTH_KINDS,
+    apiVersions: [530],
+  },
+  'inventree-effects/2': {
+    holder: 'designated-inventree',
+    admits: FIFTH_KINDS,
     apiVersions: [530],
   },
 } satisfies Record<string, CapabilityGate>)
@@ -168,18 +199,25 @@ export function stageEffectsAdmitted(capability: string | undefined) {
   )
 }
 
+/** Whether stock is added with its details and tags. */
+export function stockDetailsAdmitted(capability: string | undefined) {
+  return capabilityAdmits(capability, 'stock_details') && capabilityAdmits(capability, 'stock_tags')
+}
+
 /** Whether the deployment can create a batch's catalogue drafts, which the fifth version adds. */
 export function catalogueCreationAdmitted(capability: string | undefined) {
   return capabilityAdmits(capability, 'catalogue_create')
 }
 
-/** `/1`–`/3` have one capability per plan version; `/4` has a manifest for each capability. */
+/** `/1`–`/3` have one capability per plan version; later ones a manifest per capability. */
 const MANIFESTS = {
   'bench-effects-plan/1': SUPPORTED_EFFECTS_MANIFEST,
   'bench-effects-plan/2': RECORD_EFFECTS_MANIFEST,
   'bench-effects-plan/3': STAGE_EFFECTS_MANIFEST,
   'owned-fake-effects/4': FOURTH_EFFECTS_MANIFEST,
   'inventree-effects/1': DESIGNATED_EFFECTS_MANIFEST,
+  'owned-fake-effects/5': FIFTH_EFFECTS_MANIFEST,
+  'inventree-effects/2': DESIGNATED_FIFTH_EFFECTS_MANIFEST,
 } as const
 
 export type ManifestKey = keyof typeof MANIFESTS

@@ -6,6 +6,7 @@ import {
   PARENT_LOCATION,
   deleteCreated,
   MISREAD,
+  STOCK_DETAILS,
   type CreateKind,
 } from '#test/support/created-part.ts'
 import {
@@ -24,7 +25,7 @@ import {
 useSystemClock()
 
 describe('deleted-created-records', () => {
-  const VERSIONS: readonly PartEffectsVersion[] = [3, 4]
+  const VERSIONS: readonly PartEffectsVersion[] = [3, 4, 5]
   const ON_NEW_PART = ['parameter', 'manufacturer', 'supplier'] as const
   type Planned = Awaited<ReturnType<typeof createdPartPlan>>
 
@@ -41,8 +42,10 @@ describe('deleted-created-records', () => {
   }
 
   /** A run that makes one of each record, and what each made. */
-  async function everyCreate(f: PartEffects) {
-    const made = await createdPartPlan(f, { files: 'none', companies: true, records: true })
+  async function everyCreate(f: PartEffects, version: PartEffectsVersion) {
+    const details = version === 5 ? STOCK_DETAILS : undefined
+    const plan = { files: 'none', companies: true, records: true, details } as const
+    const made = await createdPartPlan(f, plan)
     const { runId } = await f.reserve(made.fields)
     const state = (kind: CreateKind) => stateOf(f, runId, keyOf(made, kind))
     const pkOf = async (kind: CreateKind) => (await state(kind)).remotePks[0]
@@ -96,8 +99,8 @@ describe('deleted-created-records', () => {
   }
 
   /** The run with `kind`'s create answered with its PK alone, so it is unknown and can be checked. */
-  async function unknownCreate(f: PartEffects, kind: CreateKind) {
-    const run = await everyCreate(f)
+  async function unknownCreate(f: PartEffects, version: PartEffectsVersion, kind: CreateKind) {
+    const run = await everyCreate(f, version)
     await f.apply(run.runId, {
       checkpoint: async (phase, request, intentId) => {
         if (phase === 'intent_committed' && request === 'create') {
@@ -122,7 +125,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await everyCreate(f)
+          const run = await everyCreate(f, version)
           await f.fixture.fake.deleteOwnRecord('location', PARENT_LOCATION)
 
           assert.strictEqual((await f.apply(run.runId)).state, 'settled_incomplete')
@@ -146,7 +149,7 @@ describe('deleted-created-records', () => {
         async () => {
           const f = await partEffectsFixture(version)
           try {
-            const run = await everyCreate(f)
+            const run = await everyCreate(f, version)
 
             const result = await applyDeletingAfter(f, run, before(kind), 'create_part')
 
@@ -172,7 +175,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await everyCreate(f)
+          const run = await everyCreate(f, version)
           const result = await applyDeletingBeforeSend(f, run, 'parameter', 'create_part')
 
           assert.strictEqual(result.state, 'settled_incomplete')
@@ -202,7 +205,7 @@ describe('deleted-created-records', () => {
         async () => {
           const f = await partEffectsFixture(version)
           try {
-            const run = await everyCreate(f)
+            const run = await everyCreate(f, version)
             const result = await applyDeletingBeforeSend(f, run, kind, victim)
 
             assert.strictEqual(result.state, 'recovery_required')
@@ -225,7 +228,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await everyCreate(f)
+          const run = await everyCreate(f, version)
           const stopped = await applyDeletingAfter(f, run, 'manufacturer', 'manufacturer')
 
           assert.strictEqual(stopped.state, 'settled_incomplete')
@@ -247,7 +250,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await everyCreate(f)
+          const run = await everyCreate(f, version)
           const stopped = await applyDeletingAfter(f, run, 'supplier', 'create_location')
 
           assert.strictEqual(stopped.state, 'settled_incomplete')
@@ -278,7 +281,7 @@ describe('deleted-created-records', () => {
         async () => {
           const f = await partEffectsFixture(version)
           try {
-            const run = await unknownCreate(f, kind)
+            const run = await unknownCreate(f, version, kind)
             const key = keyOf(run.made, kind)
             const sent = (await writes(f)).length
             await deleteCreated(f, kind, await run.pkOf(kind))
@@ -327,7 +330,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await unknownCreate(f, 'supplier')
+          const run = await unknownCreate(f, version, 'supplier')
           const key = run.made.supplierKey
           await deleteCreated(f, 'supplier', await run.pkOf('supplier'))
           for (const answer of UNPROVING_OWN_READS) {
@@ -352,7 +355,7 @@ describe('deleted-created-records', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const run = await everyCreate(f)
+          const run = await everyCreate(f, version)
           await f.apply(run.runId)
           const sent = (await writes(f)).length
           // Last made first, since a Part takes its other records with it.

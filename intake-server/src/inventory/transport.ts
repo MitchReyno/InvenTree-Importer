@@ -10,6 +10,8 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
+import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
+import { approvedTagNamesValid } from './tags.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { timeoutSignal } from '#/time/clock.ts'
 
@@ -684,6 +686,16 @@ export function inventoryTransport(
     }
   }
 
+  /** A stock create names only fields the capability admits; its tags are never among them. */
+  function requireAdmittedStock(bytes: string) {
+    const fields = Object.keys(JSON.parse(bytes) as object)
+    const detailed = effectsAllowed(profile, profile.effectsCapability, 'stock_details')
+    const admitted: readonly string[] = [...STOCK_FIELDS, ...(detailed ? STOCK_DETAIL_FIELDS : [])]
+    if (!fields.every((field) => admitted.includes(field))) {
+      throw new Error('stock_create_fields_refused')
+    }
+  }
+
   function requireOwnedMedia(binding: TargetBinding) {
     assertBinding(binding)
     requireOwnedTarget()
@@ -841,7 +853,28 @@ export function inventoryTransport(
         JSON.stringify({ barcode, stockitem: Number(stockPk) }),
       )
     },
-    /** A `/4` stock attachment: one multipart create naming `stockitem` on the shared endpoint. */
+    /** One stock item with its tags, read before and after its tags update. */
+    async readTaggedStock(binding: TargetBinding, stockPk: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags') || !isPk(stockPk)) {
+        throw new Error('effects_read_refused')
+      }
+      return request(inventoryPath('stock', stockPk, true), 'GET')
+    },
+    /** Replaces one stock item's tags; no other field may be named. */
+    async sendStockTags(binding: TargetBinding, stockPk: string, tags: readonly string[]) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (!isPk(stockPk) || !tags.length || !approvedTagNamesValid(tags)) {
+        throw new Error('stock_tags_send_refused')
+      }
+      return request(inventoryPath('stock', stockPk, true), 'PATCH', JSON.stringify({ tags }))
+    },
+    /** A stock attachment: one multipart create naming `stockitem` on the shared endpoint. */
     async sendStockAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
@@ -934,6 +967,9 @@ export function inventoryTransport(
         !Object.hasOwn(SUPPORTED_PATHS, kind)
       ) {
         throw new Error('effects_capability_refused')
+      }
+      if (kind === 'create_stock') {
+        requireAdmittedStock(retainedRequestBytes)
       }
       return request(
         inventoryPath(
@@ -1081,7 +1117,9 @@ export type SupportedMutationKind =
   | 'datasheet_fill'
   | 'parameter_fill'
   | 'link_stock_barcode'
+  | 'stock_tags'
   | 'stock_attachment'
+const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',

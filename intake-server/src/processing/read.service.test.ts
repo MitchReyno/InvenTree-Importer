@@ -1,0 +1,258 @@
+import { testId } from '@invimport/contracts/testing'
+import { assert, describe, expect, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import {
+  inboxProcessing,
+  processingActivity,
+  processingSnapshot,
+  processingSummary,
+} from './read.service.ts'
+
+useSystemClock()
+
+const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
+const [SHEET, OTHER] = [testId('7', 1), testId('7', 2)]
+const [ASKED, SETTLED] = [testId('5', 1), testId('5', 2)]
+
+type Setup = Awaited<ReturnType<typeof fakeProcessingRead>>
+const read = (
+  { client, config, snapshot }: Setup,
+  options?: Parameters<typeof processingSnapshot>[3],
+) => processingSnapshot(client, config, snapshot, options)
+const jobOf = async (
+  setup: Setup,
+  { job }: { job: string },
+  options?: Parameters<typeof read>[1],
+) => (await read(setup, options)).jobs.find(({ id }) => id === job)!
+
+describe('read.service', () => {
+  describe('a batch’s Processing', () => {
+    test('shows each lot at work in its session, and the one waiting for its own', async () => {
+      const setup = await fakeProcessingRead()
+
+      const { jobs, ...rest } = await read(setup)
+
+      assert.deepInclude(rest, {
+        batch_id: BATCH,
+        capture_revision: '2',
+        pipeline: 'match',
+        runner_status: 'native_unverified',
+      })
+      assert.notProperty(rest, 'paused')
+      assert.deepEqual(
+        jobs.map(({ id, state, can_cancel }) => [id, state, can_cancel]),
+        [
+          [FIRST.job, 'running', true],
+          [SECOND.job, 'running', true],
+          [THIRD.job, 'unclaimed', true],
+        ],
+      )
+      assert.deepInclude(jobs[0], {
+        attempt_id: setup.attempt,
+        session_state: 'running',
+        earlier_sessions: 0,
+        qualification: 'native_unverified',
+      })
+      for (const none of ['attempt_id', 'session_state', 'continuation']) {
+        assert.notProperty(jobs[2], none)
+      }
+    })
+
+    test('says when it is paused, and when no runner can be reached', async () => {
+      const setup = await fakeProcessingRead()
+      setup.facts.paused = true
+      setup.config.channelSecret = ''
+
+      assert.deepInclude(await read(setup), { paused: true, runner_status: 'unconfigured' })
+    })
+
+    test('of an archived batch is all superseded, with nothing to cancel', async () => {
+      const setup = await fakeProcessingRead()
+      const archived = { ...setup, snapshot: { ...setup.snapshot, archived: true as const } }
+
+      const { jobs } = await read(archived)
+
+      assert.deepEqual(
+        jobs.map(({ state, can_cancel }) => [state, can_cancel]),
+        [
+          ['superseded', false],
+          ['superseded', false],
+          ['unclaimed', false],
+        ],
+      )
+    })
+
+    test('without sessions leaves out what a session’s own tables say', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+
+      const job = await jobOf(setup, FIRST, { sessions: false })
+
+      assert.deepEqual(job.questions, [])
+      for (const none of ['session_state', 'continuation', 'earlier_sessions']) {
+        assert.notProperty(job, none)
+      }
+      assert.lengthOf((await jobOf(setup, FIRST)).questions, 1)
+    })
+  })
+
+  describe('what a session published', () => {
+    test('is shown on its lot, provisional while a question about it is open', async () => {
+      const setup = await fakeProcessingRead({
+        proposals: [
+          { id: SHEET, lot: FIRST.lot, fields: ['quantity'] },
+          { id: OTHER, lot: SECOND.lot, fields: ['identity'] },
+        ],
+        questions: [
+          { id: ASKED, lot: FIRST.lot },
+          { id: SETTLED, lot: SECOND.lot },
+        ],
+      })
+      const shown = async (lot: typeof FIRST) =>
+        (await jobOf(setup, lot)).proposals.map(({ currentness, id }) => [id, currentness])
+
+      assert.deepEqual(await shown(FIRST), [[SHEET, { state: 'provisional' }]])
+      assert.deepEqual(await shown(SECOND), [[OTHER, { state: 'current' }]])
+
+      setup.questionState.set(ASKED, 'answered')
+      assert.deepEqual(await shown(FIRST), [[SHEET, { state: 'current' }]])
+    })
+
+    test('is stale for its stale row’s reason, a broken basis or an outcome since left', async () => {
+      for (const [fact, reason] of [
+        ['broken', 'source_superseded'],
+        ['moved', 'source_superseded'],
+        ['stale', 'answer_received'],
+      ] as const) {
+        const setup = await fakeProcessingRead({ proposals: [{ id: SHEET, lot: FIRST.lot }] })
+        const currentness = async () => (await jobOf(setup, FIRST)).proposals[0]!.currentness
+        assert.deepEqual(await currentness(), { state: 'current' })
+
+        setup.facts[fact] = [SHEET]
+        assert.deepEqual(await currentness(), { state: 'stale', reason }, fact)
+
+        setup.facts.broken = [SHEET]
+        assert.deepEqual(await currentness(), { state: 'stale', reason }, 'the row’s own first')
+      }
+    })
+  })
+
+  describe('a question', () => {
+    test('is shown with its lot, and superseded once the lot has left its session', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+      const question = async () => (await jobOf(setup, FIRST)).questions[0]!
+
+      assert.deepInclude(await question(), {
+        id: ASKED,
+        attempt_id: setup.attempt,
+        subject_id: FIRST.lot,
+        state: 'open',
+        fields: ['quantity'],
+        session_history: true,
+      })
+
+      Object.assign(setup.job(FIRST.job)!, { state: 'unclaimed', current_attempt_id: null })
+      assert.strictEqual((await question()).state, 'superseded')
+    })
+
+    test('too many of one job’s are refused, not cut short', async () => {
+      const lot = FIRST.lot
+      const questions = Array.from({ length: 101 }, (_, n) => ({ id: testId('5', n + 1), lot }))
+      const most = await fakeProcessingRead({ questions: questions.slice(1) })
+      assert.lengthOf((await jobOf(most, FIRST)).questions, 100)
+
+      const setup = await fakeProcessingRead({ questions })
+      await expect(read(setup)).rejects.toMatchObject({ code: 'processing_capacity' })
+    })
+  })
+
+  describe('the summary', () => {
+    test('counts each lot’s open questions, leaving waiting lots to their own read', async () => {
+      const setup = await fakeProcessingRead({
+        questions: [
+          { id: ASKED, lot: FIRST.lot },
+          { id: SETTLED, lot: FIRST.lot, state: 'answered' },
+        ],
+      })
+
+      const { jobs, paused } = await processingSummary(setup.client, setup.config, setup.snapshot)
+
+      assert.isFalse(paused)
+      assert.deepEqual(
+        jobs.map(({ id, open_questions, state }) => [id, state, open_questions]),
+        [
+          [FIRST.job, 'running', 1],
+          [SECOND.job, 'running', 0],
+        ],
+      )
+    })
+
+    test('a session no longer in use has no open questions', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+      const archived = { ...setup.snapshot, archived: true }
+
+      const { jobs } = await processingSummary(setup.client, setup.config, archived)
+
+      assert.deepEqual(
+        jobs.map(({ open_questions, state }) => [state, open_questions]),
+        [
+          ['superseded', 0],
+          ['superseded', 0],
+        ],
+      )
+    })
+
+    test('gives an interrupted session’s state, which says whether it can resume', async () => {
+      const setup = await fakeProcessingRead()
+      const states = async () =>
+        (await processingSummary(setup.client, setup.config, setup.snapshot)).jobs.map(
+          ({ session_state }) => session_state,
+        )
+      assert.deepEqual(await states(), [undefined, undefined])
+
+      for (const { job } of [FIRST, SECOND]) {
+        setup.job(job)!.state = 'interrupted'
+      }
+      const [session] = setup.find('agent_session', { attempt_id: setup.attempt })
+      session!.session_state = 'resume_unavailable'
+      assert.deepEqual(await states(), ['resume_unavailable', 'resume_unavailable'])
+    })
+
+    test('for the inbox adds up the lots still in the batch', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+      const inbox = (snapshot = setup.snapshot) =>
+        inboxProcessing(setup.client, setup.config, snapshot)
+
+      assert.deepInclude(await inbox(), { open_questions: 1, active_jobs: 2 })
+
+      const lots = setup.snapshot.lots.map((lot) =>
+        lot.id === FIRST.lot ? { ...lot, retired: true as const } : lot,
+      )
+      assert.deepInclude(await inbox({ ...setup.snapshot, lots }), {
+        open_questions: 0,
+        active_jobs: 1,
+      })
+      setup.tables.processing_job = []
+      assert.deepEqual(await inbox(), { open_questions: 0, active_jobs: 0 })
+    })
+  })
+
+  test('the account’s activity is its jobs under way', async () => {
+    const setup = await fakeProcessingRead()
+    setup.job(SECOND.job)!.state = 'ready'
+
+    const { jobs, truncated } = await processingActivity(setup.client, setup.config)
+
+    assert.isFalse(truncated)
+    assert.deepEqual(jobs, [
+      {
+        batch_id: BATCH,
+        job_id: FIRST.job,
+        attempt_id: setup.attempt,
+        state: 'running',
+        input_current: true,
+      },
+    ])
+  })
+})

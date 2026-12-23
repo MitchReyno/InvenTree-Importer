@@ -11,9 +11,11 @@ import {
   PARENT_LOCATION,
   deleteCreated,
   MISREAD,
+  STOCK_DETAILS,
   type CreateKind,
 } from '#test/support/created-part.ts'
 import {
+  assertModelled,
   laterRun,
   partEffectsFixture,
   UNPROVING_OWN_READS,
@@ -415,7 +417,12 @@ describe('deleted-created-records-sequence', () => {
     const log: string[] = []
     const f = await partEffectsFixture(version)
     try {
-      const made = await createdPartPlan(f, { files: 'none', companies: true, records: true })
+      const made = await createdPartPlan(f, {
+        files: 'none',
+        companies: true,
+        records: true,
+        details: version === 5 ? STOCK_DETAILS : undefined,
+      })
       const { runId } = await f.reserve(made.fields)
       const world: World = {
         keys: new Map<string, CreateKind>([
@@ -472,6 +479,7 @@ describe('deleted-created-records-sequence', () => {
         await invariants(f, runId, world)
       }
       await drain(f, runId, world, log)
+      await assertModelled(f, runId)
       if (process.env.CREATED_RECORD_TRACE) {
         console.log(
           `/${version} seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`,
@@ -485,7 +493,7 @@ describe('deleted-created-records-sequence', () => {
     }
   }
 
-  for (const version of [3, 4] as const) {
+  for (const version of [3, 4, 5] as const) {
     test(
       `seeded /${version} sequences send each create once, on records InvenTree still held at its last check`,
       { timeout: 900000 },

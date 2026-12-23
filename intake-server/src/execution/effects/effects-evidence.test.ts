@@ -19,11 +19,12 @@ describe('effects-evidence', () => {
     assert.deepEqual(attributedPks('5'), [])
   })
 
-  test('only a /4 stock create answers with a list, and its verification does not', () => {
+  test('only a /4 or /5 stock create answers with a list, and its verification does not', () => {
     const rules = (version: string, kind: string, verification?: boolean) =>
       Object.values(replyRules(version, kind, verification))
 
     assert.deepEqual(rules('bench-effects-plan/4', 'create_stock'), [true, true])
+    assert.deepEqual(rules('bench-effects-plan/5', 'create_stock'), [true, true])
     assert.deepEqual(rules('bench-effects-plan/4', 'create_stock', true), [true, false])
     assert.deepEqual(rules('bench-effects-plan/4', 'create_part'), [true, false])
     assert.deepEqual(rules('bench-effects-plan/3', 'create_stock'), [false, false])
@@ -74,6 +75,30 @@ describe('effects-evidence', () => {
     assert.isFalse(fieldsMatch({ ...row, model_type: 'part' }, body, real))
     assert.isTrue(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }, real))
     assert.isFalse(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }))
+  })
+
+  test('stock details read back as InvenTree answers them: a number for status and price', () => {
+    const rules = replyRules('bench-effects-plan/5', 'create_stock')
+    const body = {
+      batch: '9402',
+      status: '50',
+      purchase_price: '1234567890123.123456',
+      purchase_price_currency: 'AUD',
+    }
+    const row = { ...body, status: 50, purchase_price: Number(body.purchase_price) }
+
+    assert.isTrue(fieldsMatch(row, body, rules))
+    assert.isTrue(fieldsMatch({ ...row, purchase_price: body.purchase_price }, body, rules))
+    for (const other of [
+      { status: 10 },
+      { status: null },
+      { purchase_price: 1234567890124 },
+      { purchase_price: null },
+      { purchase_price_currency: 'USD' },
+      { batch: '' },
+    ]) {
+      assert.isFalse(fieldsMatch({ ...row, ...other }, body, rules), JSON.stringify(other))
+    }
   })
 
   test('a create is confirmed by its status, one PK and the fields sent', () => {

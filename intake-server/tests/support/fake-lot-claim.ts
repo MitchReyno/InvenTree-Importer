@@ -211,7 +211,10 @@ export function fakeLotClaim({
       {
         match: 'SELECT keys_digest FROM public.processing_match_search',
         reply: ([lot_id, generation]) =>
-          work.find('processing_match_search', { lot_id, generation }),
+          // The code writes a generation as a bigint, and asks for it as text
+          work
+            .find('processing_match_search', { lot_id })
+            .filter((row) => String(row.generation) === String(generation)),
       },
       // `selectLeadInput`: the batch has no lead, so it follows the configuration
       { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },

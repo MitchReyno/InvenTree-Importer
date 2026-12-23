@@ -829,7 +829,7 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 - **Session history doesn't list flags.** The design asks for none, and an outbox kind would be needed.
 - **The flow evidence is in `records-proposed.integration.test.ts`**, not `manual.functional.test.ts` as the plan had it. Only the former has a batch whose agent-made lot reaches approval through the real routes with its sessions still able to call tools.
 
-No stored row is incompatible with migration 0092. Existing questions read as not blocking.
+No stored row is incompatible with migration 0093. Existing questions read as not blocking.
 
 ### Who counts a lot's blocking issues
 
@@ -903,7 +903,7 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 ### Task 4: the packs
 
 - **One paragraph, "Telling the operator",** before each pack's guides line, in `/4` and in the host profile. The three stages differ only in the read they name and the example. It leaves out `override` and `value` items and `relies_on.values`, which later PRs build.
-- **Migration 0093** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
+- **Migration 0094** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
 - **Rows it makes incompatible:** `processing_input` rows sealed `/7` for those two profiles under the earlier pack digests. Their queued sessions are refused at claim (`agent_input_invalid`). Remove those test batches first.
 
 ### Task 4: the journey
@@ -946,7 +946,7 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 
 ### Merged with main
 
-- Main's 0090 replaced Examine's and Research's packs, so 0093 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
+- Main's 0090 replaced Examine's and Research's packs, so 0094 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
 - Main took read levels 6 and 7.
 
 ### Review round 1, server (Opus 5.6 subagent on `1ed591f0d`)

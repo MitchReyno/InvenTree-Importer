@@ -12,6 +12,7 @@ const target = (value: Partial<ApprovalTarget>): ApprovalTarget => ({
   writes: 'owned_test',
   label: null,
   writer: null,
+  stockDetails: false,
   ...value,
 })
 
@@ -40,6 +41,12 @@ describe('approvalTarget', () => {
       writer_username: 'intake-writer',
     }
     expect(approvalTarget(reported)).toEqual(workshop)
+  })
+
+  it('applies stock details only when the server says so', () => {
+    const applied = approvalTarget({ writes: 'owned_test', stock_details: true })
+    expect(applied).toEqual(target({ stockDetails: true }))
+    expect(approvalTarget({ writes: 'owned_test', stock_details: false })).toEqual(target({}))
   })
 
   it('keeps an answer that names no label or writer', () => {

@@ -1,7 +1,7 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { resumable } from '#/execution/effects/state-rules.ts'
-import { linkRecovery, type LinkState } from '#/execution/effects/link-recovery.ts'
+import { stepRecovery, type StepState } from '#/execution/effects/step-recovery.ts'
 import {
   STAGE_EFFECT_KINDS,
   type StageEffectKind,
@@ -22,8 +22,8 @@ type ResultState = Pick<
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
  * an unsent effect that needs a record proven deleted; a `/3` effect
- * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
- * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
+ * left unknown with no attributed record can only be inspected in InvenTree. An unknown link or tags
+ * step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle.
  */
 export function supportedEffectResultState(
   state: Pick<
@@ -37,6 +37,7 @@ export function supportedEffectResultState(
     | 'verification'
     | 'operationKey'
     | 'linkFacts'
+    | 'tagsFacts'
     | 'dependencyUnconfirmed'
     | 'recordDeleted'
     | 'targetDeleted'
@@ -44,7 +45,7 @@ export function supportedEffectResultState(
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
   /** Every effect of the run: a resend is offered only while nothing else is unknown. */
-  states: readonly LinkState[],
+  states: readonly StepState[],
 ): ResultState {
   if (state.conflict) {
     return {
@@ -70,14 +71,14 @@ export function supportedEffectResultState(
   if (!run.inactive) {
     return { recovery_action: null, ...inspection, ...parent, ...unreadable }
   }
-  const link = linkRecovery(state, states)
-  if (link) {
-    return { recovery_action: link }
+  const choice = stepRecovery(state, states)
+  if (choice) {
+    return { recovery_action: choice }
   }
   if (state.certainty !== 'none' && state.remotePks.length === 1) {
     return { recovery_action: 'verify_effect', ...parent }
   }
-  // A `/4` step runs only after its line and link are confirmed, so until then it offers no resume.
+  // A stock step runs only after its line and link are confirmed, so until then it offers no resume.
   if (resumable(state) && !run.recoveryRequired) {
     return { recovery_action: 'resume_effect', ...unreadable }
   }

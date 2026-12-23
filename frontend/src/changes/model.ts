@@ -7,6 +7,7 @@ import {
   type PreparationNodeKind,
 } from '@invimport/contracts'
 import type { ReviewFilter } from '#/operator/review-model'
+import { stockDetailLines } from './stock-details'
 
 type Node = PreparationNodeDto
 export type TreeItem = { node: Node; children: TreeItem[] }
@@ -32,9 +33,16 @@ export const STATE_LABELS: Record<Node['state'], string> = {
 }
 
 /** An update's changes, one line each: "Image · none → Image for CAP 100nF". */
-export function changeLines(node: Node) {
+function changeLines(node: Node) {
   return (node.changes ?? []).map(
     (change) => `${change.field} · ${change.before ?? 'none'} → ${change.after ?? 'none'}`,
+  )
+}
+
+/** What a node's row says after its label: what it carries, adds or changes. */
+export function nodeLines(node: Node) {
+  return [node.detail, ...stockDetailLines(node.stock_details), ...changeLines(node)].filter(
+    (line) => line !== null && line !== '',
   )
 }
 
@@ -239,6 +247,7 @@ export function previewNodes(preview: ManualPreviewDto): Node[] {
       parent_key: part,
       location_key: location,
       lot_id: effect.lot_id,
+      ...(effect.stock_details ? { stock_details: effect.stock_details } : {}),
     })
   }
   return [...nodes.values()]
@@ -342,6 +351,7 @@ export function withTicks(nodes: Node[], prepared: readonly string[], ticked: re
       state: 'not_ticked' as const,
       detail: node.lot_id !== null ? 'Left for later' : 'Only unticked lots use it',
       changes: undefined,
+      stock_details: undefined,
     }
   })
 }

@@ -4,6 +4,7 @@ import { SEAL_STATES, type StockDefaultField } from '@invimport/contracts'
 import { Small } from '#/components/ui'
 import { TextField } from '#/forms'
 import type { SettingsValues } from '#/capture/settings-model'
+import { STOCK_DETAILS_UNAPPLIED } from '#/capture/stock-details-note'
 import type { StockConflict } from '#/records/stock-details'
 import { FieldChanged } from './FieldChanged'
 import { space, type } from '#/theme/generated/tokens'
@@ -56,12 +57,7 @@ export function StockDefaults({
     <Group>
       <Legend>Stock defaults for every lot</Legend>
       <Small>A lot’s own value replaces these; its tags add to them.</Small>
-      {unapplied && (
-        <Small>
-          Not applied by this deployment yet: stock is added to InvenTree without these details.
-          They are kept with the batch.
-        </Small>
-      )}
+      {unapplied && <Small>{STOCK_DETAILS_UNAPPLIED}</Small>}
       <Grid>
         <TextField
           label="Stock batch"

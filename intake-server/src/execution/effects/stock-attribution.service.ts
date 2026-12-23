@@ -1,8 +1,8 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { selectLatestLinkSend } from './supported-journal.repository.ts'
 import {
   closeInterruptedWrites,
+  latestSend,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -259,7 +259,7 @@ async function readBack(
     )
     return scan.intentId
   }
-  const createIntentId = await latestLink(context, step)
+  const createIntentId = await latestSend(context, step)
   if (!createIntentId) {
     return null
   }
@@ -277,10 +277,4 @@ async function readBack(
     pk,
   )
   return scan.intentId
-}
-
-/** The latest link send with a recorded outcome, which a read-back's receipt names. */
-async function latestLink(context: SupportedJournalContext, step: EffectOperation) {
-  const rows = await selectLatestLinkSend(context.pool, context.runId, step)
-  return rows[0]?.id ?? null
 }

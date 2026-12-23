@@ -338,10 +338,11 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     return
   }
   if (model === 'location' || model === 'company') {
-    const deleted = await pool.query<{ parent: string | null }>(
-      "DELETE FROM fake_record WHERE pk = $1 AND family = $2 RETURNING body->>'parent' AS parent",
+    const deleted = await pool.query<{ parent: string | number | null }>(
+      "DELETE FROM fake_record WHERE pk = $1 AND family = $2 RETURNING body->'parent' AS parent",
       [pk, model],
     )
+    const parent = deleted.rows[0]?.parent ?? null
     if (model === 'location') {
       await pool.query(
         'INSERT INTO fake_deleted_location (pk) VALUES ($1) ON CONFLICT DO NOTHING',
@@ -349,12 +350,13 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
       )
       await pool.query('UPDATE fake_stock SET location = $2 WHERE location = $1', [
         pk,
-        deleted.rows[0]?.parent ?? null,
+        parent === null ? null : String(parent),
       ])
+      // `/5` keeps a parent's PK as a number, and earlier behaviours as the text that was sent.
       await pool.query(
-        `UPDATE fake_record SET body = jsonb_set(body, '{parent}', coalesce(to_jsonb($2::text), 'null'))
+        `UPDATE fake_record SET body = jsonb_set(body, '{parent}', $2::jsonb)
          WHERE family = 'location' AND body->>'parent' = $1`,
-        [pk, deleted.rows[0]?.parent ?? null],
+        [pk, JSON.stringify(parent)],
       )
     }
     return

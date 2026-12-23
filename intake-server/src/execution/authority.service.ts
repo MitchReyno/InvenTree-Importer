@@ -1,4 +1,5 @@
-import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
+import { isEffectsPlan } from './effects/effects-plan.ts'
+import { isRealServerVersion } from './effects/effects-version.ts'
 import { sha256 } from '#/digest.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
@@ -108,13 +109,13 @@ function deploymentProfile(capability: string) {
     : 'owned-disposable'
 }
 
-/** A designated server runs only `/4`: an earlier plan naming its deployment is unsupported. */
+/** A designated server runs only real-server versions: an earlier plan naming its deployment is unsupported. */
 async function refuseEarlierPlanOnDesignated(client: PoolClient, plan: ExecutablePlan) {
   const row = (await selectDeploymentCapability(client, plan)).rows[0]
   if (
     row &&
     capabilityHeldBy(row.capability, 'designated-inventree') &&
-    plan.version !== FOURTH_EFFECTS_VERSION
+    !isRealServerVersion(plan.version)
   ) {
     throw new Error('unsupported_capability')
   }

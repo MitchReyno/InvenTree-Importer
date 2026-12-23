@@ -178,6 +178,7 @@ describe('dev-local-writer', () => {
           writes: 'local_inventree',
           label: 'Local development InvenTree',
           writer: 'intake-writer',
+          stockDetails: false,
         },
       )
 
