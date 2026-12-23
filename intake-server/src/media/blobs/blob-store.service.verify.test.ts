@@ -8,7 +8,7 @@ import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
 
 useSystemClock()
 
-describe('blob-store.blob-verify', () => {
+describe('blob-store.service: verification', () => {
   test('BlobStore.verify reuses stat-identical verification and catches corruption, removal and mode changes', async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), 'intake-blob-verify-')))
     try {

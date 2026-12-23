@@ -1,39 +1,15 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
-import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
-import { parseDecoderOutput, webpDimensions } from '#/media/decoder-output.ts'
+import { sha256Hex } from '@invimport/test-kit'
+import sharp from 'sharp'
+import { assert, describe, test } from 'vitest'
+import { fakePng, fakeWebp } from '#test/support/decoder-images.ts'
+import { parseDecoderOutput, webpDimensions } from './decoder-output.ts'
 
-useSystemClock()
-
-describe('media-renditions', () => {
-  function fakePng(width: number, height: number) {
-    const bytes = Buffer.alloc(33)
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes, 0)
-    bytes.writeUInt32BE(13, 8)
-    bytes.write('IHDR', 12, 'ascii')
-    bytes.writeUInt32BE(width, 16)
-    bytes.writeUInt32BE(height, 20)
-    return bytes
-  }
-
-  function fakeWebp(width: number, height: number) {
-    const bytes = Buffer.alloc(30)
-    bytes.write('RIFF', 0, 'ascii')
-    bytes.writeUInt32LE(22, 4)
-    bytes.write('WEBP', 8, 'ascii')
-    bytes.write('VP8X', 12, 'ascii')
-    bytes.writeUInt32LE(10, 16)
-    bytes.writeUIntLE(width - 1, 24, 3)
-    bytes.writeUIntLE(height - 1, 27, 3)
-    return bytes
-  }
-
+describe('decoder-output', () => {
   function framed(
     pages: { width: number; height: number; sizes?: string[] }[],
     tamper?: (header: {
@@ -125,17 +101,6 @@ describe('media-renditions', () => {
     )
   })
 
-  test('conditional requests use weak comparison over the whole If-None-Match list', async () => {
-    const { matchesEntityTag } = await import('#/media/routes.ts')
-    const etag = '"' + 'a'.repeat(64) + '"'
-    assert.strictEqual(matchesEntityTag(undefined, etag), false)
-    assert.strictEqual(matchesEntityTag(etag, etag), true)
-    assert.strictEqual(matchesEntityTag(`W/${etag}`, etag), true)
-    assert.strictEqual(matchesEntityTag(`"other", ${etag}`, etag), true)
-    assert.strictEqual(matchesEntityTag('*', etag), true)
-    assert.strictEqual(matchesEntityTag('"other"', etag), false)
-  })
-
   test('each rendition integrity guard refuses its own corruption', () => {
     const page = [{ width: 1000, height: 500, sizes: ['thumb', 'card'] }]
     assert.strictEqual(parseDecoderOutput(framed(page)).state, 'ready')
@@ -209,12 +174,42 @@ describe('media-renditions', () => {
     )
   })
 
-  test('the worker drains prepared photos and backfill, pausing on idle or interrupted maintenance', async () => {
-    const { pauseAfter } = await import('#/media/backfill.service.ts')
-    assert.strictEqual(pauseAfter('decoded'), false)
-    assert.strictEqual(pauseAfter('interrupted'), true)
-    assert.strictEqual(pauseAfter('idle'), true)
-    assert.strictEqual(pauseAfter('completed'), false)
-    assert.strictEqual(pauseAfter('skipped_mismatch'), false)
+  test('a failed decode is its header alone, with no pages', () => {
+    const header = (state: string) =>
+      JSON.stringify({ state, toolchain: MEDIA_TOOLCHAIN, pages: [] })
+
+    for (const state of ['unsupported', 'encrypted', 'malformed', 'limit_exceeded']) {
+      const parsed = parseDecoderOutput(Buffer.from(`${header(state)}\n`))
+      assert.deepEqual<unknown>(parsed, { state, toolchain: MEDIA_TOOLCHAIN, pages: [] })
+    }
+    assert.throws(
+      () => parseDecoderOutput(Buffer.from(`${header('malformed')}\nx`)),
+      'decoder_output_trailing_bytes',
+    )
+    assert.throws(
+      () => parseDecoderOutput(Buffer.from(header('malformed'))),
+      'invalid_decoder_header',
+    )
+    assert.throws(() => parseDecoderOutput(Buffer.from('{}\n')), 'invalid_decoder_output')
+  })
+
+  test('a page is refused when its PNG is not the one its header describes', () => {
+    const page = { width: 100, height: 50 }
+    const valid = framed([page])
+    const body = valid.indexOf(10) + 1
+    const altered = (offset: number) => {
+      const bytes = Buffer.from(valid)
+      bytes[body + offset]! ^= 1
+      return bytes
+    }
+
+    assert.strictEqual(parseDecoderOutput(valid).state, 'ready')
+    assert.throws(() => parseDecoderOutput(altered(0)), 'invalid_decoder_output')
+    assert.throws(() => parseDecoderOutput(altered(19)), 'decoder_png_dimensions_mismatch')
+    assert.throws(() => parseDecoderOutput(altered(30)), 'decoder_output_digest_mismatch')
+    assert.throws(
+      () => parseDecoderOutput(Buffer.concat([valid, Buffer.from('x')])),
+      'decoder_output_trailing_bytes',
+    )
   })
 })
