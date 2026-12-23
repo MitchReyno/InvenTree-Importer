@@ -3658,6 +3658,8 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 
 **Drift.** `main` had changed three of the requirements since this change was planned. Two deltas already carried the newer text. "Agent settings section" had lost the sentence that both Web research switches are available under `shared-vm-agent/4`; it is restored in the delta and kept in the main spec. After the sync, every requirement of this change matches its delta, and every other requirement is unchanged.
 
+**Review round 1 (Codex, `d0f2289bc`).** Two blocking findings, both fixed. "Older guest image" said a save is refused on an older image; a save writes only to PostgreSQL, so the scenario now covers checks and sign-ins. BI-034's two timeout requirements disagreed on a compatible guest started for another waiter; both now count it as busy. Searched the synced specs for other claims that a save needs the VM, and BI-034 for every `busy`, `idle` and `demand`: no others.
+
 **Departures.**
 
 - Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.

@@ -9,6 +9,7 @@ Planned, not yet implemented: PR-A to PR-D as the [task map](tasks.md#pr-deliver
 - **2026-12-23, the claim design follows BI-040.** [`bi-040-save-agent-settings-together`](../archive/2026-12-23-bi-040-save-agent-settings-together/) synced first (Mitch's choice), and each guest is now started for one waiter that alone may use it.
   - The MODIFIED "Relays start guests only on demand" is rebased onto that text, keeping this change's rule that a turn uses only a guest that can read its manifest.
   - A turn no longer chooses between idle connections, so the mixed-pool scenario, the eviction of incompatible idle connections, and tasks 6.2.3 and 6.2.4 are removed. Rule 3 below now covers the claim and the timeout classification only.
+  - A guest that can read the manifest but was started for another waiter counts as busy: the turn goes back to the queue instead of failing with `agent_vm_outdated`.
   - Nothing is implemented yet. The claim design has not been reviewed since this edit: review it before starting task 6.
 
 ## Unexpected challenges

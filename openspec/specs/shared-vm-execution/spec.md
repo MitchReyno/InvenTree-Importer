@@ -776,8 +776,8 @@ The intake server SHALL be the only component that asks a guest to check, confir
 #### Scenario: Older guest image
 
 - **GIVEN** a paired guest image that doesn't advertise held credentials
-- **WHEN** the operator checks a token or saves a credential change
-- **THEN** the server sends it no command, the stored token is unchanged, and the dialog or Save bar says the agent VM needs an update
+- **WHEN** the operator checks a token or key, or starts a ChatGPT sign-in
+- **THEN** the server sends it no command, nothing is held, the credentials in place are unchanged, and the dialog says the agent VM needs an update
 
 #### Scenario: Not the paired worker
 

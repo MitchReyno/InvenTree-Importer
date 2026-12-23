@@ -219,13 +219,13 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.2 A relay switched to a revision-2 image while the bridge runs: the next revision-2 turn is served without restarting the bridge.
   - [ ] 6.2.9 One `eligible` rule, by manifest revision, used by the claim and the timeout classification.
   - [ ] 6.2.5 No greeting during the wait: today's requeue and `agent_vm_unavailable` outcomes.
-  - [ ] 6.2.8 A busy revision-2 connection and a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
+  - [ ] 6.2.8 A revision-2 connection that is busy, and one idle for another waiter, each with a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
   - [ ] 6.2.7 Probes: a capable no-map peer returns the removal proof for a recorded revision-2 command; an incompatible peer refuses and the outcome stays unconfirmed.
   - [ ] 6.2.10 A one-lane relay still on an old image, on a 45 s tool-worker wait, whose guest greets early so the 30 s unclaimed timer closes it within the wait: no guest starts after the greeting, the wait closes none, and the turn fails with `agent_vm_outdated`.
   - [ ] 6.2.11 A plain-route no-map guest using the 21e8eb19 validator and a manifest with `part_description_style` or `web`: `recordChild` is never called and the guest receives nothing.
 
-- [ ] 6.3 GREEN: the claim, `demand`'s eligibility, the per-wait evidence and the failure code.
+- [ ] 6.3 GREEN: the claim's eligibility, the per-wait evidence that stops `demand`, and the failure code.
 
 - [ ] 6.4 Failure text in contracts and its frontend rendering test.
 
