@@ -21,7 +21,6 @@ export {
   type ProcessingStep,
 } from './processing.ts'
 export { batchRecords } from './records.ts'
-export { lotValues, overrideChange, valueChange } from './notices.ts'
 export { liveAgentSettings, liveChanged, liveReady, type StreamRead } from './live.ts'
 export { bootstrapProblem, bootstrapReply, errorReply, healthReply } from './server.ts'
 export { continued, sessionAttempt } from './session.ts'

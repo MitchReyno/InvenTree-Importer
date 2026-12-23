@@ -55785,7 +55785,7 @@ export interface components {
                             field: "packaging";
                             value: {
                                 kind: string;
-                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                             } | {
                                 /** @constant */
                                 cleared: true;
@@ -55899,7 +55899,7 @@ export interface components {
                         } | {
                             /** @constant */
                             field: "condition";
-                            value: string | {
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                 /** @constant */
                                 cleared: true;
                             } | {
@@ -64788,7 +64788,7 @@ export interface components {
                             field: "packaging";
                             value: {
                                 kind: string;
-                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                             } | {
                                 /** @constant */
                                 cleared: true;
@@ -64902,7 +64902,7 @@ export interface components {
                         } | {
                             /** @constant */
                             field: "condition";
-                            value: string | {
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                 /** @constant */
                                 cleared: true;
                             } | {
@@ -68031,7 +68031,7 @@ export interface components {
                         field: "packaging";
                         value: {
                             kind: string;
-                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                         } | {
                             /** @constant */
                             cleared: true;
@@ -68145,7 +68145,7 @@ export interface components {
                     } | {
                         /** @constant */
                         field: "condition";
-                        value: string | {
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                             /** @constant */
                             cleared: true;
                         } | {
@@ -70255,7 +70255,7 @@ export interface components {
                             field: "packaging";
                             value: {
                                 kind: string;
-                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                             } | {
                                 /** @constant */
                                 cleared: true;
@@ -70369,7 +70369,7 @@ export interface components {
                         } | {
                             /** @constant */
                             field: "condition";
-                            value: string | {
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                 /** @constant */
                                 cleared: true;
                             } | {
@@ -72468,7 +72468,7 @@ export interface components {
                         field: "packaging";
                         value: {
                             kind: string;
-                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                         } | {
                             /** @constant */
                             cleared: true;
@@ -72582,7 +72582,7 @@ export interface components {
                     } | {
                         /** @constant */
                         field: "condition";
-                        value: string | {
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                             /** @constant */
                             cleared: true;
                         } | {
@@ -74689,7 +74689,7 @@ export interface components {
                         field: "packaging";
                         value: {
                             kind: string;
-                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                         } | {
                             /** @constant */
                             cleared: true;
@@ -74803,7 +74803,7 @@ export interface components {
                     } | {
                         /** @constant */
                         field: "condition";
-                        value: string | {
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                             /** @constant */
                             cleared: true;
                         } | {
@@ -77048,7 +77048,7 @@ export interface components {
                                 field: "packaging";
                                 value: {
                                     kind: string;
-                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                                 } | {
                                     /** @constant */
                                     cleared: true;
@@ -77162,7 +77162,7 @@ export interface components {
                             } | {
                                 /** @constant */
                                 field: "condition";
-                                value: string | {
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                     /** @constant */
                                     cleared: true;
                                 } | {
@@ -79389,7 +79389,7 @@ export interface components {
                                 field: "packaging";
                                 value: {
                                     kind: string;
-                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                                 } | {
                                     /** @constant */
                                     cleared: true;
@@ -79503,7 +79503,7 @@ export interface components {
                             } | {
                                 /** @constant */
                                 field: "condition";
-                                value: string | {
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                     /** @constant */
                                     cleared: true;
                                 } | {
@@ -82082,7 +82082,7 @@ export interface components {
                                 field: "packaging";
                                 value: {
                                     kind: string;
-                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                                 } | {
                                     /** @constant */
                                     cleared: true;
@@ -82196,7 +82196,7 @@ export interface components {
                             } | {
                                 /** @constant */
                                 field: "condition";
-                                value: string | {
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                     /** @constant */
                                     cleared: true;
                                 } | {
@@ -84429,7 +84429,7 @@ export interface components {
                                 field: "packaging";
                                 value: {
                                     kind: string;
-                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
                                 } | {
                                     /** @constant */
                                     cleared: true;
@@ -84543,7 +84543,7 @@ export interface components {
                             } | {
                                 /** @constant */
                                 field: "condition";
-                                value: string | {
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
                                     /** @constant */
                                     cleared: true;
                                 } | {

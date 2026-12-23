@@ -9,7 +9,7 @@ import {
   EvidenceRegion,
 } from './evidence-observations.ts'
 import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
-import { SEAL_STATES } from './capture-stock.ts'
+import { SEAL_STATES, StockBatch, StockCondition, StockPackaging } from './capture-stock.ts'
 import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
@@ -274,8 +274,8 @@ export const BriefFactsEntry = object({
 })
 
 const valueText = Type.String({ minLength: 1, maxLength: 256 })
-/** A packaging as Review's Keep confirms it, or as Examine gave it when Keep can't. */
-const packagingValue = object({
+/** Examine's packaging as Review's Keep confirms it, or as Examine gave it when Keep can't. */
+const examinedPackaging = object({
   kind: valueText,
   seal: Type.Optional(
     Type.Union([...SEAL_STATES, 'unknown' as const].map((seal) => Type.Literal(seal))),
@@ -297,9 +297,14 @@ const examined = object({
  * One of a lot's four facts in force, in the record's form, with who gave it and how BI-071's rule
  * uses it: nothing is blank; the operator's value is accepted; Examine's is accepted, provisional
  * or held, or blank when its record is stale or withdrawn (D1); one it could not determine is held
- * or blank. `ref` is what `relies_on.values` names.
+ * or blank. `held` is what Capture can hold; `typed` also takes what Review's Keep can't confirm.
+ * `ref` is what `relies_on.values` names.
  */
-const lotValue = <F extends string, V extends TSchema>(field: F, value: V) => {
+const lotValue = <F extends string, H extends TSchema, V extends TSchema>(
+  field: F,
+  held: H,
+  typed: V,
+) => {
   const slot = <T extends TSchema, R extends TSchema, U extends TSchema>(
     given: T,
     from: R,
@@ -309,21 +314,21 @@ const lotValue = <F extends string, V extends TSchema>(field: F, value: V) => {
   return Type.Union([
     slot(Type.Null(), Type.Null(), Type.Literal('blank')),
     slot(
-      Type.Union([value, cleared, unknownValue]),
+      Type.Union([held, cleared, unknownValue]),
       object({ kind: Type.Literal('operator') }),
       Type.Literal('accepted'),
     ),
-    slot(value, examined, uses(['accepted', 'provisional', 'held', 'blank'])),
+    slot(typed, examined, uses(['accepted', 'provisional', 'held', 'blank'])),
     slot(unknownValue, examined, uses(['held', 'blank'])),
   ])
 }
 
 /** One schema for each of `RELIED_VALUE_FIELDS`, in its order. */
-export const LOT_VALUE_SCHEMAS = [
-  lotValue('quantity', Quantity),
-  lotValue('packaging', packagingValue),
-  lotValue('date_code', valueText),
-  lotValue('condition', valueText),
+const LOT_VALUE_SCHEMAS = [
+  lotValue('quantity', Quantity, Quantity),
+  lotValue('packaging', StockPackaging, examinedPackaging),
+  lotValue('date_code', StockBatch, valueText),
+  lotValue('condition', StockCondition, valueText),
 ] as const
 type LotSlot = Static<(typeof LOT_VALUE_SCHEMAS)[number]>
 type BlankSlot = Extract<LotSlot, { from: null }>

@@ -6,8 +6,7 @@ import type { LotField, NotImportableReason } from './lot-fields.ts'
  * unconfirmed); held fills nothing and waits for an answer; shown is displayed but not imported,
  * held or provisional; blank has nothing to show.
  */
-export const VALUE_USES = ['accepted', 'provisional', 'held', 'shown', 'blank'] as const
-export type ValueUse = (typeof VALUE_USES)[number]
+export type ValueUse = 'accepted' | 'provisional' | 'held' | 'shown' | 'blank'
 
 /** Why a value is provisional: each rule 5 reason that applies. */
 export type ProvisionalReason = NotImportableReason | 'low' | 'medium' | 'conflict' | 'no_sources'

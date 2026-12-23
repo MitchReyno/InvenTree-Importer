@@ -50,7 +50,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the `override` and `value` change kinds, `relies_on.values`, the `values` brief entry, `valueInForce` and `valueRef` exist with vectors; so do `blocks_approval` on `SessionStageAskArgs`, the `flag` tool's arguments and result. Nothing reads them yet. The issue codes `question_unanswered` and `agent_problem_open` need no contract change: a manual issue's `code` is any `^[a-z_]{1,64}$` string (`ManualIssue`, `contracts/src/manual.ts:19`), so task 3 adds them as server constants.
 
-- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, `SessionStageAskArgs.blocks_approval`, `SessionFlagArgs` and its result), the continuation wait `notices_settling` and its words (`contracts/src/session-continuation.ts`), `contracts/src/processing.ts` (`ProcessingReliance`), `contracts/src/brief.ts` (`BriefValuesEntry` in `BriefEntry`), and a new module beside BI-071's field model for `valueInForce` and `valueRef`. The builders in `@invimport/contracts/testing` accept the new shapes. Every exhaustive `switch` over `RevisionChange` or `BriefEntry` in other packages gets the new kinds as a no-op, so the server and frontend build unchanged.
+- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, `SessionStageAskArgs.blocks_approval`, `SessionFlagArgs` and its result), the continuation wait `notices_settling` and its words (`contracts/src/session-continuation.ts`), `contracts/src/processing.ts` (`ProcessingReliance`), `contracts/src/brief.ts` (`BriefValuesEntry` in `BriefEntry`), and a new module beside BI-071's field model for `valueInForce` and `valueRef`. Tasks 5 and 9 build the notice and brief fixtures. Every exhaustive `switch` over `RevisionChange` or `BriefEntry` in other packages gets the new kinds as a no-op, so the server and frontend build unchanged.
 
 - Prerequisites: BI-071 PR-A merged (`lotFields`).
 
@@ -66,7 +66,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.2 RED: add the vectors and schema cases above, and run them failing.
 
-- [x] 1.3 GREEN: add the change kinds, `relies_on.values`, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), `blocks_approval`, the `flag` shapes, the issue codes and the builders; add no-op cases to the exhaustive readers.
+- [x] 1.3 GREEN: add the change kinds, `relies_on.values`, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), `blocks_approval`, the `flag` shapes and the issue codes; add no-op cases to the exhaustive readers.
 
 - [x] 1.4 Verify the contract, typecheck and build gates.
 
@@ -168,11 +168,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 Confirm each row of design D8 against the code: that the path reaches the named point, which lock it holds (including the currentness entry points reached from media edits, preparation's `lockedCapture` and the amendment merge, and whether each serialises the told-pair read against agent writes), Match's first call between `updateMatchDecided` and `settleOutcomeStages`, whether lots whose observation set changed are in a capture command's scope, and whether any D8 writer follows evidence removal in the same transaction, whether Match's `afterEdit` changes any field-model input, and which lots it changes; confirm that no currentness entry point writes an output or a capture value (so none needs a call, design D8), and that the longest write key fits the 128-character key limit with a part suffix; add any missing writer to D8 and notes.md.
 
-- [ ] 5.2 RED: add the cases above and run them failing for the intended reason.
+- [ ] 5.2 RED: add the cases above and run them failing for the intended reason. Build each notice fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, never by hand-writing a `LotField` or a notice; share a helper with task 9 only if both need the same setup.
 
 - [ ] 5.3 GREEN: write `valueNotices`' override half (run before the call's own stale rows and again after them, the second pass dropping the first's pairs in memory, into one item), its call in preparation's and approval's first locked step, the originating-lineage and told-pair reads and the append-once helper, and call it from every D8 writer twice, as D8's "The rule for overrides" and "Where in the write" name: once after the capture change is applied and before the writer's own stale rows, and again after them, both before the stream head, each call with its own ordinal.
 
-- [ ] 5.4 Replace `displayText` in `contracts/src/testing/notices.ts` with the server's wording function for override and value text, shared from `@invimport/contracts` so the builders and the server word values alike.
+- [ ] 5.4 Put the wording function for override and value text in `@invimport/contracts`, so the server and the tests share it.
 
 - [ ] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
 
@@ -272,7 +272,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
 
-- [ ] 9.2 RED: add the cases above and run them failing.
+- [ ] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
 
 - [ ] 9.3 GREEN: the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
 

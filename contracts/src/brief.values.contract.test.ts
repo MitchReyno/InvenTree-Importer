@@ -38,7 +38,10 @@ test('a values entry gives each of the lot’s four facts in force, who gave it,
     page(withValue(0, { value: { cleared: true }, from: { kind: 'operator' } })),
   )
   // A packaging Keep can't confirm keeps its typed form, its seal unread.
-  validate('BriefPage', page(withValue(1, { value: { kind: 'cut tape', seal: 'unknown' } })))
+  validate(
+    'BriefPage',
+    page(withValue(1, { value: { kind: 'cut tape', seal: 'unknown' }, from: facts })),
+  )
   validate('BriefPage', page(withValue(3, { value: 'unopened', from: facts, used: 'provisional' })))
 })
 
@@ -69,6 +72,27 @@ test('a values entry’s value, source and use agree, as BI-071’s rule gives t
   ]
   for (const [index, changes] of refused) {
     assert.throws(() => validate('BriefPage', page(withValue(index, changes))), /invalid_contract/)
+  }
+})
+
+test('an operator value is one Capture can hold; Examine’s may be one Keep can’t confirm', () => {
+  const operator = { kind: 'operator' }
+  const cases: [number, unknown, unknown][] = [
+    // The field's place, a value at Capture's limit, and one past it.
+    [1, { kind: 'k'.repeat(50) }, { kind: 'k'.repeat(51) }],
+    [1, { kind: 'reel', seal: 'opened' }, { kind: 'reel', seal: 'unknown' }],
+    [2, '2'.repeat(100), '2'.repeat(101)],
+    [3, 'damaged', 'sticky'],
+  ]
+  for (const [index, held, refused] of cases) {
+    const given = (value: unknown, from: object) =>
+      page(withValue(index, { value, from, used: 'accepted' }))
+    validate('BriefPage', given(held, operator))
+    assert.throws(() => validate('BriefPage', given(refused, operator)), /invalid_contract/)
+    validate(
+      'BriefPage',
+      page(withValue(index, { value: refused, from: facts, used: 'provisional' })),
+    )
   }
 })
 

@@ -285745,7 +285745,8 @@
                                           "properties": {
                                             "kind": {
                                               "minLength": 1,
-                                              "maxLength": 256,
+                                              "maxLength": 50,
+                                              "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                               "type": "string"
                                             },
                                             "seal": {
@@ -285772,10 +285773,6 @@
                                                 },
                                                 {
                                                   "const": "damaged",
-                                                  "type": "string"
-                                                },
-                                                {
-                                                  "const": "unknown",
                                                   "type": "string"
                                                 }
                                               ]
@@ -286066,7 +286063,8 @@
                                       "anyOf": [
                                         {
                                           "minLength": 1,
-                                          "maxLength": 256,
+                                          "maxLength": 100,
+                                          "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         {
@@ -286311,9 +286309,28 @@
                                     "value": {
                                       "anyOf": [
                                         {
-                                          "minLength": 1,
-                                          "maxLength": 256,
-                                          "type": "string"
+                                          "anyOf": [
+                                            {
+                                              "const": "ok",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "unopened",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "attention",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "damaged",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "quarantined",
+                                              "type": "string"
+                                            }
+                                          ]
                                         },
                                         {
                                           "additionalProperties": false,
@@ -337017,7 +337034,8 @@
                                               "properties": {
                                                 "kind": {
                                                   "minLength": 1,
-                                                  "maxLength": 256,
+                                                  "maxLength": 50,
+                                                  "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "seal": {
@@ -337044,10 +337062,6 @@
                                                     },
                                                     {
                                                       "const": "damaged",
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "const": "unknown",
                                                       "type": "string"
                                                     }
                                                   ]
@@ -337338,7 +337352,8 @@
                                           "anyOf": [
                                             {
                                               "minLength": 1,
-                                              "maxLength": 256,
+                                              "maxLength": 100,
+                                              "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                               "type": "string"
                                             },
                                             {
@@ -337583,9 +337598,28 @@
                                         "value": {
                                           "anyOf": [
                                             {
-                                              "minLength": 1,
-                                              "maxLength": 256,
-                                              "type": "string"
+                                              "anyOf": [
+                                                {
+                                                  "const": "ok",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "unopened",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "attention",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "damaged",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "quarantined",
+                                                  "type": "string"
+                                                }
+                                              ]
                                             },
                                             {
                                               "additionalProperties": false,
@@ -356301,7 +356335,8 @@
                                       "properties": {
                                         "kind": {
                                           "minLength": 1,
-                                          "maxLength": 256,
+                                          "maxLength": 50,
+                                          "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "seal": {
@@ -356328,10 +356363,6 @@
                                             },
                                             {
                                               "const": "damaged",
-                                              "type": "string"
-                                            },
-                                            {
-                                              "const": "unknown",
                                               "type": "string"
                                             }
                                           ]
@@ -356622,7 +356653,8 @@
                                   "anyOf": [
                                     {
                                       "minLength": 1,
-                                      "maxLength": 256,
+                                      "maxLength": 100,
+                                      "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                       "type": "string"
                                     },
                                     {
@@ -356867,9 +356899,28 @@
                                 "value": {
                                   "anyOf": [
                                     {
-                                      "minLength": 1,
-                                      "maxLength": 256,
-                                      "type": "string"
+                                      "anyOf": [
+                                        {
+                                          "const": "ok",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "unopened",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "attention",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "damaged",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "quarantined",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
                                     {
                                       "additionalProperties": false,
@@ -368724,7 +368775,8 @@
                                             "properties": {
                                               "kind": {
                                                 "minLength": 1,
-                                                "maxLength": 256,
+                                                "maxLength": 50,
+                                                "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                 "type": "string"
                                               },
                                               "seal": {
@@ -368751,10 +368803,6 @@
                                                   },
                                                   {
                                                     "const": "damaged",
-                                                    "type": "string"
-                                                  },
-                                                  {
-                                                    "const": "unknown",
                                                     "type": "string"
                                                   }
                                                 ]
@@ -369045,7 +369093,8 @@
                                         "anyOf": [
                                           {
                                             "minLength": 1,
-                                            "maxLength": 256,
+                                            "maxLength": 100,
+                                            "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
                                           {
@@ -369290,9 +369339,28 @@
                                       "value": {
                                         "anyOf": [
                                           {
-                                            "minLength": 1,
-                                            "maxLength": 256,
-                                            "type": "string"
+                                            "anyOf": [
+                                              {
+                                                "const": "ok",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "unopened",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "attention",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "damaged",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "quarantined",
+                                                "type": "string"
+                                              }
+                                            ]
                                           },
                                           {
                                             "additionalProperties": false,
@@ -381020,7 +381088,8 @@
                                       "properties": {
                                         "kind": {
                                           "minLength": 1,
-                                          "maxLength": 256,
+                                          "maxLength": 50,
+                                          "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "seal": {
@@ -381047,10 +381116,6 @@
                                             },
                                             {
                                               "const": "damaged",
-                                              "type": "string"
-                                            },
-                                            {
-                                              "const": "unknown",
                                               "type": "string"
                                             }
                                           ]
@@ -381341,7 +381406,8 @@
                                   "anyOf": [
                                     {
                                       "minLength": 1,
-                                      "maxLength": 256,
+                                      "maxLength": 100,
+                                      "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                       "type": "string"
                                     },
                                     {
@@ -381586,9 +381652,28 @@
                                 "value": {
                                   "anyOf": [
                                     {
-                                      "minLength": 1,
-                                      "maxLength": 256,
-                                      "type": "string"
+                                      "anyOf": [
+                                        {
+                                          "const": "ok",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "unopened",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "attention",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "damaged",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "quarantined",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
                                     {
                                       "additionalProperties": false,
@@ -393438,7 +393523,8 @@
                                       "properties": {
                                         "kind": {
                                           "minLength": 1,
-                                          "maxLength": 256,
+                                          "maxLength": 50,
+                                          "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "seal": {
@@ -393465,10 +393551,6 @@
                                             },
                                             {
                                               "const": "damaged",
-                                              "type": "string"
-                                            },
-                                            {
-                                              "const": "unknown",
                                               "type": "string"
                                             }
                                           ]
@@ -393759,7 +393841,8 @@
                                   "anyOf": [
                                     {
                                       "minLength": 1,
-                                      "maxLength": 256,
+                                      "maxLength": 100,
+                                      "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                       "type": "string"
                                     },
                                     {
@@ -394004,9 +394087,28 @@
                                 "value": {
                                   "anyOf": [
                                     {
-                                      "minLength": 1,
-                                      "maxLength": 256,
-                                      "type": "string"
+                                      "anyOf": [
+                                        {
+                                          "const": "ok",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "unopened",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "attention",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "damaged",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "quarantined",
+                                          "type": "string"
+                                        }
+                                      ]
                                     },
                                     {
                                       "additionalProperties": false,
@@ -406512,7 +406614,8 @@
                                                     "properties": {
                                                       "kind": {
                                                         "minLength": 1,
-                                                        "maxLength": 256,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "seal": {
@@ -406539,10 +406642,6 @@
                                                           },
                                                           {
                                                             "const": "damaged",
-                                                            "type": "string"
-                                                          },
-                                                          {
-                                                            "const": "unknown",
                                                             "type": "string"
                                                           }
                                                         ]
@@ -406833,7 +406932,8 @@
                                                 "anyOf": [
                                                   {
                                                     "minLength": 1,
-                                                    "maxLength": 256,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                     "type": "string"
                                                   },
                                                   {
@@ -407078,9 +407178,28 @@
                                               "value": {
                                                 "anyOf": [
                                                   {
-                                                    "minLength": 1,
-                                                    "maxLength": 256,
-                                                    "type": "string"
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
                                                   },
                                                   {
                                                     "additionalProperties": false,
@@ -419481,7 +419600,8 @@
                                                     "properties": {
                                                       "kind": {
                                                         "minLength": 1,
-                                                        "maxLength": 256,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "seal": {
@@ -419508,10 +419628,6 @@
                                                           },
                                                           {
                                                             "const": "damaged",
-                                                            "type": "string"
-                                                          },
-                                                          {
-                                                            "const": "unknown",
                                                             "type": "string"
                                                           }
                                                         ]
@@ -419802,7 +419918,8 @@
                                                 "anyOf": [
                                                   {
                                                     "minLength": 1,
-                                                    "maxLength": 256,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                     "type": "string"
                                                   },
                                                   {
@@ -420047,9 +420164,28 @@
                                               "value": {
                                                 "anyOf": [
                                                   {
-                                                    "minLength": 1,
-                                                    "maxLength": 256,
-                                                    "type": "string"
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
                                                   },
                                                   {
                                                     "additionalProperties": false,
@@ -434162,7 +434298,8 @@
                                                     "properties": {
                                                       "kind": {
                                                         "minLength": 1,
-                                                        "maxLength": 256,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "seal": {
@@ -434189,10 +434326,6 @@
                                                           },
                                                           {
                                                             "const": "damaged",
-                                                            "type": "string"
-                                                          },
-                                                          {
-                                                            "const": "unknown",
                                                             "type": "string"
                                                           }
                                                         ]
@@ -434483,7 +434616,8 @@
                                                 "anyOf": [
                                                   {
                                                     "minLength": 1,
-                                                    "maxLength": 256,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                     "type": "string"
                                                   },
                                                   {
@@ -434728,9 +434862,28 @@
                                               "value": {
                                                 "anyOf": [
                                                   {
-                                                    "minLength": 1,
-                                                    "maxLength": 256,
-                                                    "type": "string"
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
                                                   },
                                                   {
                                                     "additionalProperties": false,
@@ -447175,7 +447328,8 @@
                                                     "properties": {
                                                       "kind": {
                                                         "minLength": 1,
-                                                        "maxLength": 256,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "seal": {
@@ -447202,10 +447356,6 @@
                                                           },
                                                           {
                                                             "const": "damaged",
-                                                            "type": "string"
-                                                          },
-                                                          {
-                                                            "const": "unknown",
                                                             "type": "string"
                                                           }
                                                         ]
@@ -447496,7 +447646,8 @@
                                                 "anyOf": [
                                                   {
                                                     "minLength": 1,
-                                                    "maxLength": 256,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
                                                     "type": "string"
                                                   },
                                                   {
@@ -447741,9 +447892,28 @@
                                               "value": {
                                                 "anyOf": [
                                                   {
-                                                    "minLength": 1,
-                                                    "maxLength": 256,
-                                                    "type": "string"
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
                                                   },
                                                   {
                                                     "additionalProperties": false,
