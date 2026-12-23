@@ -309,6 +309,14 @@ describe('server', () => {
   })
   test('every read reaches a tab from an older build in the shape that build accepts', async () => {
     const file = { evidence_id: secondId, version_id: thirdId }
+    const sources = {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: 'https://example.com/lm337.pdf', title: 'LM337' }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    } as const
     const reads = {
       BatchRecords: {
         batch_id: id,
@@ -330,6 +338,7 @@ describe('server', () => {
                   step: 'research',
                   proposal_id: thirdId,
                   confidence: 'high',
+                  sources,
                   stated_reason: 'The logo is theirs.',
                 },
               },
@@ -341,6 +350,7 @@ describe('server', () => {
                   step: 'research',
                   proposal_id: thirdId,
                   confidence: 'high',
+                  sources,
                   source_kind: 'datasheet',
                 },
               },

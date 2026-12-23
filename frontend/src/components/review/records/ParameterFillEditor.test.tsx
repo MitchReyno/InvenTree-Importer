@@ -85,7 +85,7 @@ describe('ParameterFillEditor', () => {
             value: '32 KB',
             proposal_id: id(750),
             confidence: 'medium',
-            stated_reason: 'The datasheet covers this part.',
+            stated_reason: 'The datasheet covers this part ',
             sources: {
               count: 0,
               kinds: [],
