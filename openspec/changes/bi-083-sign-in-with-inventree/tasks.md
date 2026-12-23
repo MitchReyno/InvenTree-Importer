@@ -172,7 +172,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
 
-- [ ] 5.2 RED: every row and state of the design's open-page table. An unsaved edit also survives each of these with no save attempted.
+- [ ] 5.2 RED: every row and state of the design's open-page table, and an allowed answer that arrives after a later refusal or sign-out. An unsaved edit also survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
   - [ ] 5.2.3 Access is denied, then refused for each other reason, then restored. The workspace stays covered until it is restored.

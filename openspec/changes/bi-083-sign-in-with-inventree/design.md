@@ -204,6 +204,8 @@ Bootstrap includes the session's CSRF token whenever there is a session, whateve
 
 Full access pages appear only in a tab that has not shown a workspace.
 
+The page uses a bootstrap answer only if it asked for it after the last answer it used and after any sign-out it has heard of. Otherwise an "allowed" already on its way when another tab signed out would uncover the page.
+
 Only a bootstrap answer or a sign-out changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
 Tabs learn of a sign-out through a `BroadcastChannel` message. The tab signing out warns first if it has unsaved edits. "Unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.

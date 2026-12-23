@@ -244,6 +244,12 @@ Signing out SHALL remove workspace data held by the app in memory and in browser
 - **WHEN** the owner signs out in another
 - **THEN** the first tab covers its workspace and asks, signing in again brings the edit back, and discarding clears it.
 
+#### Scenario: Allowed answer from before a sign-out
+
+- **GIVEN** a tab with an unsaved lot edit that has asked for bootstrap
+- **WHEN** another tab signs out, and the first tab then receives an allowed answer to that earlier request
+- **THEN** the answer is ignored and the workspace stays covered.
+
 #### Scenario: Covered tab reads bootstrap again
 
 - **GIVEN** a tab covered after a sign-out elsewhere, with an unsaved lot edit
