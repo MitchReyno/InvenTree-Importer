@@ -923,22 +923,24 @@ test('a file that runs SQL is marked: a repository, a query on a client, or a qu
 })
 
 test('a repository with logic owes no unit test, in the intake server only', (t) => {
-  const kindsOwed = (name) => {
+  const found = (name) => {
     const files = [`${name}/src/things.repository.ts`, `${name}/src/things.service.ts`]
     const directory = repository(t, Object.fromEntries(files.map((file) => [file, QUERY])))
-    return packageObligations(directory, name, NO_REGISTER).owed.map(
-      ({ file, kind }) => `${file} ${kind}`,
-    )
+    const { owed, logicFiles } = packageObligations(directory, name, NO_REGISTER)
+    return { logicFiles, owed: owed.map(({ file, kind }) => `${file} ${kind}`) }
   }
-  assert.deepEqual(kindsOwed('intake-server'), [
-    'src/things.repository.ts integration-test',
-    'src/things.service.ts unit-test',
-    'src/things.service.ts integration-test',
-  ])
-  assert.deepEqual(kindsOwed('contracts'), [
-    'src/things.repository.ts unit-test',
-    'src/things.service.ts unit-test',
-  ])
+  assert.deepEqual(found('intake-server'), {
+    logicFiles: 1,
+    owed: [
+      'src/things.repository.ts integration-test',
+      'src/things.service.ts unit-test',
+      'src/things.service.ts integration-test',
+    ],
+  })
+  assert.deepEqual(found('contracts'), {
+    logicFiles: 2,
+    owed: ['src/things.repository.ts unit-test', 'src/things.service.ts unit-test'],
+  })
 })
 
 test('a repository that also starts a process owes that functional test too', (t) => {

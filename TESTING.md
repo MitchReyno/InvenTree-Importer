@@ -65,7 +65,7 @@ Some code cannot be shown to work by a unit test, because what it depends on is 
 | Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
 | Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
 
-A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests, except a `*.repository.ts` file, which owes no unit test.
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests, except an intake-server `*.repository.ts` file, which owes no unit test.
 
 Cover the real boundary. Use a matching test beside the source or register a test that reaches it, following the [obligation rules](docs/test-obligations.md#where-an-integration-or-functional-test-is-required).
 
