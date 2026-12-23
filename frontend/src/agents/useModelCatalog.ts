@@ -4,7 +4,6 @@ import type {
   AgentModelCatalogDto,
   AgentModelCatalogRefreshDto,
   AgentModelCatalogRefreshReceiptDto,
-  AgentProviderCatalogDto,
   AgentProviderId,
   AgentSelectionDto,
 } from '@invimport/contracts'
@@ -12,6 +11,7 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { READ_NOT_STARTED, requestProblem } from '#/components/agents/credential-failure'
 import { catalogBusy, catalogViews, readUnderway } from './model-catalog'
+import { useRefusals } from './useRefusals'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
 export const CATALOG_SETTLING_POLL_MS = 1000
@@ -92,39 +92,6 @@ type Authentication = AgentSelectionDto['authentication']
 const NONE_ASKED: Record<AgentProviderId, boolean> = { claude: false, codex: false }
 const NEVER: Since = { claude: null, codex: null }
 
-/** A read that didn't start: why, and the list as it stood once refused, if it could be read. */
-type RefusedRead = { text: string; listed: AgentProviderCatalogDto | undefined }
-
-type RefusedReads = Record<AgentProviderId, RefusedRead | null>
-
-const NONE_REFUSED: RefusedReads = { claude: null, codex: null }
-
-/** Whether a read runs now that didn't before; one that already ran may be the one started over. */
-function readStarted(before: AgentProviderCatalogDto | undefined, now: AgentProviderCatalogDto) {
-  return readUnderway(now) && !(before && readUnderway(before))
-}
-
-/** The refusal while it still stands: no read has started or landed since. */
-function stillRefused(refused: RefusedRead | null, listed: AgentProviderCatalogDto) {
-  if (!refused) {
-    return null
-  }
-  const before = refused.listed
-  if (readStarted(before, listed)) {
-    return null
-  }
-  // Nothing was listed when it was refused, so a later read is told from this list.
-  if (!before) {
-    return { ...refused, listed }
-  }
-  // A read that failed moves only `attempted_at`. Signed out, that is no read's time: the server
-  // moves it each time it looks at the sign-in.
-  const attempted = listed.failure !== 'signed_out' && before.attempted_at !== listed.attempted_at
-  const landed = attempted || before.read_at !== listed.read_at || before.state !== listed.state
-
-  return landed ? null : refused
-}
-
 /** The later of when a read was first seen running and when this browser last asked for one. */
 function runningSince(seen: number | null, asked: number | null) {
   return seen === null ? null : Math.max(seen, asked ?? 0)
@@ -162,22 +129,7 @@ export function useModelCatalog(
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'model-catalog')
-
-  // Kept with the scope, so a read refused while the page is closed is still said. Its own key: a
-  // reread of the list must not touch it.
-  const refusedKey = serverQueryKey(scope, 'model-catalog-refused')
-  const refused = useQuery({
-    queryKey: refusedKey,
-    queryFn: () => NONE_REFUSED,
-    enabled: false,
-    initialData: NONE_REFUSED,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  }).data
-
-  function setRefused(update: (held: RefusedReads) => RefusedReads) {
-    queryClient.setQueryData<RefusedReads>(refusedKey, (held = NONE_REFUSED) => update(held))
-  }
+  const refusals = useRefusals<AgentProviderId>()
 
   /** A read of the list; one cancelled meanwhile is never used. */
   async function readCatalog({ signal }: { signal: AbortSignal }) {
@@ -185,10 +137,6 @@ export function useModelCatalog(
     if (signal.aborted) {
       throw new Error('model_catalog_read_cancelled')
     }
-    setRefused((held) => ({
-      claude: stillRefused(held.claude, catalog.claude),
-      codex: stillRefused(held.codex, catalog.codex),
-    }))
 
     return withSchedule(catalog, queryClient.getQueryData<CatalogRead>(queryKey))
   }
@@ -227,12 +175,7 @@ export function useModelCatalog(
       return
     }
     markAsked(provider, true)
-    setRefused((held) => ({ ...held, [provider]: null }))
-
-    const listedNow = () => queryClient.getQueryData<CatalogRead>(queryKey)?.catalog[provider]
-
-    const before = listedNow()
-    let problem: string | null = null
+    const refused = refusals.press(provider)
     try {
       await client?.refreshModelCatalog?.({ provider })
       // Only a read the server took starts the 10 s over.
@@ -241,17 +184,11 @@ export function useModelCatalog(
       await queryClient.cancelQueries({ queryKey })
     } catch (error) {
       // The list's own schedule reads it again; the card keeps showing the last read.
-      problem = requestProblem(READ_NOT_STARTED, error, 'model lists')
+      refused(requestProblem(READ_NOT_STARTED, error, 'model lists'))
     }
     try {
       await queryClient.invalidateQueries({ queryKey })
     } finally {
-      const listed = listedNow()
-      // A read that started anyway, such as one whose acknowledgement was lost, has no refusal.
-      if (problem !== null && !(listed && readStarted(before, listed))) {
-        const text = problem
-        setRefused((held) => ({ ...held, [provider]: { text, listed } }))
-      }
       markAsked(provider, false)
     }
   }
@@ -261,6 +198,7 @@ export function useModelCatalog(
    * save; a read sent before it is dropped and the lists are marked here until the next one lands.
    */
   async function signInsSaved(providers: readonly AgentProviderId[]) {
+    refusals.end(...providers)
     await queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData<CatalogRead>(queryKey, (read) => {
       if (!read) {
@@ -283,8 +221,8 @@ export function useModelCatalog(
         asked,
         overdue,
         refused: {
-          claude: refused.claude?.text ?? null,
-          codex: refused.codex?.text ?? null,
+          claude: refusals.said('claude'),
+          codex: refusals.said('codex'),
         },
       }),
     refresh,

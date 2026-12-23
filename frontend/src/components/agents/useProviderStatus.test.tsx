@@ -745,7 +745,6 @@ test('a saved change after a failed read waits for the next read, the key too', 
 
 const KEY_CHECK = { authentication: 'api_key', version_id: KEY_VERSION } as const
 const CATALOG_KEY = serverQueryKey(fixtureScope, 'model-catalog')
-const STATUS_KEY = serverQueryKey(fixtureScope, 'provider-status')
 
 /** A key the VM couldn't check, which is where the card offers Check again. */
 async function uncheckedKey(
@@ -915,12 +914,12 @@ test('a check the server refuses re-reads the status, asks for no list, and mark
   expect(latest.current.readFailed).toBe(false)
 })
 
-test('a check that is refused is said for its version until the next check', async () => {
+test('a check that is refused is said for its sign-in method until the next check', async () => {
   const check = vi
     .fn<CheckProvider>()
     .mockRejectedValueOnce(new IntakeRequestError(409, 'credential_busy'))
   const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
-  const { cache, latest } = await uncheckedKey(providerStatus, check)
+  const { latest } = await uncheckedKey(providerStatus, check)
 
   await act(() => latest.current.checkAgain('claude', 'api_key'))
   await waitFor(() =>
@@ -930,16 +929,6 @@ test('a check that is refused is said for its version until the next check', asy
   )
   expect(latest.current.checkProblem('claude', 'subscription')).toBeNull()
   expect(latest.current.checkProblem('codex', 'api_key')).toBeNull()
-
-  // A plain read that says the same of the same version answers nothing.
-  await act(() => cache.refetchQueries({ queryKey: STATUS_KEY, exact: true }))
-  expect(latest.current.checkProblem('claude', 'api_key')).not.toBeNull()
-
-  // It is kept while the section is closed.
-  act(() => latest.shown(false))
-  act(() => latest.shown(true))
-  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
-  expect(latest.current.checkProblem('claude', 'api_key')).not.toBeNull()
 
   const answer = deferred<ProviderCheckResultDto>()
   check.mockReturnValueOnce(answer.promise)
@@ -956,48 +945,26 @@ test('a check that is refused is said for its version until the next check', asy
   expect(latest.current.checkProblem('claude', 'api_key')).toBeNull()
 })
 
-test('a refused check of a ChatGPT sign-in is said through a check already running, until it answers', async () => {
-  const codexVersion = '84000000000040008000000000000004'
+test('a check pressed again after the section reopens joins the one still out, and says its refusal', async () => {
+  const answer = deferred<ProviderCheckResultDto>()
+  const check = vi.fn<CheckProvider>(() => answer.promise)
+  const { latest } = await uncheckedKey(async () => statusWithVersions('unknown'), check)
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1))
 
-  const withCodex = (codex: ProviderStatusDto['codex']): ProviderStatusDto => {
-    const read = statusWithVersions()
-    read.credentials!.codex.subscription = codexVersion
-    return { ...read, codex }
-  }
-
-  const unanswered = (reason: 'timeout' | 'checking') =>
-    withCodex({ state: 'unknown', reason, last_sign_in_failure: null })
-
-  // A status read after a failed check starts another (`checkDue` in the server's `codex-login.ts`).
-  const providerStatus = vi
-    .fn<() => Promise<ProviderStatusDto>>()
-    .mockResolvedValueOnce(unanswered('timeout'))
-    .mockResolvedValue(unanswered('checking'))
-  const check = vi
-    .fn<CheckProvider>()
-    .mockRejectedValue(new IntakeRequestError(409, 'credential_busy'))
-  const { cache, latest } = renderStatus(providerStatus, undefined, '7', check)
-  await waitFor(() => expect(latest.current.codex.pill.word).toBe('Status timed out'))
-
-  await act(() => latest.current.checkAgain('codex', 'subscription'))
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  await waitFor(() => expect(latest.current.inPlace.claude.version.api_key).toBe(KEY_VERSION))
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await act(async () => answer.reject(new IntakeRequestError(409, 'credential_busy')))
   await waitFor(() =>
-    expect(latest.current.checkProblem('codex', 'subscription')).toMatch(/^Couldn’t check\./),
+    expect(latest.current.checkProblem('claude', 'api_key')).toMatch(/^Couldn’t check\./),
   )
-  providerStatus.mockResolvedValue(unanswered('timeout'))
-  await act(() => cache.refetchQueries({ queryKey: STATUS_KEY, exact: true }))
-  await waitFor(() => expect(latest.current.codex.pill.word).toBe('Status timed out'))
-  expect(latest.current.checkProblem('codex', 'subscription')).not.toBeNull()
+  expect(check).toHaveBeenCalledTimes(1)
 
-  providerStatus.mockResolvedValue(
-    withCodex({
-      state: 'signed_in',
-      checked_at: CHECKED_AT,
-      refreshing: false,
-      last_sign_in_failure: null,
-    }),
-  )
-  await act(() => cache.refetchQueries({ queryKey: STATUS_KEY, exact: true }))
-  await waitFor(() => expect(latest.current.checkProblem('codex', 'subscription')).toBeNull())
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  expect(latest.current.checkProblem('claude', 'api_key')).toBeNull()
 })
 
 test('Check again after an outage drops the refusal although only the status is read', async () => {
@@ -1014,30 +981,6 @@ test('Check again after an outage drops the refusal although only the status is 
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
   expect(check).toHaveBeenCalledTimes(1)
   expect(latest.current.checkProblem('claude', 'api_key')).toBeNull()
-})
-
-/** The same key state for another version, as after a save from another tab. */
-function replacedKey() {
-  const next = statusWithVersions('unknown')
-  next.credentials!.claude.api_key.version_id = '83000000000040008000000000000003'
-  return next
-}
-
-test.each<[string, () => ProviderStatusDto]>([
-  ['names another version', replacedKey],
-  ['says how the key stands', () => statusWithVersions('saved')],
-])('a refused check is dropped once a status read %s', async (_case, next) => {
-  const check = vi.fn<CheckProvider>().mockRejectedValue(new Error('no answer'))
-  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
-  const { cache, latest } = await uncheckedKey(providerStatus, check)
-  await act(() => latest.current.checkAgain('claude', 'api_key'))
-  await waitFor(() =>
-    expect(latest.current.checkProblem('claude', 'api_key')).toBe('Couldn’t check. Try again.'),
-  )
-
-  providerStatus.mockImplementation(async () => next())
-  await act(() => cache.refetchQueries({ queryKey: STATUS_KEY, exact: true }))
-  await waitFor(() => expect(latest.current.checkProblem('claude', 'api_key')).toBeNull())
 })
 
 test('a save that changes a provider’s credential drops what was said of the one before', async () => {

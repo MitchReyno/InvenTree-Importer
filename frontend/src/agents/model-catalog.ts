@@ -37,7 +37,7 @@ export function effortLabel(effort: AgentEffortDto) {
  * `readFailed`: the last read of this list failed. `reading`: the server says a read is requested
  * or running, whatever the state of the list shown. `asked`: this browser has asked for a read and
  * the list hasn't been read since. `overdue`: the first read has run long enough to start over.
- * `refused`: why the last read asked for here didn't start, until a read runs or lands.
+ * `refused`: why the last read asked for here didn't start, until the next one is asked for.
  */
 export type ProviderCatalogView = {
   provider: AgentProviderId
