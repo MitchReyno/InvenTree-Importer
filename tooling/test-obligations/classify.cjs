@@ -102,8 +102,27 @@ function onlyExpression(body) {
   return single ? statement.expression : undefined
 }
 
-/** Whether a function only calls another by name, with its own parameters and literals. */
-function forwards(definition) {
+/** The names a file imports: its `functions`, by any form, and its whole-module `namespaces`. */
+function importedNames(statements) {
+  const functions = new Set()
+  const namespaces = new Set()
+  for (const { importClause } of statements.filter(ts.isImportDeclaration)) {
+    if (importClause?.name) {
+      functions.add(importClause.name.text)
+    }
+    const bindings = importClause?.namedBindings
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text)
+    }
+    if (bindings && ts.isNamedImports(bindings)) {
+      bindings.elements.forEach(({ name }) => functions.add(name.text))
+    }
+  }
+  return { functions, namespaces }
+}
+
+/** Whether a function only calls an imported one, with its own parameters and literals. */
+function forwards(definition, imported) {
   const { body, parameters } = definition
   if (!body || parameters.some(({ name, initializer }) => !ts.isIdentifier(name) || initializer)) {
     return false
@@ -117,13 +136,14 @@ function forwards(definition) {
     return false
   }
   const own = new Set(parameters.map(({ name }) => name.text))
-  // A function of the module or one it imports, or a member of a namespace it imports.
-  const callee = ts.isPropertyAccessExpression(call.expression)
-    ? call.expression.expression
-    : call.expression
+  const callee = call.expression
+  const [target, names] = ts.isPropertyAccessExpression(callee)
+    ? [callee.expression, imported.namespaces]
+    : [callee, imported.functions]
   return (
-    ts.isIdentifier(callee) &&
-    !own.has(callee.text) &&
+    ts.isIdentifier(target) &&
+    names.has(target.text) &&
+    !own.has(target.text) &&
     call.arguments.every((argument) => {
       const value = ts.isSpreadElement(argument) ? argument.expression : argument
       return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
@@ -131,23 +151,35 @@ function forwards(definition) {
   )
 }
 
-/** Whether a statement that makes its file logic holds only functions that forward. */
-function onlyForwards(statement) {
+/** Whether a statement gives a forwarding file nothing of its own to test. */
+function onlyForwards(statement, imported) {
   if (ts.isFunctionDeclaration(statement)) {
     // An overload's signature has no body; its implementation is read.
-    return !statement.body || forwards(statement)
+    return !statement.body || forwards(statement, imported)
+  }
+  const isForwarder = (expression) => {
+    const value = unwrapped(expression)
+    return definesCode(value) && !ts.isClassExpression(value) && forwards(value, imported)
   }
   if (ts.isExportAssignment(statement)) {
-    const definition = unwrapped(statement.expression)
-    return !ts.isClassExpression(definition) && forwards(definition)
+    return isForwarder(statement.expression)
   }
-  if (!ts.isVariableStatement(statement)) {
-    return false
+  if (ts.isVariableStatement(statement)) {
+    const { declarations, flags } = statement.declarationList
+    return (
+      (flags & ts.NodeFlags.Const) !== 0 &&
+      declarations.every(
+        ({ initializer }) =>
+          initializer && (LITERALS.has(unwrapped(initializer).kind) || isForwarder(initializer)),
+      )
+    )
   }
-  return statement.declarationList.declarations
-    .map(({ initializer }) => unwrapped(initializer))
-    .filter(definesCode)
-    .every((definition) => !ts.isClassExpression(definition) && forwards(definition))
+  return (
+    ts.isImportDeclaration(statement) ||
+    (ts.isExportDeclaration(statement) && statement.isTypeOnly) ||
+    ts.isInterfaceDeclaration(statement) ||
+    ts.isTypeAliasDeclaration(statement)
+  )
 }
 
 /**
@@ -155,26 +187,22 @@ function onlyForwards(statement) {
  * statement that runs; `declarations` otherwise. A `const` initialized by a call is declarations
  * whatever the call does: the rule is about syntax.
  *
- * `forwarding` is a file whose only logic is functions that each make one call with their own
- * parameters and literals, such as a module's published names for its repository's reads.
+ * `forwarding` is a file with functions that each make one call to an import, with their own
+ * parameters and literals, and besides them only imports, types and literal constants. Anything
+ * else, such as state the file keeps, leaves it logic.
  */
 function classOf(text, fileName) {
-  const logic = parse(text, fileName).statements.filter(isLogic)
-  if (logic.length === 0) {
+  const { statements } = parse(text, fileName)
+  if (!statements.some(isLogic)) {
     return 'declarations'
   }
-  const isConstant = (statement) =>
-    !ts.isVariableStatement(statement) ||
-    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
-  return logic.every((statement) => isConstant(statement) && onlyForwards(statement))
-    ? 'forwarding'
-    : 'logic'
+  const imported = importedNames(statements)
+  return statements.every((statement) => onlyForwards(statement, imported)) ? 'forwarding' : 'logic'
 }
 
 /**
- * Whether the only code a file exports is functions declared as `export function register…`. Any
- * other form of export that could hold code, such as a list, a default or a re-export, says no,
- * so a form this does not know leaves the file its unit test.
+ * Whether everything a file exports, types aside, is declared as `export function register…`.
+ * Any other export, even of a constant, says no, so the file keeps its unit test.
  */
 function exportsOnlyRegisters(text, fileName) {
   const has = (statement, flag) => (ts.getCombinedModifierFlags(statement) & flag) !== 0
@@ -182,7 +210,9 @@ function exportsOnlyRegisters(text, fileName) {
     (statement) =>
       ts.isExportAssignment(statement) ||
       (ts.isExportDeclaration(statement) && !statement.isTypeOnly) ||
-      (has(statement, ts.ModifierFlags.Export) && isLogic(statement)),
+      (has(statement, ts.ModifierFlags.Export) &&
+        !ts.isInterfaceDeclaration(statement) &&
+        !ts.isTypeAliasDeclaration(statement)),
   )
   return (
     exporting.length > 0 &&

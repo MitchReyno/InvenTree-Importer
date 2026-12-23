@@ -179,15 +179,18 @@ test('a file of imports, exports, types and consts that are not functions is dec
 })
 
 test('a file whose functions only pass their own parameters on is forwarding', () => {
+  const imports =
+    "import first, { check, g, h, insertOne, readOne, selectAll, selectOne } from './a.repository.ts'\nimport * as store from './b.repository.ts'\n"
   for (const text of [
     'export function read(client, id) {\n  return selectOne(client, id)\n}\n',
     "export async function queue(client, id) {\n  await insertOne(client, id, 'queued', 1, null)\n}\n",
     'export const read = (client) => selectAll(client)\nexport const LIMIT = 5\n',
     'export default (id: string) => readOne(id)\n',
+    'export const read = (id) => first(id)\nexport interface Read {}\nexport type Id = string\nexport type { Row } from "./a.repository.ts"\n',
     'export function f(a: 1): 1\nexport function f(a: 2): 2\nexport function f(a: any) {\n  return g(a)\n}\n',
-    "import * as store from './a.repository.ts'\nexport function read(...args) {\n  return store.read(...args)\n}\n",
+    'export function read(...args) {\n  return store.read(...args)\n}\n',
   ]) {
-    assert.equal(classOf(text, 'x.ts'), 'forwarding', text)
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'forwarding', text)
   }
   for (const text of [
     // Two steps, a value worked out, a default, or a value from elsewhere is logic.
@@ -210,8 +213,15 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     'export const f = (a) => g(a)\nexport const h = (a) => a.id\n',
     'export const f = (a) => g(a)\nstart()\n',
     'export let f = (a) => g(a)\n',
+    // The file's own state or helper is not an import, and a member of an import may be state.
+    'const kept = new Set()\nexport function f(a) {\n  return kept.has(a)\n}\n',
+    'export function f(a) {\n  return g.has(a)\n}\n',
+    'const own = make()\nexport const f = (a) => own(a)\n',
+    'export const f = (a) => g(a)\nexport const made = make()\n',
+    'export const f = (a) => g(a)\nexport const alias = g\n',
+    "export const f = (a) => g(a)\nexport { h } from './h.ts'\n",
   ]) {
-    assert.equal(classOf(text, 'x.ts'), 'logic', text)
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)
   }
 })
 
@@ -987,7 +997,7 @@ test('a file exports only registers when every export of code declares one', () 
     register,
     `${register}${own}`,
     `${register}export async function register(app) {}\n`,
-    `${register}export const LIMIT = 5\nexport type A = 1\nexport interface B {}\n`,
+    `${register}const LIMIT = 5\nexport type A = 1\nexport interface B {}\n`,
     `${register}type A = 1\nexport type { A }\n`,
   ]) {
     assert.equal(exportsOnlyRegisters(text, 'routes.ts'), true, text)
@@ -996,6 +1006,9 @@ test('a file exports only registers when every export of code declares one', () 
     own,
     `${register}export ${own}`,
     `${register}export const own = () => 1\n`,
+    `${register}${own}export const alias = own\n`,
+    `${register}export const LIMIT = 5\n`,
+    `${register}export enum Own {}\n`,
     `${register}export class Own {}\n`,
     `${register}${own}export { own }\n`,
     `${register}${own}export default own\n`,
@@ -1027,7 +1040,8 @@ test('a file that only forwards owes what its triggers ask for, and no unit test
 })
 
 test('a file that only forwards owes no unit test in any package', (t) => {
-  const forwarder = 'export function read(id) {\n  return readOne(id)\n}\n'
+  const forwarder =
+    "import { readOne } from './one.ts'\nexport function read(id) {\n  return readOne(id)\n}\n"
   for (const name of ['intake-server', 'contracts']) {
     const directory = repository(t, { [`${name}/src/reads.ts`]: forwarder })
     assert.deepEqual(packageObligations(directory, name, NO_REGISTER).owed, [])
@@ -1969,10 +1983,10 @@ test('test files, forwarding, SQL, route and workflow files and entry points are
   write(directory, {
     'intake-server/src/a.test.ts': steps('a', 10),
     'intake-server/src/things.repository.ts': steps('things', 10),
-    'intake-server/src/reads.ts': Array.from(
+    'intake-server/src/reads.ts': `import { readOne } from './one.ts'\n${Array.from(
       { length: 10 },
       (_, n) => `export const read${n} = (id) => readOne(id)\n`,
-    ).join(''),
+    ).join('')}`,
     'intake-server/src/start.ts': `import { spawn } from 'node:child_process'\n${Array.from(
       { length: 10 },
       (_, n) => `export const start${n} = (path) => spawn(path)\n`,
