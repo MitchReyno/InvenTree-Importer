@@ -54,8 +54,8 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
   - [x] 2.5.1 Re-run the consumer searches (`git grep -n "native-agent/2\|'shared-vm-agent/4'\|stageOnlyProfile\|packCarriesRules\|vmAgentProfile\|ProcessingInputV7"` over `contracts`, `intake-server`, `frontend/src`, `tooling`), record each match in `notes.md`, and say whether it now covers `native-agent/3`.
 - [x] 2.6 Extend the session worker functional test (`tests/agents/session-worker.functional.test.ts`, or `src/agents/session/session-worker-main.functional.test.ts` on Vitest if PR-C has moved it; design D6) with a `native-agent/3` worker running a `/7` lead, a two-lot Research group and an Images lot on the controlled CLI; keep its `native-agent/2` case until task 5.
 - [x] 2.7 Check admission: the Claude and Codex host checks accept the `/7` stage tool lists and still refuse any built-in or web tool; add a case per provider.
-- [ ] 2.8 Before PR-B merges, merge `main` and check whether a `/4` pack or guide migration (BI-071 PR-B, BI-072, `revalidate-stale-lots-in-session` or another) or BI-048's tool profile landed since 2.1; if so, re-derive the host texts and digests in a new migration number, rerun the parity test, and confirm host inputs seal `expectedToolProfile`'s value.
-- [ ] 2.9 Run the PR-B checks and the named files; confirm `pnpm test:obligations` reports no new gap.
+- [x] 2.8 Before PR-B merges, merge `main` and check whether a `/4` pack or guide migration (BI-071 PR-B, BI-072, `revalidate-stale-lots-in-session` or another) or BI-048's tool profile landed since 2.1; if so, re-derive the host texts and digests in a new migration number, rerun the parity test, and confirm host inputs seal `expectedToolProfile`'s value.
+- [x] 2.9 Run the PR-B checks and the named files; confirm `pnpm test:obligations` reports no new gap.
 
 ## 3. Host photo release
 

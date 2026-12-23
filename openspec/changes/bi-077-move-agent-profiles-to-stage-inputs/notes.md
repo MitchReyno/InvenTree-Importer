@@ -423,6 +423,12 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 
 **Impact pass:** `git grep -n "steeredReleases" -- intake-server` gives the two release test files, both changed. No runtime code changed.
 
+### 2026-12-23T17:26:20+11:00: tasks 2.8 and 2.9
+
+`main` at `9de56a61` is merged. No migration has followed 0082 there, so no `/4` pack, guide or tool profile changed and the host texts stand; the parity test passes. #1138 would change the packs but is still an open draft. If it merges first, this check is due again.
+
+The merge met BI-078's bridge split: the coordinator's own release hold is gone, and both routes use `tools/release-hold.ts`.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
