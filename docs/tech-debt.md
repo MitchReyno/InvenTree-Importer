@@ -1,10 +1,10 @@
 # Technical debt register
 
-**Purpose** — Identify recurring engineering costs and where to investigate them.
+**Purpose** — Keep earlier debt entries readable until each one moves to a GitHub issue. Add no new entries here.
 
-**Include** — Ranked risks, affected components, unresolved trade-offs and links to the changes that address them.
+**Include** — Entries not yet moved, with their risks, affected components, trade-offs and links to the changes that address them. Remove an entry once its issue exists and links to it are updated.
 
-**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and file defects and individual pieces of debt, large or small, through the [known issues workflow](KNOWN_ISSUES.md).
+**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and file all new technical debt, large or small, as a [Tech Debt issue](KNOWN_ISSUES.md#connecting-technical-debt).
 
 Relative estimates use this scale: S is a small change within one area, M several related changes and L substantial cross-area work.
 

@@ -9,8 +9,8 @@
 Known issues are defects, unhandled cases and technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
 Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here.
 Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)).
-File technical debt of any size as a Tech Debt issue, from one awkward helper to a cost that crosses modules, and [connect it to related debt](#connecting-technical-debt).
-The [technical debt register](tech-debt.md) ranks the largest recurring costs and explains their trade-offs. When a cost has both a register entry and an issue, link each to the other. Planned features belong in the [OpenSpec changes](openspec.md).
+Technical debt of any size is tracked here as Tech Debt issues, from one awkward helper to a cost that crosses modules. [Connect each one to related debt](#connecting-technical-debt).
+Planned features belong in the [OpenSpec changes](openspec.md).
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
 
@@ -22,6 +22,7 @@ Fixed and won't-fix issues are closed, so the number still resolves and is never
 
 ```sh
 gh issue list --label known-issue --state open --limit 200
+gh issue list --label known-issue --state open --search 'type:"Tech Debt"' --limit 200
 ```
 
 ## Fields
