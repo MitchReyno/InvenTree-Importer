@@ -606,6 +606,50 @@ describe('ReadyToAdd', () => {
     expect(screen.getByRole('button', { name: 'Show what will change' })).toBeEnabled()
   })
 
+  it('a stock item’s row says every detail it is added with, By type and in the tree', async () => {
+    const user = userEvent.setup()
+    const stock_details = {
+      batch: '8231',
+      packaging: 'Tube, sealed',
+      tags: ['NOS'],
+      not_set: ['price' as const],
+    }
+    setup({
+      tree: treeNodes.map((item) =>
+        item.kind === 'stock_item' ? { ...item, stock_details } : item,
+      ),
+    })
+    const details = [
+      'Stock batch · 8231',
+      'Packaging · Tube, sealed',
+      'Tags · NOS',
+      'Not set · Unit price',
+    ]
+    expect(await screen.findByRole('region', { name: 'Stock items, 1' })).toHaveTextContent(
+      details.join(' · '),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Tree' }))
+    const row = screen.getByRole('treeitem', { name: /Packet A/ })
+    for (const detail of details) {
+      expect(within(row).getByText(detail)).toBeVisible()
+    }
+
+    // An unticked lot's stock isn't added, so its details aren't either.
+    await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
+    expect(screen.getByRole('treeitem', { name: /Packet A/ })).not.toHaveTextContent('8231')
+  })
+
+  it('without a tree, a stock item keeps its details from the preview', async () => {
+    const shown = preview(lots)
+    shown.effects[0] = { ...shown.effects[0], stock_details: { batch: '8231' } }
+    setup({ shown, tree: null })
+    expect(await screen.findByText(/The full list isn’t available/)).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Stock items, 3' })).toHaveTextContent(
+      'Stock batch · 8231',
+    )
+  })
+
   it('without a tree, By type still shows stock, Parts and locations from the preview', async () => {
     setup({ tree: null })
     expect(await screen.findByText(/The full list isn’t available/)).toBeVisible()
