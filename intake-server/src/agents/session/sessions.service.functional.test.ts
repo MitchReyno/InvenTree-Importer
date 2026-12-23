@@ -154,18 +154,14 @@ describe('sessions', () => {
     test(
       `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} takes ${shown} its CLI repeats`,
       { timeout: 60000 },
-      async () => {
+      async (t) => {
+        const own = ownedResources(t)
         const harness = await sessionHarness(provider, { guestTools })
-        try {
-          const outcome = await runSessionTurn(
-            harness.deps(mode),
-            harness.session.attempt,
-            new AbortController().signal,
-          )
-          assert.strictEqual(outcome, 'finished', JSON.stringify(await harness.events()))
-        } finally {
-          await harness.dispose()
-        }
+        own(() => harness.dispose())
+        const outcome = await ownedTask(own, (signal) =>
+          runSessionTurn(harness.deps(mode), harness.session.attempt, signal),
+        )
+        assert.strictEqual(outcome, 'finished', JSON.stringify(await harness.events()))
       },
     )
   }
@@ -214,23 +210,23 @@ describe('sessions', () => {
   test(
     'claude: a VM tools session keeps its own, smaller line limit',
     { timeout: 60000 },
-    async () => {
+    async (t) => {
+      const own = ownedResources(t)
       const harness = await sessionHarness('claude', { guestTools: true })
-      try {
-        const outcome = await runSessionTurn(
+      own(() => harness.dispose())
+      const outcome = await ownedTask(own, (signal) =>
+        runSessionTurn(
           harness.deps('preview-echo', undefined, { toolProfile: true }),
           harness.session.attempt,
-          new AbortController().signal,
-        )
-        assert.strictEqual(outcome, 'failed', JSON.stringify(await harness.events()))
-        const retained = await harness.fixture.db.pool.query(
-          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
-          [harness.session.attempt],
-        )
-        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
-      } finally {
-        await harness.dispose()
-      }
+          signal,
+        ),
+      )
+      assert.strictEqual(outcome, 'failed', JSON.stringify(await harness.events()))
+      const retained = await harness.fixture.db.pool.query(
+        'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+        [harness.session.attempt],
+      )
+      assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
     },
   )
 

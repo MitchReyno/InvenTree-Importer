@@ -439,6 +439,12 @@ Nothing new blocking, 3 non-blocking, all fixed. It passed both merge resolution
 
 **Search for siblings:** `git diff 9de56a61 -- intake-server | grep "^+.*testCleanup"` finds no other server or task this change adds that ends after its fixture.
 
+### 2026-12-23T17:54:00+11:00: PR-B review round 8 (Codex gpt-6.2-sol, on `6fc49557`)
+
+0 blocking, 1 non-blocking, fixed: four session turns in tests this change added were not owned, so a stalled one could outlive its database.
+
+**Search:** `git diff origin/main -- intake-server | grep "^+.*AbortController().signal"` lists those four and no others. The older tests with the same pattern are #726's.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.

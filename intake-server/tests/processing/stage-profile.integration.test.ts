@@ -1,3 +1,4 @@
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
@@ -339,6 +340,8 @@ describe('stage-profile', () => {
 
   for (const profileId of STAGE_ONLY_PROFILES) {
     test(`a ${profileId} session seals its stage pack, and the claim checks it`, async (t) => {
+      // Registered before the batch, so a stalled turn is joined before its database goes.
+      const own = ownedResources(t)
       const batch = await formedBatch(t, { stageInputs: true, profileId })
       const { fixture, leadAttempt } = batch
       const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
@@ -359,7 +362,7 @@ describe('stage-profile', () => {
       const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
       const sealed = stageInput((await sealedInput(fixture, research.attempt_id)).manifest)
       assert.strictEqual(sealed.stage_instructions_sha256, stagePacks[profileId]!.research)
-      await runSessionTurn(deps, research.attempt_id, new AbortController().signal)
+      await ownedTask(own, (signal) => runSessionTurn(deps, research.attempt_id, signal))
       const base = await profileText(fixture, profileId)
       assert.strictEqual(
         seen[0].instructions,
@@ -388,7 +391,7 @@ describe('stage-profile', () => {
         'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
       )
       await expect(
-        runSessionTurn(batch.deps, images.attempt_id, new AbortController().signal),
+        ownedTask(own, (signal) => runSessionTurn(batch.deps, images.attempt_id, signal)),
       ).rejects.toThrow(/agent_input_invalid/)
     })
   }
