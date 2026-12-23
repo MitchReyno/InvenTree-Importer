@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { outdatedGuestService } from './guest-services.ts'
+import { isEarlierVersion, outdatedGuestService } from './guest-services.ts'
 
 describe('guest-services', () => {
   test('each earlier version of a service protocol names that service', () => {
@@ -40,6 +40,21 @@ describe('guest-services', () => {
     ]
     for (const ready of none) {
       assert.isUndefined(outdatedGuestService(ready), JSON.stringify(ready))
+    }
+  })
+
+  test('an earlier version is a lower whole number of the same family', () => {
+    assert.isTrue(isEarlierVersion('bench-example/9', 'bench-example/10'))
+    for (const greeted of [
+      'bench-example/10',
+      'bench-example/11',
+      'bench-example/0',
+      'bench-example/09',
+      'bench-example/9 ',
+      'bench-example',
+      'bench-other/9',
+    ]) {
+      assert.isFalse(isEarlierVersion(greeted, 'bench-example/10'), greeted)
     }
   })
 })

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { currentEvidenceFormat } from './evidence-release.ts'
 
 const extensions = new Map([
   ['image/png', 'png'],
@@ -46,11 +47,8 @@ export async function stageEvidence(
     throw new Error('invalid_evidence_file')
   }
   const [image] = images
-  if (format !== 'legacy' && format !== 'current') {
+  if (format !== currentEvidenceFormat) {
     throw new Error('invalid_evidence_format')
-  }
-  if (format === 'current' && !metadata.delivered) {
-    throw new Error('invalid_evidence_file')
   }
   const extension = extensions.get(image.mimeType)
   if (!extension || typeof image.data !== 'string' || metadata.source?.kind !== 'media_version') {
@@ -58,8 +56,8 @@ export async function stageEvidence(
   }
   const bytes = Buffer.from(image.data, 'base64')
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const expected = expectedDigest(metadata, image.mimeType)
-  if (expected !== undefined && sha256 !== expected) {
+  const delivered = metadata.delivered
+  if (delivered?.sha256 !== sha256 || delivered.media_type !== image.mimeType) {
     throw new Error('invalid_evidence_file')
   }
   const path = join(await directory(), randomUUID() + '.' + extension)
@@ -218,30 +216,4 @@ async function stageListedImages(
     })
   }
   return files
-}
-
-/**
- * The digest the delivered bytes must have. A bounded delivery states its own; a host from before
- * bounded deliveries sent the original (its source digest) or, with page sizes, a preview cut,
- * which has none to check, so a guest updated first keeps working with it.
- */
-function expectedDigest(
-  metadata: { source: { sha256?: unknown }; pages?: unknown; delivered?: Record<string, unknown> },
-  mediaType: string,
-) {
-  const delivered = metadata.delivered
-  if (delivered !== undefined) {
-    if (typeof delivered.sha256 !== 'string' || delivered.media_type !== mediaType) {
-      throw new Error('invalid_evidence_file')
-    }
-    return delivered.sha256
-  }
-  if (Array.isArray(metadata.pages)) {
-    return undefined
-  }
-  // An older host's original must still name the digest it is checked against.
-  if (typeof metadata.source.sha256 !== 'string') {
-    throw new Error('invalid_evidence_file')
-  }
-  return metadata.source.sha256
 }

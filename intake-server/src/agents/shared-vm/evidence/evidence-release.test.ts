@@ -53,9 +53,16 @@ describe('evidence-release', () => {
     const text = JSON.stringify({ id: 5, result: { content: [{ type: 'text', text: 'x' }] } })
     assert.deepEqual(releases.prepare(5, text, 'current'), {})
     assert.throws(() => confirmed(releases, 'unknown'), /unknown_evidence_release/)
-    assert.throws(
-      () => releases.prepare(6, fetchBody(6, { view_seq: '1' }), 'other'),
-      /invalid_evidence_format/,
-    )
+  })
+
+  test('only a reply labelled current is prepared for release', () => {
+    const releases = new TurnEvidenceReleases()
+    const body = fetchBody(6, { view_seq: '1' })
+    for (const format of ['legacy', 'other', '', null]) {
+      assert.throws(() => releases.prepare(6, body, format), /invalid_evidence_format/)
+    }
+    const prepared = releases.prepare(6, body, 'current')
+    assert.strictEqual(prepared.evidenceFormat, 'current')
+    assert.deepEqual(confirmed(releases, prepared.releaseId), [{ viewSeq: '1' }])
   })
 })

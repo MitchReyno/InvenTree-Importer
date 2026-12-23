@@ -467,6 +467,27 @@ Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRe
 
 One text conflict, in this file: both PRs' records are kept, PR-H's first. The rest merged without edits.
 
+## PR-C derivation (task 3.1)
+
+Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench-lane` and `outdatedOfferRoute` in every package, the deployment tooling, the guides, the main specs and the active deltas.
+
+| Site | Outcome |
+| ---- | ------- |
+| `TurnEvidenceReleases.prepare`, `stageEvidence` | Accept only `current`, now one constant that the tool server also sends |
+| `expectedDigest` (`stage-evidence.ts`) | Removed. It chose between the delivered digest, the source digest and none; only the delivered digest is left |
+| `LEGACY_OFFER` (`lane-offers.ts`) | Replaced by `isEarlierVersion`, the rule PR-A wrote for the guest services. An earlier offer still names its route |
+| `coordinator.ts`, `mcp-proxy.ts` | Keep: they pass the label on and log the outdated route |
+| Session tool server | Keep: it labels every reply `current`, and both fetch results state `delivered` |
+| `relay.mjs`, `bench-lane/1` in the lanes and credential command tests | Keep: the relay writes `/2`, and the tests are refusal controls |
+| `legacy` in `decoder-dispatch.sh`, `runner.Dockerfile`, `keeper/install.sh`, the frontend's keys and server mode | Not this family |
+
+- **No persisted state, contract or migration.** No wipe. `contracts/generated/` is untouched.
+- **Tests.** Dedicated and removed: "a guest updated before its host still stages an older host's deliveries". Mixed, moved to `current` with a delivered digest: repeated large files and failed writes. Rewritten: the paired bridge test, in two turns, because the coordinator ends the turn on a refused label. New: `stage-evidence.test.ts` and `lane-offers.test.ts`, which take two entries off `gaps.txt`; the offer case moved from `shared-vm-startup.test.ts`.
+- **RED.** On the old code a `legacy` reply crossed the paired bridge, was staged and earned a citation grant.
+- **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
+- **Core flows: `agent-turn`, `agent-web-tools`.** `shared-vm-policy.functional.test.ts` fetches a photo through the real coordinator, guest and proxy.
+- **Pre-review pass.** Tried `legacy`, unknown, empty and missing labels at both ends; a current reply with no digest, page sizes only, another image's digest or another type; and earlier, current, later, zero and padded lane versions, and an unknown provider. Reintroduced each of six defects, and a unit test failed for each. Nothing further found.
+
 ## Open items
 
 - #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

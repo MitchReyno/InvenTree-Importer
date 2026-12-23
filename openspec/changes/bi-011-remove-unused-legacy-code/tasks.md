@@ -91,9 +91,9 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Spec obligations: the three PR-C deltas.
 - RED: a paired-bridge test that a `legacy` preview is refused with no grant, and a guest staging test that a `legacy` envelope is refused before exposure; both pass a `legacy` reply today.
 
-- [ ] 3.1 Derive.
-- [ ] 3.2 RED tests; rewrite the delivery tests that used `legacy` onto `current`.
-- [ ] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
+- [x] 3.1 Derive.
+- [x] 3.2 RED tests; rewrite the delivery tests that used `legacy` onto `current`.
+- [x] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
 - [ ] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
 
 ## 4. Credential import, rollback and settings rollback columns
@@ -218,7 +218,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [x] 13.1 Derive, including every enclosing schema and the decoder's input validation.
 - [x] 13.2 RED tests.
 - [x] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
-- [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
+- [x] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection
 

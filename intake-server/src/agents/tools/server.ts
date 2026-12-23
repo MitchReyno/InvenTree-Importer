@@ -1,4 +1,7 @@
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
+import {
+  currentEvidenceFormat,
+  evidenceFormatHeader,
+} from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
@@ -307,7 +310,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
         .end('{"error":"capability_refused"}')
       return undefined
     }
-    res.setHeader(evidenceFormatHeader, 'current')
+    res.setHeader(evidenceFormatHeader, currentEvidenceFormat)
     const server = new McpServer({ name: 'intake', version: '1' })
     // Lot-forming tools exist only for the batch's Examine lead session, and the brief, guide and
     // vocabulary reads only for stage sessions; handlers check again.

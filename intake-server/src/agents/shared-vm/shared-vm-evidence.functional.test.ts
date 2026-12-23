@@ -117,68 +117,24 @@ describe('shared-vm-evidence', () => {
     assert.deepEqual(await readFile(staged.local_file.path), bytes)
   })
 
-  test('a guest updated before its host still stages an older host’s deliveries', async (t) => {
-    const bytes = Buffer.from('a')
-    const original = {
-      kind: 'media_version',
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-    }
-    const reply = (metadata: Record<string, unknown>) =>
-      JSON.stringify({
-        id: 3,
-        result: {
-          structuredContent: { ok: true, ...metadata },
-          content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
-        },
-      })
-    const dir = await mkdtemp(join(tmpdir(), 'bench-legacy-evidence-'))
-    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
-    const at = async () => dir
-    // The original upload, checked against its source digest.
-    const whole = JSON.parse(
-      await stageEvidence(3, reply({ source: original }), at, undefined, 'legacy'),
-    ).result
-    assert.strictEqual(whole.structuredContent.local_file.sha256, original.sha256)
-    // A preview cut with page sizes, which carried no digest of its own.
-    const other = { kind: 'media_version', sha256: '0'.repeat(64) }
-    const crop = JSON.parse(
-      await stageEvidence(
-        3,
-        reply({ source: other, pages: [{ page: 1, width: 1, height: 1 }] }),
-        at,
-        undefined,
-        'legacy',
-      ),
-    ).result
-    assert.deepEqual(crop.structuredContent.source, other)
-    for (const format of ['current', undefined, 'unknown']) {
-      await expect(
-        stageEvidence(3, reply({ source: other, pages: [] }), at, 'file', format),
-      ).rejects.toThrow(/invalid_evidence_/)
-    }
-    // An older host's original without a digest is still refused.
-    await expect(
-      stageEvidence(3, reply({ source: { kind: 'media_version' } }), at, undefined, 'legacy'),
-    ).rejects.toThrow(/invalid_evidence_file/)
-  })
-
   test('file delivery keeps repeated large images out of the bounded provider transport', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'bench-file-evidence-'))
     testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const bytes = Buffer.alloc(396095, 19)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     const source = { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256 }
+    const delivered = { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 }
     const body = JSON.stringify({
       id: 4,
       result: {
-        structuredContent: { ok: true, source },
+        structuredContent: { ok: true, source, delivered },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
     assert.ok(Buffer.byteLength(body) > 256 * 1024)
     const replies = []
     for (let i = 0; i < 3; i++) {
-      const reply = await stageEvidence(4, body, async () => dir, 'file', 'legacy')
+      const reply = await stageEvidence(4, body, async () => dir, 'file', 'current')
       const result = JSON.parse(reply).result
       assert.deepEqual(result.structuredContent.source, source)
       assert.deepEqual(await readFile(result.structuredContent.local_file.path), bytes)
@@ -225,29 +181,23 @@ describe('shared-vm-evidence', () => {
       assert.strictEqual(await stageEvidence(1, body, unused, 'file'), body)
     }
     const bytes = Buffer.from('file')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
     const body = JSON.stringify({
       id: 1,
       result: {
         structuredContent: {
           ok: true,
-          source: {
-            kind: 'media_version',
-            sha256: createHash('sha256').update(bytes).digest('hex'),
-          },
+          source: { kind: 'media_version', sha256 },
+          delivered: { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 },
         },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
-    await expect(stageEvidence(1, body, unused, 'file', 'legacy')).rejects.toThrow(/write_failed/)
-    await expect(
-      stageEvidence(
-        1,
-        body.replace(createHash('sha256').update(bytes).digest('hex'), '0'.repeat(64)),
-        unused,
-        'file',
-        'legacy',
-      ),
-    ).rejects.toThrow(/invalid_evidence_file/)
+    await expect(stageEvidence(1, body, unused, 'file', 'current')).rejects.toThrow(/write_failed/)
+    const mismatched = body.replaceAll(sha256, '0'.repeat(64))
+    await expect(stageEvidence(1, mismatched, unused, 'file', 'current')).rejects.toThrow(
+      /invalid_evidence_file/,
+    )
   })
 
   test('guest evidence delivery accepts only its documented modes', () => {
