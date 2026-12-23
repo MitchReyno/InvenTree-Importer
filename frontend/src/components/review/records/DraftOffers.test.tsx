@@ -427,7 +427,7 @@ describe('mapping a template across Parts', () => {
         template: ref(904, 'parameter_template', '202'),
         category_mappings: [ref(906, 'category_parameter', '302')],
         exclude_parts: [otherPart],
-        base_parts: [partId, otherPart],
+        base_parts: [partId],
       },
     })
   })
@@ -503,7 +503,7 @@ describe('mapping a template a Part uses through a link draft', () => {
         template: ref(904, 'parameter_template', '202'),
         category_mappings: [ref(906, 'category_parameter', '302')],
         exclude_parts: [otherPart],
-        base_parts: [partId, otherPart],
+        base_parts: [partId],
       },
     })
   })

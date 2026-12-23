@@ -415,7 +415,7 @@ function CategoryField({
           label="Category"
           now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
           disabled={disabled || busy}
-          onKeep={() => setDraft({ ...draft, from: spec.category })}
+          onKeep={() => setDraft({ ...draft, from: spec.category, sent: undefined })}
           onTake={reset}
         />
       )}

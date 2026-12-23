@@ -201,6 +201,12 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 - **WHEN** the operator opens the Part in Review › Records
 - **THEN** the MPN shows LM337T with a conflict warning, and Examine's LM317T with its sources.
 
+#### Scenario: Research gives one parameter template twice
+
+- **GIVEN** Research gives one template 16 MHz with a link the Part's category can't use, then 8 MHz with one it can
+- **WHEN** the operator opens the Part in Review › Records
+- **THEN** the parameter shows once, as 8 MHz with 16 MHz as its other value. When the Part can take neither, each different value is listed as not supported or offered as a draft.
+
 #### Scenario: A refinement is not a conflict
 
 - **GIVEN** Examine's identity gives the MPN 1N4148W, and Research's identity amendment gives 1N4148W-7-F

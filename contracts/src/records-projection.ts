@@ -436,9 +436,14 @@ function originsFromOne(
       if (matched.kind !== 'step' || !item?.alternatives?.length) {
         return matched
       }
+      const different = item.alternatives.filter(
+        (other, at, all) =>
+          other.value !== parameterValue &&
+          all.findIndex((earlier) => earlier.value === other.value) === at,
+      )
       return {
         ...matched,
-        alternatives: item.alternatives.slice(0, 4).map((other) => ({
+        alternatives: different.slice(0, 4).map((other) => ({
           value: other.value,
           ...(other.confidence ? { confidence: other.confidence } : {}),
           ...(other.source_kind ? { source_kind: other.source_kind } : {}),

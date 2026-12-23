@@ -1225,7 +1225,7 @@ test('a repeated template shows a reading its Part can take, and lists each valu
   })
   assert.strictEqual(byKey(taken, `parameter:${diodePart}:201`).fields[0].origin.kind, 'step')
 
-  const readings = ['16 MHz', '1 MHz', '2 MHz', '3 MHz', '4 MHz', '5 MHz']
+  const readings = ['16 MHz', '16 MHz', '1 MHz', '1 MHz', '2 MHz', '3 MHz', '4 MHz', '5 MHz']
   const confirmed = part(
     readings.map((value) => frequency(value, 'high')),
     {
@@ -1240,7 +1240,10 @@ test('a repeated template shows a reading its Part can take, and lists each valu
     },
   )
   const { origin } = byKey(confirmed, `parameter:${diodePart}:201`).fields[0]
-  assert.lengthOf(origin.kind === 'step' ? (origin.alternatives ?? []) : [], 4)
+  assert.deepEqual(
+    origin.kind === 'step' ? origin.alternatives?.map((other) => other.value) : undefined,
+    ['1 MHz', '2 MHz', '3 MHz', '4 MHz'],
+  )
 })
 
 test('each different reading of a repeated template shows exactly once, whichever its Part can take', () => {

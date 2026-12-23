@@ -65,9 +65,11 @@ function Stage({
   elsewhere,
   lost,
   start,
+  later,
   sent,
 }: {
   elsewhere: RecordChangeDto[]
+  later: RecordChangeDto[]
   lost: boolean
   start: CaptureSnapshotDto
   sent: (operation: Operation) => void
@@ -91,6 +93,9 @@ function Stage({
 
   return (
     <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+      <button onClick={() => setCurrent((value) => later.reduce(applied, value))}>
+        Another tab saves
+      </button>
       <RecordsStage
         batch={current}
         client={{
@@ -120,9 +125,15 @@ function stage({
   elsewhere = [],
   lost = false,
   start = batch,
-}: { elsewhere?: RecordChangeDto[]; lost?: boolean; start?: CaptureSnapshotDto } = {}) {
+  later = [],
+}: {
+  elsewhere?: RecordChangeDto[]
+  lost?: boolean
+  start?: CaptureSnapshotDto
+  later?: RecordChangeDto[]
+} = {}) {
   const sent = vi.fn<(operation: Operation) => void>()
-  render(<Stage elsewhere={elsewhere} lost={lost} start={start} sent={sent} />)
+  render(<Stage elsewhere={elsewhere} lost={lost} start={start} later={later} sent={sent} />)
   return sent
 }
 
@@ -445,6 +456,36 @@ describe('a save that was stored though its answer was lost', () => {
   })
 })
 
+describe('a new parameter kept over another tab’s', () => {
+  it('asks again when the value it sent before is saved later', async () => {
+    const user = userEvent.setup()
+    const type = {
+      template: ref(904, 'parameter_template'),
+      category_mapping: ref(906, 'category_parameter'),
+    }
+    const target = { ...composition, template_pk: '202' }
+    const theirs = { ...type, value: 'Film' }
+    stage({
+      elsewhere: [change(target, { op: 'set_parameter', ...theirs, base: null })],
+      later: [change(target, { op: 'set_parameter', ...type, value: 'Axial', base: theirs })],
+    })
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Add a parameter', 'Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await user.type(screen.getByLabelText('Value'), 'Axial')
+    await user.click(screen.getByRole('button', { name: 'Add parameter' }))
+    await load(user)
+    await user.click(
+      within(await changed('Resistor type')).getByRole('button', { name: 'Keep mine' }),
+    )
+    await user.type(screen.getByLabelText('Value'), ' 5 mm')
+    await user.click(screen.getByRole('button', { name: 'Another tab saves' }))
+
+    expect(await changed('Resistor type')).toHaveTextContent('Axial')
+    expect(screen.getByRole('button', { name: 'Add parameter' })).toBeDisabled()
+  })
+})
+
 describe('an edit across Parts another Part joined', () => {
   /** Part B starts with no supplier or parameter, so it joins only when saved elsewhere. */
   const start = structuredClone(batch)
@@ -515,6 +556,51 @@ describe('an edit across Parts another Part joined', () => {
     expect(sent).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ op: 'map_template', base_parts: [partA, partB] }),
     )
+  })
+})
+
+describe('a Part a template map left out', () => {
+  it('is asked about once the map would reach it', async () => {
+    const user = userEvent.setup()
+    const link = {
+      draft_id: '0b6f9a52-4e1d-4c1a-9f65-0000000009a1',
+      kind: 'category_parameter',
+    } as const
+    const start = structuredClone(batch) as CaptureSnapshotDto
+    const other = start.parts.find((item) => item.id === partB)!.choice
+    if (other.mode !== 'create') {
+      throw new Error('Part B is being created')
+    }
+    const drafted = { ...other.spec.parameters[0], category_mapping: link }
+    other.spec.parameters = [drafted]
+    const sent = stage({
+      start,
+      elsewhere: [
+        change(
+          { ...composition, part_subject_id: partB },
+          {
+            op: 'set_parameter',
+            ...drafted,
+            category_mapping: ref(907, 'category_parameter'),
+            base: drafted,
+          },
+        ),
+      ],
+    })
+    await open(user, /^Parameter templates/, 'Composition')
+    expect(screen.getByText(/^Left out: Ceramic capacitor/)).toBeVisible()
+    await pickOption(user, 'Use another template', 'Resistor type')
+    await pickOption(user, 'Mapping in Resistors', 'Resistors · Resistor type')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(sent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ exclude_parts: [partB], base_parts: [partA] }),
+    )
+    await load(user)
+
+    expect(await changed('Parts using this template')).toHaveTextContent(
+      'also used by Ceramic capacitor',
+    )
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 })
 

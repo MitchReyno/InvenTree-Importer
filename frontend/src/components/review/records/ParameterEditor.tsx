@@ -221,7 +221,7 @@ export function NewParameter({
           label={template.label}
           now={added.value}
           disabled={disabled || busy}
-          onKeep={() => setDraft({ ...draft, over: added })}
+          onKeep={() => setDraft({ ...draft, over: added, sent: undefined })}
           onTake={reset}
         />
       )}
