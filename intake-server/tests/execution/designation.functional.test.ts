@@ -885,8 +885,9 @@ describe('designation', () => {
         profile: { ...bound, credential: ADMIN_TOKEN },
       }
       const reads = server.calls.length
+      const payload = { runId: randomUUID() }
       await expect(
-        executeManualDispatch(runner.pool, config, 'manual-no-dispatch', {}, server.send),
+        executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
       assert.strictEqual(server.calls.length, reads + 1, 'the writer was read first')
       await expect(
@@ -894,7 +895,7 @@ describe('designation', () => {
           runner.pool,
           { ...config, profile: bound },
           'manual-no-dispatch',
-          {},
+          payload,
           server.send,
         ),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
