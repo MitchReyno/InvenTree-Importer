@@ -1,6 +1,6 @@
 ---
 name: Known issue
-about: A defect in merged code, or arriving with your pull request, left for follow-up
+about: A defect or technical debt in merged code, or arriving with your pull request, left for follow-up
 title: ''
 labels: known-issue
 assignees: ''
@@ -9,7 +9,9 @@ assignees: ''
 
 <!--
 Set these on the issue, not only in the text below:
-- Type: Bug, or change it to Performance, Missing Functionality or Testing. Required.
+- Type: Bug, or change it to Performance, Missing Functionality, Testing or Tech Debt. Required.
+- Labels: for every type, add a GitHub label for each module most relevant to the issue: backend, contracts, e2e, frontend, intake-server, media-decoder, test-kit or tooling, or documentation for guides and plans. Usually one or two; none when nothing fits.
+- Links: for Tech Debt, link related debt issues, and make this a sub-issue when it is part of a larger piece of debt.
 - Priority: one of Critical, High, Medium, Low. Required. Set the Priority field to the same value. Do not add a priority label.
 - Effort: XS, S, M, L or XL. Set the Effort field when the size is clear from what you already know. Leave it unset when sizing would need investigation. docs/KNOWN_ISSUES.md gives the scale.
 - Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
@@ -20,7 +22,7 @@ The headings below are the description. Area, Reached by, Impact, and Found in a
 
 ### Priority
 
-<!-- The same value as the Priority field: Critical, High, Medium, or Low. -->
+<!-- The same value as the Priority field: Critical, High, Medium, or Low. For Tech Debt, use the ranking in docs/tech-debt.md. -->
 
 ### Area
 
@@ -28,11 +30,11 @@ The headings below are the description. Area, Reached by, Impact, and Found in a
 
 ### Reached by
 
-<!-- The sequence of events that reaches it. -->
+<!-- The sequence of events that reaches it. For Tech Debt, the work that runs into it. -->
 
 ### Impact
 
-<!-- What goes wrong, and how likely it is in normal use. -->
+<!-- What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work. -->
 
 ### Direction
 

@@ -3,10 +3,12 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { OWNED_FOURTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
-import { readRunnerConfig } from '#/review/runner/runner-config.ts'
-import { effectsRunnerConfigNames } from '#/operations/effects-activation.service.ts'
+import {
+  FAKE_READER_TOKEN,
+  FAKE_WRITER_TOKEN,
+} from '../../tests/fixtures/inventree-1.5.0-tokens.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
@@ -20,10 +22,11 @@ export interface FakeDevState {
   processingUrl: string
   mediaUrl: string
   fakeUrl: string
+  /** The `owned-fake-effects/4` runner, holding the fake's writer token. */
   runnerConfig: ManualRunnerConfig
   runnerConfigPath: string
-  /** The earlier deployment's verify-only runner, once the effects activation has moved to `/3`. */
-  verifyRunnerConfigPath?: string
+  /** The fake's reader token, which the web reads with. */
+  readKey: string
   blobRoot: string
   channelSecret: string
 }
@@ -170,13 +173,24 @@ export async function readDevState(root: string): Promise<DevState> {
 
 const DEV_STATE_MAX_BYTES = 32768
 
+/**
+ * A private file's JSON. The parser's message quotes its input, whose credentials aren't
+ * registered yet, so a failure keeps only `code`.
+ */
+function privateJson(text: string, code: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error(code)
+  }
+}
+
 /** A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. */
 export async function parseDevState(root: string, text: string): Promise<DevState> {
   if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
     throw new Error('private_dev_state_required')
   }
-  // TODO(#815): a parse error's message can quote credential text before it is registered.
-  const value: unknown = JSON.parse(text)
+  const value = privateJson(text, 'invalid_dev_state')
   registerConfigSecrets(value)
   if (
     !value ||
@@ -251,10 +265,10 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     fields.kind !== 'owned-disposable' ||
     fields.targetId !== identityFields.target ||
     fields.contextId !== identityFields.context ||
-    fields.credential !== 'owned-fake-token' ||
+    fields.credential !== FAKE_WRITER_TOKEN ||
+    raw.readKey !== FAKE_READER_TOKEN ||
     fields.attachmentCapability !== MEDIA_CAPABILITY ||
-    (fields.effectsCapability !== EFFECTS_CAPABILITY &&
-      fields.effectsCapability !== STAGE_EFFECTS_CAPABILITY)
+    fields.effectsCapability !== OWNED_FOURTH_EFFECTS_CAPABILITY
   ) {
     throw new Error('invalid_dev_profile')
   }
@@ -265,14 +279,9 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   ) {
     throw new Error('invalid_dev_profile')
   }
-  // The effects activation moves the writer to its `/3` configuration and keeps the earlier one.
-  const migrated = fields.effectsCapability === STAGE_EFFECTS_CAPABILITY
-  const names = effectsRunnerConfigNames(String(config.deploymentId))
-  const runnerPath = migrated ? `retained/${names.stage}` : 'retained/runner.json'
-  const verifyPath = migrated ? join(root, 'retained', names.verify) : undefined
   if (
-    raw.runnerConfigPath !== join(root, runnerPath) ||
-    raw.verifyRunnerConfigPath !== verifyPath ||
+    raw.runnerConfigPath !== join(root, 'retained/runner.json') ||
+    'verifyRunnerConfigPath' in raw ||
     raw.blobRoot !== join(root, 'retained/blobs') ||
     config.mediaBlobRoot !== raw.blobRoot ||
     config.gateRoot !== join(root, 'retained/gate') ||
@@ -290,12 +299,12 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   ) {
     throw new Error('private_dev_runner_required')
   }
-  const retainedRunner = JSON.parse(await readFile(raw.runnerConfigPath as string, 'utf8'))
+  const retainedRunner = privateJson(
+    await readFile(raw.runnerConfigPath as string, 'utf8'),
+    'invalid_dev_runner',
+  )
   if (canonical(retainedRunner) !== canonical(config)) {
     throw new Error('dev_runner_binding_changed')
-  }
-  if (verifyPath) {
-    await requireVerifyRunner(verifyPath, config)
   }
   const state = value as FakeDevState
   for (const address of [
@@ -321,28 +330,4 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     throw new Error('owned_dev_fake_required')
   }
   return state
-}
-
-/**
- * The earlier deployment's verify-only runner beside a migrated `/3` writer: its own deployment,
- * on the same target, gate, roles and media, as the activation wrote it.
- */
-async function requireVerifyRunner(path: string, writer: Record<string, unknown>) {
-  const verify = await readRunnerConfig(path)
-  const writerProfile = writer.profile as Record<string, unknown>
-  if (
-    verify.verifyOnly !== true ||
-    verify.deploymentId === writer.deploymentId ||
-    verify.gateRoot !== writer.gateRoot ||
-    verify.mediaBlobRoot !== writer.mediaBlobRoot ||
-    verify.runnerDatabaseUrl !== writer.runnerDatabaseUrl ||
-    verify.applyDatabaseUrl !== writer.applyDatabaseUrl ||
-    verify.schedulerDatabaseUrl !== writer.schedulerDatabaseUrl ||
-    verify.profile.kind !== 'owned-disposable' ||
-    verify.profile.targetId !== writerProfile.targetId ||
-    verify.profile.contextId !== writerProfile.contextId ||
-    verify.profile.effectsCapability !== EFFECTS_CAPABILITY
-  ) {
-    throw new Error('dev_verify_runner_binding_changed')
-  }
 }

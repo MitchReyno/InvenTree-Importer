@@ -1,6 +1,7 @@
 import {
   insertRecoveryDispatch,
   insertStartDispatch,
+  lockRunDispatchDecision,
   selectCommandDispatch,
 } from './dispatches.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
@@ -54,6 +55,9 @@ export async function runCommand(
       payload,
       async () => {
         const identity = await runIdentity(client, config, runId)
+        // First, as the runner takes it: a cancellation or a new recovery lands wholly before or
+        // after the runner decides a dispatch of this run, which may lock the target meanwhile.
+        await lockRunDispatchDecision(client, runId)
         await lockedCapture(client, config, identity.row.batch_id)
         const authority = await lockRun(client, runId)
         const current = await manualRunSnapshot(client, config, runId)
@@ -66,6 +70,7 @@ export async function runCommand(
           preparation_id: current.preparation_id,
         }
         if (action === 'cancel') {
+          // TODO(#1173): a waiting inspection of a completed run returns here and is never revoked.
           if (current.state === 'settled_complete') {
             return accepted
           }

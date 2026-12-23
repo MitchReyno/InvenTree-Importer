@@ -1,4 +1,4 @@
-import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureQuantity, LotExclusion } from './capture.ts'
 import { InventoryMapping } from './effects.ts'
@@ -8,7 +8,9 @@ import {
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { RetainedSessionProposal } from './processing.ts'
+import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
+import { SEAL_STATES, StockBatch, StockCondition, StockPackaging } from './capture-stock.ts'
+import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
 
@@ -257,7 +259,7 @@ export const BriefIdentityEntry = object({
   kind: Type.Literal('identity'),
   proposal_id: Id,
   stale: Type.Boolean(),
-  proposal: RetainedSessionProposal,
+  proposal: Type.Union([ExamineIdentityV2, ResearchIdentityV1]),
 })
 
 /**
@@ -268,7 +270,91 @@ export const BriefFactsEntry = object({
   kind: Type.Literal('facts'),
   proposal_id: Id,
   stale: Type.Boolean(),
-  proposal: RetainedSessionProposal,
+  proposal: ExamineFactsV1,
+})
+
+const valueText = Type.String({ minLength: 1, maxLength: 256 })
+/** Examine's packaging as Review's Keep confirms it, or as Examine gave it when Keep can't. */
+const examinedPackaging = object({
+  kind: valueText,
+  seal: Type.Optional(
+    Type.Union([...SEAL_STATES, 'unknown' as const].map((seal) => Type.Literal(seal))),
+  ),
+})
+
+const uses = (list: readonly ValueUse[]) => Type.Union(list.map((use) => Type.Literal(use)))
+
+const cleared = object({ cleared: Type.Literal(true) })
+const unknownValue = object({ unknown: Type.Literal(true) })
+// The four facts come only from Examine's `examine-facts/1`.
+const examined = object({
+  kind: Type.Literal('agent'),
+  stage: Type.Literal('examine'),
+  proposal_id: Id,
+})
+
+/**
+ * One of a lot's four facts in force, in the record's form, with who gave it and how BI-071's rule
+ * uses it: nothing is blank; the operator's value is accepted; Examine's is accepted, provisional
+ * or held, or blank when its record is stale or withdrawn (D1); one it could not determine is held
+ * or blank. `held` is what Capture can hold; `typed` also takes what Review's Keep can't confirm.
+ * `ref` is what `relies_on.values` names.
+ */
+const lotValue = <F extends string, H extends TSchema, V extends TSchema>(
+  field: F,
+  held: H,
+  typed: V,
+) => {
+  const slot = <T extends TSchema, R extends TSchema, U extends TSchema>(
+    given: T,
+    from: R,
+    used: U,
+  ) => object({ field: Type.Literal(field), value: given, from, used, ref: Digest })
+
+  return Type.Union([
+    slot(Type.Null(), Type.Null(), Type.Literal('blank')),
+    slot(
+      Type.Union([held, cleared, unknownValue]),
+      object({ kind: Type.Literal('operator') }),
+      Type.Literal('accepted'),
+    ),
+    slot(typed, examined, uses(['accepted', 'provisional', 'held', 'blank'])),
+    slot(unknownValue, examined, uses(['held', 'blank'])),
+  ])
+}
+
+/** One schema for each of `RELIED_VALUE_FIELDS`, in its order. */
+const LOT_VALUE_SCHEMAS = [
+  lotValue('quantity', Quantity, Quantity),
+  lotValue('packaging', StockPackaging, examinedPackaging),
+  lotValue('date_code', StockBatch, valueText),
+  lotValue('condition', StockCondition, valueText),
+] as const
+type LotSlot = Static<(typeof LOT_VALUE_SCHEMAS)[number]>
+type BlankSlot = Extract<LotSlot, { from: null }>
+/**
+ * A list of any slot, so the generated client's tuple is assignable to it. That client drops a
+ * property whose only type is null, so a blank slot's `value` and `from` are optional here.
+ */
+type LotValues = (
+  Exclude<LotSlot, BlankSlot> | (Omit<BlankSlot, 'value' | 'from'> & { value?: null; from?: null })
+)[]
+
+/**
+ * Research: a lot's quantity, packaging, date code and condition in force, each with who gave it,
+ * how it is used and the reference an output names when it uses it, in that order.
+ */
+export const BriefValuesEntry = object({
+  kind: Type.Literal('values'),
+  lot_id: Id,
+  // `prefixItems`, as `Type.Tuple` writes draft-07's array `items`, which strict 2020 AJV refuses.
+  values: Type.Unsafe<LotValues>({
+    type: 'array',
+    prefixItems: LOT_VALUE_SCHEMAS,
+    items: false,
+    minItems: LOT_VALUE_SCHEMAS.length,
+    maxItems: LOT_VALUE_SCHEMAS.length,
+  }),
 })
 
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */
@@ -326,6 +412,7 @@ export const BriefEntry = Type.Union([
   BriefPartEntry,
   BriefIdentityEntry,
   BriefFactsEntry,
+  BriefValuesEntry,
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,
@@ -454,6 +541,7 @@ export type BriefSectionNameDto = Static<typeof BriefSectionName>
 export type BriefEntryDto = Static<typeof BriefEntry>
 export type BriefQuestionEntryDto = Static<typeof BriefQuestionEntry>
 export type BriefAnswerEntryDto = Static<typeof BriefAnswerEntry>
+export type BriefValuesEntryDto = Static<typeof BriefValuesEntry>
 export type SessionBriefDto = Static<typeof SessionBrief>
 export type SealedBriefDto = Static<typeof SealedBrief>
 export type BriefPageDto = Static<typeof BriefPage>

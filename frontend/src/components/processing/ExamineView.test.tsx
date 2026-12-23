@@ -8,6 +8,7 @@ import type {
   MediaSnapshotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { examinedFacts, examinedIdentity, examineIds } from '#/test/examine-records'
 import { createSharperRequestStore, ExamineView } from './ExamineView'
 
 const pixels = {
@@ -34,6 +35,7 @@ const observation = (id: string, version: string, marking: string, lot: string |
 
 const batch = {
   id: 'b',
+  notes: [],
   lots: [
     {
       id: 'led',
@@ -84,23 +86,140 @@ it('shows each photo’s regions with their lot, and each lot’s observations, 
   expect(within(lot).getByText(/Identity from the label/)).toBeVisible()
 })
 
-it('tells a lot’s facts record from its identity candidates', () => {
-  const [identity] = lead.proposals
-  const facts = {
-    ...identity,
-    id: 'f',
-    value: { ...identity.value, schema_version: 'examine-facts/1', summary: 'Five hundred.' },
-  }
-  render(
-    <ExamineView batch={batch} lead={{ ...lead, proposals: [identity, facts] } as typeof lead} />,
-  )
+it('lists a lot’s identity and facts, each with its level and sources, or why Examine could not tell', () => {
+  const lotBatch = {
+    ...batch,
+    lots: [{ ...batch.lots[0], id: examineIds.lot }],
+    evidence_observations: [
+      { ...observation(examineIds.label, 'v1', 'LM337T', examineIds.lot), revision: '2' },
+      { ...observation(examineIds.body, 'v1', 'ST', examineIds.lot), revision: '1' },
+    ],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.facts,
+        message_id: 'm',
+        value: examinedFacts,
+        currentness: { state: 'current' },
+      },
+      {
+        id: examineIds.identity,
+        message_id: 'm',
+        value: examinedIdentity,
+        currentness: { state: 'current' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={lotBatch} lead={examined} />)
+
   const lot = screen.getByLabelText('Lot LED reel')
-  expect(lot).toHaveTextContent('Candidate: Identity from the label')
-  expect(lot).toHaveTextContent('Facts: Five hundred.')
+  const identity = within(lot).getByRole('group', { name: 'Identity' })
+  expect(
+    within(identity).getByRole('button', {
+      name: 'Candidate: High confidence, 2 sources. Show details.',
+    }),
+  ).toBeVisible()
+  const facts = within(lot).getByRole('group', { name: 'Facts' })
+  expect(
+    within(facts).getByRole('button', {
+      name: 'Quantity: Medium confidence, 1 source. Show details.',
+    }),
+  ).toBeVisible()
+  expect(within(facts).getByText('500')).toBeVisible()
+  expect(
+    within(facts).getByRole('button', { name: 'Date code: could not determine. Show why.' }),
+  ).toBeVisible()
+  expect(within(facts).getByText('The code is scratched off.')).toBeVisible()
+  expect(lot).not.toHaveTextContent('Candidate: LM337T from the label.')
+})
+
+it('dims a stale record under a Stale tag, with why', () => {
+  const lotBatch = {
+    ...batch,
+    lots: [{ ...batch.lots[0], id: examineIds.lot }],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.facts,
+        message_id: 'm',
+        value: examinedFacts,
+        currentness: { state: 'stale', reason: 'source_superseded' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={lotBatch} lead={examined} />)
+
+  const facts = within(screen.getByLabelText('Lot LED reel')).getByRole('group', { name: 'Facts' })
+  expect(within(facts).getByText('Stale')).toBeVisible()
+  expect(facts).toHaveTextContent('A source it relied on changed.')
+  expect(within(facts).getByText('500')).toBeVisible()
+})
+
+it('keeps a lot that lost its observations listed, with its records now stale', async () => {
+  const emptied = {
+    ...batch,
+    lots: [
+      ...batch.lots,
+      { ...batch.lots[0]!, id: examineIds.lot, label: 'Regulators', evidence_observation_ids: [] },
+    ],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.facts,
+        message_id: 'm',
+        value: examinedFacts,
+        currentness: { state: 'stale', reason: 'lot_regrouped' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={emptied} lead={examined} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+
+  const lot = screen.getByLabelText('Lot Regulators')
+  expect(within(lot).getByRole('group', { name: 'Facts' })).toBeVisible()
+  expect(within(lot).getByText('Stale')).toBeVisible()
+})
+
+it('keeps a lot’s stale records when the evidence they came from is removed', () => {
+  const removed = {
+    ...batch,
+    lots: [
+      { ...batch.lots[0]!, id: examineIds.lot, label: 'Regulators', evidence_observation_ids: [] },
+    ],
+    evidence_observations: [],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.identity,
+        message_id: 'm',
+        value: examinedIdentity,
+        currentness: { state: 'stale', reason: 'source_superseded' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={removed} lead={examined} />)
+
+  const lot = screen.getByLabelText('Lot Regulators')
+  expect(within(lot).getByRole('group', { name: 'Identity' })).toBeVisible()
+  expect(within(lot).getByText('Stale')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Regions by photo' })).not.toBeInTheDocument()
 })
 
 it('renders nothing while no observation is active, and returns when they come back', () => {
-  const none = { ...batch, evidence_observations: [] }
+  // The server lists only a lot's active observations, and omits the field when there are none.
+  const none = {
+    ...batch,
+    lots: batch.lots.map(({ evidence_observation_ids: _, ...lot }) => lot),
+    evidence_observations: [],
+  } as unknown as CaptureSnapshotDto
   const mounted = render(<ExamineView batch={batch} lead={lead} />)
   expect(screen.getByLabelText('Photo 1')).toBeVisible()
 
@@ -133,14 +252,14 @@ const media = {
       label: 'bench.jpg',
       group_id: null,
       linked_subject_ids: [],
-      versions: [{ id: 'v1' }],
+      versions: [{ id: 'v1', media_type: 'image/jpeg' }],
     },
     {
       id: 'e2',
       label: 'reel.jpg',
       group_id: null,
       linked_subject_ids: [],
-      versions: [{ id: 'v2' }],
+      versions: [{ id: 'v2', media_type: 'image/jpeg' }],
     },
   ],
   attachments: [],
@@ -441,6 +560,7 @@ it('keeps a region draft while the media read fails, and saves once it returns',
           {
             id: 'v1',
             kind: 'original',
+            media_type: 'image/jpeg',
             pages: [{ page: 1, preview_id: 'p1', width: 768, height: 512 }],
           },
         ],
@@ -527,7 +647,7 @@ it('keeps a marking that spans lines whole when another is corrected', async () 
   ])
 })
 
-it('says in words what a reading came from and how sure Examine was', () => {
+it('shows how sure Examine was of a reading, with what it was read from in its tooltip', () => {
   const said = {
     ...batch,
     evidence_observations: [
@@ -538,9 +658,54 @@ it('says in words what a reading came from and how sure Examine was', () => {
     ],
   } as unknown as CaptureSnapshotDto
   render(<ExamineView batch={said} lead={lead} />)
-  expect(screen.getByTitle('Examine · Handwriting · Unsure')).toHaveTextContent(
-    '?Examine · Handwriting',
-  )
+  expect(
+    screen.getByTitle(
+      'Low confidence. Read from handwriting. Examine was unsure of this reading; check it against the evidence.',
+    ),
+  ).toHaveTextContent(/^Low$/)
+})
+
+it('shows a reading’s level in the lots formed as well as by photo', async () => {
+  const said = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'v1', 'LED 0603 red', 'led'),
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'high' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<ExamineView batch={said} lead={lead} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+
+  expect(
+    within(screen.getByRole('region', { name: 'Lots formed' })).getByTitle(
+      /^High confidence\. Read from label\./,
+    ),
+  ).toHaveTextContent(/^High$/)
+})
+
+it('lists every lot formed with its fields once asked to show the rest', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const many = {
+    ...batch,
+    lots: ids.map((id) => ({
+      ...batch.lots[0]!,
+      id,
+      label: `Lot ${id}`,
+      evidence_observation_ids: [`o-${id}`],
+    })),
+    evidence_observations: ids.map((id) => observation(`o-${id}`, 'v1', `Mark ${id}`, id)),
+  } as unknown as CaptureSnapshotDto
+  render(<ExamineView batch={many} lead={lead} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+  const formed = screen.getByRole('region', { name: 'Lots formed' })
+  expect(within(formed).queryByText('Lot g')).not.toBeInTheDocument()
+
+  await userEvent.click(within(formed).getByRole('button', { name: 'Show 2 more lots' }))
+
+  expect(within(formed).getByText('Lot g')).toBeVisible()
+  expect(within(formed).queryByRole('button', { name: /more lot/ })).not.toBeInTheDocument()
 })
 
 it('releases the guard when Examine unmounts with an unsaved reading', async () => {

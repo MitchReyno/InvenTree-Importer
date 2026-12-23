@@ -32,7 +32,7 @@ PostgreSQL owns retained state. The browser requests exact server-bound approval
 Optional retained uploads and deterministic crop versions are implemented. Native CLI integration is implemented but live provider inference remains unqualified.
 The Python runtime connection and final authentication/access qualification remain future work. Built assets are served same-origin by Fastify; standalone `dev:ui` has no API proxy.
 Root `pnpm dev` owns a retained development stack with a same-origin Vite HTTP/WebSocket proxy, default owned fake inventory and explicit env-file-configured read-only external target namespaces; see [local development](docs/development.md).
-The [frontend architecture](frontend/ARCHITECTURE.md) links primary original layout references and separates this manual slice from later work.
+The [frontend architecture](frontend/ARCHITECTURE.md) points layout changes at the design system and separates this manual slice from later work.
 
 The intake API enforces strict parsing, exact actor and target attribution, Host, Origin and CSRF checks. The restricted runtime role uses reviewed SQL and the generated client uses [runtime contracts](contracts/README.md).
 Capture preserves note, selection and contribution history. [Media decoding](media-decoder/README.md) runs outside the API in a pinned container. Only its protocol crosses that boundary.
@@ -45,6 +45,9 @@ Later consumers use reviewed public contracts. Within the intake server, a modul
 
 The [execution module](intake-server/src/execution/ARCHITECTURE.md) owns immutable approvals, run journals, physical exclusion, cancellation and external activation and restore witnesses. DBOS delivers work. It cannot confer writer ownership.
 The web process cannot apply a plan. Only a separately configured runner can dispatch against an explicitly designated target. Keep protected inventory read-only. See [local writer setup](docs/development.md#writing-to-the-local-development-inventree).
+
+Designated writes exist: a real InvenTree server an operator has designated, such as the writable local stack, runs approved `bench-effects-plan/4` plans under `inventree-effects/1`.
+Only the local development InvenTree 1.5.0 has been qualified, and only for the effects its run exercised; the [execution module](intake-server/src/execution/ARCHITECTURE.md#qualification-on-a-real-server) lists them and what remains unqualified. No external server has been written to.
 
 Bind [media](intake-server/ARCHITECTURE.md#retained-media-and-additive-attachment-execution) to exact versions and destinations. Dependent operations require attributable outputs. Repair within the approved run without recreating stock.
 A later round needs fresh review and validated reuse. Reusing a Part never grants arbitrary metadata or tag replacement. Never infer live permission from a fake run or provider sign-in.

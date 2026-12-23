@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
@@ -184,6 +185,7 @@ const match = (merged: object[]) =>
 
 function records(input: Partial<RecordsInput>) {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: capture(),
     processing: undefined,
     lotGroups: null,
@@ -282,6 +284,7 @@ test('two stages that disagree on the manufacturer show both values with their s
   const mpn = proposedOf(record, 'mpn')
   assert.deepEqual(mpn?.manufacturer, {
     value: 'Motorola',
+    step: 'research',
     confidence: 'high',
     sources: {
       count: 1,
@@ -312,6 +315,44 @@ test('two stages that disagree on the manufacturer show both values with their s
     entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }],
     ...NO_CONFLICT,
   })
+})
+
+test('a manufacturer Research corrects under Examine’s MPN is credited to Research', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'MC7805CT', confidence: 'high', sources: [photoReference] }],
+    maker: {
+      name: 'Texas Instruments',
+      method: 'logo_match',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  })
+  const amendment = researchIdentity({
+    manufacturer: 'Motorola',
+    manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+  })
+  const record = byKey(
+    records({
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(730, amendment)]),
+      ]),
+      match: match([
+        { field: 'mpn', value: 'MC7805CT', stage: 'examine', proposal_id: id(600) },
+        { field: 'manufacturer', value: 'Motorola', stage: 'research', proposal_id: id(730) },
+      ]),
+    }),
+    `part:${part}`,
+  )
+  const mpn = proposedOf(record, 'mpn')
+
+  assert.equal(mpn?.step, 'examine')
+  assert.equal(mpn?.manufacturer?.step, 'research')
+  assert.equal(mpn?.manufacturer?.value, 'Motorola')
+  assert.deepEqual(
+    mpn?.manufacturer?.sources?.others.flatMap((other) => other.from.map((from) => from.step)),
+    ['examine'],
+  )
 })
 
 test('Research’s catalogue MPN replacing Examine’s shows the conflict and Examine’s value', () => {
@@ -830,12 +871,21 @@ test('a confirmed field credits a stage only with the level and summary its prop
     for (const [field, key, name, without] of fields) {
       const record = held.find((item) => item.key === key)
       const origin = record?.fields.find((item) => item.name === name)?.origin
-      if (origin?.kind !== 'step') {
+      // One marked as used is the agent's accepted value filling a blank, not a confirmed one.
+      if (origin?.kind !== 'step' || origin.used) {
         continue
       }
-      const open = byKey(projected(drawn, without), `part:${part}`)
+      const unconfirmed = projected(drawn, without)
+      const open = byKey(unconfirmed, `part:${part}`)
+      // Before it was confirmed the value was proposed, or accepted and so already in its field.
+      const filled = unconfirmed
+        .find((item) => item.key === key)
+        ?.fields.find((item) => item.name === name)?.origin
       const shown =
-        field === 'manufacturer' ? proposedOf(open, 'mpn')?.manufacturer : proposedOf(open, field)
+        (field === 'manufacturer'
+          ? proposedOf(open, 'mpn')?.manufacturer
+          : proposedOf(open, field)) ??
+        (filled?.kind === 'step' && filled.used === 'accepted' ? filled : undefined)
       assert.ok(shown, `${field}: credited to ${origin.step} with no proposed value`)
       credited.add(field)
       assert.strictEqual(origin.confidence, shown.confidence, `${field}: level`)

@@ -1,12 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
-import {
-  LIVE_PROTOCOL,
-  validate,
-  type LiveFrameDto,
-  type LiveReadyCursorDto,
-} from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
+import { LIVE_PROTOCOL, type LiveReadyCursorDto } from '@invimport/contracts'
+import { boundCursor, headsRegressed, parseLiveFrame, refuseRepeatedStreams } from '#/live/frames'
 import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
@@ -206,27 +201,6 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       })()
     }
 
-    /**
-     * The cursor a frame advances: its stream must be in this socket's latest `ready`, bound to
-     * the same batch, and the frame must be ahead of it. Anything else is an invalid frame.
-     */
-    const boundCursor = (
-      bindings: LiveReadyCursorDto[] | undefined,
-      frame: { batch_id: string; stream_id: string; sequence: string },
-    ) => {
-      const cursor = bindings?.find((candidate) => candidate.stream_id === frame.stream_id)
-      if (!cursor) {
-        throw new Error('unknown_stream')
-      }
-      if (cursor.batch_id !== frame.batch_id) {
-        throw new Error('stream_batch_mismatch')
-      }
-      if (BigInt(frame.sequence) <= BigInt(cursor.sequence)) {
-        throw new Error('cursor_not_ahead')
-      }
-      return cursor
-    }
-
     const connect = () => {
       if (stopped || !csrfToken || typeof WebSocket === 'undefined') {
         setHealth({ state: 'polling', observedAt: Date.now() })
@@ -266,35 +240,20 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           return
         }
         try {
-          if (typeof event.data !== 'string' || event.data.length > 65536) {
-            throw new Error('invalid_frame')
-          }
-          const value = strictJson(event.data)
-          validate('LiveFrame', value)
-          const frame = value as LiveFrameDto
+          const frame = parseLiveFrame(event.data)
           lastFrame = Date.now()
           setHealth((previous) =>
             previous.state === 'live' ? { state: 'live', observedAt: lastFrame } : previous,
           )
           if (frame.type === 'ready') {
-            if (
-              new Set(frame.cursors.map((cursor) => cursor.stream_id)).size !== frame.cursors.length
-            ) {
-              throw new Error('duplicate_cursor')
-            }
+            refuseRepeatedStreams(frame.cursors)
             if (frame.history_id) {
               gate?.observeHistory(frame.history_id)
             }
             // This page's cursors only ever come from this server, so a lower head means the
             // stream's history moved backwards even under the same id.
-            if (!gate?.boundary()) {
-              const regressed = frame.cursors.some((cursor) => {
-                const held = cursors.current.find((known) => known.stream_id === cursor.stream_id)
-                return held !== undefined && BigInt(cursor.sequence) < BigInt(held.sequence)
-              })
-              if (regressed) {
-                gate?.markBoundary()
-              }
+            if (!gate?.boundary() && headsRegressed(cursors.current, frame.cursors)) {
+              gate?.markBoundary()
             }
             if (gate?.boundary()) {
               // The Effect retires this socket; its frames no longer describe this page's state.

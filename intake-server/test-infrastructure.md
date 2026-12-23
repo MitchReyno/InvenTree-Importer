@@ -33,7 +33,7 @@ An image built while those functions took a logger or a clock fails on its first
 ## Distinct test tiers
 
 Every intake-server test script runs with a default test-runner timeout of 60 seconds, for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
-It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
+It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started. Code that can block the event loop still needs a process deadline.
 
 Under the built-in runner, a `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's.
 An enclosing test or suite can still cancel its descendants when its own deadline passes. Under Vitest, a `timeout` on a `describe()` is the deadline of each case inside it, not of the suite.
@@ -46,7 +46,7 @@ An enclosing test or suite can still cancel its descendants when its own deadlin
 | Real worker process        | `pnpm db:intake test:functional`                   | Same isolated database setup; actual pinned DBOS public API, killed/reaped child, version rejection and recovery. Includes bounded DBOS qualification plus T03/T04 supervised persistent-fake effects, ownership, ACK-loss and restart cases; no actual InvenTree mutation qualification |
 
 The real-VM smoke functional tests (`tests/agents/shared-vm-capacity.functional.test.ts`, `-admission`, `-gate-cancel` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the functional tier reports them as skipped; a skip is not VM qualification.
-`tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/README.md#turn-lifecycle-scenarios) describes.
+`tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/qualification.md#turn-lifecycle-scenarios) describes.
 
 CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in four shards, the parallel functional files (`test:functional:parallel`) in four and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
 `INTAKE_TEST_SHARD=<index>/<total>` selects one duration shard of `test:pg` and `test:functional:parallel`; unset, they run every file.

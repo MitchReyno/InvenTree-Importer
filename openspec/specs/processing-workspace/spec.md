@@ -153,7 +153,7 @@ Each entry in a session's history that has more to show SHALL expand in place to
 
 ### Requirement: Lot-forming entries expand with links
 
-When expanded, an observation SHALL show its crop, its reading with the source chip and its visible count, linking to the photo in Capture and the map. A lot formed or extended SHALL show the lot's current observations, quantity and basis and why it is separate, labelled as current, linking to the lot in Review and the map. A regroup SHALL show which observations moved from which lot to which, linking to each affected lot; an older regroup SHALL list its destination lots.
+When expanded, an observation SHALL show its crop, its reading with the source chip and its visible count, marked as the operator's when they made or corrected the reading, linking to the photo in Capture and the map. A lot formed or extended SHALL show the lot's current observations, quantity and basis and why it is separate, labelled as current, linking to the lot in Review and the map. A regroup SHALL show which observations moved from which lot to which, linking to each affected lot; an older regroup SHALL list its destination lots.
 
 #### Scenario: Expand a formed lot
 
@@ -163,13 +163,19 @@ When expanded, an observation SHALL show its crop, its reading with the source c
 
 ### Requirement: Proposal, question and failure entries expand with links
 
-When expanded, a proposal SHALL show its summary, its sources, what it relies on and whether it is current, linking to the lot in Review, each source and every open question that makes it provisional; retained structured values SHALL show with their source chips, and a named Part SHALL link to Records. A question SHALL show its steps and assumptions, linking to Answer and the lot. A failure or stop SHALL show its summary, linking to the failure details and, where allowed, Start fresh.
+When expanded, a proposal SHALL show its summary, its sources, what it relies on and whether it is current, linking to the lot in Review, each source and every open question that makes it provisional; retained structured values, a Research record's among them, SHALL show with their levels and sources, an observation among the sources SHALL be named by its reading and link to Examine, and a named Part SHALL link to Records. A question SHALL show its steps and assumptions, linking to Answer and the lot. A failure or stop SHALL show its summary, linking to the failure details and, where allowed, Start fresh.
 
 #### Scenario: Expand a proposal
 
 - **GIVEN** a Research session's history holding "Proposed ATmega328P-AU · provisional", whose retained proposal carries the MPN and manufacturer with their sources
 - **WHEN** the operator expands it
 - **THEN** it shows its summary, the MPN and manufacturer with their source chips and the open questions that make it provisional, with links to the lot in Review and each of those questions.
+
+#### Scenario: Expand a Research record
+
+- **GIVEN** a Research session's history holding a Research record with a manufacturer, an MPN and a supply voltage for which another page gave a different value
+- **WHEN** the operator expands it
+- **THEN** each value shows its level and how many sources it has, and the supply voltage's details list both values with the page that gave each.
 
 #### Scenario: Linked record no longer exists
 
@@ -179,13 +185,19 @@ When expanded, a proposal SHALL show its summary, its sources, what it relies on
 
 ### Requirement: Your inputs in the session history
 
-A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. An input the session has not read yet SHALL say so. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
+A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. A revision SHALL say whose change it was from the notice's own source: the operator's, a named step's or Match's. One the app raised, or one that names no source, SHALL be credited to no one. An input the session has not read yet SHALL say so. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
 
 #### Scenario: Answer in the history
 
 - **GIVEN** the operator answered a three-step question
 - **WHEN** the session's history shows it
 - **THEN** the operator's bubble quotes the question, reads "same Part · 380 estimated · Drawer R4", and shows "Lot quantity set to 380 (estimated) · note added" beside its time, with a link to the lot.
+
+#### Scenario: A revision Match sent
+
+- **GIVEN** Match settled a lot's outcome and its Research session was told
+- **WHEN** the operator expands that revision in the session's history
+- **THEN** it reads "The app told the session about Match's change (Match outcome)" with the reason, and does not say the operator changed anything.
 
 ### Requirement: Drawer and session page split
 
@@ -537,3 +549,13 @@ A `/7` session's page SHALL show the brief it started from as the first, collaps
 - **GIVEN** a `/7` Research session that started after a reading correction and an answered question
 - **WHEN** the operator opens its page
 - **THEN** the first item summarises Examine's findings, the operator's facts and the questions already asked, and expanding it shows the correction.
+
+### Requirement: Examine shows each lot's fields
+
+Processing › Examine SHALL list, for each lot, the values of its current identity and its current facts, each with its confidence level and sources summary, and a field Examine could not determine with its reason. A stale identity or facts record SHALL be shown as stale.
+
+#### Scenario: A lot's fields
+
+- **GIVEN** a lot whose identity has a High candidate from two label photos, a quantity of 500 at Medium from one photo, and a date code Examine could not determine
+- **WHEN** the operator opens the lot in Processing › Examine
+- **THEN** the candidate shows High with two sources, the quantity shows 500 at Medium with one source, and the date code shows "Could not determine" with Examine's reason.

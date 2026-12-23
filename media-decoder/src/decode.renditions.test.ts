@@ -126,20 +126,39 @@ test('each page of a multi-page PDF gets its own renditions', async () => {
   )
 })
 
-test('a documentary crop is sized from the crop output, not the source page', async () => {
-  const bytes = await photo(1200, 900)
+test('a turned crop is sized and oriented from the crop output, not the source page', async () => {
+  // Each quarter of the 500 × 400 selection at (100, 50) has its own colour.
+  const quarter = (background: string, left: number, top: number) => ({
+    input: { create: { width: 250, height: 200, channels: 3 as const, background } },
+    left,
+    top,
+  })
+  const bytes = await sharp({
+    create: { width: 1200, height: 900, channels: 3, background: '#808080' },
+  })
+    .composite([
+      quarter('#ff0000', 100, 50),
+      quarter('#00ff00', 350, 50),
+      quarter('#0000ff', 100, 250),
+      quarter('#ffff00', 350, 250),
+    ])
+    .png()
+    .toBuffer()
   const recipe = {
-    version: 'documentary-crop/1' as const,
+    version: 'documentary-rotated-region/1' as const,
     source_version_id: '00000000-0000-4000-8000-000000000001',
     source_digest: sha256Hex(bytes),
     page: 1,
     source_width: 1200,
     source_height: 900,
-    x: 100,
-    y: 50,
-    width: 500,
-    height: 400,
-    quarter_turns: 1 as const,
+    center_x_micro: '350000000',
+    center_y_micro: '250000000',
+    width_micro: '400000000',
+    height_micro: '500000000',
+    rotation_millidegrees: 270000,
+    output_width: 400,
+    output_height: 500,
+    aspect_ratio: null,
   }
   const result = await decode(input(bytes, recipe))
   assert.strictEqual(result.state, 'ready')
@@ -148,6 +167,20 @@ test('a documentary crop is sized from the crop output, not the source page', as
   assert.deepEqual(
     page.renditions.map((item) => [item.size, item.width, item.height]),
     [['thumb', 256, 320]],
+  )
+  // Turned a quarter clockwise: the selection's left edge becomes the top.
+  const pixels = await sharp(page.bytes).removeAlpha().raw().toBuffer()
+  const at = (x: number, y: number) => [
+    ...pixels.subarray((y * 400 + x) * 3, (y * 400 + x) * 3 + 3),
+  ]
+  assert.deepEqual(
+    [at(100, 125), at(300, 125), at(100, 375), at(300, 375)],
+    [
+      [0, 0, 255],
+      [255, 0, 0],
+      [255, 255, 0],
+      [0, 255, 0],
+    ],
   )
 })
 

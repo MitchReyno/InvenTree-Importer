@@ -30,13 +30,13 @@ export async function grantProcessing(
   if (!/^intake_[a-z0-9_]{1,55}$/.test(role)) {
     throw new Error('invalid_runtime_role')
   }
-  await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_in_use,agent_credential_observed_default,
+  await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_check_list,agent_credential_in_use,agent_credential_observed_default,
     schema_migration,agent_settings,agent_provider_settings,agent_session,
     agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
     agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
-    processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
+    processing_proposal_image,processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
     processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
@@ -66,7 +66,9 @@ export async function grantProcessing(
       `GRANT USAGE ON SEQUENCE agent_token_check_order TO ${role};
       GRANT SELECT,INSERT,UPDATE ON agent_token_check TO ${role};
       GRANT INSERT,UPDATE ON agent_credential_hold,agent_credential_in_use TO ${role};
-      GRANT INSERT(provider,authentication,version_id,refresh_requested_at),UPDATE(refresh_requested_at) ON agent_vm_model_catalog TO ${role};
+      -- A save publishes the list its adopted hold's check read; every later read is the worker's.
+      GRANT INSERT(provider,authentication,version_id,models,source,read_at,refresh_requested_at),
+        UPDATE(models,source,read_at,refresh_requested_at) ON agent_vm_model_catalog TO ${role};
       GRANT INSERT ON agent_settings,agent_provider_settings,agent_session,agent_session_inbox,processing_proposal_stale TO ${role};
       -- Ungrouping withdraws a group's pending instruction items from stage sessions.
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
@@ -76,7 +78,7 @@ export async function grantProcessing(
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
         web_public_pages,web_prefer_datasheets,receipts_pruned_through,research_lots_per_session,
-        images_lots_per_session) ON agent_settings TO ${role};
+        images_lots_per_session,low_confidence,important_fields) ON agent_settings TO ${role};
       GRANT UPDATE(enabled,authentication,default_model,default_effort) ON agent_provider_settings TO ${role};
       -- Save receipts: written with each save, pruned by later saves, never rewritten.
       GRANT SELECT, INSERT, DELETE ON agent_settings_save_receipt TO ${role};
@@ -105,6 +107,8 @@ export async function grantProcessing(
       GRANT INSERT ON processing_question_figure,processing_figure_render TO ${role};
       -- An Images proposal stores its crops and their render requests, for the Images step.
       GRANT INSERT ON processing_proposal_image TO ${role};
+      -- An Examine record stores its field-question figures and their render requests.
+      GRANT INSERT ON processing_proposal_figure TO ${role};
       -- Research's amendments and match notes are recorded under the lot's Match lock (FOR UPDATE
       -- needs an UPDATE privilege; updated_at is a hint) for the writer loop to apply.
       GRANT UPDATE(updated_at) ON processing_match TO ${role};
@@ -122,6 +126,7 @@ export async function grantProcessing(
       GRANT INSERT, DELETE, UPDATE (outcome, outcome_at) ON agent_attempt_credential TO ${role};
       GRANT INSERT, UPDATE ON agent_credential_hold,agent_credential_observed_default TO ${role};
       GRANT INSERT, UPDATE, DELETE ON agent_vm_model_catalog TO ${role};
+      GRANT INSERT, DELETE ON agent_credential_check_list TO ${role};
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
       -- Raw output records: stored and swept by key and age, their text never read back.
       GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};
@@ -197,9 +202,10 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_job,processing_attempt,processing_dependency,processing_lane,processing_message,processing_proposal,
       processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
-      agent_session_inbox_withdrawal,
+      processing_brief_view,agent_session_inbox_withdrawal,
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
-      processing_match,processing_match_search,processing_match_outcome,processing_match_question,
+      processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,processing_match_question,
+      processing_match_answer,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
       processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
       agent_vm_drain_fence,agent_session_parked,agent_session_drain_turn TO ${role};
@@ -222,7 +228,8 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};
     GRANT INSERT ON processing_proposal,processing_proposal_stale,processing_message,agent_session_outbox,
-      processing_question,processing_question_figure,processing_figure_render,processing_identity_basis TO ${role};
+      processing_question,processing_question_figure,processing_figure_render,processing_identity_basis,
+      processing_proposal_figure TO ${role};
     GRANT UPDATE(state,revision) ON processing_job TO ${role};
     GRANT UPDATE(state,last_sequence) ON processing_attempt TO ${role};
     GRANT UPDATE(state,revision) ON processing_question TO ${role};

@@ -2,11 +2,14 @@ import { sessionsResumeUnavailable } from '#/agents/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
+  type BatchMatchDto,
+  type CaptureSnapshotDto,
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { processingSummary } from '#/processing/read.service.ts'
+import { processingSnapshot, processingSummary } from '#/processing/read.service.ts'
+import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
 import { unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
@@ -15,6 +18,20 @@ import { readMatchWork } from '#/processing/match/work.service.ts'
 import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
+
+/** A `/7` batch's asked fields, worked out from a session-free Processing read. */
+async function fieldQuestionCount(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  match: BatchMatchDto,
+) {
+  if (match.pipeline !== 'match') {
+    return 0
+  }
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  return (await batchFieldQuestions(client, config, capture, processing, match)).length
+}
 
 /** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
 async function unclaimedSummary(client: PoolClient, batchId: string) {
@@ -63,7 +80,11 @@ export async function processingHeaderWork(
       batch_id: id,
       paused: current.paused,
       lots: live.size,
-      steps: countStageWork(counted, live),
+      steps: countStageWork(
+        counted,
+        live,
+        await fieldQuestionCount(client, config, capture.snapshot, match),
+      ),
       ...(match.pipeline === 'match'
         ? {
             match_work: await readMatchWork(

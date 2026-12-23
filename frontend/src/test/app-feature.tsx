@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { act, cleanup, screen } from '@testing-library/react'
 import { fixtureHistory, fixtureScope, render } from './render'
 import userEvent from '@testing-library/user-event'
@@ -307,6 +308,7 @@ const idleStep = {
  */
 export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
   const { records } = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: read,
     processing: processingSnapshot(read),
     lotGroups: null,
@@ -675,9 +677,9 @@ export class FakeSocket {
   }
 
   /**
-   * The live route's checks on a frame, in its order (`intake-server/src/live/routes.ts`): one
-   * frame only, the protocol, the `LiveSubscribe` contract, then the CSRF token (`authorizeLive`)
-   * and unique cursor streams. Returns the close code of a refusal.
+   * The live route's checks on a frame, in its order: one frame only
+   * (`intake-server/src/live/routes.ts`), the protocol, the `LiveSubscribe` contract, then the CSRF
+   * token and unique cursor streams (`live/subscription.ts`). Returns the close code of a refusal.
    */
   #subscribe(frame: string, csrf: string): number | undefined {
     if (this.#framed) {

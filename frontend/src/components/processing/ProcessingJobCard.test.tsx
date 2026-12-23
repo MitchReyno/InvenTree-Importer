@@ -61,6 +61,36 @@ it('labels stale and provisional candidates', () => {
   expect(screen.getAllByText(/Stale|Provisional/)).toHaveLength(2)
 })
 
+it('tells a lot’s facts record from its identity candidates', () => {
+  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+
+  const proposal = (id: string, schema: string, summary: string) => ({
+    id,
+    message_id: id,
+    value: { schema_version: schema, subject_id: 'l1', summary, sources: [] },
+  })
+
+  render(
+    <ProcessingJobCard
+      job={
+        {
+          ...job(null),
+          proposals: [
+            proposal('f', 'examine-facts/1', 'About 100 on cut tape.'),
+            proposal('i', 'examine-identity/2', 'Yageo RC0603.'),
+          ],
+        } as unknown as ProcessingJobDto
+      }
+      {...props}
+    />,
+  )
+
+  expect(screen.getByText('Facts:').parentElement).toHaveTextContent(
+    'Facts: About 100 on cut tape.',
+  )
+  expect(screen.getByText('Candidate:').parentElement).toHaveTextContent('Candidate: Yageo RC0603.')
+})
+
 it('shows a stepped question by its title, step count, reason and assumptions, and a one-step one by its prompt', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
   const open = {

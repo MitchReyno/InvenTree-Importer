@@ -1,6 +1,7 @@
 // Wires a credential process's versions into its model catalogue endpoint (`model-catalog.ts`).
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import type { CodexAccount } from './codex-login.ts'
 import type { VersionStore } from './credential-versions.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
@@ -29,14 +30,23 @@ export function claudeCatalogReader(
       if (!token) {
         throw new CatalogReadError('signed_out')
       }
-      // TODO(#869): subscription catalogue metadata can reflect the request token to the coordinator.
       const pages = await anthropicModelPages({ oauthToken: token }, fetcher, signal)
-      const raw = pages.map(trimModelsPage)
-      // Validate in the guest: a malformed field must not cross the paired boundary.
-      claudeApiModels(raw)
-      return { versionId, source: 'api', cliVersion: null, raw }
+      return { versionId, source: 'api', cliVersion: null, raw: guestClaudePages(pages, token) }
     },
   }
+}
+
+/**
+ * Anthropic's models pages as they may leave the guest: cut down, accepted by the normaliser and
+ * free of the credential they were read with. Anything else is refused as `malformed`.
+ */
+export function guestClaudePages(pages: unknown[], credential: string): unknown[] {
+  const trimmed = pages.map(trimModelsPage)
+  claudeApiModels(trimmed)
+  if (!safeGuestOutput(trimmed, credential)) {
+    throw new CatalogReadError('malformed')
+  }
+  return trimmed
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

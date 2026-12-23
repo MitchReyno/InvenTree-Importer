@@ -10,6 +10,7 @@ import { SettingsCard } from '#/components/settings/SettingsCard'
 import { AgentSubsection } from './AgentSubsection'
 import { FieldMark, FieldProblem, problemAnchorId } from './FieldMark'
 import { PROVIDER_LABEL, PROVIDERS } from './provider-form'
+import { draftLists } from './draft-lists'
 import { ProviderCard } from './ProviderCard'
 import { Stack } from './Stack'
 import { StepModels } from './StepModels'
@@ -38,13 +39,16 @@ export function ProvidersAndSteps({
   /** The Sessions subsection, placed between Providers and the steps. */
   sessions: ReactNode
 }) {
-  const { form, edited } = useAgentsPageDraft()
+  const { form, edited, saved, expired } = useAgentsPageDraft()
   const values = form.watch()
-  // Each list must be for the sign-in the cards show, or it decides nothing.
-  const catalogs = catalog.viewsFor({
-    claude: values.providers.claude.authentication,
-    codex: values.providers.codex.authentication,
-  })
+  // Each list must be for the saved sign-in, or it decides nothing; the draft's changes go on top.
+  const catalogs = draftLists(
+    catalog.viewsFor({
+      claude: saved.providers.claude.authentication,
+      codex: saved.providers.codex.authentication,
+    }),
+    { values, saved, expired },
+  )
   const chosen = values.default_provider
   const defaultOff = chosen !== '' && !values.providers[chosen].enabled
 

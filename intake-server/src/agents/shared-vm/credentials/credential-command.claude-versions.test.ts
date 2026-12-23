@@ -62,7 +62,7 @@ describe('shared-vm-claude-versions-command', () => {
   ) {
     return claudeVersionRunner({
       store: versions,
-      check: checked({ outcome: 'accepted', modelCount: 14 }).check,
+      check: checked({ outcome: 'accepted', modelCount: 14, pages: [] }).check,
       keeper: keeper().client,
       ...options,
     })
@@ -72,7 +72,7 @@ describe('shared-vm-claude-versions-command', () => {
 
   test('a checked token becomes a held version: its ID and model count, never the token', async (t) => {
     const versions = await store(t)
-    const { check, seen } = checked({ outcome: 'accepted', modelCount: 14 })
+    const { check, seen } = checked({ outcome: 'accepted', modelCount: 14, pages: [] })
     const run = runner(versions, { check })
     const answer = await run(
       command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
@@ -88,6 +88,19 @@ describe('shared-vm-claude-versions-command', () => {
     // Held, not chosen: the default doesn't move.
     assert.strictEqual((await versions.list()).default, null)
     assert.deepEqual(guestCommandAnswer('claude', answer), answer)
+  })
+
+  test('a check whose list repeats the token holds it and answers no list', async (t) => {
+    const versions = await store(t)
+    const pages = [{ data: [{ id: 'claude-opus-5-5', display_name: `Claude ${token}` }] }]
+    const { check } = checked({ outcome: 'accepted', modelCount: 1, pages })
+    const answer = await runner(versions, { check })(
+      command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
+    )
+    assert.ok(answer.outcome === 'held' && 'models_pages' in answer)
+    assert.isNull(answer.models_pages)
+    assert.notInclude(JSON.stringify(answer), token)
+    assert.strictEqual((await versions.list()).versions.length, 1)
   })
 
   test('a refused or unavailable check stores nothing', async (t) => {

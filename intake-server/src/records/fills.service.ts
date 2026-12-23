@@ -137,9 +137,10 @@ function sourceOf(row: ConfirmationRow): FillSourceDto {
 
 /**
  * Each of these lots decided as fill what's missing, with its confirmed key parameters (the
- * latest confirmation per template, for the decision's Part and a template Match still lists
- * missing; a cleared one is left out) and its confirmed datasheet. Other lots are left out. Runs
- * in the caller's transaction, which also reads Match and media.
+ * latest confirmation per template, for the decision's Part; a cleared one is left out) and its
+ * confirmed datasheet. Other lots are left out. A template Match no longer lists missing stays
+ * in, so preparation can name the stale confirmation. Runs in the caller's transaction, which
+ * also reads Match and media.
  */
 export async function confirmedFills(
   client: PoolClient,

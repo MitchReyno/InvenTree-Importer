@@ -9,6 +9,12 @@ import {
   sessionLeadInputManifest,
   stageInputManifest,
 } from '#/processing/session-input.ts'
+import {
+  NOTED_EVIDENCE_NOTE,
+  NOTED_INSTRUCTION,
+  NOTED_LOT_NOTE,
+  notedMedia,
+} from '#test/support/noted-media.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 
 describe('session lead input manifest', () => {
@@ -32,7 +38,8 @@ describe('session lead input manifest', () => {
 
   function batchMedia(batchId: string) {
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId,
       subjectIds: [],
       evidence: [],
@@ -70,10 +77,27 @@ describe('session lead input manifest', () => {
     assert.deepEqual<unknown>(decodeSessionInput(input.bytes, input.digest), manifest)
   })
 
+  test('notes on groups and evidence join the capture notes, without a blank photo note', () => {
+    const { capture, descriptor } = notedMedia()
+
+    const manifest = sessionLeadInputManifest(capture, descriptor, SYNTHETIC)
+
+    assert.deepEqual(
+      manifest.notes.map(({ id, subject_id, text }) => [id, subject_id, text]),
+      [
+        [capture.notes[0].id, null, 'Two bags from one order.'],
+        [NOTED_LOT_NOTE, capture.lots[0].id, 'Counted 17 by hand.'],
+        [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.text],
+        [NOTED_EVIDENCE_NOTE, null, 'Blurred label.'],
+      ],
+    )
+  })
+
   test('media scoped to a lot is refused before anything is sealed', () => {
     const capture = manualInputFixture()
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: capture.id,
       subjectIds: [capture.lots[0].id],
       evidence: [],

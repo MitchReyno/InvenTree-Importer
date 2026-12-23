@@ -23,6 +23,7 @@ import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from './turn/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 
 useSystemClock()
 
@@ -62,6 +63,8 @@ describe('sessions', () => {
     const host = {
       codexExecutable: executable,
       claudeExecutable: executable,
+      // As the VM's guest sets them (`shared-vm/turns/native-turn.ts`).
+      ...(guestTools ? { guest: true, guestKey: { provider, key: 'synthetic-only' } } : {}),
       guestTools,
       stateRoot,
       env: {
@@ -140,40 +143,28 @@ describe('sessions', () => {
     }
   }
 
-  test(
-    'claude: a VM tool session reads echoed image results, which a host session refuses',
-    { timeout: 60000 },
-    async () => {
-      // Two image-sized echoes: each over the 256 KiB line limit, and over 2 MiB together.
-      const guest = await sessionHarness('claude', { guestTools: true })
-      try {
-        const outcome = await runSessionTurn(
-          guest.deps('guest-image-echo'),
-          guest.session.attempt,
-          new AbortController().signal,
+  // These only test the output limits: the CLI makes the images up. Each case is over the 256 KiB
+  // line and 2 MiB total of a session without tools.
+  for (const [provider, guestTools, mode, shown] of [
+    ['claude', true, 'guest-image-echo', 'image results'],
+    ['claude', false, 'image-echo', 'image results'],
+    ['claude', false, 'preview-echo', 'a full question preview'],
+    ['codex', false, 'image-echo', 'image results'],
+  ] as const) {
+    test(
+      `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} takes ${shown} its CLI repeats`,
+      { timeout: 60000 },
+      async (t) => {
+        const own = ownedResources(t)
+        const harness = await sessionHarness(provider, { guestTools })
+        own(() => harness.dispose())
+        const outcome = await ownedTask(own, (signal) =>
+          runSessionTurn(harness.deps(mode), harness.session.attempt, signal),
         )
-        assert.strictEqual(outcome, 'finished', JSON.stringify(await guest.events()))
-      } finally {
-        await guest.dispose()
-      }
-      const host = await sessionHarness('claude')
-      try {
-        const outcome = await runSessionTurn(
-          host.deps('image-echo'),
-          host.session.attempt,
-          new AbortController().signal,
-        )
-        assert.strictEqual(outcome, 'failed')
-        const retained = await host.fixture.db.pool.query(
-          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
-          [host.session.attempt],
-        )
-        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
-      } finally {
-        await host.dispose()
-      }
-    },
-  )
+        assert.strictEqual(outcome, 'finished', JSON.stringify(await harness.events()))
+      },
+    )
+  }
 
   test(
     'claude: a guest tool session starts with exactly the guest tools and refuses another',
@@ -213,6 +204,29 @@ describe('sessions', () => {
       } finally {
         await widened.dispose()
       }
+    },
+  )
+
+  test(
+    'claude: a VM tools session keeps its own, smaller line limit',
+    { timeout: 60000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const harness = await sessionHarness('claude', { guestTools: true })
+      own(() => harness.dispose())
+      const outcome = await ownedTask(own, (signal) =>
+        runSessionTurn(
+          harness.deps('preview-echo', undefined, { toolProfile: true }),
+          harness.session.attempt,
+          signal,
+        ),
+      )
+      assert.strictEqual(outcome, 'failed', JSON.stringify(await harness.events()))
+      const retained = await harness.fixture.db.pool.query(
+        'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+        [harness.session.attempt],
+      )
+      assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
     },
   )
 
@@ -900,6 +914,37 @@ describe('sessions', () => {
       }
     })
   }
+
+  test(
+    'claude: a chat the CLI runs as its own turn after the result finishes the turn and is acknowledged',
+    { timeout: 60000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const h = await sessionHarness('claude')
+      own(() => h.dispose())
+      const running = ownedTask(own, (signal) =>
+        runSessionTurn(
+          h.deps('later-turn', undefined, { deliver: true }),
+          h.session.attempt,
+          signal,
+        ),
+      )
+      const deadline = Date.now() + 20000
+      while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+        await delay(50)
+      }
+      const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
+      assert.strictEqual(await running, 'finished', JSON.stringify(await h.events()))
+      const answered = (await h.events()).find((event) => event.event === 'later-turn')
+      assert.match(String(answered?.item), new RegExp(receipt.item_id))
+      // The later turn read no inbox, so the turn's own success acknowledged the item.
+      const cursor = await h.fixture.db.pool.query<{ acked_seq: string }>(
+        'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
+        [h.session.job],
+      )
+      assert.strictEqual(cursor.rows[0].acked_seq, receipt.seq)
+    },
+  )
 
   test('claude: deferred tool calls are refused', { timeout: 60000 }, async () => {
     const h = await sessionHarness('claude')

@@ -40,6 +40,7 @@ import { processingApplication } from '#/processing/queue.ts'
 import {
   sessionCommandQueue,
   sessionHandlerVersion,
+  hostAgentProfile,
   vmAgentProfile,
 } from '#/processing/sessions/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
@@ -57,7 +58,7 @@ import {
   SETTLED_REAP_RECHECK_MS,
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.service.ts'
-import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
+import { evidenceImageMode } from '#/agents/tools/image-delivery.service.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
@@ -84,6 +85,7 @@ import {
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
+import { storeCheckList } from '#/agents/credentials/check-list.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
 import {
   modelCatalogWorker,
@@ -327,8 +329,11 @@ async function main() {
       db.pool,
       config,
       commandBridge
-        ? (command, budgetMs, workDeadline) =>
-            commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline)
+        ? async (command, budgetMs, workDeadline) =>
+            storeCheckList(
+              db.pool,
+              await commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline),
+            )
         : commandNotConfigured,
     )
     // The scheduler takes over recovered work, so it must accept a connection first.
@@ -430,7 +435,7 @@ async function main() {
             statusBridge.providerStatus(budgetMs, alone, workDeadline)
         : async () => {
             const status = await statusNotConfigured()
-            if (config.profileId === 'native-agent/2') {
+            if (hostAgentProfile(config.profileId)) {
               status.hostKeys = {
                 claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
                 codex: Boolean(host.env.OPENAI_API_KEY?.trim()),

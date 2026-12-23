@@ -1,4 +1,5 @@
-import { dependencyMet, type SupportedState } from './effects-state.service.ts'
+import type { SupportedState } from './effects-state.service.ts'
+import { dependencyMet } from './state-rules.ts'
 
 /** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
@@ -23,15 +24,21 @@ export interface LinkFacts {
 
 export type LinkState = Pick<
   SupportedState,
-  'operationKey' | 'kind' | 'certainty' | 'remotePks' | 'conflict' | 'linkFacts' | 'verification'
+  | 'operationKey'
+  | 'kind'
+  | 'certainty'
+  | 'remotePks'
+  | 'conflict'
+  | 'linkFacts'
+  | 'verification'
+  | 'recordDeleted'
 >
 
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'
 
 /**
- * The one recovery an unknown `/4` link offers (design D4, "Link recovery"). Each sends something
- * new or settles the link, so a link never waits on a check that can't change anything. Review's
- * offer, recovery selection, the journal's resend check and apply's settle all ask this.
+ * The one recovery an unknown `/4` link offers (design D4, "Link recovery"). Review's offer,
+ * recovery selection, the journal's resend check and apply's settle all ask this.
  */
 export function linkRecovery(state: LinkState, states: readonly LinkState[]): LinkRecovery | null {
   const facts = state.linkFacts
@@ -64,4 +71,29 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   // (`dependencyMet`, attribution alone); the resend's item read decides the rest.
   const resendable = !facts.resent && dependencyMet(state.kind, stock) && !otherUnknown
   return resendable ? 'resend_link' : 'settle_without_link'
+}
+
+/** A recovery as the operator selected it: the effect and what to do with it. */
+export interface SelectedKind {
+  operationKey: string
+  kind: string
+}
+
+/** Whether a dispatch selects only resends or settles of links; a start selects nothing. */
+export function onlyLinkChoices(selected: readonly SelectedKind[]) {
+  return (
+    selected.length > 0 &&
+    selected.every(({ kind }) => kind === 'resend_link' || kind === 'settle_without_link')
+  )
+}
+
+/** Judges link choices by the rule that offered them, on the run's current states. */
+export function linkChoicesOffered(
+  selected: readonly SelectedKind[],
+  states: readonly LinkState[],
+) {
+  return selected.every(({ operationKey, kind }) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state !== undefined && linkRecovery(state, states) === kind
+  })
 }

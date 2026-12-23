@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -1272,6 +1273,7 @@ describe('capture-stock-details', () => {
           })
         } else if (event.kind === 'confirm') {
           const records = projectRecords({
+            settings: DEFAULT_DECISION_SETTINGS,
             capture: current,
             processing: examineRead(current, model.active),
             lotGroups: null,

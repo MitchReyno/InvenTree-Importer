@@ -1,0 +1,511 @@
+# Implementation notes
+
+BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. The checkboxes in `tasks.md` say what is implemented. This file is written at planning because the plan departs from the brief in places.
+
+## Changes to the plan
+
+- **2026-12-22T01:57+11:00, plan:** The guest-protocol rule (PR-A) admits earlier versions only, not "another version" as the brief said: a newer greeting means the server is the stale side. The brief's section now records it as delivered.
+- **2026-12-22T01:57+11:00, plan:** The brief's capture candidates name "Part assignments"; the field omitted is the Part `location`, and the snapshot omits more fields than the brief lists (forming fields, `stock`, `evidence_observations`, `catalogue_drafts`, `creation_notices`, `group_locations`). Task 9 covers them all.
+- **2026-12-22T01:57+11:00, plan:** Found beyond the brief and added: the `manual-subject-review/3` wrap fork in `review/model.ts` (task 8); `synthetic-research/1`, `/2` and `restricted-research-stub/1` in the profile CHECK (task 2); the agent settings rollback columns (`legacySelection`, task 4); four more contract fields marked absent from older servers (task 15); the header's Inventory row, the Locations ask box and the `processing-match` "Approval checks the latest search" scenario among the `/6` requirements.
+- **2026-12-22T01:57+11:00, plan:** BI-042 PR-E ([#1145](https://github.com/MitchReyno/InvenTree-Importer/pull/1145)) no longer moves retained targets to `/4` or rewrites the cutover policy, and it deletes `dev/effects-migration.ts` itself. The effects work is therefore two PRs: the cutover and activation machinery (PR-K, the follow-up its notes estimate) and the versions (PR-L). #1145 also edits this change's README and `.openspec.yaml` conditions; whichever lands second rebases.
+
+- **2026-12-22T23:44+11:00, plan:** Merged `main` after #1144 (PR-A), #1145 (BI-042 PR-E), #1150 and #1151. The `.openspec.yaml` conflict was resolved by keeping this plan's fields and restating #1145's facts in `conditions`; the README merged cleanly with #1145's text kept.
+- **2026-12-22T23:44+11:00, plan:** PR-K and PR-L now wait for BI-042 PR-Z, not PR-E. BI-042's `apply-execution` delta still keeps the `/2`→`/3` switch scenarios, so deleting the code before it syncs would leave BI-042 syncing requirements for removed code. After #1150 and #1151, BI-042 has left only the task 8 evidence, its review boxes and PR-Z.
+- **2026-12-22T23:44+11:00, plan:** `owned-fake-media/1` is no longer needed by `/4` (`apply.service.ts:85-88`); it survives as a required field of the `pnpm dev` profile (`dev/state.ts:259`). PR-L removes it, and the developer starts a fresh mock namespace. The `/3`-named stage-effects code stays, because `/4` runs through it.
+- **2026-12-22T23:44+11:00, plan:** PR-M no longer folds `bench-intake-view/1`. It is the current question-figure recipe, renders at view size, and "Questions carry pictures" bounds it at 15°.
+- **2026-12-22T23:44+11:00, plan:** PR-O waits for BI-040 to sync, not for its task 19.5: 19.5 is done, and its `app-settings` scenario "A tab left open across the update" still requires the read level.
+- **2026-12-22T23:44+11:00, plan:** Added to PR-J: the `settings` and `defaults` capture change kinds and their `settings_intent_superseded` refusal, which only tests send (found in the adversarial pass below).
+
+- **2026-12-23, review round 1:** PR-J's derivation is now a question (Q8): the plan recommends keeping the stored batch context. PR-N is conditional on Q7: the plan recommends keeping `documentary-rotated-region/1` and dropping PR-N; if Q2 stands, D10 Option B replaces the version planned on 2026-12-22. PR-O also removes the Inventory model selection. PR-L, not PR-K, makes deployments unique per target. Seven requirements gained deltas here, five rows were added to "Deferred spec deltas", and three deltas are left for PR-K and PR-O to write at their start (round 1 table below).
+
+- **2026-12-23, review round 2:** The plan changed form. Both rounds found reader and test lists that missed entries, so the design and tasks no longer list readers, tests, docs or lines. The design keeps decisions, invariants, field meanings, prerequisites, spec dispositions, migration refusals and a "Known traps" section; each task's first box derives the rest with tools and names stop conditions (design, "Derived, not planned"), following #1143's BI-078 and BI-079 designs.
+- **2026-12-23, plan:** BI-077 retires the synthetic bridge (its D6), so PR-F removes every plain lane, and PR-G also removes the test-only `bridge` route and moves the fixtures to `/7`. BI-080 is cancelled into BI-031 task 9.
+- **2026-12-23, plan:** Tasks renumbered after PR-N was dropped: read levels are task 14, the archive task 15.
+
+- **2026-12-23T00:30+11:00, review round 3:** D9's write-level rule now follows BI-028's active `live-updates` delta and BI-034: any change to a non-GET operation's effective request or 2xx response schema, or to what a write means, moves `CLIENT_LEVEL`. The per-PR table is gone; each derivation compares the regenerated `openapi.json` and stops on an unmatched difference. Expected outcomes were derived by trial for the next two PRs and the trial discarded: PR-H no move (`openapi.json` identical after removing `media-inputs/1` and `/2`), PR-M move (`MediaEdit`, `MediaSnapshot`, `MediaReceipt` on the media commands and originals POSTs).
+- **2026-12-23T00:40+11:00, plan:** deferred resolutions remove only an earlier-version condition, never live `/7` behaviour sharing its sentence or scenario.
+
+- **2026-12-23T00:59+11:00, review round 4:** D9 and the derivation point at BI-034's effective write-contract projection, which includes `ErrorDto`, instead of restating it. "Writes from an outdated client are refused" is cited as BI-028's active `live-updates` delta; it is not in main yet.
+
+- **2026-12-23T01:06+11:00, review round 5, form change:** "Deferred spec deltas" no longer prescribes wording. Rounds 3 to 5 each found a hand-written resolution that was wrong, the same class as the reader lists, and the holders' text can still change. The table now holds requirement, holder, removed family and PR; one rule above it says how the owning task re-reads the whole requirement and the holder's whole delta, what it keeps, and its stop conditions. What those rounds learned is in the design's "Spec traps".
+- **2026-12-23T01:06+11:00, Mitch (via the coordinator):** Q6 revised. BI-078 is only the three guest services (#1143 at `88383ae1`); it waits for nothing beyond PR-A and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`.
+
+- **2026-12-23T01:13+11:00, review round 6:** the deferred-delta rule now has four outcomes (already resolved, MODIFIED, REMOVED, not a requirement), and holders are derived by search rather than trusted from the table. Merged `origin/main` (#1143 as `b36dfb30`) without rebasing.
+
+- **2026-12-23T01:20+11:00, review round 7, form change:** only PR-Z resolves "Deferred spec deltas" rows, and only once every holder is archived. Rounds 5 to 7 each found a sync-order case between holders; removing code PRs from the resolution removes the ordering question. Accepted limit: main's specs can lag the code for these rows until PR-Z. Outcomes are recorded per requirement.
+
+## Unexpected challenges
+
+- **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
+- **2026-12-22T01:57+11:00, plan:** Most effects and many `/6` requirements sit in other active changes' deltas (BI-042, BI-043, BI-077, BI-071, BI-040, BI-029, BI-034, `revalidate-stale-lots-in-session`). The design's "Deferred spec deltas" lists them for PR-Z rather than editing those changes.
+
+## Decisions made during implementation
+
+- **2026-12-22T01:57+11:00, plan:** BI-011 owns the lane check (`bench-lane/1`, `noteOutdatedLane`) as an outdated-VM-image guard, but only its version constant goes (PR-C). The outdated report stays (design D5). Rejected: deleting it.
+- **2026-12-22T01:57+11:00, plan:** The plain provider route goes in BI-011 PR-F, following BI-077's design D7. BI-078 expects BI-077 to delete it (design Q1).
+- **2026-12-22T01:57+11:00, plan:** `media-inputs/2` needs no replacement signal: Processing already refuses any `part_attachment` destination, so the version test is redundant (design D4).
+
+- **2026-12-22T23:44+11:00, Mitch:** Q1, BI-011 PR-F removes the plain provider route. Q2, extend `bench-intake-view/2` with arbitrary rotation and remove `documentary-rotated-region/1` (design D10, `capture-media` delta written). Q3, the `legacy` server mode in the frontend feature tests stays; this differs from the plan's recommendation, and PR-O now keeps it and the history handling it tests (design D9). Q4, the old-link redirects stay. Q5, BI-043's rework drops `/1`–`/3`, and PR-L does not wait for BI-043 to sync. Q6, BI-078 waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`.
+
+- **2026-12-23, Mitch:** Q7, keep `documentary-rotated-region/1` as the operator recipe; PR-N, its `capture-media` delta and Option B are dropped (this reverses Q2). Q8, keep the stored batch context row; no derivation.
+
+## Review round 1 (Codex, at `a182da1a`)
+
+16 blocking and 3 non-blocking findings. Every finding was checked against the code before it was acted on; none was rejected. Fixes are grouped by the class the coordinator named, so each class is fixed as a rule and not only in the cases found.
+
+| # | Finding | Verdict and evidence | Fix |
+| - | ------- | -------------------- | --- |
+| 1 | PR-H misses tests and docs | Valid: `stage-preparation.functional.test.ts:1574-1665` parses unwrapped facts; `model.operator-review.test.ts:122-129` expects `/1` bytes; `intake-server/ARCHITECTURE.md:118`, `capture/README.md:76` | Task 8 reader table (A) |
+| 2 | PR-B breaks the lane lock; misses `workSummary.ts:289` | Valid: `GRANT UPDATE(attempt_id)` (`processing/grants.ts:144`) is the only `UPDATE` grant the `FOR UPDATE` lock (`lanes.repository.ts:21-27`) relies on | `UPDATE(actor_id)` plus an immutability trigger; restricted-role lock test; task 2 reader table, which also found `selectActorLanes` (A) |
+| 3 | PR-B misses "Bounded eligible delivery" | Valid: the scenario names unready predecessors; `stable-identity.integration.test.ts:38` reads `processing_dependency` | Delta on "Processing durable command dispatch" (B) |
+| 4 | PR-C test and D5 premise | Valid: `shared-vm-policy.functional.test.ts:173-216` passes a `legacy` preview; `coordinator.ts:407` checks release support only | D5 rewritten; task 3 reader table and RED (A) |
+| 5 | PR-N cannot encode negative origins | Valid (checked at 44°: the window lies on the page, origin x = −10) | D10 Options A and B; Q7 |
+| 6 | PR-N loses sub-pixel frames | Valid (60.6 px; x = 75.8 at 30° rounds off the page) | Same |
+| 7 | PR-I would require Part `location` | Valid: `withoutAssignedLocation` (`processing/model.ts:206-212`) strips it from a reused schema | Stays optional (C) |
+| 8 | PR-J's derivation loses identity, attribution and presence | Valid (`capture/context-input.ts:9-39`, `settings-intent.service.ts:305-327`) | Recommend keeping the row; Q8 |
+| 9 | PR-K FK order and uniqueness | Valid (`0065_effects_cutover.sql:7-10,101-104`) | Drop order; uniqueness moved to PR-L with a duplicate check (D) |
+| 10 | PR-K drops the claim grants | Valid: `ifRelation: 'executor_effects_cutover'` (`execution/grants.ts:131-146`) | Grants made unconditional first; restricted-role test (A) |
+| 11 | E and G miss requirements; wrong capability for "Processing › Match" | Valid | Five deltas added; unaffected list corrected (B) |
+| 12 | Inventory model selection | Valid: `AGENT_SETTINGS_STAGES` (`contracts/src/agents.ts:36`) and stored `stage_selections` survive the wipe | PR-O removes it with a key strip and two deltas; BI-040, BI-029, BI-034 and BI-032 rows added (B, D) |
+| 13 | "Apply single physical writer"; BI-042's `owned-fake-effects/3` | Valid (`verification-entry.service.ts:120`) | PR-K writes the first; PR-L the second after BI-042 syncs (B) |
+| 14 | PR-O would require meaningful optional fields | Valid (literal-`true` flags omitted when false) | Rule in D9 (C) |
+| 15 | Rollout's FK claim is false | Valid: a `/6` input under `synthetic-session/1` survives | D6 table; PR-G's explicit check; wipe as manual prerequisite (D) |
+| 16 | PR-Z can archive with unresolved deferrals | Valid: the overlap check does not detect an omitted delta | Task 16.2 resolution table; only BI-043's lag stays open (B) |
+| NB1 | D4's RED test exists | Valid | New RED case: an input with no context is `/3` |
+| NB2 | Keep the quarter-turn rendition test | Valid | Task 13 keeps its sizes on a 90° rotated region |
+| NB3 | PR-F should prohibit plain provider lanes only | Valid | Task 6 acceptance keeps `none none plain` |
+
+Class D also found that PR-D and PR-O were missing from the migration table; both are added (neither refuses anything or needs a wipe). Class C found that `locationDraft` in lot facts is read by presence (`review/runs.service.ts:59-66`), which round 1 did not name; D2 now keeps it optional.
+
+### Pre-review impact check for round 2
+
+- **Readers of the changed plan state.** Each class A table was built by searching names (tables, columns, fields, types and functions), not version strings: `processing_lane`, `processingLanes`, `heldLaneJob`, `selectActorLanes`, `lane_occupied`, `occupies_lane`, the five dropped tables and their camel-case names, `ifRelation`, `evidenceFormat`, `LEGACY_OFFER`, `outdatedOfferRoute`, `bench-lane/1`, `dependency_bytes`, `lotFactsVersion`, the document versions, `LegacyMediaRecipe` and `documentary-crop/1`. Every match is in the task 2, 3, 8 or 13 table with its action.
+- **Siblings of each rule.** Locks: the `.for('update')` and `FOR UPDATE` sites that lock a table PR-B or PR-K changes (only the lane lock; others, such as `rendition-backfill.repository.ts:150`, `db/targets.repository.ts:23` and `execution/guards.repository.ts:32`, lock tables no PR here changes). Conditional grants: every `ifRelation` (`execution/grants.ts`, `review/grants.ts`, `operations/effects-activation.service.ts:370`); only `executor_effects_cutover`'s blocks name a table a PR drops. Presence: every presence test on review facts (one, `usesLocationDraft`). Migrations: every PR with one (B, D, G, K, L, O) is in D6's table.
+- **What moved.** Deployment uniqueness moved from PR-K to PR-L, after PR-L deletes the `/1`–`/3` builds. The Inventory model selection moved to PR-O, which already waits for BI-040's and BI-032's syncs. PR-J's scope now waits for Q8 and PR-N's for Q7.
+- **Set and clear.** Agent settings are set by the settings save and kept by the wipe; only PR-O's migration clears the `inventory` key. The lane row is inserted at start and never updated or deleted.
+
+## Review round 2 (Codex, at `477525f4`)
+
+21 blocking and 6 non-blocking findings. Each was checked against the code. One was rejected and one became moot.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| 1 | PR-H misses consumers and independent digest pins | Valid (`review/model.vectors.test.ts` pins `materialize` output) | Derivation task; trap: independent expectations; digest-equality trap |
+| 2 | PR-M misses readers through enclosing schemas and the decoder protocol | Valid | Derivation searches enclosing schemas; trap: refusal at the decoder protocol |
+| 3 | A 90000 rotated region turns the wrong way | Valid (`decode.ts` rotates clockwise after extraction; `rotated-region.ts` inverts the window) | Trap: 270000, assert orientation |
+| 4 | PR-B misses mixed tests | Valid | Derivation classifies dedicated, mixed and pinning tests |
+| 5 | PR-B misses `laneAttempt` and an orphaned helper | Valid | Trial removal and typecheck |
+| 6 | PR-B's RED test already passes | Valid (`lane_occupied` is always false) | RED is the field and column removal; the lock test is a characterisation |
+| 7 | PR-C loses delivery coverage; socket closes after a refusal | Valid (`coordinator.ts` destroys the socket in the catch) | Traps |
+| 8 | PR-I would change `lot.excluded`'s meaning | Valid (`brief.service.ts` tests `!== undefined`) | D2 meaningful absence; task 9 RED |
+| 9 | PR-D lacks a delta for "Older image after an upgrade" | Valid | Delta on "Status reads never change the guest" |
+| 10 | PR-G's RED case already refuses | Valid (422 for an Inventory-only `/7` start) | `['research', 'inventory']` → 400 |
+| 11 | PR-G's check names a nonexistent column | Valid (`value_bytes` is `bytea`) | D6: decode bytes; missing `schema_version` refused |
+| 12 | PR-J overstates which kinds are refused | Valid (only location and context after intent) | D7 trap; task 10 maps each field to a writer |
+| 13 | PR-K and PR-L misdescribe refusals | Valid; also the previous wipe table deleted immutable shared claim rows | D6 and D8: PR-K refuses nothing; no duplicate check; claims and origin bindings kept |
+| 14 | PR-L understates `owned-fake-media/1` | Valid | D8 lists each path to remove or justify |
+| 15 | Option B's geometry guarantees fail | Moot: Q7 dropped Option B | — |
+| 16 | PR-O must wait for BI-077's cutover | Valid | Prerequisite added everywhere |
+| 17 | Narrowed writes need the client write level | Valid (the route checks the level before parsing) | D9 rule and per-PR table |
+| 18 | The rollout still guarantees reader refusal | Valid (`usesLocationDraft` accepts an unwrapped subject) | D6 and rollout state only enforced refusals |
+| 19 | 26 test callers of `batches` | Valid (27 `batches={` in the test) | Trap |
+| 20 | BI-028's deferred scenario contradicts target isolation | Valid | Row rewritten; header delta scoped to the target context |
+| 21 | The `/7` Start request sends `inventory` | Valid (`ProcessingWorkspace` sends it) | PR-E drops it before PR-G narrows |
+| NB1 | CHECK order | Valid | Delete rows, then narrow |
+| NB2 | Orphan dependency-order function | Valid | Dropped in PR-B |
+| NB3 | Rollback-column grants | Valid | Derivation covers grants; named in task 4 |
+| NB4 | Wrong sender path | **Rejected:** `agents/shared-vm/tools/server.ts` does not exist; the sender is `agents/tools/server.ts`, the session tool server built with the coordinator. The design now names it that way | — |
+| NB5 | Malformed delivery table and counts | Valid | Tables rewritten; counts corrected |
+| NB6 | Lock claim too broad | Valid | Round 1 impact note narrowed |
+
+### Pre-review impact check for round 3
+
+- **Readers of the plan.** `openspec validate`, `overlap.mjs`, `backlog.cjs` and `docs:check` read these files. The removed `capture-media` delta leaves `capture-media` with no pending operation; the new `shared-vm-execution` requirement is held by no other change.
+- **Siblings of each rule.** The write-level rule was applied to every PR (D9 table). The meaningful-absence rule covers every field PR-H and PR-I make required, through the derivation. The migration-refusal table covers every PR with a migration (B, D, G, K, L, O).
+- **What moved.** The Start producer moved into PR-E. Deployment uniqueness stays in PR-L without a duplicate check. PR-O gained BI-077 PR-D as a prerequisite.
+- **Set and clear.** Claims and origin bindings are never cleared. Agent settings are changed only by PR-O's migration.
+
+## Review round 3 (Codex, at `18b9b571`, 2026-12-23T00:20+11:00)
+
+3 blocking and 4 non-blocking findings. All verified against the code and specs; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | D9 applies the wrong write-level rule (responses count) | Valid (BI-028's `live-updates` delta "Writes from an outdated client are refused"; BI-034 design; client validates 2xx at `client-policy.ts`) | D9 rule replaced; derivation compares `openapi.json`; PR-H and PR-M outcomes derived by trial into tasks 8 and 13 |
+| B2 | "Typed stage outputs" still promises earlier proposal versions | Valid (unaffected list was wrong) | MODIFIED delta (PR-G). Repeat search for "earlier profile", "earlier input", "existing proposal version", "earlier pipeline", "earlier proposal", `/6` and `native-agent/2` across main specs and active deltas: every hit has a delta or a named holder; one new hit, BI-040's `app-settings` "Host profile API key", added to the deferred list |
+| B3 | Deferred re-queue edit would drop the lead re-queue | Valid (`session-replacement.service.ts` supersedes and creates the next attempt for a lead) | Resolution removes only the earlier-input condition and rewrites the scenario as a lead restart. Same mistake found in the BI-077 row ("No Inventory session" is `/7` behaviour) and the BI-071 "Estimated count only" row; both corrected, and the rule now heads the deferred table |
+| N1 | D4 overstates the `/2` schema | Valid (the schema admits `/2` without attachments) | D4 states a producer invariant |
+| N2 | Proposal's effects text contradicts D6 and D8 | Valid | `owned-fake-media/1` paths, K/L roles, column count and PR-B's conditional wipe corrected |
+| N3 | README and proposal keep superseded decisions | Valid | Context-row instruction, synthetic bridge, #506 wording, BI-080 and PR-D prerequisite corrected |
+| N4 | Retired profiles have no stage instructions | Valid (`stage-policy.service.ts` `stagePacks`) | State and wipe tables and task 7 corrected |
+
+### Pre-review impact check for round 4
+
+- **Readers of the plan.** Validate, overlap, backlog and docs:check read the files; the new `processing-agent-sessions` requirement is held by no other change (checked with the holder search).
+- **Siblings.** The write-level rule now has one statement (D9) that the derivation, the stop conditions, tasks 7, 8, 13 and 14 and the proposal's Impact all point at; no other place predicts a move. The "remove only the earlier-version condition" rule was applied to every row of "Deferred spec deltas".
+- **What moved.** Level outcomes moved from a design table into each PR's derivation; only PR-H and PR-M carry a derived expectation.
+- **Set and clear.** No persisted-state row changed meaning; the PR-G profile row lost a wrong clause.
+
+## Review round 4 (Codex, at `dfb5bf38`, 2026-12-23T00:58+11:00)
+
+2 blocking and 1 non-blocking finding, all verified; none rejected. The coordinator added a fourth correction.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | D9 omits `ErrorDto` | Valid (BI-034's projection adds it once; the client validates errors in `client-policy.ts`) | D9, the derivation, the stop condition, tasks 7, 8, 13 and 14 and the proposal point at BI-034's projection. PR-H and PR-M outcomes unchanged: round 3's trial showed `ErrorDto` unchanged for both |
+| B2 | BI-071's "earlier pipelines SHALL keep it" clause left behind | Valid | Row split: remove the clause and the scenario, keep the `/7` outcome rules. Checked every other deferred row's requirement text (holder version where held) for a normative clause left behind: BI-029's "on both VM routes" and "on the host or a direct VM guest" were; row now restates them. The BI-071 `review-records` and `processing-lot-forming` texts have none |
+| N1 | PR-O's GET change described in the wrong direction | Valid (`read-level.ts` withholds fields; PR-O sends them) | D9 now says PR-O adds fields an older tab rejects |
+| C | "Writes from an outdated client are refused" cited as main | Valid (only in `bi-028-push-agent-activity-live/specs/live-updates/spec.md`) | Design and notes cite BI-028's delta |
+
+### Pre-review impact check for round 5
+
+- **Siblings.** Every mention of the write-level comparison (`grep -n "openapi\|non-GET\|2xx"` over the change) now points at BI-034's projection; no remaining one restates the projection.
+- **Readers.** The new BI-071 row split leaves one row per requirement; PR-Z's resolution table follows the rows.
+
+## Review round 5 (Codex, at `df44701a`, 2026-12-23T01:02+11:00)
+
+2 blocking and 2 non-blocking findings, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | BI-029 edit would drop API-key tool turns' raw text | Valid (`rawOutputRoute` keeps text for `api_key`; the trailer's `keepsText` agrees) | Spec trap; the row rule requires restating surviving routes |
+| B2 | BI-034 defines manifest revisions by `/6` schemas in normative text; 15 s wait | Valid (`peerWaitMs` 15 s, `toolWorkerPeerWaitMs` 45 s in `coordinator.ts`) | Spec trap; both BI-034 requirements in the table |
+| N1 | D9 lists methods differently from BI-034 | Valid | D9 leaves the definition to BI-034 |
+| N2 | Removing scenarios conflicts with D3 | Valid | The row rule keeps retired headings |
+
+### Pre-review impact check for round 6
+
+- **Siblings.** No row prescribes wording now; D3's "Deferred" bullet and task 15.2 point at the one rule. BI-078 mentions searched (`grep -n "BI-078\|noteOutdatedLane\|Q6"`): design "Effect on other changes" and Q6, proposal, task map PR-C row and notes open items corrected; the notes entry of 2026-12-22 stays as history with the revision recorded.
+
+## Review round 6 (Codex, at `0cf3b48a`, 2026-12-23T01:09+11:00)
+
+3 blocking and 2 non-blocking findings, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | The rule forces MODIFIED on BI-034's wholly `/6` stale-storage requirement | Valid (`/7` refuses stale publication before storage) | REMOVED outcome; spec trap |
+| B2 | The rule cannot close rows the holder already fixed; Purpose; launcher count | Valid (BI-077 at `07b18661`: its five launcher requirements and the session, capacity, web-instruction and guest-access deltas name no retired profile; its task 6.3 owns the Purpose) | "Already resolved" and "not a requirement" outcomes; Purpose row names BI-077 task 6.3; launcher row is the one main requirement naming the profiles |
+| B3 | Connection-wait requirement has a second holder | Valid (BI-032 modifies it and adds the pre-send failure rule; `coordinator.ts` checks `socket.destroyed` before sending) | Holders derived for every row; BI-032 added; spec trap |
+| N1 | PR-D's row conflates credential stores with protocol refusals | Valid | Moved to "Unaffected hits"; the older-store change stays under "Status reads never change the guest" |
+| N2 | Task 7 omits holders | Valid | Tasks 2, 4, 6, 7, 11, 12 and 14 point at their PR's rows instead of listing holders |
+
+Holder search, 2026-12-23T01:10+11:00: every `### Requirement:` block in `openspec/changes/*/specs` (excluding archive and this change) and on BI-077's plan branch at `07b18661`, matched by capability and exact name. Only the connection-wait row changed (BI-032 added). Also found: BI-077 adds `native-agent/3`, so host routes survive (spec trap).
+
+### Pre-review impact check for round 7
+
+- **Siblings.** Every task's spec obligations now point at the table by PR; D3's "Deferred" bullet points at the rule. The PR-D older-image checks moved to "Unaffected hits", and task 4 points there.
+- **What moved.** #1143 merged; proposal and design say so.
+
+## Review round 7 (Codex, at `3cd77942`, 2026-12-23T01:16+11:00)
+
+2 blocking and 1 non-blocking finding, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | BI-034 admits the older relay the plan calls refused | Valid (BI-034 "Relays start guests only on demand"; `runner_lane_unbound` in `coordinator.ts`; BI-040 task 12.2 reconciles) | "Unaffected hits" names the conflict, keeps the implemented refusal and names BI-040 task 12.2 |
+| B2 | Holder discovery misses BI-077's conditional archive edits (tasks 6.3, 6.4) | Valid | Only PR-Z resolves rows, after every holder is archived; holder search includes archive tasks |
+| N1 | One outcome per row cannot hold mixed outcomes | Valid | Outcomes per requirement |
+
+Checks for the new rule: PR-Z's prerequisites name every holder known today; none of them waits for BI-011's PR-Z (searched each holder's plan for BI-011: BI-077 says BI-011 follows it, BI-034, BI-040 and BI-042 mention BI-011 only as owner of removals); the overlap check compares deltas, not code, so the lag does not fail it.
+
+### Pre-review impact check for round 8
+
+- **Siblings.** The spec obligations of tasks 2, 6, 7, 11, 12 and 14 now say code PRs record new hits as rows; tasks 3, 4, 5, 8 and 13 keep their wording and follow the same rule in the design's "Deferred spec deltas". No task resolves a row. D1 and D3 state the lag. Task 12.3 no longer writes the effects deltas.
+
+## Review round 8 (Codex, at `b03867b5`, 2026-12-23T01:22+11:00)
+
+0 blocking and 4 non-blocking findings, all verified; none rejected. Merged `origin/main` with #1146 (BI-077's plan, `a309cd6a`); BI-077's D6, D7, PR-D and tasks 6.3 and 6.4 checked against main and unchanged.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| N1 | PR-Z's maps omit the archive prerequisites | Valid | Both maps cite task 15's prerequisites |
+| N2 | Holder index misstates BI-077's conditional edits | Valid (BI-077 tasks 6.3, 6.4) | Credential and VM-wait rows and the trap name BI-077's conditional edits |
+| N3 | BI-034's dropped requirement needs an absent outcome | Valid (BI-034 notes) | "Already resolved" covers an absent requirement; REMOVED needs it in main |
+| N4 | Impact record overstates updated tasks | Valid | Narrowed to tasks 2, 6, 7, 11, 12 and 14 |
+
+- **2026-12-23T01:25+11:00, adversarial pass.** Tried a holder whose requirement never reaches main (already resolved), BI-077's conditional edits in each sync order (PR-Z waits for its archive), and stale BI-077 citations after its merge (none). Nothing new found.
+
+## Adversarial pass on the plan
+
+- **2026-12-22T23:44+11:00, before the first external review.** What was tried:
+  - **Paths and lines.** Every backticked path in the proposal, design, tasks, README and notes was resolved against `git ls-files`. Every `path:line` range was printed and read against its claim. Fixed `ProcessingProposalV5`/`V6` (`:417`, `:474`), the `runner-config.ts` blob line (`:125`), task 8's manifest names (`MediaInputManifestV1`/`V2`), task 13's decoder lines (`:387-395`), and task 15's file list (no read-level code in `api/server.ts`; `ProcessingJobCard.tsx` reads `continuation.ts`). The only paths that do not exist are `dev/effects-migration.ts`, which the text cites as already deleted, and the `-main.ts` suffix.
+  - **Requirement and scenario names.** Checked by search: "Media immutable derived crops" (free, now held here), "Questions carry pictures", "Every surface renders the session's continuation" with "A build that doesn't read continuations" (BI-032), "Model list read again by hand" with "A tab left open across the update" (BI-040), and "Target effect capability gating" and "Apply supported capability scope" (held by BI-042 and BI-043).
+  - **Readers of each removal re-searched for PR-H and PR-M**, which come first.
+    - PR-H: the review versions are named only in `review/model.ts`, with no decoder. The manifest readers are `processing/model.ts`, `media/input-manifest.ts` and tests. A Part attachment with context is already `/3` today, so `/3` admits every case. Neither has a `minItems` that blocks empty parts. The selection's `/2` carried no field, only the version.
+    - PR-M: `documentary-crop/1` has no producer outside tests. The derive command, decoder and bounds helper are its only readers.
+  - **Retained requirements against deletions.**
+    - PR-L deletes capabilities that the main `apply-execution` and `inventory-target-protection` specs still name. This is the accepted BI-043 lag, recorded in design D8 and "Deferred spec deltas". No other PR deletes what a retained requirement needs.
+    - PR-O leaves the history path the `legacy` tests drive.
+    - PR-N keeps `/1` for question figures.
+  - **Cross-artifact agreement.** Prerequisites and starts-now were compared across the proposal table, the tasks map and delivery map, the design and `.openspec.yaml`.
+- **Found and fixed:**
+  - PR-K and PR-L must wait for BI-042's sync.
+  - PR-O must wait for BI-040's sync.
+  - The pre-intent `settings`/`defaults` change kinds were added to PR-J.
+  - D10 swaps the unturned-box bounds check for a centre check, because a turned window can lie on the page while its unturned box does not.
+
+- **2026-12-23, after review round 1, aimed at classes A to D.** What was tried:
+  - **A, readers.** For PR-B, PR-C, PR-H and PR-M, searched by name and read each hit for its role. Found and added `selectActorLanes` (the lane read behind `lane_occupied`). Checked that the lane lock still works under the new grant: `ON CONFLICT DO NOTHING` needs no `UPDATE` grant, and a row lock does not fire an `UPDATE` trigger. Confirmed no test writes a lane row directly.
+  - **B, requirements.** Re-ran the behaviour search (Inventory step, earlier inputs and profiles, plain route, read levels, legacy formats, lanes, cutover, effects versions, rotated regions, predecessors) over the main specs, every active delta and the BI-077 and BI-078 to BI-081 branches. Each hit is now a delta, a deferred row with its holder, a delta a waiting PR writes, or in "Unaffected hits" with its reason.
+  - **C, always present.** Tried each field D2 makes required against its readers: only `usesLocationDraft` reads presence. Tried Part `location` against Processing's projection, and PR-O's flags against their producers.
+  - **D, refusals.** For each migration, asked which old rows survive it. Found the `/6` input under `synthetic-session/1`, the earlier and `/3` deployments of one target, and the saved Inventory selection. Each now has an explicit check, a move or a strip.
+  - **The new deltas.** Re-read the seven new MODIFIED blocks against the code they describe: Processing's tabs end with Match (`navigation/batch-route.ts:28-35`), and the overview's lot table drops Inventory when no lot has it (`LotTable.tsx:20`). The two stage-pipeline rewrites name no consumer, and PR-G's first task checks them against `currentness.service.ts`.
+- **Found and fixed:** the `selectActorLanes` reader; `locationDraft`'s presence read; PR-D and PR-O missing from the migration table; the task 10 numbering after PR-J shrank.
+
+- **2026-12-23, after review round 2, aimed at invariants, prerequisites and spec dispositions.** What was tried:
+  - **Invariants.** For each row of the state table, asked which PR sets and clears it and whether any other PR reads it in between. Found that the earlier wipe table deleted `executor_target_claim` rows, which are immutable and shared by every deployment of a target, and fixed it. Checked that PR-B's lock grant cannot let a row change, and that PR-O's key strip leaves other selections and the revision meaning unchanged.
+  - **Prerequisites.** Walked each write narrowing back to its producer. PR-G's Start narrowing needed PR-E to change the producer first; PR-O's settings narrowing needed BI-077's cutover. Checked that no PR waits for a change that waits for it: PR-E, PR-F, PR-G and PR-O follow BI-077 PR-D, which does not wait for BI-011.
+  - **Spec dispositions.** Re-ran the behaviour search for the synthetic route and the plain route after BI-077's D6, and for the older-image scenarios after PR-D's delta. Checked that the dropped `capture-media` delta leaves its main requirement true: its "Rotated region" scenario names the kept recipe. Checked that the header delta's target scoping and the BI-028 row agree.
+  - **The new form.** Checked that each task's first box, plus the design's traps, give PR-H and PR-M enough to start: the outcome, the D2 table and its absence rule, the traps, the RED cases and the starting points for the derivation.
+- **Found and fixed:** the claim-row deletion in the wipe table; the NB4 path, corrected to `agents/tools/server.ts`.
+
+- **2026-12-23T00:55+11:00, after review round 3, aimed at invariants, prerequisites and spec dispositions.** What was tried:
+  - Whether PR-H could still change a non-GET contract through a path the trial missed: the review fact, subject and selection versions are built in `review/model.ts` and are not contract schemas, and digests stay plain strings in responses. None found.
+  - Whether PR-M's level move needs a frontend change: the crop dialog already sends only rotated regions, so only the constant moves; the fake intake and server test helpers use it symbolically.
+  - Whether PR-E's Start change could need a level move alone: it changes no schema, so it should not; its derivation still runs the comparison.
+  - Every deferred row against the new removal rule; corrected three rows (BI-077, `revalidate-stale-lots-in-session`, BI-071).
+  - Prerequisites: unchanged by round 3.
+- **Found and fixed:** the two deferred rows beyond B3 that removed live behaviour.
+
+- **2026-12-23T01:00+11:00, after review round 4.** Tried: an error-only contract change slipping past the comparison (now covered by the projection); a deferred row whose scenario is handled but whose requirement text still promises earlier behaviour (found BI-029's route clauses, fixed); a citation to a spec that has not synced (only BI-028's requirement; `live-updates` "Protocol mismatch" is in main). Prerequisites and invariants unchanged.
+
+- **2026-12-23T01:07+11:00, after review round 5.** Tried: a deferred row whose holder syncs after its owning PR (PR-Z applies the rule); a holder delta hit outside the named requirement (whole-delta search adds a row); a trap stated without code evidence (each now cites its file); BI-078 overlap with PR-C and PR-F (none after its narrowing). Invariants and other prerequisites unchanged.
+
+- **2026-12-23T01:14+11:00, after review round 6, every row walked through the four outcomes on today's text** (main plus the holders' current deltas; the outcome is final only when the holders sync):
+  - Already resolved once BI-077 syncs: "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools", "Scoped guest execution and tool access", "Host sessions keep no built-in tools", "Processing switches select the profile". BI-072's "Resume idle sessions" already states no drain fence exists.
+  - Not a requirement: the `processing-coordination` Purpose (BI-077 task 6.3).
+  - REMOVED: BI-034's "A `/6` proposal with a superseded source is stored stale".
+  - MODIFIED: "Examine stage and parallel successors" (BI-077 keeps a `/6` paragraph), "Processing job and attempt identity", "Selective rework" (if its `/6` scenario survives), "Agent values fill records" ("Retained earlier proposal"), "Doubtful values block approval", "Agent-attributed lot writes", "Provider default sealed at queue time", "Credential changes held" (unless BI-077's rename suffices: then already resolved), both BI-029 raw-output requirements, "Outcome reports", the connection wait, BI-034's manifest revision requirement, "API keys kept in the guest", the effects rows, "Every surface renders the session's continuation", "Model list read again by hand", BI-028's lane scenario.
+  - No row fits none of the four. Found nothing new beyond round 6's findings.
+
+- **2026-12-23T01:21+11:00, after review round 7.** Tried: a holder that syncs but has a pending conditional archive edit (PR-Z waits for archive); a holder that never archives (row stays open and blocks PR-Z, except BI-043); a cycle with a holder waiting for BI-011 (none found); a grouped row with mixed outcomes (per requirement); a code PR finding a new hit (recorded as a row, not resolved). Nothing new found.
+
+## PR-H derivation (task 8.1)
+
+Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm typecheck:intake`, a search for each version string, field and type, and the presence search on each field D2 makes required.
+
+| Hit | Disposition |
+| --- | ----------- |
+| `review/model.ts` lot, Part, subject and selection producers | One version each; absent parts written |
+| `ManualMaterial.locations` and `companies`, with readers in `selection`, `prepare-selection`, `effects-plan` and `media-material` | Required arrays; every reader tests length or iterates, so empty means the same as absent did |
+| `usesLocationDraft` (`review/runs.service.ts`), presence reader of `locationDraft` | Key stays optional. The branch for unwrapped facts goes: a review without `facts` is refused as `retained_preparation_corrupt` |
+| Readers of review bytes by equality or digest (`authority`, `review-state`, `impact`, `runs`, `manual`, `approve-preparation`) | Keep: they compare whole documents of the one version |
+| Dismissal readers (`operator-review.service`, `projection.service`, `currentDisposition`) | Keep: they already use the fact digest, not the review digest |
+| `contracts/src/media.ts` manifest union | One schema; `context` required |
+| `media/inputs.service.ts`, `media/input-manifest.ts` | Always `/3` with context |
+| Context readers (`processing/model.ts`, `session-input.ts`, `brief.service.ts`, `brief-read.service.ts`, `synthetic-lead.ts`) | `context` is no longer optional; none told an absent context from an empty one |
+| `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
+| Other readers of whole documents: preparation publication and currency (`prepare-selection.service.ts`, `manual.service.ts`), locked media command replay (`locked-inputs.service.ts`), retained preparation media (`media-preparation.service.ts`), `provenance.ts` | Keep: they compare or decode the one version |
+| Frontend, tooling, e2e, grants | No hit |
+| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0082` (review rounds 1 to 3) |
+
+- **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
+- **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
+- **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
+- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0082` raises that limit to 256 KiB, the JSON reader's own limit (`MAX_REVIEW_BYTES`). It refuses no row.
+- **Fills are held by digest, not planned in D2.** `stageInputs` holds `fillsSha256` in place of the fill values. A lot keeps the fills confirmed for every Part it was matched to, so their number has no limit. Nothing reads them back from a review, and `capture_fill_confirmation` is append-only, so the values stay on record.
+- **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
+- **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
+
+## PR-H review round 1 (Codex, at `40f9fabc`)
+
+3 blocking and 1 non-blocking, all verified against the code; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0082` and a boundary test on the real table (sizing settled in round 3) |
+| B2 | Capture README still says legacy fact bytes are unchanged | Valid | States the null source |
+| B3 | Task 8.4 ticked before review and CI | Valid | Unticked until both are done |
+| N1 | Derivation omits several whole-document readers | Valid | Row added |
+
+Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156); this file's task count (corrected).
+
+- **Pre-review check of the round 1 fixes (at `1ab734bf`).** Tried a document exactly at the limit and one byte over, the test with and without the migration, and the JSON reader's inclusive bound. It checked the chosen limit, not whether the limit was enough, which round 2 found.
+
+## PR-H review round 2 (Codex, at `1ab734bf`)
+
+1 blocking and 1 non-blocking, both valid.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | 24 confirmed fills on a full batch still exceed 256 KiB, in the row and at apply | Valid; same class as round 1 B1, because the limit was picked rather than derived | Raised to 512 KiB for the row and the reader, with a capacity test (replaced in round 3) |
+| N1 | Notes omit the pre-review check of the round 1 fixes | Valid | Recorded above |
+
+- **Pre-review check of the round 2 fixes.** Siblings, every other document that grew: a selection without record drafts gains 42 bytes and one with them gains none; a media manifest without context gains 43 bytes and one with it gains none, and an oversized manifest is refused as `media_input_capacity`. Readers of review rows: only `usesLocationDraft` parses them; the rest compare bytes.
+
+## PR-H review round 3 (Codex, at `a169715d`)
+
+3 blocking and 1 non-blocking, all valid. Third round running with a review over its limit, so the design changed instead of the number.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | Fills confirmed for several Parts in turn still exceed 512 KiB | Valid: their number has no limit | Fills held by digest; limit back to 256 KiB |
+| B2 | Notes give fixed size increases that only some documents have | Valid | Corrected in the round 2 check above |
+| B3 | No test covers the raised limit in the production reader | Valid | No longer applies: the reader keeps its default limit, which the capacity test uses |
+| N1 | Capacity fixture uses counts the system cannot reach | Valid | 10 predecessors, 9 images, 100 fills a Part, and the longest dismissal reason |
+
+- **Rule for the class.** Anything a review takes from outside the snapshot has a small fixed bound. Today that is up to 9 images, one fills digest, up to 10 predecessor IDs and one dismissal reason per warning. Together they come to under 9 KiB of the 16 KiB between the snapshot's limit and the review's. The capacity test's stress fixture measures 253,392 bytes; a chosen location, which a review holds twice, adds about 150.
+- **Pre-review check of the round 3 fixes.** Readers: a search for `dependency_bytes`, `dependencyBytes`, `fills` and `stageInputs` found only byte or digest comparisons, `usesLocationDraft`, and one test that reads `images`. Holding the fills in full fails the capacity test; dropping them fails the test that each fill change alters the review.
+
+## PR-H review round 4 (Codex, at `817419bd`)
+
+1 blocking and 1 non-blocking, both valid. The round confirmed the digest design: outside parts are bounded, no reader needs the values, and fills are sorted before hashing.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | 253,392 bytes is not the largest lot review: a chosen location makes it 253,544 | Valid | Called the stress fixture's size, with the bound stated separately |
+| N1 | The capacity fixture combines states no real lot has together | Valid | Labelled as a stress case |
+
+- **Pre-review check of the round 4 fixes.** Wording, a test name and a comment only. Searched the change's notes, the test and the migration for other claims of a largest size; none remain.
+
+## PR-H coverage fix, after review round 5
+
+- **The written-lines rule failed in CI.** Unit tests ran 10 of the 31 written lines (the rule is 80%), because this PR's services are mostly reached by database tests. The local checks before review did not include the rule, which needs `pnpm coverage`.
+- **What was added.** Unit tests for the group and evidence notes in the brief and in a lead's input, the location source fact, planned records and their logo, and the check for a new-location draft. That check moved from `runs.service.ts` to `model.ts`, beside the fact it reads; its behaviour is unchanged. Two files left the gap list.
+- **Pre-review check.** `runs.service.ts` is the check's only caller. Each new test was shown failing against a deliberate break in the code it covers. The lines still not run need a database.
+
+## PR-H review round 6 (Codex, at `59e2b8d1`)
+
+8 blocking and 1 non-blocking, all valid. The moved check was found unchanged.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1–B4 | The notes fixtures had notes on absent evidence, no matching instruction, a note by another actor, and versions no edit could give | One fixture, `tests/support/noted-media.ts`, starts from the contracts' checked builders and is scoped by `scopeMediaInputs`; the brief's scope comes from `briefScope`. The draft and group location versions are reachable |
+| B5–B7 | The plan fixture had invalid IDs, drafts no lot used, media off, and drafts on a deployment that refuses them | The drafts are chosen in the batch's settings and materialised, and each plan is read back with `decodeEffectsPlan`. The `/1` case has no drafts |
+| B8 | The design said the draft check chooses each lot's location at apply | It decides only whether a read receipt is needed. The same claim in two code comments is corrected |
+| N1 | The corruption test ignored the status | It asserts the code and 409 |
+
+- **Shared cause.** B1 to B7 are one class: hand-built states no writer produces. The rule applied to every fixture this PR's tests add is to build it from a checked builder or the real producer, and to pass the result through its real reader.
+
+## PR-H review round 7 (Codex, at `cb4bad40`)
+
+4 blocking and 1 non-blocking, all valid and all in fixtures or tests.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1 | The notes fixture used one counter for Capture, media and the event stream | `nextCapture` steps the Capture revision and cursor; media revisions are counted apart |
+| B2 | A chosen supplier draft lacked the batch context its save writes | Derived with `legacyContextFromIntent` |
+| B3 | Two review snapshots lacked the batch's creation note | Added in the tests; the frozen vector is unchanged |
+| B4 | A lot's group had no evidence behind it | One media snapshot gives the digest, linked subject and groups |
+| N1 | The processing tests no longer checked a lot note's subject | The fixture has a noted lot, and both tests check its subject |
+
+- **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. The Capture revision and cursor, the media inputs, the supplier context, and each lot's digest and groups are now computed by the checked step builder or the shipped function. The media revision and photo note versions are still typed in, with the edits behind them listed on the fixture.
+- **Pre-review check.** The support file has three users, the changed tests; all read it only through its exports. Ten deliberate breaks each failed one test. The fixture's lot has no Match row, because it has no Part, identifiers or earlier search. An operator's lot can have one without any agent work: confirming its identifiers opens a search.
+
+## PR-H review round 8 (Codex, at `3470e711`)
+
+1 blocking and 5 non-blocking, all valid. Four were fixed in `d6ce2963`; the decoder build and the pre-review record were only partly fixed there and are finished after round 9. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
+
+- **Pre-review check of these fixes.** Blanking batch notes in a lead's input, which passed before, now fails its test.
+
+## PR-H review rounds 9 and 10 (Codex, at `d6ce2963` and `c1efc9a4`)
+
+Round 9 had 2 blocking and 2 non-blocking findings; round 10 had 1 blocking. All are valid, and none is in the code or in what a test proves.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| 9-B1 | These notes said a lot without agent work never has a Match row | Narrowed to the fixture's lot, here and in the brief test's comment |
+| 9-B2 | The round 8 record said every finding was fixed | It says which two were not |
+| 9-N1 | The decoder build still differed from the worker's | It uses the worker's constants (`c1efc9a4`) |
+| 9-N2 | The pre-review records omitted the sibling search | Below |
+| 10-B1 | `c1efc9a4` recorded round 9 from an interim answer, as one non-blocking finding | This record replaces it |
+
+- **Sibling search for the fixture fixes.** `grep -rl noted-media` over `src` and `tests` gives three files. `brief.service.test.ts` and `session-input.lead-manifest.test.ts` use `notedMedia()`, so the separate counters, the lot, its formation time and the batch note's text apply to both. `model.operator-review.test.ts` uses only `decodedPhoto()`, so only the decoder build applies to it. The creation note applies to that file and to `effects-plan.service.test.ts`, and the supplier context only to the latter.
+
+## PR-H merged with `main` (#1161)
+
+#1161 took migration `0081` first, so the review limit's migration is now `0082`. Its statements are unchanged. The merge had no text conflict.
+
+- **Pre-review check.** The two migrations alter CHECKs on different tables. Three files changed on both sides: `effects-plan.service.ts`, `runs.service.ts` and `gaps.txt`; each keeps both changes. #1161's new plan builder and unit fakes build effects plans directly, without Review material, so the fields this PR makes mandatory don't reach them.
+
+## PR-M derivation (task 13.1)
+
+Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRecipe`, `requireMediaRecipeBounds`, `assertMediaRecipe` and `quarter_turns` in every package, `docs` and the main specs.
+
+| Site | Outcome |
+| ---- | ------- |
+| `contracts/src/media.ts` | `LegacyMediaRecipe` removed. `MediaRecipe` is the rotated region; `MediaDerivedRecipe` adds the lit crop |
+| Schemas that hold a recipe: `MediaVersion`, `MediaSnapshot`, `MediaReceipt`, `MediaEdit`, `MediaInputVersion`, the decoder input header | Narrow with it |
+| `requireMediaRecipeBounds` (edit service, crop dialog model) | Rotated check only |
+| `media-decoder/src/decode.ts` | Extract-and-turn path removed. `decodeRotatedRegion` checks the bounds itself, so the second check goes |
+| Decoder protocol (`checkedInput`, header) | Refuses the old version through the narrowed schema |
+| `projection.ts`, `worker.service.ts` | Keep: they validate retained recipes against the schema |
+| Frontend | Keep: it only makes rotated regions |
+| `quarter_turns` on views and lit crops | Keep: `bench-intake-view/1` and `/2` own it |
+| `contracts/src/evidence-observations.ts` comment, `intake-server/media.md` | Reworded: both described the old recipe |
+
+- **Write level moves, 3 to 4.** Resolving every reference in `openapi.json` before and after gives three changed operations: `POST …/media/commands` (request and 200), `POST …/media/originals` (200) and `GET …/media` (200). `ErrorDto` is unchanged. This matches D9. BI-034's ledger has not landed, so there is no entry to add.
+- **Wipe.** Batches: a derived version holding the old recipe makes its batch's media read fail, and so does a derivation of a photo that has not been removed.
+- **RED.** The old recipe was accepted by both unions, the edit, the decoder header and `checkedInput`.
+- **Core flow: `capture-media-pipeline`.** `media.functional.test.ts` makes a crop through the edit, the worker and the real decoder, and checks its pixels. It is now registered for the flow, beside the journey, busy-decoder and renditions tests.
+- **Moved tests.** Six crops became rotated regions with the same window, size and content; a clockwise quarter turn is `270000`. The decoder test's source is now four colours, so it checks orientation. Setting `90000` fails it.
+- **Pre-review pass.** Tried the old recipe at each boundary, a region outside its source, a recipe for other bytes, and a wrong turn. Checked that every reader of the level uses the constant, and that the removed bounds check in `decode` still runs in `decodeRotatedRegion`. Nothing further found.
+
+## PR-M review round 1 (Codex, at `20aa03ea`)
+
+2 blocking and 1 non-blocking, all valid. No finding in the code.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | `intake-server/media.md` still says the quarter-turn recipe is supported | Valid: the search used the recipe's names, and the guide describes it in words | Reworded |
+| B2 | The wipe note ignores that a removed photo's derivations are not read | Valid | Qualified |
+| N1 | The derivation names no evidence for its core flow | Valid | Named, and the crop test registered |
+
+- **Pre-review check of the round 1 fixes.** Searched every guide and main spec for "quarter turn", "original recipe", "legacy recipe" and "crop recipe". The other hits describe views, lit crops, parity fixtures, or behaviour a rotated region still gives.
+
+## PR-M review round 2 (Codex, at `ec4d22b7`)
+
+1 blocking, valid. Round 1's findings are resolved.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | `capture-media` "Media full-resolution crop source" still says an odd quarter turn swaps a documentary crop's sides | Valid: round 1's check saw this line and wrongly passed it. A rotated region states its output size | Delta added, with the proposal, design and task entries |
+
+- **Pre-review check of the round 2 fixes.** Compared the delta with the main requirement: only that clause differs. No other active change modifies the requirement. Its other scenario and "Crop then rotate" hold for rotated regions and lit crops. The impact report for `ec4d22b7` was run after that commit rather than before it; it named the flow register's readers, and their tests pass.
+
+## PR-M merged with `main` (#1161 and PR-H)
+
+One text conflict, in this file: both PRs' records are kept, PR-H's first. The rest merged without edits.
+
+## PR-C derivation (task 3.1)
+
+Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench-lane` and `outdatedOfferRoute` in every package, the deployment tooling, the guides, the main specs and the active deltas.
+
+| Site | Outcome |
+| ---- | ------- |
+| `TurnEvidenceReleases.prepare`, `stageEvidence` | Accept only `current`, now one constant that the tool server also sends |
+| `expectedDigest` (`stage-evidence.ts`) | Removed. It chose between the delivered digest, the source digest and none; only the delivered digest is left |
+| `LEGACY_OFFER` (`lane-offers.ts`) | Replaced by `isEarlierVersion`, the rule PR-A wrote for the guest services. An earlier offer still names its route |
+| `coordinator.ts`, `mcp-proxy.ts` | Keep: they pass the label on and log the outdated route |
+| Session tool server | Keep: it labels every reply `current`, and both fetch results state `delivered` |
+| `relay.mjs`, `bench-lane/1` in the lanes and credential command tests | Keep: the relay writes `/2`, and the tests are refusal controls |
+| `legacy` in `decoder-dispatch.sh`, `runner.Dockerfile`, `keeper/install.sh`, the frontend's keys and server mode | Not this family |
+
+- **No persisted state or migration, and no contract change.** No wipe. `contracts/src/sessions.ts` only names a schema it already had inline, so `contracts/generated/` is untouched.
+- **Tests.** Dedicated and removed: "a guest updated before its host still stages an older host's deliveries". Mixed, moved to `current` with a delivered digest: repeated large files and failed writes. Rewritten: the paired bridge test, in two turns, because the coordinator ends the turn on a refused label. New: `stage-evidence.test.ts` and `lane-offers.test.ts`, which take two entries off `gaps.txt`; the offer case moved from `shared-vm-startup.test.ts`.
+- **RED.** On the old code a `legacy` reply crossed the paired bridge, was staged and earned a citation grant.
+- **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
+- **Core flows: `agent-turn`, `agent-web-tools`.** For lanes, `agent-turn`'s registered `concurrent-relay-turns.functional.test.ts` runs a real relay and coordinator. For evidence, `agent-web-tools`' registered `stage-profile-vm.functional.test.ts` already fetches a photo through the real tool server, coordinator and guest, and refuses one whose staging fails. The refused label is proved in `shared-vm-policy.functional.test.ts`.
+- **Pre-review pass.** Tried `legacy`, unknown, empty and missing labels at both ends; a current reply with no digest, page sizes only, another image's digest or another type; and earlier, current, later, zero and padded lane versions, and an unknown provider. Reintroduced each of six defects, and a unit test failed for each. Nothing further found.
+
+### PR-C review findings that changed the work
+
+Counts and outcomes per round are on the PR.
+
+- **Requests the guest couldn't read (rounds 1 to 3).** The proxy passed on the provider's raw text, so a batch or a byte order mark was unreadable to `evidenceRequest` but not to the tool server, and its image skipped every check. The proxy now forwards only the message `singleMessage` parsed with `strictJson`. This predates the change.
+- **Rendition metadata (round 1).** Staging now checks `delivered` against its contract schema, as the delta asks.
+- **Scale of zero (rounds 6 and 7).** That check would have refused a source so long that its scale rounded to zero; `deliveredScale` gives such a source its exact ratio.
+- **Records (rounds 3 to 6).** What asks for each outdated-lane refusal is stated once, in design D5.
+- **Filed, all older than this change:** #1202, #1203 and #1207.
+- **Not verified:** what the pinned Claude Code and Codex clients send on the wire.
+
+### PR-C impact checks
+
+- **Request path.** `startMcpProxy` has one production caller, `native-turn.ts`. `singleMessage` has one caller, the proxy. API-key turns still run `safeToolRequest` on the original text first.
+- **Delivered image.** `isSessionDeliveredImage` has one production reader, `stageEvidence`. `deliveredScale` has one caller, `boundedImage`, whose scale is read by `fetchEvidenceImage` and one image tool reply. Both accept an unrounded ratio.
+- **Unread shapes.** Nine malformed evidence calls were sent to the installed MCP server; none that `evidenceRequest` skips returned an image.
+- **Fixtures.** The shared VM tests were searched for made-up evidence identifiers and missing `delivered`.
+
+## Open items
+
+- #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

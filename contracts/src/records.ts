@@ -5,6 +5,7 @@ import { Confidence, SourceKind } from './value-evidence.ts'
 import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
+import { AskingFieldName } from './asking-fields.ts'
 import {
   CapturePartSpec,
   CatalogueDraft,
@@ -223,7 +224,29 @@ const valueSaid = {
   sources: Type.Optional(RecordSources),
 }
 
-/** Who set a value: the operator, or the processing step whose proposal it still matches. */
+/** Why an agent's value is provisional: each reason that applies (design D1 rule 5). */
+export const RecordProvisionalReason = choice([
+  'unsearched',
+  'shared_draft',
+  'edit_refuses',
+  'low',
+  'medium',
+  'conflict',
+  'no_sources',
+])
+/**
+ * A `/7` agent value that fills its field itself, not by the operator's edit: `accepted`, or
+ * `provisional` and marked unconfirmed, with why.
+ */
+const agentUse = {
+  used: Type.Optional(choice(['accepted', 'provisional'])),
+  reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
+}
+
+/**
+ * Who set a value: the operator, or the processing step whose proposal it still matches or, with
+ * `used`, whose value fills the field.
+ */
 export const RecordOrigin = Type.Union([
   object({ kind: Type.Literal('operator') }),
   object({
@@ -244,6 +267,7 @@ export const RecordOrigin = Type.Union([
       ),
     ),
     chosen_because: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    ...agentUse,
   }),
   /**
    * The Examine lead session's estimate, which the operator accepts or replaces; under `/7` it
@@ -253,6 +277,9 @@ export const RecordOrigin = Type.Union([
     kind: Type.Literal('estimate'),
     step: Type.Literal('examine'),
     proposal_id: Type.Optional(Id),
+    /** The facts record's level and sources for it, under `/7`. */
+    ...valueSaid,
+    ...agentUse,
   }),
   /** Examine's current facts say it could not determine the value, and why. */
   object({
@@ -432,14 +459,20 @@ export const RecordProposedValue = object({
   proposal_id: Type.Optional(Id),
   /** An agent's level, medium and sources summary; context and combined values carry none. */
   ...valueSaid,
-  /** The manufacturer an MPN is proposed with, with its own level and sources summary. */
-  manufacturer: Type.Optional(object({ value: text, ...valueSaid })),
+  /** The manufacturer an MPN is proposed with: the stage that gave it, its level and sources. */
+  manufacturer: Type.Optional(object({ value: text, step: ProposingStep, ...valueSaid })),
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
   blocked: Type.Optional(reasonText),
   /** Confirming it differs from the lot's merged identity, so Match searches again. */
   identity_correction: Type.Optional(Type.Literal(true)),
+  /**
+   * How a `/7` lot's value is used (design D1): `provisional` until confirmed, `held` until its
+   * question is answered, `shown` and never imported. An accepted value fills its field instead.
+   */
+  used: Type.Optional(choice(['provisional', 'held', 'shown'])),
+  reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
 })
 
 /** What one approval can add to an existing Part a `/7` lot adds stock to or fills. */
@@ -462,8 +495,8 @@ export const RecordFill = object({
   lot_id: Type.Optional(Id),
   part_pk: Type.Optional(PositivePk),
   template_pk: Type.Optional(PositivePk),
-  /** Research's value for the template, when it proposed one. */
-  proposed: Type.Optional(object({ value: text, proposal_id: Id })),
+  /** Research's value for the template, when it proposed one, with its level and sources. */
+  proposed: Type.Optional(object({ value: text, proposal_id: Id, ...valueSaid })),
   /** The operator's confirmed value. */
   confirmed: Type.Optional(object({ value: text, source: FillSource })),
 })
@@ -508,6 +541,8 @@ export const BatchRecord = object({
         'quantity_required',
         'location_groups_unavailable',
         'company_proposed_new',
+        'field_unanswered',
+        'value_unconfirmed',
       ]),
       detail: Type.String({ minLength: 1, maxLength: 512 }),
     }),
@@ -522,6 +557,19 @@ export const BatchRecord = object({
   catalogue_unapplied: Type.Optional(Type.Literal(true)),
   /** Present when the record already exists in the target. */
   mapped: Type.Optional(RecordMapped),
+  /**
+   * A `/7` lot's fields with a question, each shown as a line under its row: a plain question, or
+   * one whose value holds Research and Images, or approval.
+   */
+  asked: Type.Optional(
+    Type.Array(
+      object({
+        field: AskingFieldName,
+        line: choice(['question', 'holds_stages', 'holds_approval']),
+      }),
+      { minItems: 1, maxItems: 6 },
+    ),
+  ),
   /** `/7` values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
   /** Confirms every proposed (not suggested) value in one edit. */

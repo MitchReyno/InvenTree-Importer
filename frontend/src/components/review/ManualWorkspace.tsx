@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
@@ -69,6 +70,10 @@ function commandMessage(error: unknown) {
       original_contribution_already_approved:
         'This contribution already has an approval. Use its original run; never create replacement stock.',
       create_not_recoverable: 'This operation cannot safely resume. Inspect the original outcome.',
+      prior_part_unconfirmed:
+        'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
+      prior_record_unconfirmed:
+        'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
     }
     return (
       messages[error.code] ??
@@ -113,6 +118,11 @@ export function ManualWorkspace({
     restored: restoredProcessing,
     current: (read) => read.capture_revision === batch.revision,
   })
+  const fieldQuestions = useFieldQuestions(
+    processing,
+    batch.id,
+    stage === 'review' && processingFresh.data?.pipeline === 'match',
+  )
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
   const mountSignal = useMountSignal()
@@ -390,6 +400,7 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
+        fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
         waitReason={
           waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined

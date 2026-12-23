@@ -219,7 +219,33 @@ test('a link whose item was deleted before it was sent says so', () => {
   ).toBeVisible()
 })
 
-test('an upload whose record was deleted says the file wasn’t attached', () => {
+test('a Part image or value whose Part was deleted says the Part is gone', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'parameter_fill',
+        label: 'Fill Tolerance on Part 144',
+        inputs: { part: '144' },
+        certainty: 'none',
+        remote_pks: ['5501'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'part_missing',
+        stock_item: undefined,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'No longer in InvenTree: Part 144 was deleted, with any change this run made to it. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('an upload deleted with its record says neither is in InvenTree', () => {
   render(
     <EffectOutcome
       effect={line({
@@ -239,10 +265,36 @@ test('an upload whose record was deleted says the file wasn’t attached', () =>
   )
   expect(
     screen.getByText(
-      'Not attached: stock item #7101 was deleted in InvenTree, with any copy of this file. It isn’t sent again.',
+      'No longer in InvenTree: stock item #7101 was deleted, and this upload is gone too. It isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
+  const view = render(
+    <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,
+  )
+  expect(
+    screen.getByText('Not sent, and never will be: Part 144 was deleted in InvenTree.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  view.unmount()
+  render(
+    <EffectOutcome
+      effect={fill({
+        kind: 'stock_attachment',
+        inputs: {},
+        stock_item: '7101',
+        target_deleted: true,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText('Not sent, and never will be: stock item #7101 was deleted in InvenTree.'),
+  ).toBeVisible()
 })
 
 test('a lost stock photo upload names the stock item to inspect', () => {

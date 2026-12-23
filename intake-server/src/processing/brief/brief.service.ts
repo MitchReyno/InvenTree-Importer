@@ -20,7 +20,7 @@ import {
   type ProcessingFieldDto,
   type QuestionView,
   type SessionBriefDto,
-  type RetainedSessionProposalDto,
+  type ExamineFactsV1Dto,
 } from '@invimport/contracts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
@@ -37,6 +37,7 @@ import { fail, sealed, unseal } from '#/processing/model.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { effectiveJobStates, staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
+import { factsProposal, identityProposal, type IdentityProposal } from './brief-proposals.ts'
 import {
   readingCorrections,
   reexamineReasons as captureReexamineReasons,
@@ -71,7 +72,7 @@ export interface BriefScope {
   lotId: string | null
   versions: readonly BriefVersion[]
   /** The group and evidence notes of the session's media manifest. */
-  mediaContext: MediaInputContextDto | undefined
+  mediaContext: MediaInputContextDto
   /** The identity proposals a Research session was pinned to. */
   pinnedProposalIds: readonly string[]
   web: { public_pages: boolean; prefer_datasheets: boolean }
@@ -112,9 +113,9 @@ interface StoredCorrection {
   byAgent: boolean
 }
 
-interface StoredIdentity {
+interface StoredProposal<P> {
   proposalId: string
-  proposal: RetainedSessionProposalDto
+  proposal: P
   stale: boolean
 }
 
@@ -136,9 +137,9 @@ export interface BriefFacts {
   /** Why each lot is flagged, since the lead last looked at it. */
   reexamineReasons: ReexamineReason[]
   labels: Map<string, string>
-  identities: StoredIdentity[]
+  identities: StoredProposal<IdentityProposal>[]
   /** Research's lot's current facts record, read now rather than pinned. */
-  facts?: StoredIdentity
+  facts?: StoredProposal<ExamineFactsV1Dto>
   /** The Match state of the brief's lot, or of every lot for Examine. */
   matches: MatchLotDto[]
   /** The target context whose catalogue observations a proposal can cite. */
@@ -264,23 +265,23 @@ async function readLabels(client: PoolClient, batchId: string, evidenceIds: read
   return new Map(rows.rows.map((row) => [row.id, row.label]))
 }
 
-/** The identity proposals a session was pinned to, as published, with whether each went stale. */
-async function readIdentities(client: PoolClient, proposalIds: readonly string[]) {
+/** Proposals of the given kinds, as published, with whether each went stale. */
+async function readBriefProposals<P>(
+  client: PoolClient,
+  proposalIds: readonly string[],
+  decode: (value: unknown) => P,
+): Promise<StoredProposal<P>[]> {
   if (!proposalIds.length) {
     return []
   }
   const rows = await selectProposalsWithStale(client, proposalIds)
   // Stale too when it rests on an identity whose lot no longer matches Capture.
   const failing = await notCurrent(client, proposalIds)
-  return rows.rows.map((row): StoredIdentity => {
-    const value = unseal(row.value_bytes, row.value_digest)
-    validate('RetainedSessionProposal', value)
-    return {
-      proposalId: row.id,
-      proposal: value as RetainedSessionProposalDto,
-      stale: row.stale || failing.has(row.id),
-    }
-  })
+  return rows.rows.map((row) => ({
+    proposalId: row.id,
+    proposal: decode(unseal(row.value_bytes, row.value_digest)),
+    stale: row.stale || failing.has(row.id),
+  }))
 }
 
 /** Reads the retained facts a brief needs, in the caller's transaction. */
@@ -306,12 +307,14 @@ export async function readBriefFacts(
     scope.versions.map((version) => version.evidenceId),
   )
   const identities =
-    scope.stage === 'research' ? await readIdentities(client, scope.pinnedProposalIds) : []
+    scope.stage === 'research'
+      ? await readBriefProposals(client, scope.pinnedProposalIds, identityProposal)
+      : []
   const factsId =
     scope.stage === 'research' && scope.lotId
       ? await currentLotFacts(client, snapshot.id, scope.lotId)
       : undefined
-  const [facts] = factsId ? await readIdentities(client, [factsId]) : []
+  const [facts] = factsId ? await readBriefProposals(client, [factsId], factsProposal) : []
   const matches = await readMatchLots(client, snapshot.id, scope.lotId)
   return {
     matches,
@@ -363,10 +366,10 @@ function noteEntries(
     (note) => ({ ...note, ...unscoped }),
   )
   // Group and evidence notes keep what they are about.
-  const groupNotes = (scope.mediaContext?.groups ?? []).flatMap((group) =>
+  const groupNotes = scope.mediaContext.groups.flatMap((group) =>
     group.note ? [{ ...group.note, subject_id: null, evidence_id: null, group_id: group.id }] : [],
   )
-  const evidenceNotes = (scope.mediaContext?.evidenceNotes ?? []).map((item) => ({
+  const evidenceNotes = scope.mediaContext.evidenceNotes.map((item) => ({
     ...item.note,
     subject_id: null,
     evidence_id: item.evidenceId,

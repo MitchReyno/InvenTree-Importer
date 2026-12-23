@@ -1,5 +1,5 @@
 name: Known issue
-description: A defect in merged code, or arriving with your pull request, left for follow-up
+description: A defect or technical debt in merged code, or arriving with your pull request, left for follow-up
 title: ""
 labels:
   - known-issue
@@ -8,12 +8,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search open and closed issues first, and do not file a duplicate. File this for a defect that exists in merged code, or that arrives with your pull request and is left for follow-up. The form sets the issue type to Bug; change it to Performance, Missing Functionality or Testing when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set the Effort field (XS, S, M, L or XL) when the size is clear from what you already know, and leave it unset when sizing would need investigation. Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. Leave the status as Backlog. When a change starts whose outcome is fixing the issue, set the status to In progress. See docs/KNOWN_ISSUES.md.
+        Search open and closed issues first, and do not file a duplicate. File this for a defect, or technical debt of any size, that exists in merged code or arrives with your pull request and is left for follow-up. The form sets the issue type to Bug; change it to Performance, Missing Functionality, Testing or Tech Debt when that fits better. Whatever the type, add a GitHub label for each module most relevant to the issue (`backend`, `contracts`, `e2e`, `frontend`, `intake-server`, `media-decoder`, `test-kit` or `tooling`, or `documentation` for guides and plans), usually one or two and none when nothing fits. Link a related issue, and make this a sub-issue when it is one part of a larger issue. This matters most for Tech Debt: search for related debt and connect it. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set the Effort field (XS, S, M, L or XL) when the size is clear from what you already know, and leave it unset when sizing would need investigation. Leave Start date and Target date empty unless a real date applies. When the problem sits at one code site, mark it with `TODO(#n)`. Leave the status as Backlog. When a change starts whose outcome is fixing the issue, set the status to In progress. See docs/KNOWN_ISSUES.md.
   - type: dropdown
     id: priority
     attributes:
       label: Priority
-      description: Critical is reachable in normal use and risks wrong or lost data. High is reachable in normal use, with recoverable or visible effects. Medium needs a rare combination of events, or affects development and CI only. Low is reachable only in fixtures or by deliberate misuse.
+      description: Critical is reachable in normal use and risks wrong or lost data. High is reachable in normal use, with recoverable or visible effects. Medium needs a rare combination of events, or affects development and CI only. Low is reachable only in fixtures or by deliberate misuse. For Tech Debt, use the ranking in docs/tech-debt.md instead.
       options:
         - Critical
         - High
@@ -32,14 +32,14 @@ body:
     id: reached-by
     attributes:
       label: Reached by
-      description: The sequence of events that reaches it.
+      description: The sequence of events that reaches it. For Tech Debt, the work that runs into it.
     validations:
       required: true
   - type: textarea
     id: impact
     attributes:
       label: Impact
-      description: What goes wrong, and how likely it is in normal use.
+      description: What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.
     validations:
       required: true
   - type: textarea

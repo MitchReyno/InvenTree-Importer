@@ -6,6 +6,8 @@
 
 **Exclude** — [Processing](../processing/ARCHITECTURE.md) owns input currentness and job lineage. Use [worker setup](worker.md) before changing deployment.
 
+For a walkthrough, see [how agent sessions work](../../../docs/agent-sessions.md).
+
 Native agent sessions reuse Processing attempts, currentness, human questions and retained proposals. Native support is labelled `native_unverified`: deterministic protocol tests do not establish actual inference, account access or host containment.
 
 ## Defaults and session history
@@ -58,6 +60,7 @@ The child group is terminated, escalated when needed and confirmed absent before
 
 ## Resumable sessions (`native-agent/2`, `synthetic-session/1`)
 
+The host stage profile `native-agent/3` follows these rules too.
 Check [session admission](session/README.md) before changing adapters and [tool rules](tools/README.md) for inbox and output changes. Read [stage contracts](stages.md) before changing lot groups, briefs or typed proposals. Bind each turn to its sealed selection.
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 
@@ -112,6 +115,10 @@ The fence is only as good as every writer taking it: an older build's worker doe
 ## Shared VM session driver
 
 A paired guest runs the CLI. Sessions on the shared VM are in one trust domain. Never expose coordinator secrets or use a lost connection as evidence of exit. Read [VM admission and tool limits](worker.md#shared-vm-session-driver) before changing the bridge.
+
+`startSessionBridge` in `shared-vm/coordinator.ts` owns pairing, turn admission, the turn lanes and running turns. The status, catalogue and command services in `shared-vm/bridge/` each own their connections, allowance and answers when no guest can reply.
+Calls go down only, from the coordinator to a service, then `peers.ts`, then `limits.ts`. Services never import each other.
+`BridgePeers` adds one close listener per connection, before any other, and that listener clears the connection from every service and turn pool.
 
 ## Page saves and readiness
 

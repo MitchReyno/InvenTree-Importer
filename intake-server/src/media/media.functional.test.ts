@@ -265,17 +265,20 @@ describe('media', () => {
             kind: 'derive',
             evidence_id: receipt.evidence_id,
             recipe: {
-              version: 'documentary-crop/1',
+              version: 'documentary-rotated-region/1',
               source_version_id: version.id,
               source_digest: version.digest,
               page: 1,
               source_width: 3,
               source_height: 2,
-              x: 1,
-              y: 0,
-              width: 2,
-              height: 2,
-              quarter_turns: 1,
+              center_x_micro: '2000000',
+              center_y_micro: '1000000',
+              width_micro: '2000000',
+              height_micro: '2000000',
+              rotation_millidegrees: 270000,
+              output_width: 2,
+              output_height: 2,
+              aspect_ratio: null,
             },
           },
         })
@@ -860,17 +863,20 @@ describe('media', () => {
         )
         await decodeQueuedMedia(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
         const recipe = {
-          version: 'documentary-crop/1' as const,
+          version: 'documentary-rotated-region/1' as const,
           source_version_id: receipt.version.id,
           source_digest: receipt.version.digest,
           page: 1,
           source_width: 1,
           source_height: 1,
-          x: 0,
-          y: 0,
-          width: 1,
-          height: 1,
-          quarter_turns: 0,
+          center_x_micro: '500000',
+          center_y_micro: '500000',
+          width_micro: '1000000',
+          height_micro: '1000000',
+          rotation_millidegrees: 0,
+          output_width: 1,
+          output_height: 1,
+          aspect_ratio: null,
         }
         const recipeBytes = Buffer.from(canonicalMedia(recipe))
         async function seedCompleted(state: 'ready' | 'interrupted') {

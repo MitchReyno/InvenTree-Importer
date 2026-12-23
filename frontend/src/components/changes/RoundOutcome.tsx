@@ -63,10 +63,10 @@ function lostCreate(operation: StockLine, writesTo: ApprovalTarget | undefined) 
 /** What a stock line whose create may have landed says. */
 function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
   if (checksByImportReference(run)) {
-    return `${operation.lot_label} is being checked by its import reference. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. It is never created again.`
   }
   if (operation.remote_pk) {
-    return `${operation.lot_label}’s result is being checked. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet. It is never created again.`
   }
   return lostCreate(operation, writesTo)
 }
@@ -76,14 +76,28 @@ function recoveryNote(run: ManualRunDto) {
   if (heldByRefusal(run)) {
     return 'InvenTree refused a value in this round, so nothing was created for it. The round stays open and holds this batch’s source, so a corrected value cannot be sent yet.'
   }
-  const checked = checksByImportReference(run)
-    ? 'each record is checked by its import reference first'
-    : 'each line below says how its result is checked'
-  return `Stock may have been created, or the original physical owner may still be active. Nothing is created again; ${checked}.`
+  return 'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.'
+}
+
+type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
+
+/** What a queued dispatch starts: the round, or a request on a round that needs checking. */
+type Starts = 'round' | 'request'
+
+const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) => string> = {
+  writer_identity_changed: (starts, writesTo) => {
+    const writer = writesTo?.writer ?? 'the designated writer'
+    return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The ${starts} starts once the runner is restarted with ${writer}’s token.`
+  },
+  writer_identity_unreadable: (starts, writesTo) => {
+    const destination = approvalDestination(writesTo)
+    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes; a new token takes effect when the runner restarts.`
+  },
 }
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
+  // TODO(#1211): an inspection of an unfinished round is `running` too, so it and the strip say adding.
   running: 'Adding to InvenTree',
   stopping: 'Stopping',
   settled_complete: 'Added',
@@ -91,8 +105,41 @@ const STATES: Record<ManualRunDto['state'], string> = {
   recovery_required: 'Needs checking',
 }
 
+const dispatchActive = (run: ManualRunDto) =>
+  run.dispatch_state === 'queued' || run.dispatch_state === 'running'
+
+/**
+ * A request on a round that needs checking, queued or under way: a check, a barcode resend or
+ * settle, or an apply whose create reply is outstanding. The journal still needs checking while
+ * the runner holds the request's dispatch, so nothing here says which it is.
+ */
+export const activeRequest = (run: ManualRunDto) =>
+  run.state === 'recovery_required' && dispatchActive(run)
+
+/** The round's status line: a queued round says what it waits for, a revoked one that it stops. */
+export function roundStatus(run: ManualRunDto) {
+  if (activeRequest(run) && run.dispatch_state === 'running') {
+    return 'The runner is working on this round'
+  }
+  if (run.dispatch_state !== 'queued') {
+    return STATES[run.state]
+  }
+  if (run.state === 'stopping') {
+    return 'Cancelling; nothing more is sent'
+  }
+  const queued = activeRequest(run) ? 'Request queued' : 'Queued'
+  if (run.dispatch_waiting) {
+    return `${queued}, waiting for the writer check`
+  }
+  if (run.state === 'queued' || activeRequest(run)) {
+    return `${queued} for the supervised runner`
+  }
+  return STATES[run.state]
+}
+
 export const activeRun = (run: ManualRunDto) =>
-  ['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested'
+  activeRequest(run) ||
+  (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
 const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
 
@@ -106,8 +153,14 @@ const refusedStock = (run: ManualRunDto, operationKey: string) =>
     (effect) => effect.kind === 'create_stock' && effect.operation_key === operationKey,
   )
 
-/** Uncertain results still being checked, leaving out refusals and stock creates counted twice. */
-export function checking(run: ManualRunDto) {
+/** A stock line never sent, whose Part was deleted in InvenTree. */
+const stockPartDeleted = (run: ManualRunDto, operationKey: string) =>
+  (run.supported_effects ?? []).some(
+    (effect) => effect.operation_key === operationKey && effect.target_deleted === true,
+  )
+
+/** Results not known yet, leaving out refusals and stock creates counted twice. */
+export function uncertain(run: ManualRunDto) {
   return (
     run.operations.filter(
       (value) => value.certainty === 'unknown' && !refusedStock(run, value.operation_key),
@@ -122,7 +175,7 @@ export function checking(run: ManualRunDto) {
 /** Unfinished work the operator can act on: checks, refusals, stops, resumes and repairs. */
 export function needsAttention(run: ManualRunDto) {
   return (
-    checking(run) > 0 ||
+    uncertain(run) > 0 ||
     refused(run).length > 0 ||
     run.state === 'recovery_required' ||
     run.state === 'settled_incomplete' ||
@@ -137,7 +190,7 @@ export function needsAttention(run: ManualRunDto) {
 
 /** A round that needs checking only because InvenTree refused something. */
 const heldByRefusal = (run: ManualRunDto) =>
-  run.state === 'recovery_required' && refused(run).length > 0 && checking(run) === 0
+  run.state === 'recovery_required' && refused(run).length > 0 && uncertain(run) === 0
 
 export function roundSummary(run: ManualRunDto) {
   const added = run.confirmed_stock_ids.length
@@ -156,7 +209,7 @@ export function roundSummary(run: ManualRunDto) {
   if (run.state === 'settled_complete') {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
-  return STATES[run.state].toLowerCase()
+  return roundStatus(run).toLowerCase()
 }
 
 function TargetLink({
@@ -180,6 +233,9 @@ function partStatus(
   if (refusedPart) {
     return 'InvenTree refused this Part, so it was not created.'
   }
+  if (output.deleted) {
+    return `Part ${output.remote_pks[0]} was deleted in InvenTree. It is never created again.`
+  }
   if (output.usable) {
     return (
       <>
@@ -190,23 +246,32 @@ function partStatus(
       </>
     )
   }
-  if (
-    unstarted &&
-    output.certainty === 'none' &&
-    output.remote_pks.length === 0 &&
-    output.verification === null
-  ) {
-    return 'Will be created once this round is queued'
+  if (output.certainty === 'none') {
+    return unstarted ? 'Will be created once this round is queued' : 'Not created yet'
   }
-  return 'Being checked; it is never created again'
+  if (output.certainty === 'unknown') {
+    return 'Its result isn’t known yet; it is never created again.'
+  }
+  // A confirmed Part that isn't usable failed its latest inspection (`recordUsable`).
+  const inspection =
+    output.verification === 'unavailable' ? 'couldn’t read it' : 'found it missing or changed'
+  return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. It is never created again.`
 }
 
-/** One approval round: what it added, what is being checked, and its own recovery actions. */
+/** One approval round: what it added, what isn't known yet, and its own recovery actions. */
 export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
-  const cancellable = ['queued', 'running', 'stopping'].includes(run.state)
+  // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
+  const cancellable =
+    ['queued', 'running', 'stopping'].includes(run.state) ||
+    (activeRequest(run) && run.dispatch_state === 'queued')
+  // A cancelled check stops before its journal is settled; what it left unknown still applies.
+  const warned =
+    run.state === 'recovery_required' ||
+    (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
   /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */
+  // TODO(#1252): a refused gaps fill or Part image falls through to Capture.
   const fixPlace = (effect: NonNullable<ManualRunDto['supported_effects']>[number]) =>
     !effect.rejected
       ? undefined
@@ -234,9 +299,9 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
       <Heading>
-        Round {run.round_number} · {STATES[run.state]}
+        Round {run.round_number} · {roundStatus(run)}
       </Heading>
-      {run.state === 'recovery_required' && <Banner tone="warn">{recoveryNote(run)}</Banner>}
+      {warned && <Banner tone="warn">{recoveryNote(run)}</Banner>}
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
@@ -245,10 +310,15 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
           </Button>
         </>
       )}
-      {run.dispatch_state === 'queued' && (
+      {run.dispatch_state === 'queued' && (run.state === 'queued' || activeRequest(run)) && (
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>
+      )}
+      {run.dispatch_waiting && (
+        <Banner tone="warn">
+          {WAITING[run.dispatch_waiting](activeRequest(run) ? 'request' : 'round', writesTo)}
+        </Banner>
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>
@@ -261,7 +331,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               refused(run).some((effect) => effect.operation_key === output.operation_key),
             )}
           </Paragraph>
-          {!output.usable && output.remote_pks.length > 0 && (
+          {!output.usable && !output.deleted && output.remote_pks.length > 0 && (
             <Small>Matched records: {output.remote_pks.join(', ')}</Small>
           )}
         </Row>
@@ -299,6 +369,8 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
               uncertainStock(run, operation, writesTo)
+            ) : stockPartDeleted(run, operation.operation_key) ? (
+              'Not added: its Part was deleted in InvenTree.'
             ) : (
               'Not added yet'
             )}

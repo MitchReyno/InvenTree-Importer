@@ -50,7 +50,7 @@ Keep Claude agents and `.codex/agents/` TOML counterparts synchronised, adapting
 
 ## Known issues
 
-Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandled case in merged behaviour. Search open and closed issues first. File once with `known-issue`, type, Priority field and Effort when clear. Link related issues and use sub-issues where applicable.
+Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandled case in merged behaviour, and [technical debt](docs/tech-debt.md) for debt you find and leave. Search open and closed issues first. File once with `known-issue`, type, Priority field and Effort when clear. Link related issues and use sub-issues where applicable.
 List in PR and change notes, add a site-specific `TODO(#n)` where applicable and check coverage before archive. Set In progress when starting a fix, Backlog if stopped. Only the fix removes TODOs and says `Fixes #n`. Otherwise use `Related: #n` or `Planned fix for #n`.
 
 Fix unmerged findings before merge and record on PR and in change notes. For disproportionate unbuilt work, document the limit, reason and follow-up owner in design risks, PR and owning plan. Delivery fixes it or files the issue. Link outstanding owners at archive.
@@ -93,7 +93,7 @@ Do not migrate, delete or reseed real local data as part of layout/tooling work.
 Until real batches exist, name incompatible test rows in the plan and PR. Remove only those before running, preserving configuration and unaffected data. Apply a new migration on the existing database. Never edit applied migrations. Refuse startup on migration mismatch.
 Never delete retained data to resolve startup failure. Follow [recovery](docs/development.md).
 
-No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
+No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/bi-011-remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
 Keep client and server contracts aligned. Remote inventory is outside this rule. Preserve external-effect guarantees for witnesses and idempotency records. Deleting a row never undoes a remote write.
 
 ## Integration trunk

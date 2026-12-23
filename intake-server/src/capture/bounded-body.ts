@@ -22,7 +22,7 @@ export async function readBoundedBody(
   let complete = false
   const cancelTimer = clock.after(deadlineMs, () => {
     timedOut = true
-    void reader.cancel()
+    void reader.cancel().catch(() => undefined)
   })
   try {
     for (;;) {
@@ -40,7 +40,8 @@ export async function readBoundedBody(
   } finally {
     cancelTimer()
     if (!complete) {
-      await reader.cancel()
+      // Not awaited: a cancel may never settle, and one that fails must not hide why it stopped.
+      void reader.cancel().catch(() => undefined)
     }
     reader.releaseLock()
   }

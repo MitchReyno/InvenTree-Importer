@@ -1,0 +1,83 @@
+import type { ManualEffectDto } from '@invimport/contracts'
+import { assert, describe, test } from 'vitest'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { originalVersion } from '#test/support/media-inputs.ts'
+import { partAttachmentsPreview, supportedEffectsPreview } from './effects-preview.ts'
+import { evidenceVersion } from './media/media-plan.ts'
+
+const pdf = originalVersion(1, 'application/pdf')
+const version = evidenceVersion(pdf, [pdf])
+
+type Transfer = EffectsPlan['partAttachments'][number]
+
+function preview(transfer: Partial<Transfer>, effects: Partial<ManualEffectDto>[] = []) {
+  const plan = {
+    parts: [{ subjectId: 'created', spec: { name: 'New resistor' } }],
+    partAttachments: [
+      {
+        artifactKey: 'artifact',
+        partSubjectId: 'existing',
+        part: null,
+        partOperationKey: null,
+        prior: null,
+        version,
+        ...transfer,
+      },
+    ],
+  } as unknown as EffectsPlan
+  return partAttachmentsPreview(plan, effects as ManualEffectDto[])[0]!
+}
+
+describe('effects-preview', () => {
+  test('an effect is shown with its operation, its dependencies and a plain label', () => {
+    const effect = {
+      operationKey: 'op',
+      partSubjectId: 'part',
+      kind: 'part_image',
+      dependencies: ['before'],
+      input: { version_id: 'v' },
+    }
+
+    assert.deepEqual(supportedEffectsPreview({ effects: [effect] } as unknown as EffectsPlan), [
+      {
+        operation_key: 'op',
+        part_subject_id: 'part',
+        kind: 'part_image',
+        label: 'Set the Part image',
+        dependencies: ['before'],
+        inputs: { version_id: 'v' },
+      },
+    ])
+  })
+
+  test('a file for a created Part names the Part and the operation that creates it', () => {
+    const shown = preview({ partSubjectId: 'created', partOperationKey: 'create' })
+
+    assert.include(shown, {
+      part_label: 'New resistor',
+      part_id: null,
+      part_operation_key: 'create',
+      blob_sha256: pdf.digest,
+      prior_run_id: null,
+      prior_remote_pk: null,
+    })
+  })
+
+  test('a file for an existing Part takes the label its lot shows, or its PK', () => {
+    const effects = [
+      { part_id: '8', part_label: 'Other' },
+      { part_id: '9', part_label: 'Capacitor' },
+    ]
+    const shown = preview({ part: '9' }, effects)
+
+    assert.include(shown, { part_label: 'Capacitor', part_id: '9' })
+    assert.notProperty(shown, 'part_operation_key')
+    assert.strictEqual(preview({ part: '7' }, effects).part_label, 'Part #7')
+  })
+
+  test('a file an earlier run attached names that run and its attachment', () => {
+    const prior = { runId: 'run', pk: '77' } as Transfer['prior']
+
+    assert.include(preview({ part: '9', prior }), { prior_run_id: 'run', prior_remote_pk: '77' })
+  })
+})

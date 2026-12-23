@@ -10,7 +10,8 @@ import {
 } from './effects-journal.service.ts'
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import { dependencyMet, supportedStates, type SupportedState } from './effects-state.service.ts'
+import { supportedStates, type SupportedState } from './effects-state.service.ts'
+import { dependencyMet } from './state-rules.ts'
 import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from './stock-scan.ts'
@@ -104,6 +105,7 @@ export async function applyStockLink(
   }
   const pk = stock.remotePks[0]
   // InvenTree replaces an item's barcode on link, so only an unkeyed item is linked.
+  // TODO(#1245): a label scanned onto it between this read and the link is replaced unnoticed.
   const read = await performSupportedRequest(
     deps,
     context,

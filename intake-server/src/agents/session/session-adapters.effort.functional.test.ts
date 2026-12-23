@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import {
   deliveryLoop,
@@ -232,6 +233,56 @@ describe('session-effort', () => {
     assert.ok(!(await h.events()).some((event) => event.event === 'turn-start'))
     assert.deepEqual(reported.order, ['started'])
   })
+
+  // Each place a gated send can fail. Once the opening is written, every report is still made.
+  for (const [provider, run, selection, reports] of [
+    ['claude', runClaudeSession, claude, ['effort']],
+    ['codex', runCodexSession, codex, ['effort', 'started']],
+  ] as const) {
+    for (const [failing, expected] of [
+      ['gate_refused', []],
+      ['gate_commit_lost', reports],
+      ['effort', reports],
+      ...(provider === 'codex' ? ([['started', reports]] as const) : []),
+    ] as const) {
+      test(`${provider}: a gated turn whose ${failing} fails reports ${expected.join(' and ') || 'nothing'}`, async (t) => {
+        const own = ownedResources(t)
+        const h = await harness(t)
+        await h.useMode('normal')
+        const { turn, reported } = sessionTurn(h)
+        const { onEffortSent, onStarted } = turn
+
+        const failAt = (step: string) => {
+          if (step === failing) {
+            throw new Error(`${step}_failed`)
+          }
+        }
+
+        const gated: SessionTurn = {
+          ...turn,
+          sendGate: async (send) => {
+            failAt('gate_refused')
+            await send()
+            failAt('gate_commit_lost')
+          },
+          onEffortSent: async (effort) => {
+            await onEffortSent(effort)
+            failAt('effort')
+          },
+          onStarted: async (started) => {
+            await onStarted(started)
+            failAt('started')
+          },
+        }
+        await expect(
+          ownedTask(own, (stop) =>
+            run(h.host, selection('high'), gated, h.cwd, h.env, AbortSignal.any([stop, signal()])),
+          ),
+        ).rejects.toThrow(`${failing}_failed`)
+        assert.deepEqual(reported.order, [...expected])
+      })
+    }
+  }
 
   test("an effort the model refuses is still sent as saved, and the provider's refusal ends the turn", async (t) => {
     const h = await harness(t)
@@ -824,6 +875,68 @@ describe('session-effort', () => {
     await expect(run('claude', h, sessionTurn(h).turn, ending)).rejects.toThrow(
       /agent_process_failed/,
     )
+    assert.strictEqual(ending.succeeded, true)
+  })
+
+  test('claude: a turn the CLI starts after its result for a queued item is read to its own result', async (t) => {
+    const h = await harness(t)
+    await h.useMode('later-turn', { deliver: true })
+    const { turn } = sessionTurn(h, { deliver: true })
+    const delivered: bigint[] = []
+    turn.onDelivered = (seq) => delivered.push(seq)
+    const ending = new WatchedEnding()
+    await run('claude', h, turn, ending)
+    assert.strictEqual(ending.first, undefined)
+    assert.deepEqual(delivered, [1n])
+    const answered = (await h.events()).find((event) => event.event === 'later-turn')
+    assert.strictEqual(answered?.item, 'Operator item, sequence 1')
+  })
+
+  for (const [name, settings, refusal] of [
+    ['another tool', { laterInit: { tools: ['mcp__intake__status'] } }, 'agent_tool_refused'],
+    [
+      'a failed tool server',
+      { laterInit: { mcp_servers: [{ name: 'intake', status: 'failed' }] } },
+      'agent_tool_refused',
+    ],
+    ['another session', { laterInit: { session_id: 'another-session' } }, 'agent_protocol_invalid'],
+    ['another model', { laterInit: { model: 'another-model' } }, 'agent_protocol_invalid'],
+    ['a refused tool call', { laterTurn: 'refuse' }, 'agent_tool_refused'],
+    ['a failed result', { laterTurn: 'error' }, 'agent_turn_failed'],
+    ['no result', { laterTurn: 'no-result' }, 'agent_result_missing'],
+  ] as const) {
+    test(`claude: a turn the CLI starts after its result with ${name} fails the turn`, async (t) => {
+      const h = await harness(t)
+      await h.useMode('later-turn', settings)
+      const ending = new WatchedEnding()
+      const error = await run('claude', h, sessionTurn(h).turn, ending).then(
+        () => assert.fail('the turn failed'),
+        (failure: unknown) => failure,
+      )
+      assert.strictEqual(code(error), refusal)
+      assert.strictEqual(ending.succeeded, true)
+      assert.ok((await h.events()).some((event) => event.event === 'later-turn'))
+    })
+  }
+
+  test('claude: a turn the CLI starts after its result on another key source fails the turn', async (t) => {
+    const h = await harness(t)
+    await h.useMode('later-turn', {
+      apiKeySource: 'ANTHROPIC_API_KEY',
+      laterInit: { apiKeySource: 'none' },
+    })
+    const ending = new WatchedEnding()
+    const running = runClaudeSession(
+      h.host,
+      { ...claude(), authentication: 'api_key' },
+      sessionTurn(h).turn,
+      h.cwd,
+      h.env,
+      signal(),
+      undefined,
+      ending,
+    )
+    await expect(running).rejects.toThrow(/agent_policy_refused/)
     assert.strictEqual(ending.succeeded, true)
   })
 

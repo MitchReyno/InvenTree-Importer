@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { act, render as renderPage, screen, waitFor, within } from '@testing-library/react'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
@@ -452,7 +453,12 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   }
   // With media off, the records are those `projectRecords` makes (`recordsReader` in
   // `records/reader.service.ts`).
-  const { records } = projectRecords({ capture: live, processing: liveProcessing, lotGroups: null })
+  const { records } = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: live,
+    processing: liveProcessing,
+    lotGroups: null,
+  })
   const decisions = records.filter((record) => record.state === 'choose')
   expect(decisions.map((record) => record.key)).toEqual([`part:${partId}`])
   const idleStep = {

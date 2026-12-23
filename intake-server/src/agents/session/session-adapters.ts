@@ -1,10 +1,12 @@
+import { openClaudeTurn, openCodexTurn } from './turn/opening.ts'
+import { claudeLimits, codexLimits } from './turn/output-limits.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child/child.ts'
+import { AgentChild, record } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
@@ -24,9 +26,9 @@ import {
   requireCodexSessionConfig,
   requireCodexSessionVersion,
   requireClaudeSessionVersion,
-  requireClaudeSessionConfig,
 } from './session-admission.ts'
-import { claudeBareMode, requireClaudeKeySource } from './claude-auth.ts'
+import { claudeBareMode } from './claude-auth.ts'
+import { ClaudeTurns } from './claude-turns.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { sleep } from '#/time/clock.ts'
 
@@ -55,6 +57,11 @@ export interface SessionTurn {
    * carrying it is written. Never called for a turn on Default.
    */
   onEffortSent: (effort: AgentEffortDto) => Promise<void>
+  /**
+   * Sends the opening once the runner has checked again that the turn may start: admitting the CLI
+   * takes seconds, in which Review can change it. Throws, having sent nothing, when it may not.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
 }
 
 // Defined with the turn's error mapping; their importers keep this path.
@@ -115,6 +122,7 @@ export function deliveryLoop(
 
 // Reject reflected guest credentials before storing admission or sending start metadata.
 function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
+  // TODO(#1270): a subscription turn's own token is not checked, here or in `startMcpProxy`.
   const key = host.guestKey?.key
   if (key && !safeGuestOutput([id, model], key)) {
     throw new NativeSessionError('agent_protocol_invalid')
@@ -209,7 +217,7 @@ export async function runClaudeSession(
     childEnv,
     turnSignal,
     'lines',
-    host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    claudeLimits(host),
     host.containerOomKills,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -245,86 +253,21 @@ export async function runClaudeSession(
   }
 
   let initialized = false
-  let assistantError: unknown
-
-  /** Checks the init frame; returns the model it reports. */
-  const checkInit = (message: Record<string, unknown>) => {
-    requireClaudeSessionConfig(message)
-    const tools = Array.isArray(message.tools) ? [...message.tools].sort() : []
-    const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers.map(record) : []
-    const onlyAppTools =
-      JSON.stringify(tools) === JSON.stringify(expectedTools) &&
-      servers.length === 1 &&
-      servers[0].name === SESSION_MCP_SERVER &&
-      servers[0].status === 'connected'
-    if (initialized || message.session_id !== sessionId || typeof message.model !== 'string') {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (!onlyAppTools) {
-      throw new NativeSessionError('agent_tool_refused')
-    }
-    requireClaudeKeySource(selection, message)
-    return message.model
-  }
-
-  /** Checks any frame; returns whether it is the turn's successful result. */
-  const checkFrame = (message: Record<string, unknown>) => {
-    if (
-      message.type === 'assistant' &&
-      message.error === 'authentication_failed' &&
-      (host.guestClaudeToken || selection.authentication === 'api_key')
-    ) {
-      throw new NativeSessionError('agent_login_required', {
-        providerError: providerError('claude', { kind: message.error }),
-      })
-    }
-    if (message.type === 'assistant' && message.error !== undefined) {
-      // Kept to name why the turn fails; only a listed kind is ever retained.
-      assistantError = message.error
-    }
-    if (message.type === 'assistant') {
-      const content = record(message.message).content
-      if (!Array.isArray(content)) {
-        throw new NativeSessionError('agent_protocol_invalid')
-      }
-      for (const block of content.map(record)) {
-        const appTool =
-          block.type === 'tool_use' &&
-          typeof block.name === 'string' &&
-          expectedTools.includes(block.name)
-        if (!appTool && !['text', 'thinking', 'redacted_thinking'].includes(String(block.type))) {
-          throw new NativeSessionError('agent_tool_refused')
-        }
-      }
-    }
-    if (message.type !== 'result') {
-      return false
-    }
-    if (!initialized || message.session_id !== sessionId) {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (message.is_error !== false || message.subtype !== 'success') {
-      const login =
-        selection.authentication === 'api_key' &&
-        (message.api_error_status === 401 || message.api_error_status === 403)
-      throw new NativeSessionError(login ? 'agent_login_required' : 'agent_turn_failed', {
-        providerError: providerError('claude', {
-          kind: assistantError,
-          result: message.subtype,
-          httpStatus: message.api_error_status,
-        }),
-      })
-    }
-    return true
-  }
+  const turns = new ClaudeTurns(
+    selection,
+    sessionId,
+    expectedTools,
+    SESSION_MCP_SERVER,
+    Boolean(host.guestClaudeToken) || selection.authentication === 'api_key',
+  )
 
   let stopDelivery: (() => Promise<void>) | undefined
   try {
     await admitClaudeSession(child, turn.tools, turnSignal)
-    await fromChild(child.send(userMessage(turn.text)))
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+
+    const send = () => fromChild(child.send(userMessage(turn.text)))
+
+    await openClaudeTurn(turn, selection, send)
     while (true) {
       signal.throwIfAborted()
       const value = await fromChild(child.next())
@@ -333,7 +276,11 @@ export async function runClaudeSession(
       }
       const message = fromFrame(() => record(value))
       if (message.type === 'system' && message.subtype === 'init') {
-        const model = fromFrame(() => checkInit(message))
+        const model = fromFrame(() => turns.begin(message))
+        // A later turn of the process is checked as above and changes nothing it reported.
+        if (initialized) {
+          continue
+        }
         if (typeof message.claude_code_version === 'string') {
           turn.onCliVersion?.(message.claude_code_version)
         }
@@ -364,8 +311,9 @@ export async function runClaudeSession(
           () => child.exited,
         )
       }
-      if (fromFrame(() => checkFrame(message))) {
-        // Provisional: the drain below still checks the rest of the output and the exit.
+      if (fromFrame(() => turns.read(message)) && !ending.succeeded) {
+        // Provisional: the drain below still checks the rest of the output, any later turn and
+        // the exit.
         ending.succeed()
         await stopDelivery?.()
         child.endInput()
@@ -374,7 +322,8 @@ export async function runClaudeSession(
     if (!initialized && turn.resume) {
       throw new SessionResumeUnavailable()
     }
-    if (!ending.succeeded) {
+    // A later turn that ended without its result may have left a delivered item unanswered.
+    if (!ending.succeeded || turns.open) {
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
@@ -488,7 +437,7 @@ export async function runCodexSession(
     childEnv,
     turnSignal,
     'lines',
-    DEFAULT_LIMITS,
+    codexLimits(host),
     undefined,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -521,7 +470,7 @@ export async function runCodexSession(
     return { replied }
   }
 
-  /** Routes one frame: a reply to its request, a notification to the queue. */
+  /** Routes one frame: a reply to its request; how the turn ended to the queue. */
   const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
@@ -537,12 +486,12 @@ export async function runCodexSession(
       }
       pending.delete(Number(message.id))
       resolve(message)
-    } else {
+    } else if (message.method === 'turn/completed' || message.method === 'error') {
       notifications.push(message)
     }
   }
 
-  /** The single reader: routes responses to their requests and keeps notifications in order. */
+  /** The single reader: routes each frame as it arrives, in order. */
   const pump = async () => {
     const value = await fromChild(child.next())
     if (value === undefined) {
@@ -648,23 +597,24 @@ export async function runCodexSession(
     }
     checkGuestMetadata(host, threadId, thread.model)
     await rememberAdmission(cwd, selection, threadId)
-    await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
+    const started = { providerSessionId: threadId, actualModel: thread.model }
+
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last
     // override or the user's configured default.
-    const turnStart = await fromChild(
-      write('turn/start', {
-        threadId,
-        input: [{ type: 'text', text: turn.text, text_elements: [] }],
-        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-      }),
-    )
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+    const start = () =>
+      fromChild(
+        write('turn/start', {
+          threadId,
+          input: [{ type: 'text', text: turn.text, text_elements: [] }],
+          ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+        }),
+      )
+
+    const turnStart = await openCodexTurn(turn, selection, started, start)
     let turnId: string
     try {
-      const started = await result(turnStart.replied)
-      const id = record(started.turn).id
+      const reply = await result(turnStart.replied)
+      const id = record(reply.turn).id
       if (typeof id !== 'string') {
         throw new NativeSessionError('agent_protocol_invalid')
       }
@@ -775,6 +725,8 @@ function requireAppItem(
     typeof item.tool === 'string' &&
     tools.includes(item.tool)
   if (!appCall) {
+    // TODO(#1199): the failure doesn't record which item type was refused.
+    // TODO(#1237): Codex's own empty resource listings (server `codex`) end the turn here too.
     throw new NativeSessionError('agent_tool_refused')
   }
 }

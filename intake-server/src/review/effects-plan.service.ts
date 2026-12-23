@@ -32,6 +32,7 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { recordUsable } from '#/execution/effects/state-rules.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import {
   evidenceVersion,
@@ -68,13 +69,7 @@ export async function knownPartBindings(
     const state = (await supportedStates(client, prior.runId, authority.plan)).find(
       (item) => item.operationKey === prior.operationKey,
     )
-    if (
-      state?.certainty !== 'confirmed' ||
-      state.verification === 'missing_or_changed' ||
-      state.verification === 'unavailable' ||
-      state.remotePks.length !== 1 ||
-      !state.createIntentId
-    ) {
+    if (!recordUsable(state) || !state.createIntentId) {
       fail('prior_part_unconfirmed', 409)
     }
     parts.push({
@@ -115,13 +110,7 @@ export async function knownRecordBindings(
     const state = (await supportedStates(client, retained.runId, authority.plan)).find(
       (item) => item.operationKey === operationKey,
     )
-    if (
-      state?.certainty !== 'confirmed' ||
-      state.verification === 'missing_or_changed' ||
-      state.verification === 'unavailable' ||
-      state.remotePks.length !== 1 ||
-      !state.createIntentId
-    ) {
+    if (!recordUsable(state) || !state.createIntentId) {
       fail('prior_record_unconfirmed', 409)
     }
     return {
@@ -132,7 +121,7 @@ export async function knownRecordBindings(
   }
 
   const locations: LocationBinding[] = []
-  for (const location of material.locations ?? []) {
+  for (const location of material.locations) {
     const specDigest = recordSpecDigest(location.spec)
     locations.push({
       draftId: location.draftId,
@@ -142,7 +131,7 @@ export async function knownRecordBindings(
     })
   }
   const companies: CompanyBinding[] = []
-  for (const company of material.companies ?? []) {
+  for (const company of material.companies) {
     const versions = company.logoVersions ?? []
     const spec = {
       ...company.spec,
@@ -176,9 +165,7 @@ export function supportedPlan(
   const recordPlan = capabilityAdmits(binding.capability, 'create_location')
   const version = effectsVersionFor(binding.capability)
   const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
-    ...(recordPlan ? (material.companies ?? []) : []).flatMap(
-      (company) => company.logoVersions ?? [],
-    ),
+    ...(recordPlan ? material.companies : []).flatMap((company) => company.logoVersions ?? []),
     ...(stagePlan ? stage.versions : []),
   ])
   const operations = material.effects.map((effect) => {

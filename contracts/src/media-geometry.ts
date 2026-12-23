@@ -70,15 +70,9 @@ export function rotatedMediaRegion(recipe: RotatedMediaRecipeDto) {
   return { centerX, centerY, width, height, cosine, sine, corners }
 }
 
+/** Throws unless the recipe's region lies on its source and matches its output size and ratio. */
 export function requireMediaRecipeBounds(recipe: MediaRecipeDto) {
-  if (recipe.version === 'documentary-rotated-region/1') {
-    rotatedMediaRegion(recipe)
-  } else if (
-    recipe.x + recipe.width > recipe.source_width ||
-    recipe.y + recipe.height > recipe.source_height
-  ) {
-    throw new Error('crop_outside_source')
-  }
+  rotatedMediaRegion(recipe)
 }
 
 /**

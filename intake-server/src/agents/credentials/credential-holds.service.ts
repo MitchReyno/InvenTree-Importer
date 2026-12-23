@@ -12,6 +12,7 @@ import { idempotent, retainedResponse } from '#/db/authority.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { WorkerCommandAnswer } from './credential-command-channel.ts'
+import { checkList } from './check-list.repository.ts'
 import {
   codexAcknowledgement,
   mutateCredential,
@@ -72,6 +73,7 @@ async function checkCapacity(client: PoolClient, input: CredentialKind) {
 function checkedHold(
   input: CredentialCheckDto,
   answer: WorkerCommandAnswer | undefined,
+  models: CredentialHoldDto['models'],
 ): CredentialHoldDto {
   if (answer?.outcome === 'refused') {
     throw new ProcessingError('credential_refused', 422)
@@ -83,6 +85,7 @@ function checkedHold(
     answer?.outcome !== 'held' ||
     answer.provider !== input.provider ||
     !('model_count' in answer) ||
+    !('listed' in answer) ||
     'kind' in answer !== (input.authentication === 'api_key')
   ) {
     throw refusedAnswer(answer, true)
@@ -93,6 +96,7 @@ function checkedHold(
     authentication: input.authentication,
     hold_id: answer.version_id,
     model_count: answer.model_count,
+    models,
     checked: answer.checked,
     checked_at: checkedAt.toISOString(),
     expires_at: new Date(checkedAt.getTime() + HOLD_MS).toISOString(),
@@ -156,7 +160,10 @@ export async function checkCredential(
         budgetLeft(deadline, RECEIPT_RESERVE_MS),
         held,
       )
-      const hold = checkedHold(input, answer)
+      // The worker stored the list before replying; its reply only says whether it did.
+      const listed = answer?.outcome === 'held' && 'listed' in answer && answer.listed
+      const models = listed ? await checkList(context.pool, answer.version_id) : null
+      const hold = checkedHold(input, answer, models)
       return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
         idempotent(client, scope, semantic, async () => {
           // Another check can finish while the guest is working. Never evict its hold.
@@ -262,6 +269,7 @@ async function rememberSignIn(client: PoolClient, version: string): Promise<Cred
     expires_at: new Date(now.getTime() + HOLD_MS).toISOString(),
     checked: 'provider',
     model_count: null,
+    models: null,
   }
   await insertHold(client, hold, 'held')
   return hold

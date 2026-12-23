@@ -1,0 +1,32 @@
+schema: bench-intake
+created: 2026-12-21
+x-planning:
+  id: BI-077
+  allocation:
+    request: 7b99a1f2-80c4-45d3-8fb3-d4115ae26df6
+    runId: "50804710796"
+  type: Improvement
+  priority: Medium
+  # Three delivery PRs plus archive: the host profile with its contract
+  # readers, migration, parity test, release and web-source rule (L); the
+  # synthetic bridge retired with its /4 ask-resume coverage (M); and the
+  # cutover with the launcher, entry points, smoke harness, docs and wipe (M).
+  size: L
+  decision: Planned
+  prerequisites: []
+  conditions: The host profile keeps `native_unverified` until
+    bi-010-assess-native-session-admission confines Codex's extra tools on
+    subscription turns. bi-011-remove-unused-legacy-code removes the `/6`
+    pipeline and the retired profiles' rows after this merges, and the plain
+    provider route in its PR-F after this change's PR-D. A `/4` pack or guide migration that lands after this change
+    (bi-071 PR-B, bi-072, revalidate-stale-lots-in-session) adds the matching
+    `native-agent/3` rows, enforced by the pack parity test. Scenarios that
+    name `native-agent/2` in bi-040's and bi-029's deltas are updated by
+    whichever change syncs second or by BI-011 (design "Spec ordering"). PR-D
+    updates BI-010's blocker text to name `native-agent/3`. The retired
+    synthetic bridge changes plans in BI-011 (PR-F keeps no general lane),
+    BI-034 and BI-078's test list, listed in design "Effect on other changes".
+  intent: Make every agent profile seal `/7` stage inputs, so no configuration
+    can start a `/6` session. A host stage profile replaces `native-agent/2`,
+    the synthetic route through the VM bridge is retired, and
+    `shared-vm-agent/1` is retired.

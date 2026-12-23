@@ -1,5 +1,5 @@
-import type { DefaultFact } from './credentials/credential-versions.ts'
-import { armDeadline, clock, sleep, timeoutSignal } from '#/time/clock.ts'
+import { holdForReleases } from '#/agents/tools/release-hold.ts'
+import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import {
   evidenceFormatHeader,
   requireReleasedView,
@@ -54,39 +54,30 @@ import {
 import { reportedMemory, vmTurnCapacity } from './turns/turn-capacity.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
-import {
-  guestProviderStatus,
-  LEGACY_STATUS_PROTOCOLS,
-  MIN_STATUS_WITHIN_MS,
-  STATUS_FRAME_LIMIT,
-  STATUS_PROTOCOL,
-  type GuestProviderStatus,
-  type StatusProvider,
-} from './provider-status.ts'
-import {
-  COMMAND_FRAME_LIMIT,
-  COMMAND_PROTOCOL,
-  commandAnswer,
-  LEGACY_COMMAND_PROTOCOLS,
-  type CredentialCommand,
-  type GuestCommandAnswer,
-} from './credentials/credential-command.ts'
-import {
-  CATALOG_FRAME_BYTES,
-  CATALOG_PROTOCOL,
-  CATALOG_READ_MS,
-  guestCatalogAnswer,
-  LEGACY_CATALOG_PROTOCOL,
-  type GuestCatalogAnswer,
-} from './model-catalog.ts'
+import { outdatedGuestService, type GuestService } from './guest-services.ts'
+import { STATUS_PROTOCOL, type StatusProvider } from './provider-status.ts'
+import { COMMAND_PROTOCOL } from './credentials/credential-command.ts'
+import { CATALOG_PROTOCOL } from './model-catalog.ts'
+import { MAX_PEERS, MAX_TURN_PEERS } from './bridge/limits.ts'
+import { BridgePeers, type BeginObservation } from './bridge/peers.ts'
+import { serviceProvider } from './bridge/greeting.ts'
+import { STATUS_TIMING, StatusService, type StatusTiming } from './bridge/status-service.ts'
+import { CATALOG_TIMING, CatalogService, type CatalogTiming } from './bridge/catalog-service.ts'
+import { CommandService } from './bridge/command-service.ts'
+
+export type {
+  BridgeProviderStatuses,
+  BridgeStatusUnknownReason,
+  CodexBridgeStatus,
+  StatusTiming,
+} from './bridge/status-service.ts'
+export type { BridgeCatalogAnswer, CatalogTiming } from './bridge/catalog-service.ts'
+export type { BridgeCommandAnswer } from './bridge/command-service.ts'
 
 export interface SessionBridgeOptions {
   commandAvailable?: () => void
   /** Allocate the observation order at send time, before replies can cross. */
-  beginObservation?: (
-    provider: StatusProvider,
-    method: 'subscription' | 'api_key',
-  ) => (fact: DefaultFact) => Promise<void>
+  beginObservation?: BeginObservation
   /** Resolve after waiting for startup. Null means the user removed this credential. */
   selectVersion?: (kind: {
     provider: 'claude' | 'codex'
@@ -99,75 +90,6 @@ export interface SessionBridgeOptions {
   /** How long a turn's next tool request waits for a `/7` photo release to commit. */
   releaseHoldMs?: number
 }
-
-/** How long a provider status read may take, and how much of that may go to finding its peer. */
-export interface StatusTiming {
-  deadlineMs: number
-  peerWaitMs: number
-}
-
-/** How long a catalogue read may take, and the wait for a peer. */
-export interface CatalogTiming {
-  readMs: number
-  peerWaitMs: number
-}
-
-const CATALOG_TIMING: CatalogTiming = {
-  readMs: CATALOG_READ_MS,
-  peerWaitMs: 500,
-}
-
-/** The paired services whose support is decided by their own connection's greeting. */
-type GuestService = 'status' | 'catalog' | 'command'
-
-/** The protocol each service's outdated guest greets with. */
-const LEGACY_SERVICE_PROTOCOLS = new Map<unknown, GuestService>([
-  ...LEGACY_STATUS_PROTOCOLS.map((protocol) => [protocol, 'status'] as const),
-  [LEGACY_CATALOG_PROTOCOL, 'catalog'],
-  ...LEGACY_COMMAND_PROTOCOLS.map((protocol) => [protocol, 'command'] as const),
-])
-
-/** What a catalogue request got: the guest's answer, or why there was none. */
-export type BridgeCatalogAnswer = GuestCatalogAnswer
-
-/**
- * Turn connections the bridge holds. Busy ones never outnumber the slots, and each relay adds one
- * ready connection; this leaves room for every relay of a deployment beside the slots' turns.
- */
-const MAX_TURN_PEERS = 2 * MAX_SESSION_SLOTS
-/** Status connections per provider, apart from turns: its relay's, with room for a reconnect. */
-const MAX_STATUS_PEERS_PER_PROVIDER = 2
-const MAX_STATUS_PEERS = 2 * MAX_STATUS_PEERS_PER_PROVIDER
-/** Catalogue connections per provider, apart from turns and status, on the same terms. */
-const MAX_CATALOG_PEERS_PER_PROVIDER = 2
-const MAX_CATALOG_PEERS = 2 * MAX_CATALOG_PEERS_PER_PROVIDER
-/** Credential command connections per provider, apart from the rest, on the same terms. */
-const MAX_COMMAND_PEERS_PER_PROVIDER = 2
-const MAX_COMMAND_PEERS = 2 * MAX_COMMAND_PEERS_PER_PROVIDER
-/** How long a credential command waits for its relay's connection when none is idle. */
-const COMMAND_PEER_WAIT_MS = 500
-/** Every connection the bridge admits apart from lane offers. */
-const MAX_PEERS = MAX_TURN_PEERS + MAX_STATUS_PEERS + MAX_CATALOG_PEERS + MAX_COMMAND_PEERS
-
-/** Why a credential command got no guest answer, or the guest's own answer. */
-export type BridgeCommandAnswer =
-  | GuestCommandAnswer
-  | {
-      provider: StatusProvider
-      // `timeout` and `lost` come after the command was sent, so the guest may have acted.
-      outcome: 'vm_unreachable' | 'guest_outdated' | 'service_unavailable' | 'timeout' | 'lost'
-    }
-
-/** Time a guest's answer needs to arrive once its read has ended. */
-const GUEST_ANSWER_MARGIN_MS = 100
-/**
- * Bounds the wait for a released photo view's commit before the turn's next tool request goes
- * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
- */
-const RELEASE_HOLD_MS = 5_000
-
-/** Under the API's 2 s request, leaving it time to answer. */
-const STATUS_TIMING: StatusTiming = { deadlineMs: 1800, peerWaitMs: 500 }
 
 /**
  * How long a turn waits for a free connection of its route, how long one turn's start may hold
@@ -217,45 +139,6 @@ const PROBE_RETRY_PAUSE_MS = 1_000
 /** The first byte of a TLS handshake record: a guest, status or catalogue connection. */
 const TLS_HANDSHAKE = 0x16
 
-export type BridgeStatusUnknownReason =
-  | 'not_configured'
-  | 'vm_unreachable'
-  | 'service_unavailable'
-  | 'guest_outdated'
-  | 'busy'
-  | 'timeout'
-  | 'checking'
-
-type UnknownStatus = { state: 'unknown'; reason: BridgeStatusUnknownReason }
-
-/**
- * Each provider's status as the coordinator read it; unknown is never signed out. `checked_at`
- * is when the guest established a known state, on this server's clock.
- */
-export type ClaudeBridgeStatus =
-  | {
-      state: 'saved'
-      version_id?: string | null
-      saved_at: string | null
-      checked_at: string
-    }
-  | { state: 'not_saved'; version_id?: string | null; checked_at: string }
-  | UnknownStatus
-export type CodexBridgeStatus =
-  | {
-      state: 'signed_in' | 'signed_out'
-      version_id?: string | null
-      checked_at: string
-      refreshing: boolean
-    }
-  | UnknownStatus
-
-export interface BridgeProviderStatuses {
-  hostKeys?: Record<StatusProvider, boolean>
-  claude: ClaudeBridgeStatus
-  codex: CodexBridgeStatus
-}
-
 /**
  * A guest connection accepts exactly one session turn. The capability stays on the host. Without
  * `options` the bridge refuses tool turns, whose egress needs the deployment's protected hosts.
@@ -284,22 +167,8 @@ export async function startSessionBridge(
   const reapPeers = new WeakSet<TLSSocket>()
   const probePeers = new WeakSet<TLSSocket>()
   const providerRoutes = new WeakMap<TLSSocket, string>()
-  const connected = new Set<TLSSocket>()
+  const peers = new BridgePeers()
   const turnSockets = new Set<TLSSocket>()
-  const statusSockets = new Set<TLSSocket>()
-  const statusProvider = new WeakMap<TLSSocket, StatusProvider>()
-  const statusPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  const catalogSockets = new Set<TLSSocket>()
-  const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  const commandSockets = new Set<TLSSocket>()
-  const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Each service's providers whose latest connection greeted with that service's version 1
-  // protocol; a current connection for the same service and provider clears the mark.
-  const outdated: Record<GuestService, Set<StatusProvider>> = {
-    status: new Set(),
-    catalog: new Set(),
-    command: new Set(),
-  }
   const offers = new LaneOffers(
     MAX_LANE_OFFERS,
     turnTiming.startedTeardownMs ?? STARTED_TEARDOWN_MS,
@@ -316,6 +185,18 @@ export async function startSessionBridge(
   // The VM's memory as the latest turn greeting reported it; an older guest reports none.
   let vmMemory: number | undefined
   let loggedCapacity: number | undefined
+  // Closing the bridge ends every wait for a peer, so a stopping worker isn't held by one.
+  const closing = new AbortController()
+  // Only `close` ends the bridge's life; `endProofWaits` leaves turns that haven't started alone.
+  const lifetime = new AbortController()
+  const statusService = new StatusService(peers, statusTiming, options)
+  const catalogService = new CatalogService(peers, catalogTiming, closing)
+  const commandService = new CommandService(peers, closing, options)
+  const services: Record<GuestService, { markOutdated(provider: StatusProvider): void }> = {
+    status: statusService,
+    catalog: catalogService,
+    command: commandService,
+  }
   const server = createServer(
     { ...(await pairing(directory)), requestCert: true },
     settled(
@@ -323,26 +204,18 @@ export async function startSessionBridge(
         if (
           !socket.authorized ||
           checkServerIdentity('bench-guest', socket.getPeerCertificate()) ||
-          connected.size >= MAX_PEERS
+          peers.size >= MAX_PEERS
         ) {
           socket.destroy()
           return
         }
-        connected.add(socket)
-        socket.once('close', () => {
-          connected.delete(socket)
-          turnSockets.delete(socket)
-          admittedTurns.delete(socket)
-          statusSockets.delete(socket)
-          idle.delete(socket)
-          statusPeers.claude.delete(socket)
-          statusPeers.codex.delete(socket)
-          catalogSockets.delete(socket)
-          catalogPeers.claude.delete(socket)
-          catalogPeers.codex.delete(socket)
-          commandSockets.delete(socket)
-          commandPeers.claude.delete(socket)
-          commandPeers.codex.delete(socket)
+        peers.admit(socket, (closed) => {
+          turnSockets.delete(closed)
+          admittedTurns.delete(closed)
+          idle.delete(closed)
+          statusService.forget(closed)
+          catalogService.forget(closed)
+          commandService.forget(closed)
         })
         socket.on('error', () => socket.destroy())
         socket.setTimeout(60_000, () => socket.destroy())
@@ -353,20 +226,20 @@ export async function startSessionBridge(
         try {
           const frames = new Frames(socket)
           const greeting = await frames.read()
-          const legacyService = LEGACY_SERVICE_PROTOCOLS.get(greeting.ready)
-          if (legacyService) {
-            refuseOutdatedPeer(legacyService, greeting)
+          const outdatedService = outdatedGuestService(greeting.ready)
+          if (outdatedService) {
+            refuseOutdatedPeer(outdatedService, greeting)
           }
           if (greeting.ready === STATUS_PROTOCOL) {
-            admitStatusPeer(socket, frames, greeting)
+            statusService.admit(socket, frames, greeting)
             return
           }
           if (greeting.ready === CATALOG_PROTOCOL) {
-            admitCatalogPeer(socket, frames, greeting)
+            catalogService.admit(socket, frames, greeting)
             return
           }
           if (greeting.ready === COMMAND_PROTOCOL) {
-            admitCommandPeer(socket, frames, greeting)
+            commandService.admit(socket, frames, greeting)
             return
           }
           // Status connections have their own allowance, so they never take a turn's place.
@@ -517,550 +390,13 @@ export async function startSessionBridge(
     socket.once('close', cancelTimer)
   }
 
-  /** A service greeting's provider: exactly `ready` and a known provider, or refused. */
-  function serviceProvider(greeting: Record<string, unknown>): StatusProvider {
-    const provider = greeting.provider
-    if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
-      throw new Error('runner_protocol_mismatch')
-    }
-    return provider
-  }
-
-  /** A version 1 service connection marks its provider's service outdated and is refused. */
+  /** A service connection on an earlier protocol marks its provider's service outdated and is refused. */
   function refuseOutdatedPeer(service: GuestService, greeting: Record<string, unknown>): never {
-    outdated[service].add(serviceProvider(greeting))
+    services[service].markOutdated(serviceProvider(greeting))
     throw new Error('runner_service_outdated')
   }
 
-  /** A status connection carries reads only; it never enters the turn pool. */
-  function admitStatusPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
-    const provider = serviceProvider(greeting)
-    // Per provider, so one provider's relays never crowd out the other's status.
-    const admitted = [...statusSockets].filter((other) => statusProvider.get(other) === provider)
-    if (admitted.length >= MAX_STATUS_PEERS_PER_PROVIDER) {
-      throw new Error('runner_capacity')
-    }
-    statusSockets.add(socket)
-    statusProvider.set(socket, provider)
-    socket.setTimeout(0)
-    statusPeers[provider].set(socket, frames)
-    outdated.status.delete(provider)
-  }
-
-  /** A catalogue connection carries reads only, under its own allowance per provider. */
-  function admitCatalogPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
-    const provider = serviceProvider(greeting)
-    if (catalogPeers[provider].size + catalogBorrowed[provider] >= MAX_CATALOG_PEERS_PER_PROVIDER) {
-      throw new Error('runner_capacity')
-    }
-    catalogSockets.add(socket)
-    socket.setTimeout(0)
-    catalogPeers[provider].set(socket, frames)
-    outdated.catalog.delete(provider)
-  }
-
-  /** A command connection carries credential commands only, under its own allowance. */
-  function admitCommandPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
-    const provider = serviceProvider(greeting)
-    const admitted = commandPeers[provider].size + (commandBorrowed[provider] ? 1 : 0)
-    if (admitted >= MAX_COMMAND_PEERS_PER_PROVIDER) {
-      throw new Error('runner_capacity')
-    }
-    commandSockets.add(socket)
-    socket.setTimeout(0)
-    commandPeers[provider].set(socket, frames)
-    outdated.command.delete(provider)
-    options?.commandAvailable?.()
-  }
-
-  /** Only an admitted peer proves reachability. Relay offers precede pairing. */
-  function vmReachable() {
-    return connected.size > 0
-  }
-
-  // Whether a credential command is running for each provider; a second is refused as busy.
-  const commandBorrowed = { claude: false, codex: false }
-
-  // An outdated service's connection is refused as soon as it greets, so with nothing else
-  // connected the VM would look unreachable: the outdated mark is checked first. It stands until
-  // a current connection of that service and provider is admitted.
-  // TODO(#476): an image with no command service reads `service_unavailable`, not `guest_outdated`.
-  function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
-    if (outdated.command.has(provider)) {
-      return { provider, outcome: 'guest_outdated' }
-    }
-    if (!vmReachable()) {
-      return { provider, outcome: 'vm_unreachable' }
-    }
-    return { provider, outcome: 'service_unavailable' }
-  }
-
-  /** An idle command connection, waited for briefly when there is none. */
-  async function commandPeer(provider: StatusProvider, signal: AbortSignal, deadlineAt: number) {
-    const waitUntil = Math.min(clock.now() + COMMAND_PEER_WAIT_MS, deadlineAt)
-    for (;;) {
-      if (clock.now() >= deadlineAt || signal.aborted) {
-        return undefined
-      }
-      const peer = commandPeers[provider].entries().next()
-      if (!peer.done) {
-        commandPeers[provider].delete(peer.value[0])
-        return peer.value
-      }
-      if (clock.now() >= waitUntil) {
-        return undefined
-      }
-      await sleep(Math.min(25, Math.ceil(waitUntil - clock.now())), { signal }).catch(() => {})
-    }
-  }
-
-  /**
-   * Sends one credential command to the provider's guest and waits at most `budgetMs` (or until
-   * `workDeadline` when the channel supplies its monotonic deadline) for its answer. One runs at a
-   * time per provider; another is refused as busy and is not queued. A command that expires before
-   * starting its socket write returns `service_unavailable`; once delivery is attempted, expiry or
-   * disconnect closes its connection and reports `timeout`/`lost` so the outcome stays unknown.
-   */
-  async function credentialCommand(
-    command: CredentialCommand,
-    budgetMs: number,
-    cancel?: AbortSignal,
-    workDeadline?: number,
-  ): Promise<BridgeCommandAnswer> {
-    const provider = command.provider
-    if (commandBorrowed[provider]) {
-      return { provider, outcome: 'busy' }
-    }
-    const deadlineAt = workDeadline ?? clock.now() + Math.max(0, budgetMs)
-    // TODO(#1002): nothing has been sent yet, so this should answer `service_unavailable`.
-    if (closing.signal.aborted || cancel?.aborted) {
-      return { provider, outcome: 'timeout' }
-    }
-    if (clock.now() >= deadlineAt) {
-      return { provider, outcome: 'service_unavailable' }
-    }
-    commandBorrowed[provider] = true
-    const timerExpired = new AbortController()
-    const cancelDeadline = armDeadline(deadlineAt, () => timerExpired.abort(), true)
-    const deadline = AbortSignal.any([
-      timerExpired.signal,
-      closing.signal,
-      ...(cancel ? [cancel] : []),
-    ])
-    try {
-      const peer = await commandPeer(provider, deadline, deadlineAt)
-      if (!peer) {
-        if (closing.signal.aborted || cancel?.aborted) {
-          return { provider, outcome: 'timeout' }
-        }
-        if (clock.now() >= deadlineAt || timerExpired.signal.aborted) {
-          return { provider, outcome: 'service_unavailable' }
-        }
-        return absentCommand(provider)
-      }
-      return await exchangeCommand(
-        provider,
-        peer,
-        command,
-        deadline,
-        timerExpired.signal,
-        deadlineAt,
-      )
-    } finally {
-      cancelDeadline()
-      commandBorrowed[provider] = false
-    }
-  }
-
-  async function exchangeCommand(
-    provider: StatusProvider,
-    [socket, frames]: [TLSSocket, Frames],
-    command: CredentialCommand,
-    deadline: AbortSignal,
-    timerExpired: AbortSignal,
-    deadlineAt: number,
-  ): Promise<BridgeCommandAnswer> {
-    if (clock.now() >= deadlineAt || timerExpired.aborted) {
-      commandPeers[provider].set(socket, frames)
-      return { provider, outcome: 'service_unavailable' }
-    }
-    if (deadline.aborted) {
-      commandPeers[provider].set(socket, frames)
-      return { provider, outcome: 'timeout' }
-    }
-
-    // A late answer is dropped with its connection.
-    const abandon = () => socket.destroy()
-
-    deadline.addEventListener('abort', abandon, { once: true })
-    let attempted = false
-    try {
-      const observe = options?.beginObservation?.(
-        provider,
-        'kind' in command && command.kind === 'key' ? 'api_key' : 'subscription',
-      )
-      if (clock.now() >= deadlineAt || timerExpired.aborted) {
-        commandPeers[provider].set(socket, frames)
-        return { provider, outcome: 'service_unavailable' }
-      }
-      if (deadline.aborted) {
-        commandPeers[provider].set(socket, frames)
-        return { provider, outcome: 'timeout' }
-      }
-      // Mark attempted delivery before starting the socket write so pending-write expiry or
-      // disconnect reports `timeout`/`lost` rather than a proven zero-write `service_unavailable`.
-      attempted = true
-      await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
-      const frame = await frames.read(COMMAND_FRAME_LIMIT)
-      if (deadline.aborted || clock.now() >= deadlineAt) {
-        throw new Error('command_timeout')
-      }
-      if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
-        throw new Error('invalid_credential_answer')
-      }
-      const answer = commandAnswer(command, frame.credential_answer)
-      if ('default' in answer) {
-        // TODO(#999): this database wait is not bounded by the command deadline.
-        await observe?.(answer.default)
-        if (deadline.aborted || clock.now() >= deadlineAt) {
-          throw new Error('command_timeout')
-        }
-      }
-      commandPeers[provider].set(socket, frames)
-      return answer
-    } catch {
-      socket.destroy()
-      if (deadline.aborted || clock.now() >= deadlineAt) {
-        return { provider, outcome: attempted ? 'timeout' : 'service_unavailable' }
-      }
-      // Once attempted, the guest may have committed the command before its answer was lost.
-      return { provider, outcome: attempted ? 'lost' : 'service_unavailable' }
-    } finally {
-      deadline.removeEventListener('abort', abandon)
-    }
-  }
-
-  // Catalogue connections a request has taken and not yet returned or destroyed, per provider.
-  const catalogBorrowed = { claude: 0, codex: 0 }
-
-  /** As `absentCommand`: a service known to be outdated reads so before an unreachable VM. */
-  function absentCatalog(provider: StatusProvider): BridgeCatalogAnswer {
-    if (outdated.catalog.has(provider)) {
-      return { kind: 'failure', failure: 'guest_outdated' }
-    }
-    if (connected.size === 0) {
-      return { kind: 'failure', failure: 'vm_unreachable' }
-    }
-    return { kind: 'failure', failure: 'unavailable' }
-  }
-
-  /** An idle catalogue connection, waited for as `statusPeer` waits for a status one. */
-  async function catalogPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = clock.now() + catalogTiming.peerWaitMs
-    for (;;) {
-      if (clock.now() >= endsAt || signal.aborted) {
-        return undefined
-      }
-      const peer = catalogPeers[provider].entries().next()
-      if (!peer.done) {
-        catalogPeers[provider].delete(peer.value[0])
-        catalogBorrowed[provider]++
-        return peer.value
-      }
-      const until = Math.min(
-        endsAt,
-        catalogBorrowed[provider] > 0 ? endsAt - GUEST_ANSWER_MARGIN_MS : shortWaitUntil,
-      )
-      if (clock.now() >= until) {
-        return undefined
-      }
-      await sleep(Math.min(25, Math.ceil(until - clock.now())), { signal }).catch(() => {})
-    }
-  }
-
-  /**
-   * Asks the guest for a provider's model list, read with one concrete version. A
-   * read that runs out closes its connection, which stops the guest's reader; the guest answers
-   * `timeout` itself once it has reaped one.
-   */
-  async function modelCatalog(
-    provider: StatusProvider,
-    versionId: string,
-    signal?: AbortSignal,
-    method: 'subscription' | 'api_key' = 'subscription',
-  ): Promise<BridgeCatalogAnswer> {
-    const budgetMs = catalogTiming.readMs
-    const endsAt = clock.now() + budgetMs
-    const timerExpired = new AbortController()
-    const cancelDeadline = armDeadline(endsAt, () => timerExpired.abort(), true)
-    const stopped = AbortSignal.any([
-      timerExpired.signal,
-      closing.signal,
-      ...(signal ? [signal] : []),
-    ])
-    try {
-      if (stopped.aborted || clock.now() >= endsAt) {
-        return { kind: 'failure', failure: 'timeout' }
-      }
-      const peer = await catalogPeer(provider, stopped, endsAt)
-      if (!peer) {
-        return stopped.aborted || clock.now() >= endsAt
-          ? { kind: 'failure', failure: 'timeout' }
-          : absentCatalog(provider)
-      }
-      const [socket, frames] = peer
-      // A signal that ended while the peer was taken never fires its listener, so nothing is sent.
-      if (stopped.aborted || clock.now() >= endsAt) {
-        catalogPeers[provider].set(socket, frames)
-        catalogBorrowed[provider]--
-        return { kind: 'failure', failure: 'timeout' }
-      }
-
-      const abandon = () => socket.destroy()
-
-      stopped.addEventListener('abort', abandon, { once: true })
-      try {
-        const withinMs = Math.max(0, Math.floor(endsAt - clock.now() - GUEST_ANSWER_MARGIN_MS))
-        const request = {
-          catalog: 'read',
-          within_ms: withinMs,
-          method,
-          version_id: versionId,
-        }
-        await frames.send(request, CATALOG_FRAME_BYTES)
-        const frame = await frames.read(CATALOG_FRAME_BYTES).catch((error: unknown) => {
-          // An oversized or unparsable frame; a lost connection is unavailable instead.
-          if (error instanceof SyntaxError || (error as Error).message === 'invalid_runner_frame') {
-            return undefined
-          }
-          throw error
-        })
-        if (stopped.aborted || clock.now() >= endsAt) {
-          throw new Error('catalog_timeout')
-        }
-        const answer = frame ? catalogAnswer(frame, versionId) : undefined
-        if (!answer) {
-          socket.destroy()
-          return { kind: 'failure', failure: 'malformed' }
-        }
-        catalogPeers[provider].set(socket, frames)
-        return answer
-      } catch {
-        socket.destroy()
-        return {
-          kind: 'failure',
-          failure: stopped.aborted || clock.now() >= endsAt ? 'timeout' : 'unavailable',
-        }
-      } finally {
-        stopped.removeEventListener('abort', abandon)
-        catalogBorrowed[provider]--
-      }
-    } finally {
-      cancelDeadline()
-    }
-  }
-
-  /** As `absentCommand`: a service known to be outdated reads so before an unreachable VM. */
-  function absentReason(provider: StatusProvider): BridgeStatusUnknownReason {
-    if (outdated.status.has(provider)) {
-      return 'guest_outdated'
-    }
-    if (!vmReachable()) {
-      return 'vm_unreachable'
-    }
-    return 'service_unavailable'
-  }
-
-  // Status connections a read has taken and not yet returned or destroyed, per provider.
-  const borrowed = { claude: 0, codex: 0 }
-
-  /**
-   * An idle status connection, waited for briefly when there is none; but one another read has
-   * borrowed comes back when that read ends, so it is waited for while this read's own deadline
-   * still leaves the guest time to answer.
-   */
-  async function statusPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = clock.now() + statusTiming.peerWaitMs
-    const borrowedWaitUntil = endsAt - GUEST_ANSWER_MARGIN_MS - MIN_STATUS_WITHIN_MS
-    for (;;) {
-      if (clock.now() >= endsAt || signal.aborted) {
-        return undefined
-      }
-      const peer = statusPeers[provider].entries().next()
-      if (!peer.done) {
-        statusPeers[provider].delete(peer.value[0])
-        borrowed[provider]++
-        return peer.value
-      }
-      const until = Math.min(endsAt, borrowed[provider] > 0 ? borrowedWaitUntil : shortWaitUntil)
-      if (clock.now() >= until) {
-        return undefined
-      }
-      await sleep(Math.min(25, Math.ceil(until - clock.now())), { signal }).catch(() => {})
-    }
-  }
-
-  async function readProvider(
-    provider: StatusProvider,
-    endsAt: number,
-    version?: string,
-  ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
-    if (clock.now() >= endsAt) {
-      return { state: 'unknown', reason: 'timeout' }
-    }
-    const deadline = new AbortController()
-    const cancelDeadline = armDeadline(endsAt, () => deadline.abort(), true)
-    try {
-      const peer = await statusPeer(provider, deadline.signal, endsAt)
-      if (!peer) {
-        return {
-          state: 'unknown',
-          reason:
-            deadline.signal.aborted || clock.now() >= endsAt ? 'timeout' : absentReason(provider),
-        }
-      }
-      const [socket, frames] = peer
-      if (deadline.signal.aborted || clock.now() >= endsAt) {
-        statusPeers[provider].set(socket, frames)
-        borrowed[provider]--
-        return { state: 'unknown', reason: 'timeout' }
-      }
-
-      // Abandoning the read closes its connection, which stops the guest's work on it.
-      const abandon = () => socket.destroy()
-
-      deadline.signal.addEventListener('abort', abandon, { once: true })
-      try {
-        // The guest finishes, its cleanup included, before this read gives up on it.
-        const withinMs = Math.max(0, Math.floor(endsAt - clock.now() - GUEST_ANSWER_MARGIN_MS))
-        const observe = options?.beginObservation?.(provider, 'subscription')
-        if (deadline.signal.aborted || clock.now() >= endsAt) {
-          statusPeers[provider].set(socket, frames)
-          return { state: 'unknown', reason: 'timeout' }
-        }
-        await frames.send(
-          { status: true, within_ms: withinMs, version_id: version },
-          STATUS_FRAME_LIMIT,
-        )
-        const answer = await frames.read(STATUS_FRAME_LIMIT)
-        if (deadline.signal.aborted || clock.now() >= endsAt) {
-          throw new Error('status_timeout')
-        }
-        if (!('provider_status' in answer) || Object.keys(answer).length !== 1) {
-          throw new Error('invalid_provider_status')
-        }
-        const status = guestProviderStatus(provider, answer.provider_status)
-        if ('default' in status) {
-          const expected = version ?? status.default.version_id
-          if (status.version_id !== null && status.version_id !== expected) {
-            throw new Error('unexpected_status_version')
-          }
-          // TODO(#999): this database wait is not bounded by the read deadline.
-          await observe?.(status.default)
-        }
-        if (deadline.signal.aborted || clock.now() >= endsAt) {
-          throw new Error('status_timeout')
-        }
-        statusPeers[provider].set(socket, frames)
-        const view = bridgeStatus(status, clock.epochMs())
-        if (options?.selectVersion && 'default' in status && view.state !== 'unknown') {
-          return { ...view, version_id: version ?? status.default.version_id }
-        }
-        return view
-      } catch {
-        socket.destroy()
-        return {
-          state: 'unknown',
-          reason:
-            deadline.signal.aborted || clock.now() >= endsAt ? 'timeout' : 'service_unavailable',
-        }
-      } finally {
-        deadline.signal.removeEventListener('abort', abandon)
-        borrowed[provider]--
-      }
-    } finally {
-      cancelDeadline()
-    }
-  }
-
-  const reads = new Map<string, Promise<ClaudeBridgeStatus | CodexBridgeStatus>>()
-
-  /**
-   * Concurrent plain callers share one read per provider, each bounding its own wait by its own
-   * `endsAt` without cancelling the shared read. A Check again reads anew, waiting for the status
-   * connection a read in flight returns.
-   */
-  async function sharedRead(
-    provider: StatusProvider,
-    endsAt: number,
-    alone: boolean,
-  ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
-    if (clock.now() >= endsAt) {
-      return { state: 'unknown', reason: 'timeout' }
-    }
-    // TODO(#999): the version lookup and a read alone are not bounded by this caller's deadline.
-    const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
-    if (clock.now() >= endsAt) {
-      return { state: 'unknown', reason: 'timeout' }
-    }
-    if (version === null) {
-      const checked_at = clock.wallNow().toISOString()
-      return provider === 'claude'
-        ? { state: 'not_saved', checked_at, version_id: null }
-        : { state: 'signed_out', refreshing: false, checked_at, version_id: null }
-    }
-    // A read in flight may predate the credential change or check this one follows.
-    if (alone) {
-      return readProvider(provider, endsAt, version)
-    }
-    const key = provider + (version ?? 'default')
-    let read = reads.get(key)
-    if (!read) {
-      read = readProvider(provider, endsAt, version).finally(() => reads.delete(key))
-      void read.catch(() => {})
-      reads.set(key, read)
-    }
-    let cancelWait: (() => void) | undefined
-    const timedOut = new Promise<ClaudeBridgeStatus | CodexBridgeStatus>((resolve) => {
-      cancelWait = armDeadline(endsAt, () => resolve({ state: 'unknown', reason: 'timeout' }), true)
-    })
-    try {
-      const result = await Promise.race([read, timedOut])
-      return clock.now() >= endsAt ? { state: 'unknown', reason: 'timeout' } : result
-    } finally {
-      cancelWait?.()
-    }
-  }
-
-  /**
-   * Reads both providers at once, each within its own deadline, shortened to `budgetMs` or the
-   * caller's absolute monotonic `workDeadline`. `alone` has Codex, which answers from its last
-   * check, share no read in flight; a Claude read is of the version in use when it began.
-   */
-  async function providerStatus(
-    budgetMs?: number,
-    alone = false,
-    workDeadline?: number,
-  ): Promise<BridgeProviderStatuses> {
-    const now = clock.now()
-    const maxEndsAt = now + statusTiming.deadlineMs
-    const endsAt =
-      workDeadline !== undefined
-        ? Math.min(maxEndsAt, workDeadline)
-        : now + Math.max(0, Math.min(statusTiming.deadlineMs, budgetMs ?? Infinity))
-    const [claude, codex] = await Promise.all([
-      sharedRead('claude', endsAt, false),
-      sharedRead('codex', endsAt, alone),
-    ])
-    // Each guest answer was checked against its own provider's shapes.
-    return { claude: claude as ClaudeBridgeStatus, codex: codex as CodexBridgeStatus }
-  }
-
   const transports = new Set<Socket>()
-  // Closing the bridge ends every wait for a peer, so a stopping worker isn't held by one.
-  const closing = new AbortController()
-  // Only `close` ends the bridge's life; `endProofWaits` leaves turns that haven't started alone.
-  const lifetime = new AbortController()
 
   /**
    * Reads a connection's first bytes: TLS goes to the TLS server as it arrived, and a relay's
@@ -1611,18 +947,7 @@ export async function startSessionBridge(
             // So a citation right after a fetch finds the view released, unless the commit is slow.
             const held = releaseCommit
             releaseCommit = undefined
-            const holdStop = new AbortController()
-            try {
-              await Promise.race([
-                held,
-                sleep(options?.releaseHoldMs ?? RELEASE_HOLD_MS, {
-                  signal: holdStop.signal,
-                  unref: true,
-                }).catch(() => {}),
-              ])
-            } finally {
-              holdStop.abort()
-            }
+            await holdForReleases(held, options?.releaseHoldMs)
           }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
@@ -1753,9 +1078,10 @@ export async function startSessionBridge(
     endProofWaits() {
       closing.abort()
     },
-    providerStatus,
-    modelCatalog,
-    credentialCommand,
+    // Bound, so each stays callable on its own.
+    providerStatus: statusService.providerStatus.bind(statusService),
+    modelCatalog: catalogService.modelCatalog.bind(catalogService),
+    credentialCommand: commandService.credentialCommand.bind(commandService),
     /** How many VM turns the agent VM holds, from the latest guest's memory report. */
     turnCapacity() {
       return vmTurnCapacity(vmMemory)
@@ -1769,23 +1095,6 @@ export async function startSessionBridge(
       front.close()
     },
   }
-}
-
-/**
- * The guest's answer to a read with `versionId`, or undefined for any other shape, or a list read
- * with another version.
- */
-function catalogAnswer(frame: Record<string, unknown>, versionId: string) {
-  let answer: BridgeCatalogAnswer
-  try {
-    answer = guestCatalogAnswer(frame)
-  } catch {
-    return undefined
-  }
-  if (answer.kind === 'read' && answer.read.versionId !== versionId) {
-    return undefined
-  }
-  return answer
 }
 
 /** Whether a recorded command names its keeper run, so its removal record can settle it. */
@@ -1847,37 +1156,6 @@ function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
     toolWorker: vmToolProfile(profile),
     kind: selected,
     providerRoute: selected && providerRoute(selected.provider, selected.authentication),
-  }
-}
-
-/** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */
-function bridgeStatus(
-  status: GuestProviderStatus,
-  receivedAt: number,
-): ClaudeBridgeStatus | CodexBridgeStatus {
-  const received = new Date(receivedAt).toISOString()
-  switch (status.state) {
-    case 'busy':
-    case 'timeout':
-    case 'checking':
-      return { state: 'unknown', reason: status.state }
-    case 'unavailable':
-      return { state: 'unknown', reason: 'service_unavailable' }
-    case 'saved':
-      return {
-        state: status.state,
-        saved_at: status.saved_at,
-        checked_at: received,
-      }
-    case 'not_saved':
-      return { state: status.state, checked_at: received }
-    case 'signed_in':
-    case 'signed_out':
-      return {
-        state: status.state,
-        checked_at: new Date(receivedAt - status.age_ms).toISOString(),
-        refreshing: status.refreshing,
-      }
   }
 }
 

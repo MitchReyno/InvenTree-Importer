@@ -17,13 +17,16 @@ Neither role can rewrite a sealed native selection.
 
 Set the following on the separate worker; do not load the original inventory environment file:
 
-- `INTAKE_PROCESSING_PROFILE=native-agent/2` on both web and worker.
+- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access), or `native-agent/2` for version 6 inputs.
 - Matching actor, target, target-context and Processing channel-secret configuration.
 - `INTAKE_AGENT_DATABASE_URL` and `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, both explicit local databases.
-- `INTAKE_AGENT_WRITER_DATABASE_URL` (optional): an `agent_writer` login for the Examine lead session's lot-forming tools. Without it those tools refuse with `tool_not_allowed`.
+- `INTAKE_AGENT_WRITER_DATABASE_URL`: an `agent_writer` login for the Examine lead session's lot-forming tools, which refuse with `tool_not_allowed` without it.
+  Optional under `native-agent/2`. Under `native-agent/3` the worker also queues leads and groups lots with it, so no lot session starts without it.
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
 - Optional `INTAKE_CODEX_EXECUTABLE` and `INTAKE_CLAUDE_EXECUTABLE`; defaults are `codex` and `claude` on the worker PATH.
 - Optional `INTAKE_BLOB_ROOT` for authorized image content; absent storage is explicitly unavailable evidence.
+- For the image tools stage sessions use, `INTAKE_MEDIA_DECODER_IMAGE`, the pinned decoder image, with `INTAKE_MEDIA_DISPATCH_SOCKET`, the [media dispatcher](../../../tooling/deployment/host-runner-media.compose.yaml)'s socket.
+  `pnpm dev` sets `INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared` in place of the socket. Without the image and one of these, or without `INTAKE_BLOB_ROOT`, those tools refuse as `tool_unavailable` and an Images session can't inspect or preview its crops.
 - `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` only for the selected API-key route. API-key variables are omitted from subscription child environments.
 
 For Codex subscription, create the private `codex` directory beneath the state root and run `CODEX_HOME="$INTAKE_AGENT_STATE_ROOT/codex" codex login` as the worker user.
@@ -31,6 +34,7 @@ Keep that dedicated home free of configuration, hooks, plugins and skills; prefl
 Never export or copy subscription tokens.
 
 Start the worker from `intake-server/` with `node --import tsx src/agents/session/session-worker-main.ts`, as `tooling/deployment/host-runner.compose.yaml` does, then save a provider/authentication/model default in Agent settings.
+A host session receives photos inline within one run budget, so an Examine of many photos can end in `capacity_reached` where the VM's file delivery would not.
 Start work explicitly from a batch's Processing controls. Keep worker and web supervision separate. Stopping either process is not an inventory rollback.
 
 ## Shared VM session driver
@@ -45,7 +49,7 @@ Probes mount the keeper’s removal records read-only. Key probes and missing-ke
 
 Each relay carries up to `INTAKE_VM_RELAY_TURNS` turn connections at once (1–8, default 8, the most slots a session limit can set), and starts guests only on demand (`lane-offers.ts`).
 A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>` (or `bench-lane/2 none none plain`), with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
-An older relay's `bench-lane/1` offer is refused and logged once per route as `vm_lane_outdated`. A turn or probe registers as a waiter with its selector (`lane-binding.ts`): `default`, or the version the worker read as in use (`credentialVersion`) for a turn, and `probe` for a probe.
+An older relay's offer, one with an earlier `bench-lane/` version by the same rule as the guest services (`guest-services.ts`), is refused and logged once per route as `vm_lane_outdated`. A turn or probe registers as a waiter with its selector (`lane-binding.ts`): `default`, or the version the worker read as in use (`credentialVersion`) for a turn, and `probe` for a probe.
 On each 100 ms poll the coordinator writes `go <selector>` on one offer of the route for a waiter that has no guest starting (and, on any route, not within 30 s of a guest that closed before it was admitted, the time its relay may take to remove a guest still starting on the shared VM; the relay confirms nothing, so this is a time bound).
 The relay then starts the guest on that connection and offers its next lane. Only a guest started from an offer is a turn peer: it must greet with a `lane` naming the start line's selector, the offer's route, the keeper's `run_id`, the version mounted and whether it was missing, consistent with the selector; one that connects without an offer, greets without a lane (an older guest image, also logged as outdated) or names another lane is refused.
 The guest serves only the waiter it was started for: a waiter that leaves closes its starting guest, setting the hold below at that moment rather than when the close arrives, and any admitted guest of its own not yet used.
@@ -57,7 +61,7 @@ A journal read error can hide a result and leaves the reap pending even with a r
 After an intake worker restart, only removal is checked and the session interruption rule applies. A removal check accepts that record from any probe guest; a command recorded before commands named their run still needs a tool supervisor's digest-bound `.reaped` receipt.
 A journal check after a lost connection gets 45 s across all probes and ends when the bridge closes. If a probe disconnects before greeting, the 30 s relay cleanup hold consumes that same budget.
 A replacement starts only if time remains after the hold, otherwise the reap stays pending. The guest still writes `bench-turn-claimed` (`turns/turn-claimed.ts`) to its standard error on its first packet; the relay keeps it out of its log and uses it only to space out a lane that ended unused.
-The coordinator admits `2 * MAX_SESSION_SLOTS` turn connections, apart from status and catalogue ones. A turn waits up to 45 s for an idle connection of its route (15 s without the tool worker).
+The coordinator admits `2 * MAX_SESSION_SLOTS` turn connections, apart from status, catalogue and credential command ones (`shared-vm/bridge/limits.ts` holds every allowance). A turn waits up to 45 s for an idle connection of its route (15 s without the tool worker).
 If one of the route's connections or offers was open during the wait, all connections busy, the driver throws `SessionCapacityUnavailable` before recording anything (unless a guest started for the route during the wait failed or was still starting at its end, with none of the route's guests admitted meanwhile and none busy: such a relay can't run turns now, and the turn fails as an absent relay does), and the runner puts the session back to `queued` with the turn count it had before the claim and at the back of the queue, no diagnostic, its capability revoked and its slot released, in the fenced settlement; the wake sweep starts it again, at most once a minute.
 Recording the turn's child refuses (`TurnAttemptNotRunning`) once its attempt is no longer its job's current running one, which the runner settles as the cancellation, and a republished identity replaces a first turn that has recorded no child and reported no provider session, as it does a queued one.
 If none was open, a subscription turn without tools fails with `agent_login_required`, and any other turn, a tool turn included, with `agent_vm_unavailable` (the agent VM had no connection for the provider).
@@ -95,7 +99,7 @@ Automatic reconciliation of an uncertain launch, larger evidence transfers, publ
 The personal Claude subscription relay advertises its route during the paired TLS handshake. The coordinator selects it only for sealed shared-VM Claude subscription turns.
 The guest reads the current credential on launch, injects it into the Claude process and uses a loopback proxy backed by the guest Anthropic-only egress socket.
 The Claude credential process owns the private token versions, which only paired credential commands change. The intake API passes a token being checked through to the guest, keeping only its SHA-256 in the command's receipt and never logging or echoing it; DBOS and application backup jobs never handle it.
-See the [deployment guide](../../../tooling/deployment/README.md#personal-claude-subscription).
+See the [deployment guide](../../../tooling/deployment/credentials.md#personal-claude-subscription).
 
 The Codex management container drives the pinned app-server's account RPCs. Management API checks and catalogue reads have their own bounded DNS resolver, so a stalled key lookup cannot consume a subscription lookup slot.
 Pending sign-ins use a staging directory in private guest storage. Only a matching successful completion followed by a ChatGPT account read can make that directory a held version, and it never becomes the default: a page save puts it in use.

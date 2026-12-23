@@ -1,8 +1,16 @@
-import { assert, test, describe } from 'vitest'
+import { assert, test, describe, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  lotLocationGroups,
+  validate,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+} from '@invimport/contracts'
+import { captureNote } from '@invimport/contracts/testing'
 import { canonical } from '@invimport/contracts/json'
-import { materialize, unresolvedWarnings } from '#/review/model.ts'
+import { materialize, unresolvedWarnings, usesLocationDraft } from '#/review/model.ts'
+import { scopeMediaInputs } from '#/media/inputs.service.ts'
+import { decodedPhoto } from '#test/support/noted-media.ts'
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
@@ -79,6 +87,7 @@ describe('operator-review-model', () => {
         },
       ],
       notes: [
+        captureNote({ id: randomUUID(), actor_id: actor }),
         {
           id: randomUUID(),
           subject_id: lotA,
@@ -119,18 +128,126 @@ describe('operator-review-model', () => {
     }
   }
 
-  test('subjects without dispositions or lineage keep their exact /1 dependency bytes', () => {
+  test('a subject without dispositions, lineage or media is wrapped, with each absent part written', () => {
     const capture = snapshot()
     const [lotA] = capture.lots
     const material = materialize(capture, [lotA.id])
-    const lotBytes = material.subjects.find((value) => value.subjectId === lotA.id)!.bytes
-    const parsed = JSON.parse(lotBytes.toString('utf8'))
+    const document = (subjectId: string | null) => {
+      const subject = material.subjects.find((value) => value.subjectId === subjectId)!
+      const text = subject.bytes.toString('utf8')
+      assert.strictEqual(canonical(JSON.parse(text)), text)
+      return JSON.parse(text)
+    }
 
-    assert.strictEqual(parsed.version, 'manual-lot-review/1')
-    assert.strictEqual(parsed.effectiveQuantity.value, '17.000001')
-    assert.strictEqual(canonical(parsed), lotBytes.toString('utf8'))
-    for (const subject of material.subjects) {
-      assert.ok(subject.digest.equals(subject.factDigest))
+    const lot = document(lotA.id)
+    assert.deepEqual(Object.keys(lot), ['dispositions', 'facts', 'predecessorLotIds', 'version'])
+    assert.strictEqual(lot.version, 'manual-subject-review/3')
+    assert.deepEqual([lot.dispositions, lot.predecessorLotIds], [[], []])
+    assert.strictEqual(lot.facts.version, 'manual-lot-review/3')
+    assert.strictEqual(lot.facts.effectiveQuantity.value, '17.000001')
+    assert.deepEqual(lot.facts.captureContext, [])
+    for (const field of ['stageInputs', 'mediaDigest', 'supplierDraft', 'locationSource']) {
+      assert.isNull(lot.facts[field], field)
+    }
+    // The key's presence marks a lot that takes the draft location, so it is absent, not null.
+    assert.notProperty(lot.facts, 'locationDraft')
+
+    const part = document(lotA.part_subject_id)
+    assert.strictEqual(part.facts.version, 'manual-part-review/2')
+    assert.deepEqual([part.facts.captureContext, part.facts.mediaDigest], [[], null])
+
+    const selection = JSON.parse(material.bytes.toString('utf8'))
+    assert.strictEqual(selection.version, 'manual-selection/3')
+    assert.deepEqual(selection.records, { locations: [], companies: [] })
+  })
+
+  test('an inherited location names the Part or groups it came from; other sources do not', () => {
+    const capture = snapshot()
+    const [lotA, lotB] = capture.lots
+    const [partP] = capture.parts
+    const assigned = capture.defaults.location
+    assert.ok(assigned.mode === 'set')
+    const group = randomUUID()
+    // One photo of lot A, in the group: its lot digest, linked subject and groups all come from it.
+    const media: MediaSnapshotDto = {
+      batch_id: capture.id,
+      revision: '5',
+      evidence: [decodedPhoto(1, { group_id: group, linked_subject_ids: [lotA.id] })],
+      attachments: [],
+      groups: [{ id: group, label: 'Bag 1' }],
+      derivations: [],
+    }
+    validate('MediaSnapshot', media)
+    const sourceOf = (lotId: string) => {
+      const inputs = scopeMediaInputs(media, [lotId])
+      const digests = new Map(
+        inputs.versions.length ? [[lotId, inputs.digest.toString('hex')]] : [],
+      )
+      const material = materialize(
+        capture,
+        [lotId],
+        digests,
+        EMPTY_REVIEW_CONTEXT,
+        new Set([lotA.id]),
+        lotLocationGroups(media.evidence),
+      )
+      const review = material.subjects.find((value) => value.subjectId === lotId)!
+      return JSON.parse(review.bytes.toString('utf8')).facts.locationSource
+    }
+
+    assert.isNull(sourceOf(lotA.id))
+
+    capture.group_locations = [{ group_id: group, version: '5', location: assigned }]
+    assert.deepEqual(sourceOf(lotA.id), { scope: 'group', groupIds: [group] })
+
+    partP.location = assigned
+    assert.deepEqual(sourceOf(lotA.id), { scope: 'part' })
+    // Lot B clears its own location, which outranks its Part's.
+    assert.isNull(sourceOf(lotB.id))
+  })
+
+  test('only a lot that inherits the new-location draft reads as using it', () => {
+    const capture = snapshot()
+    const [lotA, lotB] = capture.lots
+    const provenance = {
+      version: capture.revision,
+      actor_id: capture.actor_id,
+      created_at: '2026-11-02T00:00:00.000Z',
+    }
+    const draftId = randomUUID()
+    capture.defaults.location = { mode: 'unset' }
+    capture.reference_drafts = [
+      {
+        draft_id: draftId,
+        kind: 'location',
+        value: { name: 'Drawer 4', description: '', parent: null },
+        ...provenance,
+      },
+    ]
+    capture.settings_intent = {
+      value: {
+        supplier: { absent: false, selection: { mode: 'unset' } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      default_location_draft: draftId,
+      ...provenance,
+    }
+    validate('CaptureSnapshot', capture)
+
+    const material = materialize(capture, [lotA.id, lotB.id])
+    const reads = (lotId: string) =>
+      usesLocationDraft(material.subjects.find((value) => value.subjectId === lotId)!.bytes)
+
+    assert.strictEqual(reads(lotA.id), true)
+    assert.strictEqual(reads(lotB.id), false)
+  })
+
+  test('a retained review without facts is refused rather than read as using no draft', () => {
+    for (const review of ['null', '{}', '{"facts":null}', '{"facts":"text"}']) {
+      expect(() => usesLocationDraft(Buffer.from(review))).toThrow(
+        expect.objectContaining({ code: 'retained_preparation_corrupt', statusCode: 409 }),
+      )
     }
   })
 
@@ -147,8 +264,14 @@ describe('operator-review-model', () => {
     const inherited = materialize(capture, [lotB.id], new Map(), withPredecessor)
     assert.ok(!inherited.warnings.some((value) => value.code === 'no_supporting_evidence'))
 
-    const linkedMedia = materialize(capture, [lotB.id], new Map([[lotB.id, 'ab'.repeat(32)]]))
-    assert.ok(!linkedMedia.warnings.some((value) => value.code === 'no_supporting_evidence'))
+    const digests = new Map([[lotB.id, 'ab'.repeat(32)]])
+    const withMedia = (subjects: string[]) =>
+      materialize(capture, [lotB.id], digests, undefined, new Set(subjects)).warnings.some(
+        (value) => value.code === 'no_supporting_evidence',
+      )
+    assert.ok(!withMedia([lotB.id]))
+    // A cleared attachment leaves retained inputs, but no media that supports the lot.
+    assert.ok(withMedia([]))
   })
 
   test('a duplicate existing-Part choice warns only while the other proposal has an active lot', () => {
@@ -169,7 +292,7 @@ describe('operator-review-model', () => {
     assert.ok(!afterRetirement.warnings.some((value) => value.code === 'possible_duplicate_part'))
   })
 
-  test('a current dismissal seals /3 bytes, changes the review digest and goes stale with the facts', () => {
+  test('a current dismissal is sealed, changes the review digest and goes stale with the facts', () => {
     const capture = snapshot()
     const lotB = capture.lots[1]
     const raised = materialize(capture, [lotB.id])
@@ -187,7 +310,9 @@ describe('operator-review-model', () => {
     assert.strictEqual(sealed.version, 'manual-subject-review/3')
     assert.strictEqual(sealed.dispositions[0].code, 'no_supporting_evidence')
     assert.strictEqual(subject.factDigest.toString('hex'), warning.factDigest)
-    assert.ok(!subject.digest.equals(subject.factDigest))
+    const undismissed = raised.subjects.find((value) => value.subjectId === lotB.id)!
+    assert.ok(!subject.digest.equals(undismissed.digest))
+    assert.ok(subject.factDigest.equals(undismissed.factDigest))
 
     lotB.quantity = { mode: 'set', value: '24' }
     const changed = materialize(capture, [lotB.id], new Map(), dismissed)
@@ -233,7 +358,7 @@ describe('operator-review-model', () => {
     assert.match(message, /^Excluded: x+…\. Include it again to add it\.$/)
   })
 
-  test('lineage alone seals /3 bytes so a successor review never matches its predecessor', () => {
+  test('lineage alone changes the review bytes, so a successor review never matches its predecessor', () => {
     const capture = snapshot()
     const [lotA, lotB] = capture.lots
     const plain = materialize(capture, [lotB.id])

@@ -18,7 +18,7 @@ import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
 import { ProcessingError, processingSubjectScope } from './model.ts'
 import { sealedMatchFor } from './match-outcome.ts'
 import { matchGate } from './match/gate.service.ts'
-import { pinsOf } from './match/queue.service.ts'
+import { pinsOf } from './match/identity.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
@@ -533,6 +533,7 @@ async function sealLot<T>(jobId: string, generation: string, seal: () => Promise
   try {
     return await seal()
   } catch (error) {
+    // TODO(#1156): a selected Part attachment also can't be sealed, but its claim retries forever.
     if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
       throw new UnsealableLot(jobId, generation)
     }

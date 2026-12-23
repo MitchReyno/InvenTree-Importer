@@ -18,6 +18,18 @@
   Operator chat (`POST /api/v1/batches/:id/processing/:jobId/inbox`) waits on the lot for whichever session holds it next; one that names its session (`attempt_id`, as the drawer's does) is refused as `session_not_reading` unless that session reads the lot now: it is the job's current attempt and, for a lot group, the lot's membership is active and Match doesn't hold the lot.
   A receipt already given is replayed first, to a send naming a session only when the saved item belongs to that session by the history's rule; otherwise the key conflicts.
 
+## Handler modules
+
+`sessionTools` in [the registry](handlers.service.ts) keeps each tool's checks, locks and writes in order. Its helpers sit in layers, and each module imports only from the layers below it, never a sibling or the registry:
+
+1. [`session-tool-context.ts`](session-tool-context.ts) holds the shared types and image limits.
+2. [`evidence-scope.service.ts`](evidence-scope.service.ts) decides what a session may see and whether it is still there.
+3. [`session-envelope.service.ts`](session-envelope.service.ts) owns the transaction wrappers and refusal results. [`session-messages.service.ts`](session-messages.service.ts) owns retained messages.
+4. [`image-delivery.service.ts`](image-delivery.service.ts) hands images over within a run's budget.
+5. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
+
+Put a helper used by two modules in the lowest layer below both. Reach worker-wide state only through the `context` argument.
+
 ## Questions and deliveries
 
 Validate the entire question against the runtime contract and PostgreSQL text limits before publication. A preview queues bounded renders without storing a question. A replacement must belong to this job and still be open. Never answer a superseded question.

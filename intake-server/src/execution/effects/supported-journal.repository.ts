@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
@@ -153,6 +153,29 @@ export function selectScanReplies(client: Pool | PoolClient, runId: string) {
       .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
       .where(and(eq(supportedIntents.runId, runId), eq(supportedIntents.kind, 'read')))
       .orderBy(asc(supportedIntents.sequence)),
+  )
+}
+
+/** The run's reads and checks InvenTree answered 404, with the request each one kept. */
+export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        requestBytes: supportedIntents.requestBytes,
+        requestDigest: supportedIntents.requestDigest,
+        status: supportedResults.status,
+        responseBytes: supportedResults.responseBytes,
+        responseDigest: supportedResults.responseDigest,
+      })
+      .from(supportedIntents)
+      .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
+      .where(
+        and(
+          eq(supportedIntents.runId, runId),
+          inArray(supportedIntents.kind, ['read', 'verify']),
+          eq(supportedResults.status, 404),
+        ),
+      ),
   )
 }
 

@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
 import { assert, test, describe } from 'vitest'
@@ -271,6 +272,7 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(formedLot.ok, true, JSON.stringify(formedLot))
     const reel = String(formedLot.id)
+    assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const reelLot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === reel)!
     const reelSet = (version: string) => ({ kind: 'observation_set', lot_id: reel, version })
@@ -380,7 +382,12 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(latest.rows[0].agent_session_id, leadAttempt)
     // Review shows it as Examine's estimate, for the operator to accept or replace.
-    const records = projectRecords({ capture: after, processing: undefined, lotGroups: null })
+    const records = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: after,
+      processing: undefined,
+      lotGroups: null,
+    })
     const stock = records.records.find((record) => record.key === `stock_item:${reel}`)!
     assert.deepEqual(stock.fields[0], {
       name: 'quantity',

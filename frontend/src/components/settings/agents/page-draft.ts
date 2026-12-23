@@ -25,7 +25,7 @@ export const METHODS = [
 /** A credential the agent VM checked and holds unsaved. The browser keeps this reference only. */
 export type HeldCredential = Pick<
   CredentialHoldDto,
-  'hold_id' | 'checked_at' | 'expires_at' | 'model_count'
+  'hold_id' | 'checked_at' | 'expires_at' | 'model_count' | 'models'
 >
 
 /** What the draft does to one sign-in method's credential when the page saves. */
@@ -73,6 +73,8 @@ export type PageValues = {
   new_batch_instructions: string
   part_description_style: string
   auto_tags_default: boolean
+  low_confidence: AgentSettingsDto['low_confidence']
+  important_fields: AgentSettingsDto['important_fields']
   web: AgentSettingsDto['web']
   credentials: Record<AgentProviderId, Record<AgentCredentialMethod, CredentialDraft | null>>
 }
@@ -119,6 +121,8 @@ export function pageValues(settings: SettingsFields): PageValues {
     new_batch_instructions: settings.new_batch_instructions,
     part_description_style: settings.part_description_style,
     auto_tags_default: settings.auto_tags_default,
+    low_confidence: settings.low_confidence,
+    important_fields: [...settings.important_fields],
     web: { ...settings.web },
     credentials: {
       claude: { ...NO_CREDENTIAL_CHANGES.claude },
@@ -165,6 +169,8 @@ export function draftFields(values: PageValues): SettingsFields {
     new_batch_instructions: values.new_batch_instructions,
     part_description_style: values.part_description_style,
     auto_tags_default: values.auto_tags_default,
+    low_confidence: values.low_confidence,
+    important_fields: [...values.important_fields],
     web: { ...values.web },
   }
 }
@@ -223,6 +229,8 @@ export const FIELD_KEYS: readonly FieldKey[] = [
   'new_batch_instructions',
   'part_description_style',
   'auto_tags_default',
+  'low_confidence',
+  'important_fields',
   'web.public_pages',
   'web.prefer_datasheets',
 ]
@@ -242,6 +250,8 @@ const PLAIN_LABEL: Partial<Record<FieldKey, string>> = {
   new_batch_instructions: 'New-batch instructions',
   part_description_style: 'Part description style',
   auto_tags_default: 'Tag suggestions',
+  low_confidence: 'Low-confidence values',
+  important_fields: 'Important fields',
   'web.public_pages': 'Public web pages',
   'web.prefer_datasheets': 'Manufacturer datasheets',
 }

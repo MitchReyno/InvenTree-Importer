@@ -295,7 +295,7 @@ describe('RecordsStage', () => {
     })
   })
 
-  it('says in words what a proposed value came from and that its sources disagree', async () => {
+  it('shows a proposed value’s level and that its sources conflict, in words', async () => {
     const user = userEvent.setup()
     const said = structuredClone(records)
     for (const record of said.records) {
@@ -331,11 +331,13 @@ describe('RecordsStage', () => {
     stageWith(said)
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
-    expect(
-      within(within(detail).getByRole('row', { name: /Category/ })).getByTitle(
-        'Research · Distributor page · Sources disagree',
-      ),
-    ).toBeInTheDocument()
+    const chip = within(within(detail).getByRole('row', { name: /Category/ })).getByRole('button', {
+      name: 'Category: High confidence, sources conflict, 2 different values. Show details.',
+    })
+    expect(chip).toHaveAttribute('title', 'High confidence · 2 values conflict')
+    await user.click(chip)
+    const details = await screen.findByRole('dialog', { name: 'Category: confidence and sources' })
+    expect(details).toHaveTextContent('Metal film resistor · from Research’s alternative')
   })
 
   it('shows a mapped record’s current values in InvenTree beside this batch', async () => {

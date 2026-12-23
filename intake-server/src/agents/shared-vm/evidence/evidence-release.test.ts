@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import {
   requireReleasedView,
@@ -6,14 +7,30 @@ import {
 } from './evidence-release.ts'
 
 describe('evidence-release', () => {
+  const image = Buffer.from('an image')
+
   function fetchBody(id: number, structured: Record<string, unknown>) {
     return JSON.stringify({
       id,
       result: {
-        content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }],
+        content: [{ type: 'image', mimeType: 'image/png', data: image.toString('base64') }],
         structuredContent: {
           ok: true,
-          source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1' },
+          pending_inbox: 0,
+          source: {
+            kind: 'media_version',
+            evidence_id: '11111111-1111-4111-8111-111111111111',
+            version_id: '22222222-2222-4222-8222-222222222222',
+            sha256: '0'.repeat(64),
+          },
+          delivered: {
+            page: 1,
+            width: 1,
+            height: 1,
+            scale: 1,
+            media_type: 'image/png',
+            sha256: createHash('sha256').update(image).digest('hex'),
+          },
           ...structured,
         },
       },
@@ -53,9 +70,16 @@ describe('evidence-release', () => {
     const text = JSON.stringify({ id: 5, result: { content: [{ type: 'text', text: 'x' }] } })
     assert.deepEqual(releases.prepare(5, text, 'current'), {})
     assert.throws(() => confirmed(releases, 'unknown'), /unknown_evidence_release/)
-    assert.throws(
-      () => releases.prepare(6, fetchBody(6, { view_seq: '1' }), 'other'),
-      /invalid_evidence_format/,
-    )
+  })
+
+  test('only a reply labelled current is prepared for release', () => {
+    const releases = new TurnEvidenceReleases()
+    const body = fetchBody(6, { view_seq: '1' })
+    for (const format of ['legacy', 'other', '', null]) {
+      assert.throws(() => releases.prepare(6, body, format), /invalid_evidence_format/)
+    }
+    const prepared = releases.prepare(6, body, 'current')
+    assert.strictEqual(prepared.evidenceFormat, 'current')
+    assert.deepEqual(confirmed(releases, prepared.releaseId), [{ viewSeq: '1' }])
   })
 })

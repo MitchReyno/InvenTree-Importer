@@ -5,6 +5,7 @@
         "agent_attempt_credential",
         "agent_batch_pause",
         "agent_token_check",
+        "agent_credential_check_list",
         "agent_credential_hold",
         "agent_credential_in_use",
         "agent_credential_observed_default",
@@ -194,6 +195,7 @@
         "processing_message",
         "processing_profile",
         "processing_proposal",
+        "processing_proposal_figure",
         "processing_proposal_image",
         "processing_proposal_match",
         "processing_proposal_stale",
@@ -208,6 +210,7 @@
       ],
       "decisions": {
         "agent_session_lineage": "Moved from agents: processing's lot-group claim creates every group lineage; agents only read it.",
+        "processing_proposal_figure": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
@@ -807,7 +810,7 @@
         "owner": "media",
         "file": "src/media/figure-renders/figure-renders.repository.ts",
         "name": "VIEW_REFERENCED",
-        "fingerprint": "b16dbfc3546b1ce4"
+        "fingerprint": "92007b5341ccf22d"
       },
       "constants": [],
       "consumers": [
@@ -902,6 +905,12 @@
         },
         {
           "file": "src/media/figure-renders/figure-renders.repository.ts",
+          "function": "selectProposalFigureRender",
+          "fingerprint": "9d197a4200a8db55",
+          "count": 1
+        },
+        {
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "deleteSweptFigureRenders",
           "fingerprint": "adde575cc66c3cdb",
           "count": 1
@@ -952,6 +961,12 @@
           "file": "src/processing/inputs.repository.ts",
           "function": "membersOf",
           "fingerprint": "b3c39a260444e1dd",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectBatchProposalFigures",
+          "fingerprint": "c3ad057a6c6a277d",
           "count": 1
         },
         {
@@ -1321,6 +1336,12 @@
           "file": "src/review/dispatches.repository.ts",
           "function": "lockWorkflowDispatch",
           "fingerprint": "331bd2629a88e83e",
+          "count": 1
+        },
+        {
+          "file": "src/review/dispatches.repository.ts",
+          "function": "selectWorkflowDispatch",
+          "fingerprint": "25dc6faee304726f",
           "count": 1
         }
       ]
@@ -2070,6 +2091,18 @@
     },
     {
       "file": "src/media/figure-renders/figure-renders.repository.ts",
+      "fingerprint": "9d197a4200a8db55",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "media_version": "media",
+        "processing_figure_render": "media",
+        "processing_proposal_figure": "processing"
+      },
+      "reason": "Reads a field question figure's render with its version, so the figure is served only while a stored record shows it and its photo is present."
+    },
+    {
+      "file": "src/media/figure-renders/figure-renders.repository.ts",
       "fingerprint": "fe920fced15ffe09",
       "count": 1,
       "access": "read",
@@ -2733,6 +2766,35 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "c3ad057a6c6a277d",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "media_evidence": "media",
+        "media_preview": "media",
+        "media_version": "media",
+        "processing_figure_render": "media",
+        "processing_proposal_figure": "processing"
+      },
+      "reason": "Reads the batch's field question figures with their version, evidence label, page size and view render state, so each question shows its figures' rendering and removal at one snapshot."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "fb75d5832832cd76",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads the batch and its binding for a lot an Examine identity gave a doubtful MPN or manufacturer, so Match's gate reads the field model only for a lot whose identity can hold its stages."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
       "fingerprint": "eb4c58aa6776b306",
       "count": 1,
       "access": "write",
@@ -2800,6 +2862,31 @@
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
       "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "25dc6faee304726f",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "manual_dispatch": "review" },
+      "constants": ["commands"],
+      "reason": "Reads a workflow's dispatch and its command, found by the command's workflow ID, before the runner locks the dispatch row."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "6956d8defa22f5bf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_cancel": "execution",
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "constants": ["executorCancels"],
+      "reason": "Pages the runner's queued dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
     },
     {
       "file": "src/review/dispatches.repository.ts",

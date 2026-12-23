@@ -5,11 +5,12 @@ import {
   bindingContinues,
   currentMatchItemPending,
   effectiveMatch,
+  identityPartsCurrent,
   identityWorkPending,
   notesCurrent,
   reliesOnMovedOutcome,
 } from './modes.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+import { identityHoldsStages } from '#/processing/field-questions.service.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -45,7 +46,9 @@ export type MatchGate =
  * stage, and, for sealed work, it was sealed under that outcome and binding. A changed binding
  * waits for the search the Match sweep requests for it. Work sealed without a Match outcome never
  * starts; a lot Match has never seen is allowed only for a `/6` input's work, which seals no Match
- * state. A read only; claim, resume, Start and replacement each check it in their own transaction.
+ * state. A doubtful MPN or manufacturer whose outcome is held holds full work too, with the
+ * settings as they are now. A read only; claim, resume, Start and replacement each check it in
+ * their own transaction.
  */
 export async function matchGate(
   client: PoolClient,
@@ -82,16 +85,14 @@ export async function matchGate(
   if (await identityWorkPending(client, lotId)) {
     return { allowed: false, reason: 'searching' }
   }
-  // Research's proposals merged into the lot's identity, or whose notes gave Match keys, are
-  // current, or its outcome rests on stale ones.
+  // The outcome rests on Research's amendments, so they must be current. A noted research/1
+  // isn't asked: one that found a candidate moves the outcome it was published under, which
+  // mustn't hold the decision that answers it.
+  // TODO(#1282): some stale amendments hold the lot with nobody asked to replace them.
   const identity = decodeIdentity(row)
-  const research = [...(identity.amendments ?? []), ...(identity.notes ?? [])]
   if (
-    research.length &&
-    (!(await pinnedIdentityCurrent(client, research)) ||
-      // Amendments only: a noted research/1 that found a candidate moves the outcome it was
-      // published under, which mustn't hold the decision that answers it.
-      (await reliesOnMovedOutcome(client, identity.amendments ?? [])))
+    !(await identityPartsCurrent(client, identity, { base: false })) ||
+    (await reliesOnMovedOutcome(client, identity.amendments ?? []))
   ) {
     return { allowed: false, reason: 'held' }
   }
@@ -109,6 +110,7 @@ export async function matchGate(
     return { allowed: false, reason: 'identity_changed' }
   }
   // A note from another identity or binding gave keys the outcome may rest on.
+  // TODO(#1281): accepting the Part a note's key found changes the binding, so it stops the lot.
   if (!(await notesCurrent(client, row, identity.notes ?? [], { basis: outcome.outcome.basis }))) {
     return { allowed: false, reason: 'identity_changed' }
   }
@@ -116,6 +118,11 @@ export async function matchGate(
     return { allowed: false, reason: 'skipped' }
   }
   if (outcome.outcome[stage].mode === 'waiting') {
+    return { allowed: false, reason: 'held' }
+  }
+  // A doubtful MPN or manufacturer holds full work; identify-mode Research is how it is settled.
+  const identifying = stage === 'research' && outcome.outcome.research.mode === 'identify'
+  if (!identifying && (await identityHoldsStages(client, lotId))) {
     return { allowed: false, reason: 'held' }
   }
   // Work under an earlier outcome waits, unless its `match` item for this one is still to be

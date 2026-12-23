@@ -11,11 +11,13 @@ import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
+import { dispatchWaiting, reportedRunState } from './run-state.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { recordUsable } from '#/execution/effects/state-rules.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -30,6 +32,8 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
+import { selectionRevoked } from '#/execution/cancellation.service.ts'
+import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
@@ -54,15 +58,6 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
     typeof record.subjectId === 'string' &&
     new RegExp(Id.pattern!).test(record.subjectId)
   )
-}
-
-function usesLocationDraft(bytes: Buffer) {
-  const value: unknown = strictJson(bytes.toString('utf8'))
-  const facts =
-    value && typeof value === 'object' && !Array.isArray(value) && 'facts' in value
-      ? value.facts
-      : value
-  return !!facts && typeof facts === 'object' && !Array.isArray(facts) && 'locationDraft' in facts
 }
 
 export async function retainedPreparation(
@@ -400,6 +395,22 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
+/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+async function revokedDispatch(
+  client: PoolClient,
+  runId: string,
+  latest: { state: string; recoveryBytes: Buffer } | undefined,
+) {
+  if (latest?.state !== 'queued') {
+    return false
+  }
+  const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
+  if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return selectionRevoked(client, runId, recovery as string[])
+}
+
 export async function manualRunSnapshot(
   client: PoolClient,
   config: ManualConfig,
@@ -409,16 +420,13 @@ export async function manualRunSnapshot(
   const journal = await snapshot(client, runId)
   const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
-  let state: ManualRunDto['state'] = journal.state
-  if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
-    if (dispatchState === 'running') {
-      state = journal.cancellationRequested ? 'stopping' : 'running'
-    } else if (dispatchState === 'queued') {
-      state = 'queued'
-    } else if (dispatchState === 'interrupted') {
-      state = 'recovery_required'
-    }
+  const dispatch = {
+    state: dispatchState,
+    safeCode: dispatchResult[0]?.safeCode ?? null,
+    revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
+  const waiting = dispatchWaiting(dispatch)
+  const state = reportedRunState(journal, dispatch)
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
@@ -484,12 +492,15 @@ export async function manualRunSnapshot(
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null
+  const deleted = supported ? await provenDeleted(client, runId) : null
   const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
   const partOutputs = isEffectsPlan(preparation.plan)
     ? preparation.plan.parts.map((part) => {
         const output = supported!.find(
           (item) => item.operationKey === logicalEffectKey(part.subjectId, 'create_part'),
         )
+        const priorDeleted =
+          part.prior !== null && deleted!.has({ model: 'Part', pk: part.prior.pk })
         return {
           label: part.spec.name,
           operation_key: logicalEffectKey(part.subjectId, 'create_part'),
@@ -497,11 +508,8 @@ export async function manualRunSnapshot(
           spec_sha256: part.specDigest,
           certainty: part.prior ? ('confirmed' as const) : output!.certainty,
           remote_pks: part.prior ? [part.prior.pk] : output!.remotePks,
-          usable:
-            part.prior !== null ||
-            (output?.certainty === 'confirmed' &&
-              output.verification !== 'missing_or_changed' &&
-              output.verification !== 'unavailable'),
+          usable: part.prior ? !priorDeleted : recordUsable(output),
+          ...(priorDeleted || output?.recordDeleted ? { deleted: true as const } : {}),
           verification: output?.verification ?? null,
         }
       })
@@ -562,6 +570,7 @@ export async function manualRunSnapshot(
     attributed_stock_ids: journal.attributedStockIds,
     cancellation_requested: journal.cancellationRequested,
     dispatch_state: dispatchState,
+    ...(waiting ? { dispatch_waiting: waiting } : {}),
     operations,
     ...(isEffectsPlan(preparation.plan)
       ? { part_attachments: preparation.preview.part_attachments }

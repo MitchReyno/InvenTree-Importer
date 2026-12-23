@@ -3,6 +3,7 @@ import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
 import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
+import type { StageProfileId } from '@invimport/contracts'
 import {
   lockMemberJobs,
   selectGroupedCurrentMember,
@@ -106,7 +107,7 @@ export function attemptJobId(client: PoolClient, attemptId: string) {
 
 export function readStageInstructions(
   client: PoolClient,
-  manifestProfileId: 'synthetic-session/1' | 'shared-vm-agent/4',
+  manifestProfileId: StageProfileId,
   manifestStage: 'research' | 'images' | 'inventory' | 'examine',
 ) {
   return selectStageInstructions(client, manifestProfileId, manifestStage)
@@ -214,7 +215,7 @@ export function questionEvidence(client: PoolClient, questionIds: readonly strin
 
 export function readStageGuide(
   client: PoolClient,
-  manifestProfileId: 'synthetic-session/1' | 'shared-vm-agent/4',
+  manifestProfileId: StageProfileId,
   manifestStage: 'research' | 'images' | 'inventory' | 'examine',
 ) {
   return selectStageGuide(client, manifestProfileId, manifestStage)

@@ -131,8 +131,8 @@ test('code CLI formats supported languages, is idempotent, and preserves exclude
     'contracts/generated/probe.ts': 'export const generated={value:1};\n',
     'contracts/vectors/probe.json': '{"exact":true}\n',
     'intake-server/tests/fixtures/probe.json': '{"exact":true}\n',
-    'docs/bench-intake/reference/original.html': '<div>  original </div>\n',
-    'docs/bench-intake/reference/original.json': '{"exact":true}\n',
+    'docs/example/original.html': '<div>  original </div>\n',
+    'docs/example/original.json': '{"exact":true}\n',
     'intake-server/migrations/0001_foundation.sql': '-- immutable\nSELECT  1;\n',
     '.claude/worktrees/probe/probe.ts': 'export const local={value:1};\n',
     '.amp/in/artifacts/probe.json': '{"exact":true}\n',
@@ -165,7 +165,7 @@ test('real hooks report rewrites without staging them, then pass after explicit 
     'probe.py': 'value={"hello":1}\n',
     'probe.md': `# Heading\n\n${'Unwrapped prose. '.repeat(30).trim()}\n`,
     'contracts/generated/probe.json': '{"exact":true}\n',
-    'docs/bench-intake/reference/original.py': 'value={"exact":True}\n',
+    'intake-server/tests/fixtures/original.py': 'value={"exact":True}\n',
     'wrapped.md':
       '# Steps\n\nRead the [guide](probe.md)\nbefore continuing.\\\nNext line.\n\n- [ ] Prepare\n  - [ ] Check `code`\n    and continue.\n\n```text\nunchanged\n```\n',
   }
@@ -183,8 +183,8 @@ test('real hooks report rewrites without staging them, then pass after explicit 
   assert.equal(read('probe.md'), before['probe.md'], 'remark must not hard-wrap prose')
   assert.equal(read('contracts/generated/probe.json'), before['contracts/generated/probe.json'])
   assert.equal(
-    read('docs/bench-intake/reference/original.py'),
-    before['docs/bench-intake/reference/original.py'],
+    read('intake-server/tests/fixtures/original.py'),
+    before['intake-server/tests/fixtures/original.py'],
   )
   git('add', '--', ...Object.keys(before))
   run('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: formatting hook'])
@@ -259,18 +259,17 @@ test('partial staging is preserved and malformed code fails the actual hook', (t
   hook('prettier', 1)
 })
 
-test('large-file exception admits only the preserved original table screenshot', (t) => {
+test('large added files are rejected', (t) => {
   const { write, git, hook } = fixture(t)
-  const original = 'docs/bench-intake/reference/07-table.png'
-  const adjacent = 'docs/bench-intake/reference/08-table.png'
-  const content = 'x'.repeat(512_001)
-  write(original, content)
-  git('add', '--', original)
+  const allowed = 'docs/example/allowed.bin'
+  const large = 'docs/example/large.bin'
+  write(allowed, 'x'.repeat(512_000))
+  git('add', '--', allowed)
   hook('check-added-large-files')
-  write(adjacent, content)
-  git('add', '--', adjacent)
+  write(large, 'x'.repeat(512_001))
+  git('add', '--', large)
   const output = hook('check-added-large-files', 1)
-  assert.ok(output.includes(adjacent), 'adjacent large reference must still be rejected')
+  assert.ok(output.includes(large), 'large added files must be rejected')
 })
 
 test('shared readability hook rejects missing separation without rewriting or staging source', (t) => {

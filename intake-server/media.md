@@ -14,7 +14,7 @@ The checkout-independent direct development owner uses the same dispatcher. A ke
 Each decoder still publishes against its own retained version under the existing batch lock. Browser uploads continue to use the last acknowledged revision.
 
 The supervised media drain gives its primary worker a turn for figures and backfill between photos, and an optional second worker handles only photos.
-Stop signals finish active work before closing the database pool. See [host media deployment](../tooling/deployment/README.md#packaged-media-decoding) and the [qualification workload](tests/qualification/README.md).
+Stop signals finish active work before closing the database pool. See [host media deployment](../tooling/deployment/release.md#packaged-media-decoding) and the [qualification workload](tests/qualification/README.md).
 
 Capture accepts optional retained JPEG/PNG/PDF evidence. An explicitly configured private root
 binds to an immutable DB store UUID. Wrong DB/root identity or an unmarked nonempty root
@@ -49,8 +49,8 @@ memory/CPU/PID/tmpfs/time bounds, no network and no host mounts. The program it 
 `@invimport/media-decoder` workspace package (`media-decoder/`); this server keeps the runner,
 output parser and worker, and imports only the decoder's protocol. No decoder or inventory
 apply starts from web import. Source/derived hashes, normalized coordinates and immutable
-recipe versions are retained. The original quarter-turn recipe remains unchanged; an
-additive rotated-region recipe extracts a rotating selection while the source remains fixed.
+recipe versions are retained. A crop drawn in Capture is a rotated region: the selection turns
+while the source remains fixed.
 
 Workers reserve a decoder slot before claiming a command. A full dispatcher leaves new work unclaimed. If a dispatcher explicitly refuses an already claimed decode as busy before execution, the worker records a deferral under migration `0041` and the version stays queued.
 The claim takes the oldest command that is unclaimed or deferred; taking a deferred one deletes its deferral under the command's row lock, and a worker that finds the deferral already gone takes nothing.
@@ -97,6 +97,12 @@ The set is appended to `media_image_selection` and its items (one Part image, up
 The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Removing a photo writes a new set without its crops for each affected lot; restoring it keeps them cleared.
 On a deployment whose capability is `owned-fake-effects/3`, preparation seals a `/7` lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
 On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained `/6` lot keeps its single attachment. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
+
+### Field-question figures
+
+A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
+The sweep keeps such a view while a row names it, and queues it again after a removed photo comes back, as it does for a question's. A field question shows each stored figure with its render state and leaves out one whose photo was removed.
+`GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size` serves the `view` or `thumb` WebP under the batch's scope, 404 for an unknown field or figure or a removed photo and 409 while it is preparing or after it failed.
 
 ### Removed evidence
 

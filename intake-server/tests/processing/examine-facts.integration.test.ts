@@ -136,7 +136,16 @@ describe('examine-facts', () => {
     const led = await ledLot(batch)
     const why = 'The reel label is torn across the count.'
     const unknown = await result(
-      session.propose(lead, facts(led, { quantity: { determined: false, why } })),
+      session.propose(
+        lead,
+        facts(led, {
+          quantity: {
+            determined: false,
+            why,
+            question: { prompt: 'How many LEDs are on the reel?', free_text: true },
+          },
+        }),
+      ),
     )
     assert.strictEqual(unknown.ok, true, JSON.stringify(unknown))
 
@@ -304,7 +313,52 @@ describe('examine-facts', () => {
     assert.deepEqual(pathsOf(otherSet), ['/proposal/relies_on/sources/3'])
   })
 
-  test('an operator’s quantity, or a quantity question, stales the facts and leaves the identity', async (t) => {
+  test('a doubtful field without question material, or a field both given and undetermined, stores nothing', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const session = tools(batch)
+    const lead = await running(batch.fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const issuesOf = (refused: { issues?: { path: string; rule: string }[] }) =>
+      (refused.issues ?? []).map((issue) => `${issue.rule} ${issue.path}`)
+    const low = { ...counted(led, '50'), confidence: 'low' }
+    const before = await lotFacts(batch, led.lot.id)
+
+    const bare = await result(session.propose(lead, facts(led, { quantity: low })))
+    assert.strictEqual(bare.error, 'validation_failed', JSON.stringify(bare))
+    assert.deepEqual(issuesOf(bare), ['question_material_required /proposal/quantity/question'])
+    assert.strictEqual(await lotFacts(batch, led.lot.id), before)
+
+    const contradicted = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: [led.note, led.set, led.relied] },
+          markings: [{ observation_id: led.observation.id, text: ['LED 0603 red'] }],
+          candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
+          undetermined: { mpn: { why: 'The reel label is torn.' } },
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(contradicted.error, 'validation_failed', JSON.stringify(contradicted))
+    assert.deepEqual(issuesOf(contradicted), [
+      'undetermined_contradicted /proposal/undetermined/mpn',
+    ])
+    assert.strictEqual(await lotFacts(batch, led.lot.id), before)
+
+    const asked = {
+      ...low,
+      question: { prompt: 'How many LEDs are on the reel?', free_text: true },
+    }
+    const published = await result(session.propose(lead, facts(led, { quantity: asked })))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(await lotFacts(batch, led.lot.id), published.id)
+  })
+
+  test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
@@ -313,13 +367,13 @@ describe('examine-facts', () => {
     const identity = await lotIdentity(batch, led.lot.id)
     const generation = await matchGeneration(batch, led.lot.id)
 
-    // An open question about the quantity makes the facts provisional, and its answer stales them.
+    // The agent's own open question about the quantity leaves the facts current, as does its answer.
     const asked = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     const question = await result(session.ask(lead, syntheticQuestion(led.lot.id)))
     assert.strictEqual(question.ok, true, JSON.stringify(question))
     const open = (await currentness(batch, [String(asked.id), identity])).get(String(asked.id))!
-    assert.deepEqual(open.provisionalQuestionIds, [question.id])
+    assert.deepEqual(open.provisionalQuestionIds, [])
     assert.deepEqual(
       (await currentness(batch, [identity])).get(identity)!.provisionalQuestionIds,
       [],
@@ -337,10 +391,11 @@ describe('examine-facts', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    assert.notStrictEqual(await staleReason(batch, String(asked.id)), null)
+    assert.strictEqual(await staleReason(batch, String(asked.id)), null)
     assert.strictEqual(await staleReason(batch, identity), null)
 
-    // The operator setting the quantity stales the next record too, and only it.
+    // The operator setting the quantity leaves the next record current too.
+    assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
     const recounted = await result(
       session.propose(lead, facts(await ledLot(batch), { quantity: counted(led, '480') })),
     )
@@ -350,7 +405,7 @@ describe('examine-facts', () => {
       id: led.lot.id,
       quantity: { mode: 'set', value: '470' },
     })
-    assert.strictEqual(await staleReason(batch, String(recounted.id)), 'operator_correction')
+    assert.strictEqual(await staleReason(batch, String(recounted.id)), null)
     assert.strictEqual(await staleReason(batch, identity), null)
     assert.strictEqual(await matchGeneration(batch, led.lot.id), generation)
   })

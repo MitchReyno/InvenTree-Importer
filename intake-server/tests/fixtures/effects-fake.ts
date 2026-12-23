@@ -1,5 +1,5 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
-import type { FakeBehaviour } from './inventree-1.5.0-fake.ts'
+import { notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-fake.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -24,7 +24,8 @@ export async function initializeEffectsFake(pool: Pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 8101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 9101) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
-  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);`)
+  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
+  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);`)
   await initializePartAttachmentFake(pool)
 }
 
@@ -46,6 +47,12 @@ export async function effectsFakeRequest(
   // InvenTree's optional `tags` serializer field exists only when the request opts in with ?tags=true.
   const tagsField = url.searchParams.get('tags') === 'true'
   response.setHeader('content-type', 'application/json')
+  const detail = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
+  if (detail && (await partDeleted(pool, detail[1]))) {
+    // Both behaviours answer a deleted Part as recorded, since recovery settles only on that shape.
+    notFound(response, 'Part')
+    return true
+  }
   if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
     return true
   }
@@ -175,7 +182,10 @@ export async function effectsFakeRequest(
       response.end(JSON.stringify([{ pk: row.pk }, { pk: '7777' }, { pk: 'invalid' }]))
       return true
     }
-    if (fault === 'part_malformed' && family === 'part') {
+    if (
+      (fault === 'part_malformed' && family === 'part') ||
+      (fault === 'parameter_malformed' && family === 'parameter')
+    ) {
       response.end(JSON.stringify({ pk: row.pk }))
       return true
     }
@@ -211,6 +221,10 @@ export async function effectsFakeRequest(
         family,
       ])
     ).rows[0]
+    if (!row && family === 'parameter') {
+      notFound(response, 'Parameter')
+      return true
+    }
     response.statusCode = row ? 200 : 404
     response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
     return true
@@ -308,7 +322,11 @@ async function updateFakeRequest(
     const row = created?.rows[0]
       ? { pk: created.rows[0].pk, ...created.rows[0].body }
       : await seededParameter(pool, parameter[1])
-    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ? onAnotherPart(row, fault) : {}))
+    if (!row) {
+      notFound(response, 'Parameter')
+      return true
+    }
+    response.writeHead(200).end(JSON.stringify(onAnotherPart(row, fault)))
     return true
   }
   return false

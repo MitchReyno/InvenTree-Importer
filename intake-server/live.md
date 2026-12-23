@@ -44,7 +44,7 @@ A head below the cursor a socket last sent goes out as a replacement `ready`, ne
 Backup requires independently disabled apply and no retained physical claim, locks the same-database application/scheduler tables, exports a consistent snapshot and verifies retained blobs.
 Restore only accepts a fresh empty owned destination, validates hashes/version/store identity and stays disabled. It rotates `history_identity` before committing, so tabs from before it are refused writes.
 Runtime config credentials and independent activation/witness/claim state are excluded. Preserving external witnesses is essential: an old backup missing a later remote-create intent cannot become fresh replay authority.
-No retention deletion, witness cleanup, role credential export or automatic activation is implemented. The trusted effects activation command (`operations/effects-activation.service.ts`) moves an owned target to its `/3` effects deployment, and refuses in this build; the [executor architecture](src/execution/ARCHITECTURE.md#activating-the-3-deployment) describes it.
+No retention deletion, witness cleanup, role credential export or automatic activation is implemented. The trusted effects activation command (`operations/effects-activation.service.ts`) moves an owned target to its `/3` effects deployment, and refuses in this build; the [executor architecture](src/execution/cutover.md#activating-the-3-deployment) describes it.
 The [operations instructions](operations.md#coherent-archive-and-quarantined-restore) describe installation, limits and recovery.
 
 ## Read-only inbox projection

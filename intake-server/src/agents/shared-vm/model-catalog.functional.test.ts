@@ -16,11 +16,7 @@ import { VersionStore } from './credentials/credential-versions.ts'
 import { claudeStatusReader, startStatusService } from './credentials/credential-status.ts'
 import { catalogByMethod, keyCatalogReader, keyRunner } from './credentials/api-key.ts'
 import { claudeCatalogReader, startCatalogService } from './credentials/credential-catalog.ts'
-import {
-  CATALOG_PROTOCOL,
-  LEGACY_CATALOG_PROTOCOL,
-  type GuestCatalogReader,
-} from '#/agents/shared-vm/model-catalog.ts'
+import { CATALOG_PROTOCOL, type GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
 import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 
 useSystemClock()
@@ -417,7 +413,7 @@ exec sleep 600
       testCleanup(t).after(() => older.destroy())
       older.on('error', () => older.destroy())
       await once(older, 'secureConnect')
-      await new Frames(older).send({ ready: LEGACY_CATALOG_PROTOCOL, provider: 'codex' })
+      await new Frames(older).send({ ready: 'bench-model-catalog/1', provider: 'codex' })
       await once(older, 'close')
       assert.deepEqual(await bridge.modelCatalog('codex', versionId, undefined, 'api_key'), {
         kind: 'failure',

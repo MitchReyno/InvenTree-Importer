@@ -86,7 +86,6 @@ exclude = [
     "**/vectors/**",
     "**/fixtures/**",
     "**/migrations/**",
-    "**/docs/bench-intake/reference/**",
     "**/.amp/**",
     "**/worktrees/**",
     "**/.cache/**",

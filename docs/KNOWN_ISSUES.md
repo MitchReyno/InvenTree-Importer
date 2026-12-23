@@ -1,33 +1,56 @@
 # Known issues
 
-Known issues are defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here. Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)). Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [OpenSpec changes](openspec.md); issues cross-link where they overlap.
+**Purpose** — Track defects and technical debt in merged code from discovery through closure.
+
+**Include** — How to check for duplicates, set issue type, priority and effort, link related work and keep code markers in sync.
+
+**Exclude** — Keep proposed behaviour and limits of unbuilt changes in the [OpenSpec plan](openspec.md).
+
+Known issues are defects, unhandled cases and technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
+Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here.
+Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)).
+Technical debt of any size is tracked here as Tech Debt issues, from one awkward helper to a cost that crosses modules. [Technical debt](tech-debt.md) says what counts, how to rank it and how to keep an issue current.
+Planned features belong in the [OpenSpec changes](openspec.md).
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
 
 ## Reading the list
 
-Open issues with the `known-issue` label are the ones still outstanding. Filter by the Priority field to see one priority. A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Its status is In progress while a change that will fix it is underway, and Backlog until then. Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
+Open issues with the `known-issue` label are the ones still outstanding. Filter by the Priority field to see one priority.
+A planned fix stays open: say which OpenSpec change or pull request owns it in the issue body. Its status is In progress while a change that will fix it is underway, and Backlog until then.
+Fixed and won't-fix issues are closed, so the number still resolves and is never reused.
 
 ```sh
 gh issue list --label known-issue --state open --limit 200
+gh issue list --label known-issue --state open --search 'type:"Tech Debt"' --limit 200
+gh issue list --label known-issue --label intake-server --state open --limit 200
 ```
 
 ## Fields
 
-The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list. The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
+The title is the problem in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list.
+The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type        | Required. Bug, Performance, Missing Functionality or Testing. The form sets Bug; change it when the defect is a performance problem, missing functionality or a fault or gap in the tests. Task and Feature are not known issues.                                                                                                             |
-| Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
+| Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
+| Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. For Tech Debt, use [its own ranking](tech-debt.md#ranking-debt) instead. Do not add a `priority:` label. |
 | Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
 | Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
 | Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                  |
 | Area        | The code and, where one applies, the spec capability whose behaviour the issue falls short of.                                                                                                                                                                                                                                                |
-| Reached by  | The sequence of events that reaches it.                                                                                                                                                                                                                                                                                                       |
-| Impact      | What goes wrong, and how likely it is in normal use.                                                                                                                                                                                                                                                                                          |
+| Reached by  | The sequence of events that reaches it. For Tech Debt, the work that runs into it.                                                                                                                                                                                                                                                                                                       |
+| Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                          |
 | Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                  |
 | Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                     |
+
+## Module labels
+
+Tag every known issue, whatever its type, with a GitHub label for each module most relevant to it, so the list can be filtered by the code someone is about to change.
+These are ordinary labels, not an issue field or a section of the body. Each is named after the module's directory: `backend`, `contracts`, `e2e`, `frontend`, `intake-server`, `media-decoder`, `test-kit` or `tooling`. Use `tooling` for CI workflows and root scripts, and the `documentation` label for guides and plans.
+
+Choose the modules where the problem sits or the fix belongs, usually one or two. Do not label every module that is merely affected. For a parent issue, use the modules its sub-issues cover.
+Add no module label when none fits.
 
 ## Estimating effort
 
@@ -51,22 +74,24 @@ An unset Effort means "not sized yet". A guess is worse than a blank, because th
 
 ## Filing an issue
 
-File one when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
+File one when the problem exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
 
-1. Search before filing. Look through open and closed issues, not only the open `known-issue` list, using the distinctive words of the defect. A closed issue still counts: comment on it, or reopen it when the defect is still present, instead of creating another number. File a new issue only when none of the matches is this defect.
+1. Search before filing. Look through open and closed issues, not only the open `known-issue` list, using the distinctive words of the problem.
+   A closed issue still counts: comment on it, or reopen it when the problem is still present, instead of creating another number.
+   File a new issue only when none of the matches is this problem.
 
    ```sh
    gh issue list --state all --search "reap deadline" --limit 20
    gh issue list --label known-issue --state open --limit 200
    ```
 
-2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included:
+2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included. Repeat `--label` for each relevant [module](#module-labels):
 
    ```sh
-   gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
+   gh issue create --type Bug --label known-issue --label intake-server --title "..." --body-file issue.md
    ```
 
-   The form sets the type to Bug and applies `known-issue`. Change the type to Performance, Missing Functionality or Testing when that is the defect. A body file uses a heading for each section:
+   The form sets the type to Bug and applies `known-issue`; add the module labels yourself. Change the type to Performance, Missing Functionality, Testing or Tech Debt when that fits better. A body file uses a heading for each section:
 
    ```markdown
    ### Priority
@@ -79,11 +104,11 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 
    ### Reached by
 
-   The sequence of events that reaches it.
+   The sequence of events that reaches it. For Tech Debt, the work that runs into it.
 
    ### Impact
 
-   What goes wrong, and how likely it is in normal use.
+   What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.
 
    ### Found in
 
@@ -92,7 +117,8 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 
    Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
 
-3. Set the Priority field to the same value as the Priority heading. Do not add a `priority:` label. Estimate the effort and set the Effort field when the size is clear from what you already know ([Estimating effort](#estimating-effort)); otherwise leave it unset. Leave Start date and Target date empty unless a real date applies.
+3. Set the Priority field to the same value as the Priority heading. Do not add a `priority:` label. Estimate the effort and set the Effort field when the size is clear from what you already know ([Estimating effort](#estimating-effort)); otherwise leave it unset.
+   Leave Start date and Target date empty unless a real date applies.
 
    ```sh
    number=123
@@ -121,7 +147,9 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 
    Effort uses the same call with the Effort field and one of its options (XS, S, M, L or XL). A date field takes `dateValue` (`YYYY-MM-DD`) instead of `singleSelectOptionId`.
 
-4. Link the issues that belong together. A relationship is for an overlap: neither issue is part of the other, and neither has to be finished first. A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a defect that has several, and not for a cross-reference. `--parent` and `--blocked-by` on `gh issue create` set those at filing. For issues that already exist, `issueId` on `addSubIssue` is the parent:
+4. Link the issues that belong together. A relationship is for an overlap: neither issue is part of the other, and neither has to be finished first.
+   A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a problem that has several, and not for a cross-reference.
+   `--parent` and `--blocked-by` on `gh issue create` set those at filing. For issues that already exist, `issueId` on `addSubIssue` is the parent:
 
    ```sh
    parent=$(gh issue view 100 --json id --jq .id)
@@ -134,13 +162,16 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 
    `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
 
-5. Mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
+   For Tech Debt, do this whenever another debt issue is related; see [Connecting debt](tech-debt.md#connecting-debt).
 
-GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same defect; the search in step 1 is what keeps the list to one issue each.
+5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
+
+GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same problem; the search in step 1 is what keeps the list to one issue each.
 
 ## Starting a fix
 
-When a change starts and its outcome is fixing the issue, set the issue's status to In progress. Do this at the start of the change, for each issue that change will fix. Filing the issue, or leaving it for follow-up, keeps the status at Backlog. If the change stops without a fix, set the status back to Backlog.
+When a change starts and its outcome is fixing the issue, set the issue's status to In progress. Do this at the start of the change, for each issue that change will fix.
+Filing the issue, or leaving it for follow-up, keeps the status at Backlog. If the change stops without a fix, set the status back to Backlog.
 
 ```sh
 number=123
@@ -164,9 +195,15 @@ Backlog uses the same call with the name Backlog.
 
 ## Closing an issue
 
-A fix removes every `TODO(#n)` for that issue and says `Fixes #n` in the pull request. Merging into `main` closes the issue. Close a won't-fix with a comment that gives the reason (`gh issue close <n> --reason "not planned"`) and remove its TODOs in the same change. CI fails while a `TODO(#n)` names an issue that is closed, missing, or not labelled `known-issue`.
+A fix removes every `TODO(#n)` for that issue and says `Fixes #n` in the pull request. Merging into `main` closes the issue.
+Close a won't-fix with a comment that gives the reason (`gh issue close <n> --reason "not planned"`) and remove its TODOs in the same change.
+CI fails while a `TODO(#n)` names an issue that is closed, missing, or not labelled `known-issue`.
 
-Only the pull request that delivers the fix uses a closing keyword: `fix`, `close` or `resolve` in any form or case (`fixes`, `closed`, `Resolves`), with or without a colon, before `#n`, `owner/repo#n` or an issue URL. GitHub closes the issue on merge when the keyword is in the PR body (outside code blocks) or in a commit message that lands on `main`, even in a sentence about future work. This repository's squash merges use the PR title as the commit title, so the title counts too. A plan, docs or partial PR writes `Planned fix for #n` or `Related: #n` instead. `Planned fix: #n` is itself a closing keyword. CI enforces this on pull requests; see [Checks](#checks).
+Only the pull request that delivers the fix uses a closing keyword: `fix`, `close` or `resolve` in any form or case (`fixes`, `closed`, `Resolves`), with or without a colon, before `#n`, `owner/repo#n` or an issue URL.
+GitHub closes the issue on merge when the keyword is in the PR body (outside code blocks) or in a commit message that lands on `main`, even in a sentence about future work.
+This repository's squash merges use the PR title as the commit title, so the title counts too. A plan, docs or partial PR writes `Planned fix for #n` or `Related: #n` instead.
+When docs alone fix the issue, write `Related: #n` and close it by hand after the merge (`gh issue close <n>`), because CI rejects a closing keyword on a docs-only PR.
+`Planned fix: #n` is itself a closing keyword. CI enforces this on pull requests; see [Checks](#checks).
 
 The check looks at the issues as they are now, not at a copy stored in the commit. A branch that still has a `TODO(#n)` after that issue was closed fails until the TODO is removed.
 
@@ -183,6 +220,7 @@ On a pull request, CI also lists the issues it would close (GitHub's closing ref
 - the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`. A skill's `SKILL.md` counts as code, since it selects the skill mirror check;
 - a `TODO(#n)` for an issue it closes is still in the tree.
 
-It runs in its own workflow, `closing-references.yml` (the **Closing references** check), on every push to the PR and again when its title or body is edited; an edit reruns nothing else. A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun the **Closing references** check after adding one.
+It runs in its own workflow, `closing-references.yml` (the **Closing references** check), on every push to the PR and again when its title or body is edited; an edit reruns nothing else.
+A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun the **Closing references** check after adding one.
 
 `main` is the default branch, so `Fixes #n` on the merge commit closes the issue. The workflow's `issues: read` permission is what lets CI read the list, and `closing-references.yml`'s `pull-requests: read` lets it read the closing references.

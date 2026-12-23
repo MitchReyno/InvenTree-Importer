@@ -4,7 +4,12 @@ import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
-import type { ManualRunDto, ManualPreviewDto } from '@invimport/contracts'
+import type {
+  CaptureEditDto,
+  CaptureSnapshotDto,
+  ManualPreviewDto,
+  ManualRunDto,
+} from '@invimport/contracts'
 import { until } from '@invimport/test-kit/io'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -171,6 +176,136 @@ describe('manual-runner', () => {
         assert.strictEqual(attachment.rows.length, 1)
         assert.strictEqual(attachment.rows[0].part, '8101')
         assert.ok(attachment.rows[0].bytes.equals(PART_ATTACHMENT_PNG))
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a Part deleted while its attachment is unknown settles through Review and frees the source',
+    { timeout: 90000 },
+    async () => {
+      const fixture = await manualProcess(undefined, { media: true, effects: true })
+      try {
+        await fixture.startWeb()
+        const captured = await seedPartAttachment(fixture, hostDecoder.image)
+        const { id: batchId, revision } = captured.batch
+        const runNow = async (runId: string) =>
+          (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        const writes = async () =>
+          (await fixture.fake.records()).filter((row) => row.method !== 'GET').length
+        const start = async (preview: ManualPreviewDto) => {
+          const path = `/preparations/${preview.id}/approvals`
+          const accepted = await fixture.http(path, approval(preview))
+          assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+          const { run_id: runId, revision: approved } = await runNow(accepted.value.run_id)
+          const started = await fixture.http(`/runs/${runId}/start`, {
+            expected_run_revision: approved,
+          })
+          assert.strictEqual(started.status, 200, JSON.stringify(started.value))
+          return runId
+        }
+
+        await fixture.fake.fault('part_attachment_incomplete')
+        const runId = await start(await prepared(fixture, batchId, revision, captured.a.id))
+        await fixture.startRunner()
+        const unknown = await until(
+          'run awaiting recovery',
+          () => runNow(runId),
+          (value) => value.state === 'recovery_required' && value.dispatch_state === 'finished',
+        )
+        await fixture.fake.fault('none')
+        const attachment = unknown.supported_effects!.find(
+          (effect) => effect.kind === 'part_attachment',
+        )!
+        assert.strictEqual(attachment.recovery_action, 'verify_effect')
+        const [output] = unknown.part_outputs!
+        assert.deepEqual([output.usable, output.remote_pks], [true, ['8101']])
+        const sent = await writes()
+        await fixture.fake.deletePart('8101')
+
+        const recovered = await fixture.http(`/runs/${runId}/recover`, {
+          expected_run_revision: unknown.revision,
+          assessment_keys: [attachment.operation_key],
+        })
+        assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
+        const settled = await until(
+          'attachment settled',
+          () => runNow(runId),
+          (value) => value.state === 'settled_incomplete' && value.dispatch_state === 'finished',
+        )
+
+        const [deleted] = settled.part_outputs!
+        assert.deepEqual(
+          [deleted.certainty, deleted.usable, deleted.deleted, deleted.remote_pks],
+          ['confirmed', false, true, ['8101']],
+        )
+        const effects = settled.supported_effects!
+        const after = effects.find((effect) => effect.kind === 'part_attachment')!
+        assert.strictEqual(after.conflict, 'attachment_parent_missing')
+        const stock = effects.find((effect) => effect.kind === 'create_stock')!
+        assert.deepEqual([stock.certainty, stock.target_deleted], ['none', true])
+        assert.ok(
+          effects.every(
+            (effect) =>
+              effect.recovery_action === null || effect.recovery_action === 'verify_effect',
+          ),
+        )
+        const refused = await fixture.http(`/runs/${runId}/recover`, {
+          expected_run_revision: settled.revision,
+          effect_keys: [stock.operation_key],
+        })
+        assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
+        assert.strictEqual(await writes(), sent, 'no write follows the deletion')
+
+        // The deleted Part can't be reused, so the later lot goes to an existing one.
+        const observed = await fixture.http(`/batches/${batchId}/observations`, {
+          model: 'part',
+          pk: '29',
+        })
+        assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+        let batch = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+        const edit = async (change: CaptureEditDto['change']) => {
+          const edited = await fixture.http(`/batches/${batchId}/edits`, {
+            expected_revision: batch.revision,
+            change,
+          })
+          assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
+          batch = edited.value as CaptureSnapshotDto
+        }
+        const scope = {
+          expected_batch_revision: batch.revision,
+          selected_lot_ids: [captured.b.id],
+        }
+        assert.strictEqual((await fixture.http(`/batches/${batchId}/reviews`, scope)).status, 200)
+        const reused = await fixture.http(`/batches/${batchId}/preparations`, scope)
+        assert.strictEqual(reused.value.code, 'prior_part_unconfirmed', JSON.stringify(reused))
+        await edit({ kind: 'add_part', label: 'Another existing Part' })
+        const other = batch.parts.find((part) => part.id !== captured.partId)!
+        await edit({
+          kind: 'part',
+          id: other.id,
+          choice: {
+            mode: 'set',
+            value: {
+              observation_id: observed.value.id,
+              target_context_id: observed.value.target_context_id,
+              model: 'part',
+              pk: '29',
+            },
+          },
+        })
+        await edit({ kind: 'lot', id: captured.b.id, part_subject_id: other.id })
+        const laterRun = await start(
+          await prepared(fixture, batchId, batch.revision, captured.b.id),
+        )
+        await until(
+          'later round added',
+          () => runNow(laterRun),
+          (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
+        )
+        assert.strictEqual(await writes(), sent + 1)
       } finally {
         await fixture.dispose()
       }

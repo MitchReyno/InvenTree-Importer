@@ -1,5 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { copyValidationIssues } from './validation-issues.ts'
+import { copyValidationIssues, listableInFull } from './validation-issues.ts'
 import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
@@ -25,7 +25,7 @@ import { manualSchemas } from './manual.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
-import { processingSchemas, QuestionStepId } from './processing.ts'
+import { FieldQuestionChanged, processingSchemas, QuestionStepId } from './processing.ts'
 import { operatorReviewSchemas } from './operator-review.ts'
 import { PAGE_PROBLEM_CODES } from './agent-settings-page.ts'
 export * from './agent-settings-page.ts'
@@ -65,7 +65,15 @@ export * from './scalars.ts'
 export * from './capture.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
-export { mediaKindsOf, type MediaKinds } from './records-sources.ts'
+export { stockFactConfirm, type StockFact } from './records-stock.ts'
+export {
+  citedEntry,
+  mediaKindsOf,
+  recordSources,
+  referencedEntries,
+  type MediaKinds,
+  type OtherValue,
+} from './records-sources.ts'
 export * from './catalogue-assessment.ts'
 export * from './capture-intent.ts'
 export * from './catalogue.ts'
@@ -74,6 +82,24 @@ export * from './processing.ts'
 export * from './questions.ts'
 export * from './value-evidence.ts'
 export * from './sources-summary.ts'
+export * from './sha256.ts'
+export * from './examine-material.ts'
+export * from './field-question.ts'
+export * from './field-questions.ts'
+export * from './lot-fields.ts'
+export * from './value-outcome.ts'
+export {
+  agentIssues,
+  lotAgentUse,
+  partAgentValues,
+  stockSources,
+  type AgentValueSource,
+  type AgentValueUse,
+  type LotAgentUse,
+} from './records-outcomes.ts'
+export type { FillConfirmation } from './records-proposed.ts'
+export * from './field-basis.ts'
+export * from './value-in-force.ts'
 export * from './identifiers.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
@@ -184,6 +210,8 @@ export const ErrorDto = object({
   ),
   /** `invalid_answer` only: the question step the refusal is about. */
   step_id: Type.Optional(QuestionStepId),
+  /** `field_question_changed` only: the lot's field questions as they are now. */
+  questions: Type.Optional(FieldQuestionChanged.properties.questions),
   /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
   fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),
@@ -250,10 +278,10 @@ export type ApprovalDto = Static<typeof Approval>
 
 // Public failures deliberately expose no diagnostic list; stop on the first error. Exported so the
 // test builders check parts of a contract with the same rules.
-export function contractAjv() {
+export function contractAjv({ allErrors = false } = {}) {
   const instance = new Ajv2020({
     strict: true,
-    allErrors: false,
+    allErrors,
     coerceTypes: false,
     useDefaults: false,
     removeAdditional: false,
@@ -377,9 +405,8 @@ function validatorFor(name: ContractName) {
 }
 
 /**
- * Validators compiled from the original inlined schemas. Issue lists come from these, because a
- * shared schema reports fewer errors inside `anyOf`; only rejected values reach them, compiling
- * on each contract's first rejection. Contracts the rewrite leaves out use them throughout.
+ * Validators compiled from the original inlined schemas, for contracts the rewrite leaves out and
+ * for listing the issues of a value too large to list in full.
  */
 const originalAjv = contractAjv()
 const originalValidators = new Map<ContractName, ValidateFunction>()
@@ -389,6 +416,23 @@ function originalValidatorFor(name: ContractName) {
   if (!validator) {
     validator = originalAjv.compile(schemas[name])
     originalValidators.set(name, validator)
+  }
+  return validator
+}
+
+/**
+ * Validators that report every fault rather than the first, compiled from the original schemas on
+ * a contract's first rejection. Issue lists come from these, so one reply can name all there is to
+ * correct; a shared schema would report fewer errors inside `anyOf`.
+ */
+const listingAjv = contractAjv({ allErrors: true })
+const listingValidators = new Map<ContractName, ValidateFunction>()
+
+function listingValidatorFor(name: ContractName) {
+  let validator = listingValidators.get(name)
+  if (!validator) {
+    validator = listingAjv.compile(schemas[name])
+    listingValidators.set(name, validator)
   }
   return validator
 }
@@ -407,16 +451,29 @@ export function conforms(name: keyof typeof schemas, value: unknown): boolean {
   return validatorFor(name)(value)
 }
 
-/** Copies bounded schema issues immediately; existing validate callers keep their error contract. */
+function reportedErrors(name: ContractName, value: unknown) {
+  if (listableInFull(value)) {
+    const listing = listingValidatorFor(name)
+    try {
+      listing(value)
+      return listing.errors ?? []
+    } catch {
+      // Listing goes on to compare a list's malformed items, which throws on one whose own
+      // `valueOf` or `toString` isn't a function. The first fault is found before that.
+    }
+  }
+  const original = originalValidatorFor(name)
+  original(value)
+  return original.errors ?? []
+}
+
+/**
+ * What to correct in a refused value, bounded, for the shape the value itself selects wherever a
+ * contract offers several. Empty when the value matches.
+ */
 export function validationIssues(name: keyof typeof schemas, value: unknown) {
-  const validator = validatorFor(name)
-  if (validator(value)) {
+  if (conforms(name, value)) {
     return []
   }
-  const diagnostic = originalValidatorFor(name)
-  // A contract left out of the rewrite already ran its original validator.
-  if (diagnostic !== validator) {
-    diagnostic(value)
-  }
-  return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
+  return copyValidationIssues(schemas[name], reportedErrors(name, value), value)
 }

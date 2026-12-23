@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { AgentSettingsDto, ProviderStatusDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { deferred } from '#/test/deferred'
+import { catalogModel } from '#/test/model-catalog'
 import { held, holdId, RELEASE, sentCalls } from '#/test/credential-api'
 import {
   API_KEY,
@@ -40,6 +41,62 @@ vi.mock('#/debug/useReadiness', async () => {
 
 installAgentsSectionTest()
 installCredentialChecks()
+
+describe('the model list a check read, before Save', () => {
+  const listed = [catalogModel('claude-sonnet-5-5', 'Sonnet 5.5')]
+
+  function listHelp(provider: 'Claude' | 'Codex') {
+    return within(screen.getByRole('group', { name: provider })).getByRole('button', {
+      name: `About ${provider}’s model list`,
+    })
+  }
+
+  test('a checked key’s list shows on the card with no read offered, and Discard takes it away', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    credentialChecks.push(held(1, { models: listed, model_count: 1 }))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+
+    expect(listHelp('Claude')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^1 model · read when the key was checked /),
+    )
+    fireEvent.click(listHelp('Claude'))
+    const popover = within(await screen.findByRole('dialog', { name: 'About Claude’s model list' }))
+    expect(popover.queryByRole('button', { name: /Read again|Try again/ })).not.toBeInTheDocument()
+
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    fireEvent.click(bar.getByRole('button', { name: 'Discard' }))
+    await waitFor(() =>
+      expect(listHelp('Claude')).toHaveAttribute('title', 'Built-in list, may be out of date'),
+    )
+  })
+
+  test('a Codex key, which lists nothing before Save, says its list is read after the save', async () => {
+    const api = client()
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Codex' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+
+    await waitFor(() =>
+      expect(listHelp('Codex')).toHaveAttribute(
+        'title',
+        expect.stringMatching(/The list for the API key is read after you save\.$/),
+      ),
+    )
+  })
+})
 
 describe('a credential a dialog checks waits in the page’s draft', () => {
   test('on a profile with no agent VM the button says where the credential lives, with nothing to enter', async () => {

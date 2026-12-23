@@ -90,7 +90,8 @@ export const MAX_SUPPORTED_EFFECTS = 200
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
  * link the operator settled without the intake barcode, a `/4` link never sent whose item was
- * deleted, or a `/4` attachment left unknown whose stock item or Part InvenTree has since deleted.
+ * deleted, an attachment left unknown that InvenTree has since deleted with its stock item or
+ * Part, or a Part image or parameter fill left unknown that it has since deleted with its Part.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -106,6 +107,7 @@ export const SupportedEffectConflict = Type.Union(
       'link_not_attributed',
       'attachment_parent_missing',
       'link_item_missing',
+      'part_missing',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -127,7 +129,10 @@ export const PartOutput = object({
   spec_sha256: Digest,
   certainty: Type.Union([Type.Literal('none'), Type.Literal('unknown'), Type.Literal('confirmed')]),
   remote_pks: Type.Array(PositivePk, { uniqueItems: true }),
+  /** Later work may use the Part: confirmed, not inspected as missing or changed, not deleted. */
   usable: Type.Boolean(),
+  /** InvenTree told this run that the Part was deleted; it is never created again. */
+  deleted: Type.Optional(Type.Literal(true)),
   verification: Type.Union([
     Type.Null(),
     Type.Literal('matches'),
@@ -165,6 +170,8 @@ export const SupportedEffectResult = object({
   key_owner: Type.Optional(PositivePk),
   /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
   attribution_unreadable: Type.Optional(Type.Literal(true)),
+  /** Never sent, and the Part or stock item it was for is deleted, so it never will be. */
+  target_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a `/4` link or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
 })

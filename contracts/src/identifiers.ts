@@ -1,3 +1,5 @@
+import type { MatchKeyDto } from './match.ts'
+
 /** Match's identifier comparison, shared by Match, the records projection and the sources summary. */
 
 /**
@@ -63,4 +65,33 @@ export function companiesAgree(left: string, right: string) {
   }
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
   return shorter.length >= 3 && longer.startsWith(shorter)
+}
+
+/**
+ * Whether Match's latest search already searched every confirmed identifier as strongly as the
+ * operator confirmed it: an MPN with an agreeing maker, and a SKU. A maker the operator adds to a
+ * weak MPN, or a SKU never searched, changes the keys a search uses, so it isn't covered.
+ */
+export function confirmedSearched(
+  confirmed: readonly MatchKeyDto[],
+  searched: readonly MatchKeyDto[],
+) {
+  return confirmed.every((key) => {
+    if (key.kind === 'mpn') {
+      return searched.some(
+        (other) =>
+          other.kind === 'mpn' &&
+          partNumber(other.mpn) === partNumber(key.mpn) &&
+          (key.manufacturer === undefined ||
+            (other.manufacturer !== undefined &&
+              companiesAgree(key.manufacturer, other.manufacturer))),
+      )
+    }
+    if (key.kind === 'sku') {
+      return searched.some(
+        (other) => other.kind === 'sku' && partNumber(other.sku) === partNumber(key.sku),
+      )
+    }
+    return true
+  })
 }

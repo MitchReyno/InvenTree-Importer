@@ -372,6 +372,129 @@ describe('CompanyDecision', () => {
     await waitFor(() => expect(chat).toHaveBeenCalledOnce())
   })
 
+  it('reads a /7 record’s field questions on their own, without Processing’s snapshot', async () => {
+    const user = userEvent.setup()
+    const lotId = records.records.find((item) => item.label === 'Carbon film resistor')!.lot_ids[0]
+    const processing = {
+      read: vi.fn(),
+      fieldQuestions: vi.fn(async () => ({
+        questions: [
+          {
+            lot_id: lotId,
+            field: 'quantity',
+            prompt: 'How many resistors are in the bag?',
+            step: {
+              id: 'quantity',
+              prompt: 'How many?',
+              assumption: 'Held until answered.',
+              answer: { kind: 'number' },
+            },
+            basis: 'b'.repeat(64),
+          },
+        ],
+      })),
+      session: vi.fn(),
+    } as unknown as ProcessingClient
+    const asked = {
+      ...records,
+      records: records.records.map((item) =>
+        item.label === 'Carbon film resistor'
+          ? { ...item, asked: [{ field: 'quantity', line: 'holds_approval' }] }
+          : item,
+      ),
+    } as BatchRecordsDto
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => asked) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
+    const lines = within(detail).getByRole('list', { name: 'Open questions' })
+    expect(await within(lines).findByText('How many resistors are in the bag?')).toBeTruthy()
+    expect(within(lines).getByRole('button', { name: 'Answer' })).toBeTruthy()
+    expect(processing.read).not.toHaveBeenCalled()
+    // A typed answer is an unsaved change of this record, so another can't open over it.
+    await user.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
+    expect(within(lines).getByRole('textbox', { name: 'Your answer' })).toHaveValue('45')
+  })
+
+  it('sends an identity answer as the record edit with the question’s basis', async () => {
+    const user = userEvent.setup()
+    const lotId = records.records.find((item) => item.label === 'Carbon film resistor')!.lot_ids[0]
+    const basis = 'd'.repeat(64)
+
+    const question = (field: 'mpn' | 'manufacturer', label: string) => ({
+      lot_id: lotId,
+      field,
+      prompt: `Which ${field}?`,
+      step: {
+        id: field,
+        prompt: 'Which?',
+        assumption: 'Held until answered.',
+        answer: {
+          kind: 'choice',
+          options: [
+            { id: '0', label: `Keep ${label}` },
+            { id: '1', label: `${label}-ALT` },
+          ],
+          other: true,
+        },
+      },
+      identity: { options: [{ value: label }, { value: `${label}-ALT` }] },
+      basis,
+    })
+
+    const processing = {
+      read: vi.fn(),
+      fieldQuestions: vi.fn(async () => ({
+        questions: [question('mpn', 'CF-47B'), question('manufacturer', 'Vishay')],
+      })),
+      session: vi.fn(),
+    } as unknown as ProcessingClient
+    const asked = {
+      ...records,
+      records: records.records.map((item) =>
+        item.label === 'Carbon film resistor'
+          ? { ...item, asked: [{ field: 'mpn', line: 'holds_stages' }] }
+          : item,
+      ),
+    } as BatchRecordsDto
+    const edit = vi.fn(async () => true)
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => asked) }}
+        onDirtyChange={vi.fn()}
+      />,
+      { clients: { processing }, commands: { edit, observe: vi.fn(async () => null) } },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const answer = await screen.findByRole('group', { name: 'Answer: identity' })
+    await user.click(within(answer).getByRole('button', { name: 'Keep CF-47B' }))
+    await user.click(within(answer).getByRole('button', { name: 'Keep Vishay' }))
+    await user.click(within(answer).getByRole('button', { name: 'Confirm identity' }))
+    await waitFor(() =>
+      expect(edit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'record',
+          target: { kind: 'manufacturer_part', part_subject_id: partA },
+          operation: expect.objectContaining({ op: 'set_mpn', mpn: 'CF-47B' }),
+        }),
+        undefined,
+        { lot_id: lotId, basis },
+      ),
+    )
+  })
+
   it('sends no Ask from records read at another revision', async () => {
     const user = userEvent.setup()
     const chat = vi.fn(async () => ({ id: 'inbox' }))

@@ -1,0 +1,42 @@
+schema: bench-intake
+created: 2026-11-07
+x-planning:
+  type: Maintenance
+  priority: Medium
+  # Thirteen delivery PRs of S to L after PR-A, plus the archive, across
+  # contracts, intake-server, frontend, media-decoder and tooling, several with
+  # their own migration and development wipe (sizes per PR in design.md).
+  # Mitch decided Q7 and Q8 on 2026-12-23: there is no PR-N.
+  size: XL
+  decision: Planned
+  # Each PR waits only for the item named in conditions; PR-B, PR-C, PR-H and
+  # PR-M can start now. PR-A is merged (#1144).
+  prerequisites:
+    - bi-077-move-agent-profiles-to-stage-inputs
+    - bi-042-write-to-real-inventree
+    - bi-071-decide-fields-from-confidence
+    - bi-040-save-agent-settings-together
+    - bi-032-name-agent-failure-causes
+  conditions: Per PR (tasks.md). The /6 removal (PR-E, PR-F, PR-G) follows
+    BI-077 PR-D and its development wipe. BI-042 PR-E (#1145) has merged and
+    runs the `pnpm dev` mock on `/4` in a fresh namespace without moving
+    retained targets; the effects cutover and activation removal (PR-K) waits
+    for BI-042 to sync, because its delta still keeps the `/2`→`/3` switch
+    scenarios, and the effects versions (PR-L) follow PR-K without waiting for
+    BI-043 to sync. The capture forks (PR-I, then PR-J) and the settings
+    rollback columns (PR-D) follow BI-071 PR-B (#1138); PR-D also waits for
+    BI-040 task 11.1. The read-level and Inventory model selection removal
+    (PR-O) waits for BI-032 and BI-040 to sync and for BI-077 PR-D. PR-Z resolves every spec delta other active changes
+    still hold, leaving only BI-043's accepted lag open.
+  intent: Sweep the backend, frontend, contracts, scripts and skills for unused
+    legacy code and remove it. Candidates include superseded components,
+    compatibility shims, fallback adapters and dead configuration; old-link
+    redirects that a current spec requires stay unless that spec changes. Until
+    real batches exist, database contents need not stay readable, so a path kept
+    only to load pre-change rows is removed and those rows are dropped. Once
+    real batches exist, keep a legacy path only where a migration cannot
+    preserve records continuing functionality needs, and otherwise migrate the
+    data and delete the old path. Code kept for a planned item is not legacy and
+    stays.
+  id: BI-011
+  previousName: remove-unused-legacy-code

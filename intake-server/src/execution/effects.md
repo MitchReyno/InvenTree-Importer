@@ -1,0 +1,170 @@
+# Execution effects
+
+**Purpose** — Check which effects a plan can request and when the executor can confirm them.
+
+**Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
+
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers.
+
+## Additive retained attachment children
+
+`media-plan.ts` adds `bench-media-plan/1` and `owned-fake-media/1` without reinterpreting
+stock-v1 bytes. Its supporting evidence and explicit attachment destinations are sealed
+and pinned inside original approval reservation. No current media pointer can reconstruct
+missing approved scope. Before any stock request, apply checks every supporting blob.
+
+`attachments/attachment-apply.service.ts` and its journal/state/recovery helpers use the same physical supervisor,
+external witness and source guard as stock. Each attachment read/write has its own committed
+intent. Confirmation requires exact downloaded bytes and stock/artifact identity. A lost ACK
+is unknown until explicit supported verification. A positive no-effect receipt permits only
+selected original-run attachment repair; the stock loop is skipped. Historical confirmation
+survives later removal and never grants replacement authority. The qualified protocol is an
+owned persistent fake, not an InvenTree API compatibility claim.
+
+## Additive supported effects
+
+`effects/effects-plan.ts` adds `bench-effects-plan/1` and `owned-fake-effects/1` beside the stock and
+media plans. Migration `0010_supported_effects.sql` adds the effects journal, Part identity
+and transfer tables, and the immutable triggers and projection events those rows use. Legacy
+stock and media bytes stay on their own versions. `applySupportedEffects` only orchestrates:
+`effects-journal` commits one intent, result, effect or assessment; `effects-request` sends
+at most once and checkpoints; `effects-body` builds the create payload; `effects-preconditions`
+completes catalogue reads; `effects-evidence` attributes every trustworthy PK. Part
+attachments go through `applyPartAttachmentEffect`. Guard reads, exact cancel-version aggregates
+and source-hold updates use Drizzle on the same caller-owned client.
+
+## Supervised record creation
+
+`bench-effects-plan/2` (build `bench-effects/2`, capability `owned-fake-effects/2`, its own
+supported-effects manifest) adds `create_location` and `create_company` beside the `/1`
+effects; `/1` decode, bodies, manifest and recovery are unchanged. A deployment row and its
+runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
+from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
+any Part or stock step. A new location's parent is an existing observed PK, re-read before its
+create. A stock line takes either an observed location or a `locationOperationKey`, never both,
+and resolves that PK only from a confirmed single-PK create that no inspection found missing,
+changed or unavailable; every new
+location must be consumed by a stock line. A company is a standalone output (`is_supplier: true`,
+`is_manufacturer` from the draft) with no supplier-part links. An optional logo is plan evidence
+sent as the company `image` in one multipart create, confirmed only when the output carries an
+image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
+`executor_record_identity`; a later run of the same source reuses a confirmed, verified output
+by draft identity and never creates again. New stock waits while its new location, or any
+reused location or supplier, is unconfirmed or has failed an inspection; inspecting existing stock
+still runs. A lost or malformed create stays unknown under the
+original operation; only the existing explicit `verify_effect` of an attributed PK can confirm
+it, and nothing ever searches by name. Transport record creates require `/2` on an owned
+loopback target.
+
+A new Part is one `POST /api/part/?tags=true` whose body is name, category, the approved tag
+names and `copy_category_parameters: false`. Extra observed tags still confirm. Missing
+requested tags, blank names, control characters, names over 100 characters, more than 32
+names and ASCII case duplicates do not. Non-ASCII names compare exactly. An existing Part is
+read, not patched. A lost Part acknowledgement stays unknown and blocks another create.
+Consumed or deleted stock can be verified and cannot authorize a replacement. Unconfigured
+media cannot carry evidence, lot attachments or Part attachments.
+
+These checks use the owned inventory fake. They do not prove a live InvenTree mutation.
+
+## Part images and gaps fills
+
+`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`.
+`effects/stage-effects-scope.ts` validates the new scope and derives its effects; preparation calls `supportedPlan` and then `encodeExecutablePlan` to encode the plan and validate it with the decoder used by approval and apply.
+
+- **`part_image`** sets the image of a Part created earlier in the run (it depends on that create) or of an existing Part, as one multipart `PATCH /api/part/<pk>/`.
+- **`datasheet_fill`** adds a retained PDF as a Part attachment commented "Datasheet" on an existing Part. The Part's `link` is never touched.
+- **`parameter_fill`** creates a key parameter the Part has no row for, or fills one existing row whose value is empty (`PATCH /api/parameter/<pk>/`).
+  An update needs that row to be the template's only row: a populated row for the template refuses it as `parameter_filled`, and a second empty one as `parameter_present`.
+
+Each carries the value it expects to be missing (`expected`). Just before the write the executor re-reads it with journalled reads: the Part (`get_part`, for its image), its attachments (`list_part_attachments`; the spec counts an attachment commented "Datasheet", and the executor counts any comment starting "Datasheet", case-insensitively, as the importer's own check does, which can only refuse more) or its parameters (`list_part_parameters`), one page of up to 100 rows decoded with Match's strict scoped list decoder (`decodeMatchListPage`), so a row of another Part or another model (a parameter must name `part.part`, an attachment `part`) makes it malformed.
+A row found on that page proves the field filled. Absence is proved only when that one response holds every row its count states: offset pages can shift between requests, so a longer list can't prove a datasheet or row absent and is treated as incomplete.
+A field found filled is recorded in `executor_supported_conflict` (migration `0053`) against the read that found it; nothing is sent, the effect stays `none` with its `conflict`, offers no recovery, and the run's other steps continue.
+An unreadable or incomplete re-read stops the run as a catalogue read does. InvenTree has no conditional update, so a write landing between that re-read and the request can still be overwritten; the manifest states this window, and it is accepted rather than prevented.
+
+Attachment reuse is scoped to the target, original import source, resolved Part and content digest. The selected version stays in the approval and read receipts.
+The original upload supplies the artifact key and expected comment for metadata and byte verification. Stage-effects runners can reuse an upload across Capture subjects or versions.
+Earlier runners require the original transfer key, so preparation blocks an incompatible reuse before reserving stock. An earlier datasheet conflict and an upload awaiting confirmation produce distinct preparation issues.
+
+An update whose reply is lost is still attributed to the record it was sent to. One interrupted before its result is recorded, as by a crash, is not, so nothing can check it (#1157). Nothing is ever resent. A parameter create or update is confirmed by its response only when it names the row's Part (`model_type` `part.part` and `model_id`), template and value, and for an update the row it was sent to; otherwise, or when the response is lost, it stays unknown until `verify_effect` reads that row and finds the same Part, template and value.
+A Part image is a file: it is confirmed only when the image the Part's `image` field names, downloaded from same-origin `/media/part_images/` (`readPartImageFile`), has the approved version's bytes and hash.
+The executor checks it right after the upload; other bytes, or a lost download, leave it unknown for `verify_effect`. A datasheet follows the Part attachment rules: it is confirmed only by a downloaded-bytes check of its retained remote PK, so an upload interrupted after its PK is retained settles through verification, while one whose response is lost before the PK is retained stays unknown, is shown for manual inspection in InvenTree and is never uploaded again.
+A `/3` stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
+
+The transport sends the new kinds only through `sendPartImage`, `sendDatasheet` and `sendParameterFill`, each refused before any request unless the capability admits it: `owned-fake-effects/3` on an owned loopback target, or a `/4` capability (`CAPABILITY_GATES`); location and company creates accept `/2` or later.
+A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deployment at reservation and by an earlier runner before transport.
+
+## Effects on a deleted record
+
+Someone can delete the Part or stock item an unknown effect was written to. A verification then has three outcomes, and sends nothing in any of them:
+
+- **Confirmed**, when the effect's own record still exists and reads back as sent.
+- **Settled as a conflict**, when InvenTree says both the effect's record and the Part or stock item are deleted (`settleDeletedParent` in `effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
+- **Still unknown**, on any other answer to either read, with another verification offered.
+
+The conflict covers Part attachments under `/1`–`/4`, datasheet fills, parameter fills and Part images under `/3` and `/4`, and stock attachments under `/4`.
+A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
+The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`): first in the check's own read of the attachment or parameter by its known PK, then in a read of the Part or stock item.
+Both are needed because an attachment or parameter can outlive its Part: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part, so the Part's 404 is enough.
+An attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
+An effect with no retained PK can't be verified, so it stays for manual inspection.
+
+One deleted-record 404 for a Part or stock item, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`).
+A 404 whose body the journal didn't keep (over 64 KiB, as a file download can answer) proves nothing.
+By the rules in `effects/state-rules.ts`, `supportedStates` then marks two things:
+
+- **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends, and stops if the Part is gone or no longer has its approved name, category and tags.
+- **`targetDeleted`**, on each effect never sent that would be written to it, whether the Part was created, reused or existing. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
+
+An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Until InvenTree has given that answer, a new Part's parameter, manufacturer or supplier create can still be sent, because those re-read only their template or company (#1160).
+
+## Effects plan 4: barcode attribution, real replies and stock attachments
+
+`bench-effects-plan/4` (build `bench-effects/4`) has two capabilities on that one build: `owned-fake-effects/4` for an owned target and `inventree-effects/1` for a designated one.
+Each has its own manifest (`bench-effects-capability/4`), keyed by capability rather than by version as `/1`–`/3` are, and a plan's `manifestDigest` names the one for its capability.
+`/1`–`/3` bytes, digests and executors are unchanged. Preparation chooses the version by the deployment's capability (`effectsVersionFor`), and the runner configuration admits an owned `/4` profile and a designated profile with a media root.
+A `/4` plan holds every `/3` effect and derives two more kinds per stock line (`effects/fourth-effects-scope.ts`): its `link_stock_barcode`, which depends on the stock create, and one `stock_attachment` per stock photo, which depends on the create and the link.
+Derived steps don't count against the 100-effect budget (`catalogueEffects`); they have their own bound of ten lines with eight photos each.
+Migration `0072` admits the two kinds, the conflicts `attribution_key_taken` and `attribution_conflict`, and the recovery `resend_link`.
+Migration `0073` admits the conflicts `attribution_key_unlinked` and `link_not_attributed` and the recovery `settle_without_link`, and gives each journal intent an insert-ordered `sequence`.
+
+The executor runs the catalogue effects first, then each stock line followed by its own link and attachments (`effects-apply.service.ts`'s `orderedSteps`).
+A line stopped by an unreadable pre-scan or an item read that answers an error leaves its steps for recovery while later lines still run, so lines are not always attributed in order.
+A line has four journalled steps (`effects/stock-attribution.service.ts`, design D4):
+
+1. **Pre-scan.** A `scan_key` read posts `{barcode}` with the line's own `bi1:` key to `/api/barcode/` (`transport.scanOwnKey`, which refuses any other body or key).
+   `stock-scan.ts` classifies only the recorded shapes: a 400 from plugin "None" saying "No match found for barcode data" is unowned, and a 200 from `InvenTreeBarcode` naming one stock item names its owner.
+   Anything else, including a lost reply, is unreadable. Unowned lets the create go; an owner records `attribution_key_taken` against the scan, with the owner read back from its reply, and the line sends nothing more; unreadable sends nothing and is shown as `attribution_unreadable` (derived from the latest scan, not stored) with `resume_effect`.
+2. **Create.** The stock body carries no barcode. Its reply must be a one-element list whose sent fields match, the quantity compared as a decimal (`effects-evidence.ts`'s `replyRules`); none, several rows or other values leave it unknown with every trustworthy PK attributed, and a key scan never adopts a create whose reply gave no PK.
+3. **Link.** The item is read first (`get_stock`). An empty `barcode_hash` sends `POST /api/barcode/link/` (`transport.sendStockLink`), because a link replaces an existing barcode.
+   The run's own hash goes straight to the read-back when this run sent a link; with no link of this run, any other hash records `attribution_conflict` and the own hash `attribution_key_unlinked` against that read.
+   Another hash after this run sent a link records no conflict: the step stops with the link unknown, since the earlier send may still land and replace that barcode, and the next read-back decides.
+   A link is attributed to its item and never confirmed by its reply. A link intent left without a result by a crash is closed as lost and attributed to the item when a recovery next runs the step.
+4. **Read-back.** A second scan, journalled as a verification, records a receipt against the latest link: naming the item is `matches` and confirms every send of the link; no owner is `missing_or_changed`; unreadable is `unavailable`.
+   What each offers next is below. A scan naming another item records `attribution_conflict`, after which the link counts as unwritten and a late commit is refused by InvenTree.
+
+An unknown link offers one recovery whenever its run has no queued or running request: a check, its one resend or a settle (design D4, "Link recovery"). `effects/link-recovery.ts`'s `linkRecovery` decides it from `linkFacts`, which `effects/link-facts.service.ts` derives for `supportedStates` in intent `sequence` order: whether the one resend was sent (a resend link `proven_not_sent` does not count), the latest sent link, an item read since then that stopped a resend (another barcode, or nothing provable), and the latest read-back.
+It also takes whether the stock line is attributed, confirmed with one PK (`dependencyMet`), the rule apply's link gate uses for every send.
+A read-back newer than the latest link that found no owner offers `resend_link` while the resend is unused, no item read stopped it, the stock line is attributed and nothing else is unknown.
+An inspection of the stock line as changed or unreadable doesn't withdraw it, because the resend's own item read sees what the item holds now, and `settle_without_link` otherwise; after an item read that stopped a resend, a newer read-back that finds no owner offers `settle_without_link`.
+Anything else offers `verify_effect`. Review's offer, recovery selection, the runner's claim, the journal's authorisation of the resend and apply's settle all call it on a fresh read.
+`settle_without_link` sends no write. Apply scans the key once more and then works `linkRecovery` out again from the journal: a scan naming the item confirms the link, one naming another item records `attribution_conflict`, and an unreadable or lost scan leaves the link unknown. An unreadable one is assessed as unavailable, so `verify_effect` is offered next. A lost one keeps its intent and a `transport_loss` result but adds no assessment, so the earlier one stands and the settle is offered again.
+Only a scan finding no owner, with the settle still offered, records `link_not_attributed` against that scan, so the stock stays confirmed, its attachments are never sent and the run can settle incomplete.
+A lost link may still land after that scan; the Added view says the item was not linked and asks the operator to check its barcode.
+
+`resend_link` is the one resendable request, sent at most once per link. It runs under the original run; the journal admits its create despite the run's `recovery_required` state.
+It reads the item again first, so a lost link that committed meanwhile is confirmed by the read-back without a second send, and one that commits after the resend is refused as already linked.
+
+A link is sent only once its stock line is confirmed with one PK; a stock attachment also needs its link confirmed, and neither inspected as missing, changed or unreadable.
+Until then the step offers no `resume_effect` and the cutover does not count it as pending (`dependencyUnconfirmed`, derived in `supportedStates`).
+An attachment held by a lot found changed is released only when a later check finds the lot as created. A lot that was used keeps verifying as changed, so its line settles `settled_incomplete` with the photo unsent (design "Risks and open decisions").
+Apply's gates, `linkRecovery` and that flag share one rule, `effects/state-rules.ts`'s `dependencyMet`. A link never sent whose item read says the item is gone (`recordGone`: exactly the recorded deleted-record 404 for its model, `stock_read_deleted.json` or `part_read_deleted.json`) records `link_item_missing`, which settles it.
+
+A stock attachment is uploaded only once its line's link is confirmed: one multipart `POST /api/attachment/` with `model_type` `stockitem` and the item's PK (`attachments/stock-attachment-apply.service.ts`, `transport.sendStockAttachment`).
+It is confirmed as a Part attachment is, by its retained PK, metadata naming the item and downloaded bytes matching the approved digest.
+An upload whose reply is lost before its PK is retained stays unknown, is shown for manual inspection naming the stock item (`stock_item` in the result), and is never uploaded again.
+Left unknown on a stock item that was deleted, it settles as [a deleted record's effects](#effects-on-a-deleted-record) do.
+Preparation blocks any `/4` upload over 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses it.
+
+`/4` parameter creates and fills send `model_type` `part`, as 1.5.0 was recorded accepting; replies and reads keep the dotted `part.part`, which the `/4` decoder treats as the same model. The same decoder serves a create's confirmation and its `verify_effect`.
+
+InvenTree has no conditional link, so a barcode applied to the item between the read in step 3 and the link is overwritten, as a Part field written between a `/3` re-read and its update is. The window is one request long and is accepted rather than prevented (design "Risks and open decisions").

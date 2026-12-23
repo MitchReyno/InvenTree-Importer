@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
+import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
 import { captureTags } from './capture-primitives.ts'
@@ -149,6 +150,7 @@ export const ProcessingCommandV5 = object({
   input_sha256: Digest,
   profile_id: Type.Union([
     Type.Literal('native-agent/2'),
+    Type.Literal('native-agent/3'),
     Type.Literal('shared-vm-agent/1'),
     Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),
@@ -183,6 +185,20 @@ export const ProcessingFields = Type.Array(ProcessingField, {
   maxItems: 5,
   uniqueItems: true,
 })
+
+/** A lot's values the operator may give in place of an agent's: its identity and its facts. */
+export const LOT_VALUE_FIELDS = [
+  'mpn',
+  'manufacturer',
+  'quantity',
+  'packaging',
+  'date_code',
+  'condition',
+] as const
+export const LotValueField = Type.Union(LOT_VALUE_FIELDS.map((field) => Type.Literal(field)))
+/** The values an output relies on by reference; MPN and manufacturer pin the identity instead. */
+export const RELIED_VALUE_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+export const ReliedValueField = Type.Union(RELIED_VALUE_FIELDS.map((field) => Type.Literal(field)))
 
 /** Agent-chosen step and option IDs: short, stable and readable in the agent's own answers. */
 export const QuestionStepId = Type.String({ pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' })
@@ -575,6 +591,16 @@ const valueSources = Type.Array(ValueSourceReference, {
   uniqueItems: true,
 })
 
+/**
+ * What the app asks the operator about a doubtful field: the prompt, pictures showing what is in
+ * doubt, and whether a typed answer makes sense. The values to choose from are the field's own.
+ */
+export const FieldQuestionMaterial = object({
+  prompt: shownText(QUESTION_STEP_PROMPT_MAX_CHARACTERS),
+  figures: Type.Optional(QuestionFigures),
+  free_text: Type.Boolean(),
+})
+
 /** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
 export const ExamineIdentityV2 = object({
   schema_version: Type.Literal('examine-identity/2'),
@@ -593,6 +619,26 @@ export const ExamineIdentityV2 = object({
   ),
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
   nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
+  /** The MPN or manufacturer Examine looked for and could not read, with why. */
+  undetermined: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(object({ why: stageNote })),
+        manufacturer: Type.Optional(object({ why: stageNote })),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
+  ),
+  /** What to ask the operator about a doubtful MPN or manufacturer. */
+  questions: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(FieldQuestionMaterial),
+        manufacturer: Type.Optional(FieldQuestionMaterial),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
+  ),
   match_notes: matchNotes,
 })
 
@@ -600,6 +646,7 @@ export const ExamineIdentityV2 = object({
 const undetermined = object({
   determined: Type.Literal(false),
   why: stageNote,
+  question: Type.Optional(FieldQuestionMaterial),
 })
 
 /** Other values the field's sources gave, each with its level and the sources that gave it. */
@@ -620,6 +667,7 @@ const fact = <T extends TSchema>(value: T) =>
       sources: Type.Optional(valueSources),
       alternatives: factAlternatives(value),
       why: Type.Optional(stageNote),
+      question: Type.Optional(FieldQuestionMaterial),
     }),
     undetermined,
   ])
@@ -644,6 +692,7 @@ export const ExamineFactsV1 = Type.Object(
           sources: valueSources,
           alternatives: factAlternatives(Quantity),
           why: Type.Optional(stageNote),
+          question: Type.Optional(FieldQuestionMaterial),
         }),
         undetermined,
       ]),
@@ -1091,6 +1140,89 @@ export const ProcessingJob = object({
   ),
   questions: Type.Array(ProcessingQuestion, { maxItems: 100 }),
 })
+export { ASKING_FIELDS, AskingFieldName, type AskingField } from './asking-fields.ts'
+
+/** A typed stock-field answer; the stock field's own limit is checked when it is applied. */
+export const FIELD_ANSWER_TEXT_MAX_CHARACTERS = 200
+
+/** At most the agent's value and seven alternatives are named as what the agent read. */
+export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
+export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
+
+/**
+ * A field question's picture, with the Examine record and the place in its material that the figure
+ * route serves it by: a removed photo's figure is left out, so its place in the list isn't enough.
+ */
+export const FieldQuestionFigure = object({
+  ...ProcessingQuestionFigure.properties,
+  proposal_id: Id,
+  index: Type.Integer({ minimum: 1, maximum: QUESTION_MAX_FIGURES }),
+})
+
+/**
+ * A question the app works out from a doubtful field each time it is read; nothing stores it.
+ * `basis` is opaque: the client echoes it with the answer, and the server refuses an answer whose
+ * basis no longer matches the field.
+ */
+export const FieldQuestion = object({
+  lot_id: Id,
+  field: AskingFieldName,
+  prompt: Type.String({ minLength: 1, maxLength: QUESTION_STEP_PROMPT_MAX_CHARACTERS }),
+  /** Values the agent read that the field's edit can't take, so they are named, not offered. */
+  read_as: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: FIELD_QUESTION_READ_AS_MAX_CHARACTERS }), {
+      minItems: 1,
+      maxItems: FIELD_QUESTION_READ_AS_MAX_ENTRIES,
+    }),
+  ),
+  step: QuestionStep,
+  figures: Type.Optional(
+    Type.Array(FieldQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
+  ),
+  /**
+   * On an MPN or manufacturer question, the values Review's identity edit is prefilled with: each
+   * step option's in full, since a label is shortened and may read "Keep …", an MPN's with the
+   * manufacturer read beside it, if any; and the agent's current MPN and manufacturer, whether or
+   * not each is asked.
+   */
+  identity: Type.Optional(
+    object({
+      options: Type.Array(object({ value: stageText, manufacturer: Type.Optional(stageText) }), {
+        maxItems: 6,
+      }),
+      mpn: Type.Optional(stageText),
+      manufacturer: Type.Optional(stageText),
+    }),
+  ),
+  basis: Digest,
+})
+
+/** The fields answered by the field-answer route; MPN and manufacturer are answered in Review. */
+export const ANSWERED_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+
+/**
+ * The operator's answer to a quantity or stock-field question: the option they chose, which stands
+ * for the value at its index in the field's model, or the value they typed. `basis` is echoed from
+ * the question as shown, and the answer is refused as changed when the question is no longer it.
+ */
+export const FieldAnswer = object({
+  lot_id: Id,
+  field: Type.Union(ANSWERED_FIELDS.map((field) => Type.Literal(field))),
+  basis: Digest,
+  expected_capture_revision: Revision,
+  answer: Type.Union([
+    object({ kind: Type.Literal('choice'), option_id: QuestionStepId }),
+    object({ kind: Type.Literal('number'), value: Quantity }),
+    object({ kind: Type.Literal('text'), text: shownText(FIELD_ANSWER_TEXT_MAX_CHARACTERS) }),
+  ]),
+})
+export type FieldAnswerDto = Static<typeof FieldAnswer>
+
+/** What a `field_question_changed` refusal carries: the lot's questions as they are now. */
+export const FieldQuestionChanged = object({
+  questions: Type.Array(FieldQuestion, { maxItems: ASKING_FIELDS.length }),
+})
+
 export const ProcessingSnapshot = object({
   runner_status: Type.Union([
     Type.Literal('unconfigured'),
@@ -1108,6 +1240,20 @@ export const ProcessingSnapshot = object({
   /** Present when the batch follows `/7`'s pipeline, whose Match step replaces Inventory. */
   pipeline: Type.Optional(Type.Literal('match')),
 })
+
+/** A batch's asked fields, at most one question for each asking field of its hundred lots. */
+const MAX_FIELD_QUESTIONS = 100 * ASKING_FIELDS.length
+
+/**
+ * A batch's field questions, in a read of their own: they are worked out each time, so they take no
+ * room from the agents' retained results or the polled Processing snapshot.
+ */
+export const FieldQuestions = object({
+  batch_id: Id,
+  capture_revision: Revision,
+  questions: Type.Array(FieldQuestion, { maxItems: MAX_FIELD_QUESTIONS }),
+})
+export type FieldQuestionsDto = Static<typeof FieldQuestions>
 export const ProcessingReceipt = object({
   batch_id: Id,
   job_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
@@ -1195,6 +1341,10 @@ export const processingSchemas = {
   ProcessingReceiptV2,
   ProcessingCommandReceipt,
   ProcessingAnswerReceipt,
+  FieldQuestion,
+  FieldQuestions,
+  FieldAnswer,
+  FieldQuestionChanged,
 }
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>
@@ -1218,6 +1368,7 @@ export type ProcessingQuestionDto = Static<typeof ProcessingQuestion>
 export type ProcessingQuestionV2Dto = Static<typeof ProcessingQuestionV2>
 export type QuestionFigureDto = Static<typeof QuestionFigure>
 export type ProcessingQuestionFigureDto = Static<typeof ProcessingQuestionFigure>
+export type FieldQuestionFigureDto = Static<typeof FieldQuestionFigure>
 export type ProcessingAnswerSummaryDto = Static<typeof ProcessingAnswerSummary>
 export type AnswerDeliveryDto = Static<typeof AnswerDelivery>
 export type AnswerEffectDto = Static<typeof AnswerEffect>
@@ -1234,6 +1385,7 @@ export type CatalogueProposalDto = Static<typeof CatalogueProposal>
 export type ProcessingProposalV5Dto = Static<typeof ProcessingProposalV5>
 export type ExamineIdentityV2Dto = Static<typeof ExamineIdentityV2>
 export type ExamineFactsV1Dto = Static<typeof ExamineFactsV1>
+export type FieldQuestionMaterialDto = Static<typeof FieldQuestionMaterial>
 export type ResearchIdentityV1Dto = Static<typeof ResearchIdentityV1>
 export type ResearchV1Dto = Static<typeof ResearchV1>
 export type StageProposalDto = Static<typeof StageProposal>
@@ -1241,3 +1393,6 @@ export type RetainedSessionProposalDto = Static<typeof RetainedSessionProposal>
 export type MatchNoteDto = Static<typeof MatchNote>
 export type IdentifierKindDto = Static<typeof IdentifierKind>
 export type SessionProposalDto = Static<typeof SessionProposal>
+
+export type FieldQuestionDto = Static<typeof FieldQuestion>
+export type FieldQuestionChangedDto = Static<typeof FieldQuestionChanged>

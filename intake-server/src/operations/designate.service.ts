@@ -483,6 +483,7 @@ async function writeActivation(pool: Pool, gateRoot: string, designation: Design
       }),
     )
   } catch {
+    // TODO(#1249): the activation may already be in place when only the cleanup after it failed.
     throw new DesignationRefusal('designation_gate_refused')
   }
 }

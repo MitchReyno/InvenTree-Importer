@@ -7,11 +7,13 @@ import { fixtureScope } from './test/render'
 import { render } from './test/render'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type CaptureSnapshotDto,
+  type ConnectionStatusDto,
   type ManualWorkspaceDto,
   type PreparationIssuePageDto,
   type ManualPreviewDto,
@@ -259,7 +261,7 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Being checked; it is never created again')).toBeVisible()
+  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
   expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
@@ -278,6 +280,42 @@ function checked<T>(schema: Parameters<typeof validate>[0], value: unknown): T {
   return value as T
 }
 
+/**
+ * What the header reads for the owned test inventory the fake workspace is on: every field a
+ * finished probe reports (intake-server/src/header/connection.ts, `probeNow`), with the version
+ * the owned fake's root answers (intake-server/tests/fixtures/inventory-fake.ts).
+ */
+const connectionTarget: Required<ConnectionStatusDto['target']> = {
+  state: 'reachable',
+  freshness: 'fresh',
+  observed_at: '2026-11-01T12:00:00.000Z',
+  root_responded: true,
+  failure_code: null,
+  navigation_url: 'http://127.0.0.1:4320/',
+  label: '127.0.0.1:4320',
+  version: '0.17.10',
+  kind: 'owned_test',
+  writes: 'owned_test',
+  write_label: null,
+  writer_username: null,
+  credential_source: 'environment',
+  credential_saved_at: null,
+}
+const connection = checked<ConnectionStatusDto>('ConnectionStatus', {
+  actor_id: fixtureScope.actorId,
+  target_id: fixtureScope.targetId,
+  target_context_id: fixtureScope.targetContextId,
+  target: connectionTarget,
+})
+const connectionKey = serverQueryKey(fixtureScope, 'header-connection')
+
+/** A cache holding the header's connection read, which approval waits for. */
+function connectedCache() {
+  const cache = createServerQueryClient()
+  cache.setQueryData(connectionKey, connection)
+  return cache
+}
+
 /** The tree of a preparation the fake knows: its stock, Parts and locations, all of its writes. */
 function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
   const known = previews.find((value) => value.id === preparationId)
@@ -289,6 +327,7 @@ function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
   }
 }
 
+// TODO(#1279): the cursor stays the same after a review or preparation; the server advances it.
 function fakeClient(revision = batch.revision, previews: readonly ManualPreviewDto[] = [preview]) {
   let workspace: ManualWorkspaceDto = {
     batch_id: batchId,
@@ -362,6 +401,13 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
   return client
 }
 
+/** Reviews and prepares Packet A, since the server lists a preparation only for reviewed lots. */
+async function prepareA(client: ManualClient) {
+  const input = { expected_batch_revision: batch.revision, selected_lot_ids: [a] }
+  await client.review(batchId, input, crypto.randomUUID())
+  await client.prepare(batchId, input, crypto.randomUUID())
+}
+
 afterEach(() => {
   location.hash = ''
   vi.restoreAllMocks()
@@ -398,6 +444,7 @@ test('manual review and approval keep exact A-only scope, scalar text and server
     navigate,
   }
   const view = render(<ManualWorkspace {...props} stage="review" />, {
+    cache: connectedCache(),
     commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
   })
   await screen.findByRole('checkbox', { name: 'Select Packet A' })
@@ -476,7 +523,9 @@ test('unknown results retain uncertainty without create retry', async () => {
     </>,
   )
   expect(
-    screen.getByText(/Stock may have been created, or the original physical owner/),
+    screen.getByText(
+      /InvenTree may have made a change this round hasn’t confirmed, or the original physical owner/,
+    ),
   ).toBeVisible()
   expect(screen.getByText(/Matched stock item 7101/)).toBeVisible()
   expect(
@@ -531,6 +580,7 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   }
   const user = userEvent.setup()
   const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache: connectedCache(),
     commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
   })
   await screen.findByText('Packet A · 0.000001')
@@ -857,13 +907,46 @@ test('a failed status refresh does not relabel a confirmed review command as unc
   expect(screen.queryByText(/command outcome is not confirmed/i)).not.toBeInTheDocument()
 })
 
+test.each([
+  ['has not answered', () => new Promise<never>(() => undefined)],
+  ['failed', () => Promise.reject(new Error('connection_unavailable'))],
+])('approval waits while the connection read %s, and opens once it answers', async (_, read) => {
+  const client = fakeClient()
+  await prepareA(client)
+  const cache = createServerQueryClient()
+  void cache.prefetchQuery({ queryKey: connectionKey, queryFn: read })
+  render(
+    <ManualWorkspace
+      batch={batch}
+      client={client}
+      stage="approve"
+      preparationId={prep}
+      navigate={vi.fn()}
+    />,
+    { cache },
+  )
+  // The tree lists every write, so only the unknown destination holds approval.
+  await screen.findByRole('button', { name: 'Tree' })
+  expect(screen.getByText(/Approval waits until the connection check says/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeDisabled()
+
+  await cache.cancelQueries({ queryKey: connectionKey })
+  act(() => {
+    cache.setQueryData(connectionKey, connection)
+  })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' }),
+    ).toBeEnabled(),
+  )
+  expect(screen.queryByText(/Approval waits until/)).not.toBeInTheDocument()
+})
+
 test('a cached preparation remains visible but cannot be approved before the mounted read is verified', async () => {
   const client = fakeClient()
-  const cache = createServerQueryClient()
-  const snapshot: ManualWorkspaceDto = {
-    ...(await client.workspace(batchId)),
-    preparations: [preview],
-  }
+  const cache = connectedCache()
+  await prepareA(client)
+  const snapshot = await client.workspace(batchId)
   cache.setQueryData(serverQueryKey(fixtureScope, 'manual', batchId), snapshot)
   let finish: ((value: ManualWorkspaceDto) => void) | undefined
   const mountedRead = new Promise<ManualWorkspaceDto>((resolve) => {
@@ -927,6 +1010,39 @@ test('an unavailable pinned approval round never substitutes another retained ro
   )
   expect(command).not.toHaveBeenCalled()
 })
+
+const UNUSABLE_FROM_AN_EARLIER_ROUND = [
+  {
+    code: 'prior_part_unconfirmed',
+    message:
+      'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
+  },
+  {
+    code: 'prior_record_unconfirmed',
+    message:
+      'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
+  },
+]
+for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
+  test(`a preparation refused with ${code} says where to look and what to change`, async () => {
+    const client = fakeClient()
+    vi.mocked(client.prepare).mockRejectedValue(new IntakeRequestError(409, code))
+    const navigate = vi.fn()
+    const user = userEvent.setup()
+    render(<ManualWorkspace batch={batch} client={client} navigate={navigate} stage="review" />, {
+      commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
+    })
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+    await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Prepare exact selected effects' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Prepare exact selected effects' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+}
 
 test('a selected lot that becomes approved is neither counted nor sent', async () => {
   const client = fakeClient()

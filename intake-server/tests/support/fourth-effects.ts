@@ -1,8 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
 import { reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
-import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
-import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
@@ -13,7 +11,7 @@ import {
   buildFourthEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
-import type { TargetProfile } from '#/inventory/transport.ts'
+import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
 import { manualFixture } from './manual.ts'
 import { seedReadyVersion } from './stage-effects.ts'
 
@@ -123,40 +121,9 @@ export async function fourthEffectsFixture() {
       return { runId, plan: built.plan }
     }
 
-    /** Applies in process under the apply role, with explicit claims, as the physical child does. */
-    async function apply(
-      runId: string,
-      options: {
-        recoveryIds?: string[]
-        checkpoint?: ApplyDependencies['checkpoint']
-        /** The supervisor's stop signal, which makes the next health check refuse to send. */
-        stopped?: () => boolean
-      } = {},
-    ) {
-      const gate = new ExternalGate(fixture.gateRoot)
-      const claim = await gate.claim()
-      const writer = new WriterConnection(fixture.apply.url)
-      const profile: TargetProfile = { ...fixture.runnerConfig.profile }
-      try {
-        await writer.acquire(deployment.id)
-        return await executeRun(
-          {
-            pool: fixture.apply.pool,
-            writer,
-            gate,
-            claimToken: claim.token,
-            profile,
-            stopped: options.stopped ?? (() => false),
-            mediaStore: fixture.store,
-            checkpoint: options.checkpoint,
-          },
-          runId,
-          options.recoveryIds ?? [],
-        )
-      } finally {
-        await writer.close()
-        await claim.releaseAfterReap()
-      }
+    /** Applies in process, as the physical child does. */
+    function apply(runId: string, options: InProcessApply = {}) {
+      return applyInProcess(fixture, runId, options)
     }
 
     async function recover(runId: string, key: string, kind: SupportedRecoveryKind) {

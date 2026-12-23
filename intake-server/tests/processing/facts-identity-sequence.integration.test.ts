@@ -15,6 +15,7 @@ import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
 
 useSystemClock()
@@ -54,12 +55,13 @@ const event = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant('quantity' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'remove' as const }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'restore' as const }), weight: 1 },
+  { arbitrary: fc.constant({ kind: 'note' as const }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant('claim' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('turn' as const), lot: fc.nat(1) }), weight: 1 },
 )
 type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
 
-/** Each active lot's facts proposals that are not stale, by lot. */
+/** Each active lot's facts proposals that Review takes as current, by lot. */
 async function currentFacts(batch: Batch) {
   const rows = await batch.fixture.db.pool.query<{ id: string; lot_id: string; value: string }>(
     `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id' AS lot_id,
@@ -67,13 +69,23 @@ async function currentFacts(batch: Batch) {
      FROM processing_proposal p
      JOIN processing_attempt a ON a.id=p.attempt_id
      JOIN processing_job j ON j.id=a.job_id AND j.batch_id=$1
-     WHERE convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'
-       AND NOT EXISTS (SELECT 1 FROM processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+     WHERE convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'`,
     [batch.batchId],
   )
-  const byLot = new Map<string, { id: string; quantity?: { value?: string } }[]>()
-  for (const row of rows.rows) {
-    const value = JSON.parse(row.value) as { quantity?: { value?: string } }
+  // A corrected note stales what cites it as it is read, with no stale row.
+  const currentness = await transaction(batch.fixture.db.pool, (client) =>
+    proposalCurrentnessFacts(
+      client,
+      batch.batchId,
+      rows.rows.map((row) => row.id),
+    ),
+  )
+  const byLot = new Map<
+    string,
+    { id: string; quantity?: { value?: string; confidence?: string } }[]
+  >()
+  for (const row of rows.rows.filter((each) => !currentness.get(each.id)?.stale)) {
+    const value = JSON.parse(row.value) as { quantity?: { value?: string; confidence?: string } }
     byLot.set(row.lot_id, [...(byLot.get(row.lot_id) ?? []), { id: row.id, ...value }])
   }
   return byLot
@@ -126,6 +138,7 @@ async function quantityRecords(batch: Batch) {
       .map((record) => [
         record.key.slice('stock_item:'.length),
         {
+          value: record.fields.find((field) => field.name === 'quantity')?.value,
           origin: record.fields.find((field) => field.name === 'quantity')?.origin,
           proposed: (record.proposed_values ?? []).filter(
             (value) => value.field === 'quantity' && value.step === 'examine',
@@ -177,7 +190,16 @@ async function checkInvariants(batch: Batch, trace: string[]) {
         assert.strictEqual(value.value, current.quantity.value, where)
       }
       if (!lot.operator_edited) {
-        assert.strictEqual(shown?.proposed.length, 1, `the estimate is missing: ${where}`)
+        // The estimate fills the field. A High one with its source is accepted, leaving nothing to
+        // confirm; any other is provisional and still proposed (`valueOutcome`).
+        const accepted = current.quantity.confidence === 'high'
+        const origin = shown?.origin
+        assert.ok(origin && 'proposal_id' in origin, `the estimate is missing: ${where}`)
+        assert.strictEqual(origin.proposal_id, current.id, where)
+        const used = 'used' in origin ? origin.used : undefined
+        assert.strictEqual(used, accepted ? 'accepted' : 'provisional', where)
+        assert.strictEqual(shown?.value, current.quantity.value, where)
+        assert.lengthOf(shown.proposed, accepted ? 0 : 1, where)
       }
     }
   }
@@ -190,7 +212,18 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
   const lead = await running(fixture, batch.leadAttempt)
   const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
   await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-  let read = await snapshotOf(fixture, batchId)
+  // No facts cite the photo's own note, so only the last read can show it changed.
+  let noteText = 'as first read'
+  let readNote = noteText
+  let eventsSinceRead = 0
+  const readBrief = async () => {
+    const brief = await result(session.read_batch(lead, {}))
+    assert.strictEqual(brief.ok, true, JSON.stringify(brief))
+    readNote = noteText
+    eventsSinceRead = 0
+    return snapshotOf(fixture, batchId)
+  }
+  let read = await readBrief()
   const lotOf = (snapshot: CaptureSnapshotDto, index: number) =>
     snapshot.lots.find((lot) => lot.label === LABELS[index])!
   const firstObservation = (snapshot: CaptureSnapshotDto, lot: Lot) =>
@@ -222,7 +255,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
     })
     return response.status
   }
-  const media = async (kind: 'remove' | 'restore') => {
+  const media = async (kind: 'remove' | 'restore' | 'note') => {
     const rows = await fixture.db.pool.query<{ revision: string; evidence_id: string }>(
       `SELECT b.revision::text, v.evidence_id FROM media_batch b
        JOIN capture_evidence_observation o ON o.batch_id=b.batch_id
@@ -230,11 +263,19 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
        WHERE b.batch_id=$1 ORDER BY o.id LIMIT 1`,
       [batchId],
     )
+    const { revision, evidence_id: evidenceId } = rows.rows[0]
+    const text = `LED 0603 red; 16 MHz crystal, corrected at ${revision}`
     return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-      expected_revision: rows.rows[0].revision,
-      change: { kind, evidence_ids: [rows.rows[0].evidence_id] },
+      expected_revision: revision,
+      change:
+        kind === 'note'
+          ? { kind: 'evidence_note', evidence_id: evidenceId, text }
+          : { kind, evidence_ids: [evidenceId] },
     }).then(
-      () => 'done',
+      () => {
+        noteText = kind === 'note' ? text : noteText
+        return 'done'
+      },
       (error: unknown) => `refused: ${String(error)}`,
     )
   }
@@ -244,7 +285,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
     trace.push(JSON.stringify(step))
     switch (step.kind) {
       case 'read':
-        read = await snapshotOf(fixture, batchId)
+        read = await readBrief()
         break
       case 'facts': {
         const relied = reliance(step.lot)
@@ -254,7 +295,11 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         }
         const quantity =
           step.quantity === 'undetermined'
-            ? { determined: false, why: 'The label is torn across the count.' }
+            ? {
+                determined: false,
+                why: 'The label is torn across the count.',
+                question: { prompt: 'How many parts are on the reel?', free_text: true },
+              }
             : {
                 value: step.quantity,
                 basis: 'Printed on the reel.',
@@ -276,6 +321,12 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         )
         trace.push(`  ${published.ok ? `published ${published.id}` : published.error}`)
         saw(published.ok ? 'facts published' : `facts ${published.error}`)
+        if (published.ok && step.quantity !== 'undetermined') {
+          assert.strictEqual(readNote, noteText, 'a count was taken from a corrected note')
+        }
+        if (eventsSinceRead === 0) {
+          assert.notStrictEqual(published.error, 'stale', 'a fresh read was refused as stale')
+        }
         // A facts publish leaves identities, Match's searches and the successors' members alone.
         assert.deepEqual(await identitySide(batch, read.lots), before, 'a facts publish moved them')
         break
@@ -357,17 +408,27 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         )
         break
       }
-      case 'quantity':
+      case 'quantity': {
+        const lot = lotOf(await snapshotOf(fixture, batchId), step.lot)
+        const before = (await currentFacts(batch)).get(lot.id)?.map((item) => item.id) ?? []
         trace.push(
           `  ${await operatorEdit({
             kind: 'lot',
-            id: lotOf(await snapshotOf(fixture, batchId), step.lot).id,
+            id: lot.id,
             quantity: { mode: 'set', value: '470' },
           })}`,
         )
+        // The operator's count takes precedence over the facts' and leaves them current.
+        assert.deepEqual(
+          (await currentFacts(batch)).get(lot.id)?.map((item) => item.id) ?? [],
+          before,
+          'an operator quantity made the facts stale',
+        )
         break
+      }
       case 'remove':
       case 'restore':
+      case 'note':
         trace.push(`  ${await media(step.kind)}`)
         break
       case 'claim': {
@@ -390,6 +451,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       }
     }
     if (!['read', 'facts', 'identity', 'identity_on_facts'].includes(step.kind)) {
+      eventsSinceRead += 1
       saw(`${step.kind} ${trace.at(-1)!.trim()}`)
     }
     await checkInvariants(batch, trace)

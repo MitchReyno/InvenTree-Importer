@@ -48,6 +48,12 @@
     "why": "the seeded sequence publishes facts and identities through the session tools and runs Research turns (agents), removes and restores evidence with editMedia (media), and checks current facts, identities, Match's searches and successors (processing) and the records read's estimate (records) after every step"
   },
   {
+    "file": "tests/processing/field-outcomes-sequence.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records", "review", "capture"],
+    "why": "the seeded sequence publishes identities and facts through the session tools and runs Research turns (agents), answers questions and starts Parts through capture edits (capture), and after every step checks the fresh field model and questions (processing), the records read's uses and issues (records) and Review's material (review)"
+  },
+  {
     "file": "tests/processing/examine-facts.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents", "records"],
@@ -335,8 +341,8 @@
   {
     "file": "tests/execution/effects-cutover.functional.test.ts",
     "reason": "cross-area",
-    "areas": ["execution", "review", "operations", "dev"],
-    "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification, the packaged upgradeRetainedApply step and dev's bindRetainedRunner, plus migration 0065's refusals"
+    "areas": ["execution", "review", "operations"],
+    "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification and the packaged upgradeRetainedApply step, plus migration 0065's refusals"
   },
   {
     "file": "tests/execution/fourth-effects.integration.test.ts",
@@ -459,6 +465,12 @@
     "why": "most cases publish amendments and assert applyPendingIdentityWork, Match questions and stage ownership; several assert the agents side: runSessionTurn putting a turn back unsent and wakePendingSessions re-queuing a session"
   },
   {
+    "file": "tests/processing/match-identity-parts.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "the cases assert which identity parts matchGate, match answers and matchIdentityCurrent require to be current (processing), and what propose refuses or stores for Research and the revisions its session is sent (agents)"
+  },
+  {
     "file": "tests/processing/match-validation.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "review"],
@@ -535,6 +547,12 @@
     "reason": "cross-area",
     "areas": ["review", "execution"],
     "why": "cases prepare and approve over the review routes (review), run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
+  },
+  {
+    "file": "tests/processing/host-stage-profile.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert the host profile's stored texts and digests against sessionProfiles/stagePacks (processing), and what the read_guide and propose MCP tools serve and refuse for its sessions (agents)"
   },
   {
     "file": "tests/processing/stage-profile.integration.test.ts",

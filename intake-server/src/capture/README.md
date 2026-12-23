@@ -13,7 +13,7 @@ Lots gain `origin`, `agent_session_id`, `operator_edited`, `estimated_quantity` 
 `capture_revision` and `capture_subject` record the agent session beside the unchanged operator `actor_id`.
 
 The Examine lead session writes through `capture/evidence-observations.service.ts` (`record_observation`, `propose_lot`, `regroup`) on its own `agent_writer` role, which inherits nothing from the runner and is granted by `grantAgentWriter`.
-Those writes lock only the rows they touch: a row changed after the agent's `base_revision`, missing or retired makes the call `stale`, while an unrelated operator edit does not.
+Those writes lock only the rows they touch: a row changed after the agent's `base_revision`, missing, retired or on a photo removed from the batch makes the call `stale`, while an unrelated operator edit does not.
 Rows the operator has edited only receive suggestions. Database guards refuse an agent principal that inserts operator rows or a subject without its session, or flips edit state.
 They also refuse it when it updates or relinks an edited or operator lot or observation except through a suggested row, renames a subject it did not create or a lot the operator edited (operator Part renames are not tracked, and the application never renames Parts as the agent), records a capture revision without its session or under another actor, or queues a non-`process` command.
 The role has no selection or note insert, so counted quantities and approvals stay human. Agent principals are the members of `intake_agent_writer_marker`, excluding superusers.
@@ -41,7 +41,7 @@ Splits copy explicit context; conflicting merged context becomes unknown rather 
 Group rename/retirement and per-evidence notes are append-only. `move_many` and `ungroup` serialize under the existing Capture/media locks and commit all memberships together.
 Ungroup retires active presentation without deleting originals, links, group identities or historical instructions. Current group notes reuse Capture's versioned instruction authority and reject writes to retired groups under the shared Capture lock.
 
-Relevant group labels/notes and evidence notes enter additive `media-inputs/3` manifests. Existing /1 and /2 bytes remain decodable; Part attachments still cannot enter Processing.
+Relevant group labels/notes and evidence notes enter the `media-inputs/3` manifest, whose context lists are empty when none is relevant. Part attachments cannot enter Processing.
 Capture context materializes as bounded untrusted human notes with retained IDs/actors/versions. Group/evidence note text remains verbatim with scope/version sealed separately in the media descriptor.
 Review fact/media digests invalidate stale dependencies. Native prompts receive only scoped retained context; no new tool/provider or execution capability is granted.
 Interpreted media and compiled HTTP validation share the same exact int64 bound.
@@ -73,5 +73,5 @@ Snapshot fields `settings_intent`, `setting_notes` and `reference_drafts` are om
 Location precedence: migration `0015_capture_group_location.sql` adds append-only `capture_group_location` (owned by `capture/locations.service.ts`) for evidence-group assignments; shared-Part assignments reuse `capture_selection` with `field='location'` on the Part subject.
 Both are `set` (a same-batch location observation) or `clear`; `unset` removes one, and snapshot fields (`parts[].location`, `group_locations`) are omitted when absent.
 A retired group's assignment is dropped from the snapshot. The pure `resolveLotLocation` in contracts resolves each physical lot: its own value, then its shared Part, then every active group holding evidence linked to the lot (these must agree), then the batch default; `clear` stops the fallback.
-`review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts only when one applies, so legacy fact bytes are unchanged.
+`review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts, or null for a lot or batch source.
 Processing never reads locations and leaves Part assignments out of every sealed input version.

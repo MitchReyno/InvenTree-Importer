@@ -64,7 +64,7 @@ Needs attention SHALL list the sessions whose current attempt failed, was interr
 
 ### Requirement: Session rows
 
-The Agents page and Processing's session list SHALL show one row per session (job), not per attempt, with its current attempt's state first. Earlier attempts SHALL fold under "N earlier attempts failed ▸" (or ended), each with its time and cause. State words SHALL be the shared set defined by `polish-ui-styling-and-loading`.
+The Agents page and Processing's session list SHALL show one row per session (job), not per attempt, with its current attempt's state first. Earlier attempts SHALL fold under "N earlier attempts failed ▸" (or ended), each with its time and cause. State words SHALL be the shared set defined by `bi-020-polish-ui-styling-and-loading`.
 
 #### Scenario: Retries fold into one row
 

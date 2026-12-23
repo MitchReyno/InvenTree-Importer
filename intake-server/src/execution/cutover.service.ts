@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
+import { resumable } from './effects/state-rules.ts'
 import { loadRun, snapshot } from './authority.service.ts'
 import {
   boundClaimRoot,
@@ -77,10 +78,8 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
   const states = isEffectsPlan(authority.plan)
     ? await supportedStates(client, runId, authority.plan)
     : []
-  const resumable = isEffectsPlan(authority.plan)
-    ? states.some(
-        (state) => state.certainty === 'none' && !state.conflict && !state.dependencyUnconfirmed,
-      )
+  const unsentWrite = isEffectsPlan(authority.plan)
+    ? states.some(resumable)
     : journal.operations.some((operation) => operation.certainty === 'none')
   const repairable = journal.attachments.some((attachment) => {
     const stock = journal.operations.find(
@@ -88,7 +87,8 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
     )
     return stock?.certainty === 'confirmed' && attachment.certainty === 'none'
   })
-  if (!recoveryRequired && (resumable || repairable)) {
+  // TODO(#1250): a deleted item's attachment, or a create with several PKs, blocks this for good.
+  if (!recoveryRequired && (unsentWrite || repairable)) {
     return 'write_recovery_offered'
   }
   if (!recoveryRequired) {
@@ -107,7 +107,7 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
       ),
   )
   // Verification would offer a pending write only after the switch had fenced it out.
-  const pendingWrite = resumable || repairable || unlockableAttachment
+  const pendingWrite = unsentWrite || repairable || unlockableAttachment
   if (!isEffectsPlan(authority.plan)) {
     const unknown = journal.operations.filter((operation) => operation.certainty === 'unknown')
     if (unknown.length) {

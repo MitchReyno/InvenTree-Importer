@@ -3,7 +3,9 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type ConfidenceDto,
   type RecordOriginDto,
+  type RecordSourcesDto,
 } from '@invimport/contracts'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -42,6 +44,8 @@ export type MatrixCell = {
   /** Why the step found no value, when it said. */
   reason?: string | null
   conflict?: MatrixConflict
+  /** The step's level and sources summary, when it gave them. */
+  said?: { step: StepOrigin['step']; confidence: ConfidenceDto; sources: RecordSourcesDto }
 }
 
 export type MatrixGroup = {
@@ -96,9 +100,43 @@ export function parameterMatrix(
         recordKey: record?.key,
         missing: false,
         added: record?.fields.some((field) => field.origin.kind === 'operator') ?? false,
-        ...(origin?.kind === 'step' && origin.alternatives?.length
+        ...(origin?.kind === 'step' && differingAlternatives(origin).length
           ? { conflict: conflictOf(parameter, origin) }
           : {}),
+        ...(origin?.kind === 'step' && origin.confidence && origin.sources
+          ? {
+              said: { step: origin.step, confidence: origin.confidence, sources: origin.sources },
+            }
+          : {}),
+      }
+    }
+    // An agent's accepted values fill the Part without being in its captured spec.
+    for (const record of records) {
+      const { target } = record
+      const value = record.fields.find((field) => field.name === 'value')
+      if (
+        target?.kind !== 'parameter' ||
+        target.part_subject_id !== part.id ||
+        !('template_pk' in target) ||
+        cells[target.template_pk] ||
+        value?.origin.kind !== 'step'
+      ) {
+        continue
+      }
+      const pk = target.template_pk
+      const { step, confidence, sources } = value.origin
+      if (!group.templates.some((template) => template.pk === pk)) {
+        const known = records.find(
+          (item) => item.type === 'parameter_template' && item.mapped?.pk === pk,
+        )
+        group.templates.push({ pk, label: known?.label ?? `Template #${pk}` })
+      }
+      cells[pk] = {
+        value: value.value ?? undefined,
+        recordKey: record.key,
+        missing: false,
+        added: false,
+        ...(confidence && sources ? { said: { step, confidence, sources } } : {}),
       }
     }
     // Templates the category needs that the Part's step found no value for.
@@ -138,6 +176,23 @@ export function parameterMatrix(
   return [...groups.values()]
 }
 
+/**
+ * The step's alternatives that disagree with its value. With a sources summary, only those the
+ * summary counts as a different value do, not one equal to it.
+ */
+function differingAlternatives(origin: StepOrigin) {
+  const alternatives = origin.alternatives ?? []
+  if (!origin.sources) {
+    return alternatives
+  }
+  const different = new Set(
+    origin.sources.others
+      .filter((other) => other.from.some((from) => from.alternative))
+      .map((other) => other.value),
+  )
+  return alternatives.filter((alternative) => different.has(alternative.value))
+}
+
 function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
   return {
     used: {
@@ -145,7 +200,7 @@ function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
       ...(origin.source_kind ? { source_kind: origin.source_kind } : {}),
       ...(origin.confidence ? { confidence: origin.confidence } : {}),
     },
-    alternatives: origin.alternatives!,
+    alternatives: differingAlternatives(origin),
     ...(origin.chosen_because ? { because: origin.chosen_because } : {}),
     step: origin.step,
     template: parameter.template,

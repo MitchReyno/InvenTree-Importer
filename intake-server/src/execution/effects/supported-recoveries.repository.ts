@@ -29,7 +29,7 @@ export function insertSupportedRecovery(
 export function selectSupportedRecoveryKinds(client: PoolClient, runId: string, ids: string[]) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ kind: supportedRecoveries.kind })
+      .select({ operationKey: supportedRecoveries.operationKey, kind: supportedRecoveries.kind })
       .from(supportedRecoveries)
       .where(and(eq(supportedRecoveries.runId, runId), inArray(supportedRecoveries.id, ids))),
   )

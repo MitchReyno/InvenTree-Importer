@@ -14,6 +14,7 @@ import { registerAgents } from '#/agents/routes.ts'
 import { commandLocks } from './credentials/credential-commands.service.ts'
 import { listHolds, pollCodexHold } from './credentials/credential-holds.service.ts'
 import type { WorkerCommandAnswer } from './credentials/credential-command-channel.ts'
+import { insertCheckList } from './credentials/check-list.repository.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
@@ -298,6 +299,63 @@ describe('credential-routes', () => {
     assert.strictEqual(asked, 2)
   })
 
+  test('a checked key whose list the worker stored shows that list in its hold and the hold list', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const version = 'e'.repeat(32)
+    const models = [
+      {
+        id: 'claude-opus-5-5',
+        name: 'Opus 5.5',
+        older: false,
+        default: false,
+        efforts: [],
+        default_effort: null,
+        usable: null,
+      },
+    ]
+    const { app } = server(
+      t,
+      async () => {
+        // The worker stores the list before it replies (`storeCheckList`).
+        await insertCheckList(
+          fixture.runner.pool,
+          { provider: 'claude', authentication: 'api_key' },
+          version,
+          models,
+        )
+        return {
+          provider: 'claude',
+          kind: 'key',
+          outcome: 'held',
+          checked: 'provider',
+          version_id: version,
+          model_count: 1,
+          checked_at: new Date().toISOString(),
+          listed: true,
+        }
+      },
+      fixture.config,
+      fixture.api.pool,
+    )
+    testCleanup(t).after(() => fixture.dispose())
+    const headers = await commandHeaders(app)
+    const url = '/api/v1/agents/credentials/holds'
+    const checked = await app.inject({
+      method: 'POST',
+      url,
+      headers,
+      payload: {
+        provider: 'claude',
+        authentication: 'api_key',
+        key: 'sk-ant-api03-disposable-fixture',
+        idempotency_key: randomUUID(),
+      },
+    })
+    assert.strictEqual(checked.statusCode, 200)
+    assert.deepEqual(checked.json().models, models)
+    assert.deepEqual((await app.inject({ url, headers })).json(), { holds: [checked.json()] })
+  })
+
   test('a checked key is held once, replayed without a guest call and released without deletion', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
     const version = 'c'.repeat(32)
@@ -311,6 +369,7 @@ describe('credential-routes', () => {
         version_id: version,
         model_count: 7,
         checked_at: new Date().toISOString(),
+        listed: false,
       }),
       fixture.config,
       fixture.api.pool,
@@ -424,6 +483,7 @@ describe('credential-routes', () => {
         checked: 'provider',
         checked_at: new Date().toISOString(),
         model_count: 2,
+        listed: false,
       }),
       fixture.config,
       fixture.api.pool,

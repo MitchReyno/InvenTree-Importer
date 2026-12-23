@@ -34,13 +34,9 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import {
-  FIGURE_PREVIEW_MAX_BYTES,
-  recordMediaDelivery,
-  sessionTools,
-  type SessionToolContext,
-  type SessionToolOutput,
-} from '#/agents/tools/handlers.service.ts'
+import { FIGURE_PREVIEW_MAX_BYTES, sessionTools } from '#/agents/tools/handlers.service.ts'
+import { recordMediaDelivery } from '#/agents/tools/image-delivery.service.ts'
+import type { SessionToolContext, SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   enqueueFigureRenders,

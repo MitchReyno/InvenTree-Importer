@@ -19,6 +19,7 @@ Use only bounded semantic reads. Check identity, status, JSON and body deadlines
 `inventory/transport.ts` enforces a target binding. It cannot authorise a request. Keep writes out of web and research. The apply child needs committed intent and a permitted capability for each send. Do not redirect or automatically retry.
 Check [target designation](src/execution/ARCHITECTURE.md#designated-targets) before changing transport. Reject protected aliases before any network call.
 Keep owned disposable writes on literal loopback. Designated deployments require exact origin, separate writer and reader users, verified identity and activation witnesses.
+Designated writes to a real server are qualified on the local development InvenTree 1.5.0 only, for the effects [its qualification](src/execution/ARCHITECTURE.md#qualification-on-a-real-server) lists. The rest is not yet qualified end to end through a designated `/4` deployment; real-server recordings cover some of its endpoint behaviour.
 
 ## Evidence observations and agent-formed lots
 
@@ -27,6 +28,7 @@ The Examine lead uses a restricted agent writer. Observations refer to regions o
 ## PostgreSQL and exact authority
 
 Use reviewed SQL migrations and the existing transaction client throughout a command. Preserve exact numeric text, row locks, SQLSTATE and atomic increments. Never expose query parameters in errors.
+The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
@@ -114,7 +116,7 @@ Those four writes, and the review-context reads, use Drizzle on the caller-owned
 Review state uses the same exact-bytes rule as preparation.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
-When a subject has a dismissal or predecessors, its review bytes use `manual-subject-review/3`; otherwise the retained `/1` and `/2` bytes are unchanged.
+A subject's review bytes are a `manual-subject-review/3` document: its facts, its current dismissals and its predecessor lots, with an empty list where there are none.
 Unresolved warnings block review, preparation and approval. Blocking issues cannot be dismissed. The gate also applies to lots created before T08, so an older unapproved preparation for a lot with no supporting evidence refuses approval until the warning is resolved.
 
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.

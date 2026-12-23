@@ -99,6 +99,7 @@ export function ConnectionDetails({
   }
   const navigation = safeTargetNavigation(target?.navigation_url)
   const writesSentence = approvalSentence(approvalTarget(target))
+  // TODO(#1254): before the connection read answers, a configured server reads this too.
   const host = navigation ? new URL(navigation).hostname : (target?.label ?? 'No configured target')
 
   return (

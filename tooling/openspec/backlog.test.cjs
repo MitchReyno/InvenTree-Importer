@@ -4,15 +4,17 @@ const { validate, select } = require('./backlog.cjs')
 
 const one = {
   name: 'one',
-  legacyIds: ['BI-001', 'BI-002'],
+  id: 'BI-001',
+  previousName: 'old-one',
+  legacyIds: ['BI-001'],
   priority: 'High',
   completedTasks: 1,
   totalTasks: 1,
 }
 const two = { name: 'two', prerequisites: ['one'] }
-test('multiple old IDs resolve to one owner without inferring delivery', () => {
+test('a name and its ID resolve to one owner without inferring delivery', () => {
   const rows = validate([two, one])
-  assert.equal(select(rows, 'BI-002')[0].name, 'one')
+  assert.equal(select(rows, 'old-one')[0].name, 'one')
   assert.equal(select(rows, 'one')[0].decision, undefined)
   assert.equal(rows[1].name, 'two')
 })
@@ -35,18 +37,20 @@ test('the two cancelled legacy entries have different outcomes', () => {
   const rows = validate([
     {
       name: 'antigravity-agent-provider',
+      id: 'BI-007',
       legacyIds: ['BI-007'],
       decision: 'Cancelled',
       historical: true,
     },
     {
       name: 'improve-markdown-readability',
+      id: 'BI-012',
       legacyIds: ['BI-012'],
       decision: 'Cancelled',
       replacement: 'guide-documentation',
       historical: true,
     },
-    { name: 'guide-documentation', legacyIds: ['BI-074'] },
+    { name: 'guide-documentation', id: 'BI-074', legacyIds: ['BI-074'] },
   ])
   assert.equal(select(rows, 'BI-007')[0].decision, 'Cancelled')
   assert.equal(select(rows, 'BI-012').at(-1).name, 'guide-documentation')

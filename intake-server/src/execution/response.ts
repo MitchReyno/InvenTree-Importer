@@ -42,7 +42,8 @@ export async function inventoryBody(
     return Buffer.concat(chunks)
   } finally {
     cancelTimer()
-    await reader.cancel().catch(() => undefined)
+    // Not awaited: a cancel that never settles must not hold the read open.
+    void reader.cancel().catch(() => undefined)
   }
 }
 
@@ -54,12 +55,13 @@ export function responseObject(bytes: Buffer): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-/** The records a `/4` step reads to learn whether InvenTree deleted them. */
-export type GoneModel = 'StockItem' | 'Part'
+/** The records apply reads to learn whether InvenTree deleted them. */
+export type GoneModel = 'StockItem' | 'Part' | 'Attachment' | 'Parameter'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one
- * (`stock_read_deleted.json`, `part_read_deleted.json`). Any other 404, such as the unknown-route
+ * (`stock_read_deleted.json`, `part_read_deleted.json`, `attachment_read_deleted.json`; a
+ * parameter's is read from its source, not recorded). Any other 404, such as the unknown-route
  * one, a proxy's page or another model's, leaves the record's state unknown.
  */
 export function recordGone(status: number, bytes: Buffer, model: GoneModel) {

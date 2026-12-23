@@ -1,0 +1,18 @@
+schema: bench-intake
+created: 2026-12-19
+x-planning:
+  # planning.json estimate: M — relay lanes with a claimed marker from the guest, per-provider turn allowance in the coordinator, a requeue outcome in the session runner and a new failure code.
+  type: Fix
+  priority: High
+  size: M
+  decision: In progress
+  conditions: "BI-024 and BI-025 (merged in #281 and #286)."
+  evidence: "In progress — implementation merged in #298. A live run on
+    `bench-agent-m1-local`, with a runner image refresh, is still required
+    before this is Done."
+  prerequisites:
+    - bi-024-recover-stale-agent-slots
+    - bi-025-fence-held-capacity-writes
+  priorChange: concurrent-vm-relay-turns
+  id: BI-026
+  previousName: qualify-vm-relay-concurrency

@@ -108,6 +108,11 @@ export function registerProcessing(
       { schema: { response: { 200: schemas.ProcessingSnapshot } } },
       async (request) => forReadLevel(request.headers, await repository.read(id(request))),
     )
+    scope.get(
+      '/api/v1/batches/:id/field-questions',
+      { schema: { response: { 200: schemas.FieldQuestions } } },
+      async (request) => repository.fieldQuestions(id(request)),
+    )
     scope.post<{ Body: ProcessingStartDto }>(
       '/api/v1/batches/:id/processing',
       {
@@ -156,12 +161,15 @@ export function registerProcessing(
           response: { 200: schemas.BatchActivity },
         },
       },
-      (request) =>
-        readBatchActivity(
-          pool,
-          config,
-          id(request),
-          request.query.limit === undefined ? undefined : Number(request.query.limit),
+      async (request) =>
+        forReadLevel(
+          request.headers,
+          await readBatchActivity(
+            pool,
+            config,
+            id(request),
+            request.query.limit === undefined ? undefined : Number(request.query.limit),
+          ),
         ),
     )
     scope.get<{ Querystring: { before?: string; attempt_id?: string } }>(

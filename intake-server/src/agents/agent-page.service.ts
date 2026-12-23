@@ -1,3 +1,4 @@
+import { publishCheckList } from '#/agents/credentials/check-list.repository.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { requestVersionRead } from './model-catalog/vm-catalog.repository.ts'
 import {
@@ -120,6 +121,8 @@ export async function applyCredentialChanges(
       }
       await selectCredentialVersion(client, kind, next)
       if (next) {
+        // The check's own list shows at once; the read requested next replaces it.
+        await publishCheckList(client, kind, next)
         await requestVersionRead(client, { ...kind, version_id: next })
       }
     }

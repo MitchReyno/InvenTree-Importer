@@ -54,7 +54,17 @@ export type ProviderCatalogView = {
   readAt: string | null
   readIn: AgentProviderCatalogDto['read_in']
   source: AgentProviderCatalogDto['source']
+  /** What an unsaved credential change makes of the list on Settings › Agents. */
+  draft: DraftList
 }
+
+/**
+ * `checked`: the list a held key's or token's check read, shown before Save; a read would read the
+ * held credential, so none is offered. `after_save`: a changed credential with no such list, so the
+ * saved credential's list shows until a read after the save.
+ */
+export type DraftList =
+  null | { kind: 'checked'; credential: 'key' | 'token' } | { kind: 'after_save'; method: string }
 
 export type CatalogViews = Record<AgentProviderId, ProviderCatalogView>
 
@@ -75,6 +85,7 @@ function unavailable(provider: AgentProviderId): ProviderCatalogView {
     readAt: null,
     readIn: null,
     source: null,
+    draft: null,
   }
 }
 
@@ -128,6 +139,8 @@ export type ListRead = {
   busy: boolean
   /** The list shown may be out of date. */
   warn: boolean
+  /** Whether reading again is offered: not for a held credential's list. */
+  offered: boolean
 }
 
 /** The one rule for the action, wherever it shows: the card's list help and an open list. */
@@ -141,11 +154,11 @@ export function listRead(view: ProviderCatalogView): ListRead {
     name: warn ? 'Try again' : 'Read again',
     busy: view.asked || (view.reading && !view.overdue),
     warn,
+    offered: view.draft?.kind !== 'checked',
   }
 }
 
 /** A provider whose list for its sign-in method hasn't been read yet: the first read's state. */
-// TODO(#1013): an unsaved switch of sign-in method reads as a read in progress until Save.
 function awaiting(provider: AgentProviderId): ProviderCatalogView {
   return { ...unavailable(provider), state: 'reading', waiting: true, reading: true }
 }
@@ -179,6 +192,7 @@ function providerView(
     readAt: read.read_at,
     readIn: read.read_in,
     source: read.source,
+    draft: null,
   }
 }
 
@@ -317,6 +331,20 @@ const PROVIDER_NAME: Record<AgentProviderId, string> = { claude: 'Claude', codex
  * today 09:12", or that it is reading, built in, from an earlier sign-in or not read just now.
  */
 export function catalogLine(view: ProviderCatalogView, now: number) {
+  const line = listLine(view, now)
+  if (view.draft?.kind !== 'after_save') {
+    return line
+  }
+
+  return `${line}${line.endsWith('.') ? '' : '.'} ${afterSaveNote(view.draft.method)}`
+}
+
+/** Said while a changed credential with no list of its own waits for Save. */
+export function afterSaveNote(method: string) {
+  return `The list for the ${method} is read after you save.`
+}
+
+function listLine(view: ProviderCatalogView, now: number) {
   const name = PROVIDER_NAME[view.provider]
   if (view.overdue) {
     return `Reading ${name}’s models… This is taking longer than usual.`
@@ -341,6 +369,9 @@ export function catalogLine(view: ProviderCatalogView, now: number) {
     return `Couldn’t read ${name}’s models just now.${shown}`
   }
   const count = view.models.length === 1 ? '1 model' : `${view.models.length} models`
+  if (view.draft?.kind === 'checked') {
+    return `${count} · read when the ${view.draft.credential} was checked${shownAt ? ` ${inSentence(shownAt)}` : ''}`
+  }
   const source = view.source ? ` from ${SOURCE_WORDS[view.provider][view.source]}` : ''
   const place = view.readIn ? PLACE_WORDS[view.readIn] : ''
   const time = shownAt ? ` ${inSentence(shownAt)}` : ''

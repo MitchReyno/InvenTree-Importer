@@ -568,13 +568,13 @@ describe('stage-preparation', () => {
     assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
   }
 
-  /** The retained review fact bytes of a subject, latest first. */
+  /** The facts in a subject's retained reviews, latest first. */
   async function reviewFacts(fixture: Fixture, subjectId: string) {
     const rows = await fixture.db.pool.query<{ dependency_bytes: Buffer }>(
       'SELECT dependency_bytes FROM manual_review WHERE subject_id=$1 ORDER BY created_at DESC',
       [subjectId],
     )
-    return rows.rows.map((row) => JSON.parse(row.dependency_bytes.toString('utf8')))
+    return rows.rows.map((row) => JSON.parse(row.dependency_bytes.toString('utf8')).facts)
   }
 
   test('a changed image selection or confirmed fill needs the lot reviewed again, and leaves other lots reviewed', async (t) => {
@@ -649,15 +649,15 @@ describe('stage-preparation', () => {
     ])
   })
 
-  test('a lot with no confirmed images or fills keeps its earlier review facts', async (t) => {
+  test('a lot with no confirmed images or fills records that it has none in its review facts', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await draftLots(fixture)
     await settle(fixture)
     const [a] = lots
     await reviewLots(fixture, batchId, [a])
     const [facts] = await reviewFacts(fixture, a)
-    assert.strictEqual(facts.stageInputs, undefined)
-    assert.match(facts.version, /^manual-lot-review\/[12]$/)
+    assert.strictEqual(facts.stageInputs, null)
+    assert.strictEqual(facts.version, 'manual-lot-review/3')
     assert.deepEqual(await reviewStates(fixture, batchId, [a]), ['reviewed'])
   })
 

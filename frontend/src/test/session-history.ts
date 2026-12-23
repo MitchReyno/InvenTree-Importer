@@ -441,9 +441,22 @@ export function briefObservation(
  * a note, the question already asked and the photo it may read.
  */
 export function researchBriefEntries(): BriefEntryDto[] {
-  const identity = proposal(1, 1)[0]
-  if (identity.details.kind !== 'proposal') {
-    throw new Error('proposal() gives a proposal entry first')
+  // A pinned identity is Examine's, as the brief's identity entries hold.
+  const identity = {
+    schema_version: 'examine-identity/2' as const,
+    subject_id: H.lot,
+    summary: 'ATmega328P-AU',
+    sources: [citedPhoto],
+    relies_on: { fields: ['identity' as const], sources: [citedPhoto] },
+    markings: [{ observation_id: H.observation, text: ['ATMEGA328P 2348'] }],
+    candidates: [
+      {
+        mpn: 'ATmega328P-AU',
+        manufacturer: 'Microchip',
+        confidence: 'high' as const,
+        sources: [{ kind: 'media_version' as const, version_id: H.version }],
+      },
+    ],
   }
   return [
     {
@@ -523,7 +536,7 @@ export function researchBriefEntries(): BriefEntryDto[] {
       kind: 'identity',
       proposal_id: H.proposal,
       stale: false,
-      proposal: identity.details.proposal,
+      proposal: identity,
     },
     briefObservation(H.observation, ['ATMEGA328P 2348'], { operator_edited: true }),
     briefObservation(H.observation2, ['ATmega328P-AU · qty 10'], { visible_count: null }),

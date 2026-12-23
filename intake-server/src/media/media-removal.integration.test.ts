@@ -222,17 +222,20 @@ describe('media-removal', () => {
 
       // Every other edit of the removed item is refused, and nothing changes.
       const recipe = {
-        version: 'documentary-crop/1' as const,
+        version: 'documentary-rotated-region/1' as const,
         source_version_id: label.version,
         source_digest: createHash('sha256').update(label.original).digest('hex'),
         page: 1,
         source_width: 32,
         source_height: 24,
-        x: 0,
-        y: 0,
-        width: 8,
-        height: 8,
-        quarter_turns: 0,
+        center_x_micro: '4000000',
+        center_y_micro: '4000000',
+        width_micro: '8000000',
+        height_micro: '8000000',
+        rotation_millidegrees: 0,
+        output_width: 8,
+        output_height: 8,
+        aspect_ratio: null,
       }
       const refusedEdits = [
         { kind: 'move' as const, evidence_id: label.evidence, group_id: null },
@@ -308,7 +311,15 @@ describe('media-removal', () => {
         [409, 'media_evidence_not_removed'],
       )
 
-      // The tray is Packet C's only evidence: removing it raises the existing warning.
+      // The tray is Packet C's only evidence and its attachment: removing it raises the existing
+      // warning, since the cleared attachment supports nothing.
+      await media.applied({
+        kind: 'select_attachment',
+        subject_id: lotC.id,
+        mode: 'selected',
+        version_id: tray.version,
+        destination: 'lot_attachment',
+      })
       await media.applied({ kind: 'remove', evidence_ids: [tray.evidence, label.evidence] })
       assert.ok(
         (await operatorIssues(fixture, batchId, lotC.id)).includes('no_supporting_evidence'),

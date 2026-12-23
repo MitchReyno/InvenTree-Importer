@@ -6,6 +6,7 @@ import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts
 import { MEDIA_CAPABILITY, type MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { decodeEffectsPlan, type EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import {
@@ -163,6 +164,8 @@ export async function stageEffectsFixture() {
       options: {
         recoveryIds?: string[]
         checkpoint?: ApplyDependencies['checkpoint']
+        /** The supervisor's stop signal, which makes the next health check refuse to send. */
+        stopped?: () => boolean
         runnerCapability?: EffectsCapability
       } = {},
     ) {
@@ -184,7 +187,7 @@ export async function stageEffectsFixture() {
             gate,
             claimToken: claim.token,
             profile,
-            stopped: () => false,
+            stopped: options.stopped ?? (() => false),
             mediaStore: fixture.store,
             checkpoint: options.checkpoint,
           },
@@ -197,7 +200,7 @@ export async function stageEffectsFixture() {
       }
     }
 
-    async function recover(runId: string, key: string, kind: 'resume_effect' | 'verify_effect') {
+    async function recover(runId: string, key: string, kind: SupportedRecoveryKind) {
       return transaction(fixture.db.pool, (client) =>
         selectSupportedRecovery(client, runId, key, fixture.identity.actor, kind),
       )

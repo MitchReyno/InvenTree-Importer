@@ -1,3 +1,4 @@
+import { Value } from '@sinclair/typebox/value'
 import { SessionFailureSummary } from './session-failures.ts'
 import { SessionContinuation } from './session-continuation.ts'
 import { StageMode } from './match-outcome.ts'
@@ -6,8 +7,10 @@ import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scala
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 import { CaptureQuantity } from './capture.ts'
 import {
+  LotValueField,
   ProcessingFields,
   ProcessingStageV2,
+  ReliedValueField,
   ProcessingState,
   ProcessingMediaSource,
   AnswerEffect,
@@ -27,6 +30,7 @@ import {
   ImagesV1,
   RetainedSessionProposal,
   ProposalStaleReason,
+  ProcessingReliance,
   WebPageSource,
   StartFreshEligibility,
   statusLine,
@@ -55,6 +59,7 @@ import {
   VOCABULARY_PAGE_MAX_ENTRIES,
 } from './brief.ts'
 import {
+  CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
   LeadBatchView,
@@ -110,6 +115,35 @@ export const SessionStageAskArgs = object({
   conflict: Type.Optional(
     Type.String({ minLength: 1, maxLength: 512, pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]' }),
   ),
+})
+export const FLAG_TEXT_MAX_CHARACTERS = 500
+const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])
+const flagText = Type.String({
+  minLength: 1,
+  maxLength: FLAG_TEXT_MAX_CHARACTERS,
+  pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]',
+})
+/**
+ * `flag` in a `/7` session: raise a suggestion or a problem about a lot it works on (`kind`,
+ * `lot_id`, `fields` and `text` together), or `withdraw` a flag its lineage raised. One object,
+ * since providers refuse a tool schema that is a union; the handler refuses any other mix.
+ */
+export const SessionFlagArgs = object({
+  kind: Type.Optional(flagKind),
+  lot_id: Type.Optional(Id),
+  fields: Type.Optional(ProcessingFields),
+  text: Type.Optional(flagText),
+  withdraw: Type.Optional(Id),
+})
+/** A flag as it stands after a `flag` call; `created` is false for one returned or withdrawn. */
+export const SessionFlag = object({
+  id: Id,
+  kind: flagKind,
+  lot_id: Id,
+  fields: ProcessingFields,
+  text: flagText,
+  state: Type.Union([Type.Literal('open'), Type.Literal('withdrawn'), Type.Literal('resolved')]),
+  created: Type.Boolean(),
 })
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
@@ -243,6 +277,8 @@ export const SessionToolError = Type.Union(
       'brief_revision_unavailable',
       /** This worker has no image tools, such as when no decoder image is configured. */
       'tool_unavailable',
+      /** A host session has no web access, so its publication may carry no web address. */
+      'web_source_unavailable',
     ] as const
   ).map((code) => Type.Literal(code)),
 )
@@ -366,6 +402,34 @@ const inboxBase = {
 }
 /** A field's value as a revision names it, such as a lot's quantity. */
 const revisionText = Type.String({ minLength: 1, maxLength: 512 })
+/** A lot value as display text; null when it has none to show, as when cleared or undetermined. */
+const revisionValue = Type.Union([revisionText, Type.Null()])
+/**
+ * The operator's value for a lot's field replaced the one this session's output gave. Told once
+ * for each `pair`, the digest of the two values in their record form.
+ */
+export const OverrideChange = object({
+  kind: Type.Literal('override'),
+  lot_id: Id,
+  field: LotValueField,
+  /** The output whose value was replaced. */
+  proposal_id: Id,
+  agent_value: revisionValue,
+  operator_value: revisionValue,
+  via: Type.Union([Type.Literal('edit'), Type.Literal('answer'), Type.Literal('match')]),
+  pair: Digest,
+})
+/**
+ * A lot value this session's outputs named changed, so they are stale: the value now, and the
+ * reference to name with it.
+ */
+export const ValueChange = object({
+  kind: Type.Literal('value'),
+  lot_id: Id,
+  field: ReliedValueField,
+  to: revisionValue,
+  ref: Digest,
+})
 /** One change a `/7` revision names, with its previous and new value. */
 export const RevisionChange = Type.Union([
   /** A lot or Part field the operator or an answer changed. */
@@ -500,7 +564,14 @@ export const RevisionChange = Type.Union([
       { maxItems: 5, uniqueItems: true },
     ),
   }),
+  OverrideChange,
+  ValueChange,
 ])
+type ChangeKind = Static<typeof RevisionChange>['kind']
+/** What a revision's changes are about, without their values. */
+export const RevisionChangeKind = Type.Union(
+  RevisionChange.anyOf.map((change) => Type.Literal(change.properties.kind.const as ChangeKind)),
+)
 /** Who made a revision's changes: the operator, a session, or the app's Match step. */
 export const RevisionSource = Type.Union([
   object({ kind: Type.Literal('operator'), actor_id: Id }),
@@ -564,6 +635,29 @@ export const SessionInboxItem = Type.Union([
 ])
 const guideTitle = Type.String({ minLength: 1, maxLength: 200 })
 
+/** The image a `fetch_evidence` reply carries. */
+export const SessionDeliveredImage = object({
+  page: Type.Integer({ minimum: 1, maximum: 10000 }),
+  width: Type.Integer({ minimum: 1 }),
+  height: Type.Integer({ minimum: 1 }),
+  scale: Type.Number({ exclusiveMinimum: 0, maximum: 1 }),
+  region: Type.Optional(
+    object({
+      x: Type.Integer({ minimum: 0 }),
+      y: Type.Integer({ minimum: 0 }),
+      width: Type.Integer({ minimum: 1 }),
+      height: Type.Integer({ minimum: 1 }),
+    }),
+  ),
+  media_type: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg')]),
+  sha256: Digest,
+})
+export type SessionDeliveredImageDto = Static<typeof SessionDeliveredImage>
+
+export function isSessionDeliveredImage(value: unknown): value is SessionDeliveredImageDto {
+  return Value.Check(SessionDeliveredImage, value)
+}
+
 /** Every response carries the pending inbox count, so agents notice input without polling. */
 export const SessionToolResult = Type.Union([
   object({
@@ -592,24 +686,7 @@ export const SessionToolResult = Type.Union([
      * fetch_evidence: the image actually sent, cut from a page preview. `scale` is delivered
      * pixels per page-preview pixel; regions are always requested in page-preview pixels.
      */
-    delivered: Type.Optional(
-      object({
-        page: Type.Integer({ minimum: 1, maximum: 10000 }),
-        width: Type.Integer({ minimum: 1 }),
-        height: Type.Integer({ minimum: 1 }),
-        scale: Type.Number({ exclusiveMinimum: 0, maximum: 1 }),
-        region: Type.Optional(
-          object({
-            x: Type.Integer({ minimum: 0 }),
-            y: Type.Integer({ minimum: 0 }),
-            width: Type.Integer({ minimum: 1 }),
-            height: Type.Integer({ minimum: 1 }),
-          }),
-        ),
-        media_type: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg')]),
-        sha256: Digest,
-      }),
-    ),
+    delivered: Type.Optional(SessionDeliveredImage),
     /**
      * ask with `preview: true`: each figure rendered with its marks, in order, as the images that
      * follow. A preview posts no question and grants no citation.
@@ -743,6 +820,8 @@ export const SessionToolResult = Type.Union([
         { maxItems: LOGO_MATCH_MAX_CANDIDATES },
       ),
     ),
+    /** flag: the flag raised, returned or withdrawn. */
+    flag: Type.Optional(SessionFlag),
     /** read_vocabulary: one page of the batch's catalogue vocabulary. */
     vocabulary: Type.Optional(
       object({
@@ -883,6 +962,21 @@ const CurrentObservation = object({
   visible_count: Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
   status: Type.Union([Type.Literal('active'), Type.Literal('suggested')]),
   lot_id: Type.Union([Id, Type.Null()]),
+  /** Who made the observation, and whether the operator edited it. Absent before read level 4. */
+  authorship: Type.Optional(
+    object({
+      origin: CaptureEvidenceObservation.properties.origin,
+      operator_edited: Type.Boolean(),
+    }),
+  ),
+})
+
+/** An observation a proposal relies on, as the batch holds it now. */
+const CitedObservation = object({
+  id: Id,
+  revision: Revision,
+  region: EvidenceRegion,
+  readings: EvidenceReadings,
 })
 
 /**
@@ -937,6 +1031,10 @@ export const SessionHistoryDetails = Type.Union([
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
       object({ state: Type.Literal('stale'), reason: ProposalStaleReason }),
     ]),
+    /** The observations it relies on that are still in the batch. Absent before read level 4. */
+    cited_observations: Type.Optional(
+      Type.Array(CitedObservation, { maxItems: ProcessingReliance.properties.sources.maxItems }),
+    ),
   }),
   object({
     kind: Type.Literal('question'),
@@ -985,6 +1083,16 @@ export const SessionHistoryDetails = Type.Union([
     kind: Type.Literal('revision'),
     fields: ProcessingFields,
     reason: Type.String({ minLength: 1, maxLength: 2048 }),
+    /** Who made the changes; absent when the item names no source, and before read level 4. */
+    revision_source: Type.Optional(RevisionSource),
+    /** The kinds of change it names, each once, in the item's order. */
+    change_kinds: Type.Optional(
+      Type.Array(RevisionChangeKind, {
+        minItems: 1,
+        maxItems: RevisionChange.anyOf.length,
+        uniqueItems: true,
+      }),
+    ),
   }),
 ])
 
@@ -1195,6 +1303,7 @@ export const sessionSchemas = {
   SessionProposeImagesArgs,
   SessionToolImage,
   SessionStageAskArgs,
+  SessionFlagArgs,
   SessionRevisionV2,
   RevisionChange,
   SessionToolError,
@@ -1225,6 +1334,10 @@ export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
+export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
+export type SessionFlagDto = Static<typeof SessionFlag>
+export type OverrideChangeDto = Static<typeof OverrideChange>
+export type ValueChangeDto = Static<typeof ValueChange>
 export type SessionInspectRegionArgsDto = Static<typeof SessionInspectRegionArgs>
 export type SessionMatchLogoArgsDto = Static<typeof SessionMatchLogoArgs>
 export type SessionPreviewImagesArgsDto = Static<typeof SessionPreviewImagesArgs>
@@ -1232,6 +1345,7 @@ export type SessionProposeImagesArgsDto = Static<typeof SessionProposeImagesArgs
 export type SessionToolImageDto = Static<typeof SessionToolImage>
 export type SessionRevisionV2Dto = Static<typeof SessionRevisionV2>
 export type RevisionChangeDto = Static<typeof RevisionChange>
+export type RevisionChangeKindDto = Static<typeof RevisionChangeKind>
 export type RevisionSourceDto = Static<typeof RevisionSource>
 export type SessionToolErrorDto = Static<typeof SessionToolError>
 export type SessionToolResultDto = Static<typeof SessionToolResult>

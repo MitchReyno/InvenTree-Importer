@@ -1,4 +1,5 @@
 import type {
+  AgentCatalogModelDto,
   AgentCredentialMethod,
   AgentProviderId,
   AgentSettingsUpdateDto,
@@ -94,7 +95,12 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     }
   }
 
-  function record(kind: Kind, id: string, modelCount: number | null) {
+  function record(
+    kind: Kind,
+    id: string,
+    modelCount: number | null,
+    models: AgentCatalogModelDto[] | null = null,
+  ) {
     const at = now()
     const hold: Recorded = {
       ...kind,
@@ -104,6 +110,8 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       // Every check asks the provider (`checkedHold`; a sign-in in `rememberSignIn`).
       checked: 'provider',
       model_count: modelCount,
+      // Only a Claude check sends its list (`storeCheckList`, credentials/check-list.service.ts).
+      models: kind.provider === 'claude' ? models : null,
       state: 'held',
     }
     holds.set(id, hold)
@@ -177,7 +185,13 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
 
   return {
     /** `checkCredential`: the provider accepted or refused the pasted text. */
-    check(kind: Kind, key: string, accepted: boolean, modelCount: number): CredentialHoldDto {
+    check(
+      kind: Kind,
+      key: string,
+      accepted: boolean,
+      modelCount: number,
+      models: AgentCatalogModelDto[] | null = null,
+    ): CredentialHoldDto {
       return once(
         kind.provider,
         key,
@@ -191,7 +205,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
           versions += 1
           heldBy.set(key, holdId(versions))
 
-          return record(kind, holdId(versions), modelCount)
+          return record(kind, holdId(versions), modelCount, models)
         },
       )
     },
@@ -321,7 +335,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
      * `applyCredentialChanges`, after the caller's page check passed: a hold is adopted and put in
      * use, and a removal leaves nothing in use. One refused change leaves every change undone, as
      * the save's transaction does (`saveAgentSettings` in settings.service.ts). Returns the kinds
-     * changed.
+     * changed, each with the list an adopted hold's check read and its check time.
      */
     apply(input: Pick<AgentSettingsUpdateDto, 'credentials'>) {
       const changes: { kind: Kind; hold: Recorded | null }[] = []
@@ -353,7 +367,11 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
         selected[kind.provider][kind.authentication] = hold?.hold_id ?? null
       }
 
-      return changes.map(({ kind }) => kind)
+      return changes.map(({ kind, hold }) => ({
+        ...kind,
+        models: hold?.models ?? null,
+        checkedAt: hold?.checked_at ?? null,
+      }))
     },
 
     /** Whether a receipt is kept for this key, so a resend is answered with it. */
@@ -429,7 +447,8 @@ export function reply(call: () => unknown): Response {
 }
 
 /** What the provider said of a pasted credential, for a check the model answers. */
-export type Pasted = { accepted: boolean; modelCount: number }
+/** What the provider answers a pasted credential: its models when the check listed them. */
+export type Pasted = { accepted: boolean; modelCount: number; models?: AgentCatalogModelDto[] }
 
 /**
  * Answers one hold-route request from the model, as the routes in
@@ -444,7 +463,7 @@ export function holdRouteReply(
   if (path === HOLDS) {
     const kind = { provider: body.provider, authentication: body.authentication } as Kind
 
-    return reply(() => vm.check(kind, key, pasted.accepted, pasted.modelCount))
+    return reply(() => vm.check(kind, key, pasted.accepted, pasted.modelCount, pasted.models))
   }
   if (path === RELEASE) {
     return reply(() => vm.release(String(body.hold_id)))

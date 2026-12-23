@@ -53,7 +53,7 @@ export function PartDescriptionField({
         value={value}
         counted={normalized}
         limit={DESCRIPTION_LIMIT.default}
-        source={field && <FieldSourceChip label="Description" field={field} />}
+        source={field && <FieldSourceChip batch={batch} label="Description" field={field} />}
         disabled={disabled || busy}
         onChange={setValue}
       />

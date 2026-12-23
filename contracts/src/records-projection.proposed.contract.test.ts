@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   applyRecordChange,
@@ -248,6 +249,7 @@ const match = (lots: object[]) =>
 
 function project(input: Partial<RecordsInput>): BatchRecordsDto {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: undefined,
     lotGroups: null,
@@ -525,12 +527,18 @@ test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn o
     processing: processing([job(702, crystalLot, 'examine', [proposal(740, facts)])]),
   })
   const stock = byKey(current, `stock_item:${crystalLot}`)
+  const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
   assert.deepEqual(stock.fields[0], {
     name: 'quantity',
     value: '40',
-    origin: { kind: 'estimate', step: 'examine', proposal_id: id(740) },
+    origin: {
+      kind: 'estimate',
+      step: 'examine',
+      proposal_id: id(740),
+      confidence: 'medium',
+      sources: proposed?.sources,
+    },
   })
-  const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
   assert.strictEqual(proposed?.step, 'examine')
   assert.strictEqual(proposed?.confidence, 'medium')
   assert.deepEqual(proposed?.sources?.entries, [{ kind: 'note', note_id: id(800) }])
@@ -722,6 +730,7 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
         value: '32 KB',
         template: ref(903, 'parameter_template'),
         category_mapping: ref(905, 'category_parameter'),
+        confidence: 'high',
         sources: [note],
       },
     ],
@@ -749,6 +758,12 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
       ['Flash', 'needs_confirmation', '201', '32 KB'],
       ['RAM', 'needs_confirmation', '202', null],
     ],
+  )
+  // Research's value carries its level and sources summary, as a proposed value does.
+  assert.strictEqual(waiting[0].proposed?.confidence, 'high')
+  assert.deepEqual(
+    [waiting[0].proposed?.sources?.count, waiting[0].proposed?.sources?.kinds],
+    [1, [{ kind: 'note', count: 1 }]],
   )
   const confirmed = byKey(
     project({

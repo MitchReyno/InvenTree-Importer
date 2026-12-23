@@ -1,5 +1,10 @@
-import type { CaptureSnapshotDto, ConfidenceDto, SourceKindDto } from '@invimport/contracts'
-import { type SourceTone } from '#/components/ui'
+import type {
+  CaptureSnapshotDto,
+  ConfidenceDto,
+  RecordSourcesDto,
+  SourceKindDto,
+} from '@invimport/contracts'
+import type { SourcesCount, SourceTone } from '#/components/ui'
 
 const KIND_WORDS: Record<SourceKindDto, string> = {
   label: 'Label',
@@ -49,8 +54,23 @@ const CONFIDENCE_WHY: Record<ConfidenceDto, string> = {
   low: 'Examine was unsure of this reading; check it against the evidence.',
 }
 
+/**
+ * Whether the reading is the operator's: one they made or changed that has no level. A reading
+ * with a level is Examine's, whether moved, regrouped or accepted from its suggestion.
+ */
+export function operatorReading(
+  observation: Pick<Observation, 'origin' | 'operator_edited' | 'readings'>,
+) {
+  return (
+    !observation.readings.confidence &&
+    (observation.origin === 'operator' || observation.operator_edited)
+  )
+}
+
 /** Who a reading comes from, the Examine step or the operator, and why it is as certain as it is. */
-export function readingSource(observation: Observation) {
+export function readingSource(
+  observation: Pick<Observation, 'origin' | 'operator_edited' | 'region' | 'readings'>,
+) {
   if (observation.origin === 'operator' || observation.operator_edited) {
     return {
       source: 'You',
@@ -70,4 +90,52 @@ export function readingSource(observation: Observation) {
       ? CONFIDENCE_WHY[observation.readings.confidence]
       : `Examine read it from the ${document ? 'document' : 'photo'}.`,
   }
+}
+
+/** Why a reading is as certain as it is, with what it was read from: a confidence mark's title. */
+export function readingTitle(
+  readings: Pick<Observation['readings'], 'source_kind' | 'confidence'>,
+) {
+  const kind = readings.source_kind ? KIND_WORDS[readings.source_kind] : undefined
+  const why = readings.confidence ? CONFIDENCE_WHY[readings.confidence] : ''
+  return kind ? `Read from ${kind.toLowerCase()}. ${why}`.trim() : why
+}
+
+/** What a source list needs from the batch to name each source and link to it. */
+export type KnownSources = {
+  batchId: string
+  observations: { id: string; revision: string; words: string; crop: boolean }[]
+  notes: { id: string; text: string }[]
+}
+
+/** An observation's reading in words: its text, else its markings; one can have neither. */
+export function readingWords(readings: Observation['readings']) {
+  return readings.text ?? (readings.markings.join(' · ') || 'No markings read')
+}
+
+/** An observation as a value's sources name it. */
+export function knownObservation(
+  observation: Pick<Observation, 'id' | 'revision' | 'region' | 'readings'>,
+): KnownSources['observations'][number] {
+  return {
+    id: observation.id,
+    revision: observation.revision,
+    words: readingWords(observation.readings),
+    // Only a region of a photo has a crop; a document's lines do not.
+    crop: observation.region.kind === 'pixels',
+  }
+}
+
+/** The batch's observations and notes, as a value's sources name them. */
+export function knownSources(batch: CaptureSnapshotDto): KnownSources {
+  return {
+    batchId: batch.id,
+    observations: (batch.evidence_observations ?? []).map(knownObservation),
+    notes: batch.notes.map((note) => ({ id: note.id, text: note.text })),
+  }
+}
+
+/** The counts a value chip shows from a sources summary. */
+export function sourcesCount(sources: RecordSourcesDto): SourcesCount {
+  return { count: sources.count, conflicting: sources.conflicting }
 }

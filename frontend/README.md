@@ -44,7 +44,7 @@ Screenshots are evidence for the PR description, not committed files.
 
 `pnpm lint:unused` runs [knip](https://knip.dev) over every workspace package (configured in `knip.json` at the root) and fails when unused files, exports, types or dependencies grow beyond `tooling/unused-code/baseline.json`.
 The baseline records unused code that predates the check, which BI-011 removes; it may only shrink, and a stale baseline fails until it is recorded smaller with `node tooling/unused-code/check.mjs --update-baseline`.
-A change deletes the code it makes unused. Code kept for planned work stays with a tag naming that work: `/** @planned purchase-order-support <why> */` on an export, or the same in a file's first comment to keep the whole file; a tag that names no change, `BI-NNN` or `task N.N` fails the check.
+A change deletes the code it makes unused. Code kept for planned work stays with a tag naming that work: `/** @planned bi-005-purchase-order-support <why> */` on an export, or the same in a file's first comment to keep the whole file; a tag that names no change, `BI-NNN` or `task N.N` fails the check.
 
 The root `pnpm lint`/`pnpm test` also run backend checks, which need the Python/uv setup in the [backend README](../backend/README.md).
 Capture development needs no Python execution or real inventory services; see [explicit server setup and service ownership](../intake-server/README.md).
@@ -54,6 +54,6 @@ No production deployment is configured; a successful build does not deploy the a
 
 The visible `Dev mode` header button, the debug mode that shows diagnostics on demand, provider capability notices and the test-target note in Changes are intentional.
 Component tests cover exact text scalars, human attribution, retained URL resume, revision conflicts and archive/resume, but jsdom alone is not end-to-end proof.
-Read the [primary original prototype and screenshots](../docs/bench-intake/reference/README.md) before changing layout; preserve the user-approved current light/blue palette.
+Before changing layout, read the [design system](../openspec/specs/ui-design-system/spec.md); preserve the user-approved current light/blue palette.
 
 Root `pnpm dev` starts the [full local app](../docs/development.md), including a same-origin HTTP/WebSocket development proxy. Frontend edits need a page reload; server edits restart the owned API and workers. Standalone `dev:ui` does not provision services.

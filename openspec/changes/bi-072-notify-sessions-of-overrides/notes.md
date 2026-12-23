@@ -1,0 +1,643 @@
+# Notes: notify sessions of overrides
+
+Task 1 (PR-A, the contract additions) is implemented; the other tasks have not started. This file holds Mitch's decisions, what planning and implementation found in the code, and the adversarial passes before review.
+
+## Decisions
+
+Mitch answered NS-1 to NS-7 on 2026-12-21 and added NS-8, which he revised the same day. Each is recorded here in substance, with the option chosen, and is folded into the proposal, design, specs and tasks.
+
+### NS-1. Which values get per-value reliance: B (2026-12-21)
+
+Value reliance covers quantity, packaging, date code and condition. MPN and manufacturer stay on the identity revision pin. Design D4, D5.
+
+### NS-2. Whether a notice wakes a finished session: C (2026-12-21)
+
+An idle session is woken by `override` and `value` notices alone once the newest is a minute old, or the oldest five minutes old. Any other item wakes it at once and carries them along. Design D7. Mitch added in-turn delivery the same day; it is recorded as NS-8.
+
+### NS-3. Which observation edits make the identity stale: interim B (2026-12-21)
+
+Count and same-item corrections no longer make the identity stale: they reach the facts, and the lead is told to publish the facts again. Reading and region corrections still make the identity stale and release the lot, as today. Joining or leaving the lot, evidence removal and retirement are unchanged.
+
+This is an interim. Mitch's intent for a reading or region change is not release: the existing Research or Images session should be told that the lot went stale and why, and decide on a full or partial redo, either marking its earlier output valid for the new revision or publishing a revised one. That belongs to a new change, [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), not this one. Design D6.
+
+### NS-4. Whether the originator is told of every override: A (2026-12-21)
+
+The session that gave the value is told only when the operator's value differs from the agent's. Keep, Confirm and accepting an estimate tell nothing. Design D1, D2.
+
+### NS-5. Which overridden values tell the session that gave them: A (2026-12-21)
+
+The six fields that ask: MPN, manufacturer, quantity, packaging, date code and condition. Research's Part values (option B) stay a follow-up, under "Open items". Design D2.
+
+### NS-6. Whether a changed value stales the outputs that used it: B, with responses (2026-12-21)
+
+A changed value makes the outputs that named it stale and tells their session; the lot is not released. Mitch added that the told session, and the originator of an overridden value, must be able to respond: ask a question that blocks approval, suggest other changes, or flag a problem the value change causes elsewhere in the lot. A flagged problem blocks approval until it is resolved. The notice text tells the session it may do these things. Design D3, D12.
+
+What exists, checked on 2026-12-21: `ask` (`agents/tools/handlers.service.ts`) posts a question that never blocks ("Questions do not block: the attempt keeps running on the stated assumption"); a released lot supersedes its open questions (`supersedeJobAttempts`). Nothing blocks approval on an agent's question: BI-071 adds blocking issues only for asked fields (`field_unanswered`) and provisional values (`value_unconfirmed`). Review's deterministic warnings (`no_supporting_evidence`, `possible_duplicate_part`, `review/model.ts`) need a fix or a reasoned dismissal, but they are derived from facts, not raised by a session. No session can raise anything that blocks approval today. The plan reuses `ask` with an approval flag, reuses Review's blocking-issue list and the reasoned-dismissal pattern, and adds one table for flags.
+
+### NS-7. Whether an unchanged identity republish still releases the lot: deferred (2026-12-21)
+
+Deferred to [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/).
+
+### NS-8. In-turn delivery: B, keep today's steering (2026-12-21)
+
+No new delivery path. Override and value notices reach a running turn through today's steering (Claude's stdin stream, Codex `turn/steer`, polled every 500 ms), the `pending_inbox` count with `read_inbox`, and resume under NS-2's quiet period. The live VM task verifies that a real agent acts on a steered notice mid-turn, and finds whether an item the Claude CLI accepts as the turn ends is lost; a fix follows only if it is (task 13). Design D11.
+
+History: Mitch first asked for the waiting items to be carried in app tool results, as a Settings › Agents setting on by default. On learning that steering already gives the text mid-turn, he chose to keep steering and add the live check instead ("Keep steering + live check").
+
+### NS-9. Whether a stale Research note holds its lot in Match: no (2026-12-23)
+
+A noted `research/1` going stale no longer holds the lot. Its search keys stand until Research publishes again, or until the lot's identity revision or Capture binding changes. The output still goes stale and its session is still told. Mitch chose this over re-checking the evidence behind each key, knowing that a key read from evidence corrected later can stand for a while. An amendment says what the lot is, so it still holds the lot when stale and can't rely on the quantity. Design D13.
+
+### NS-10. What a dropped key does to a decision already made: open (2026-12-23)
+
+Republishing should replace a session's own earlier note, and search again when the keys differ. The evidence and the options are under "Implementation (Match hold)".
+
+## Planning
+
+### What the plan found in the code (2026-12-21)
+
+- Notices are per lineage, not per attempt, so a lot's notice waits for whichever session holds the lot next (`selectLineageLive`). The originating "session" is therefore the job lineage of the proposal.
+- `appendSessionInbox` treats a repeated key with a different payload as a conflict, so a notice sent from two places with different brief revisions would fail. The plan uses one key per write and dedupes by the `pair` inside the changes, as `selectOutcomeSessions` already dedupes `match` changes.
+- The operator's packaging, date code and condition are not in any session's brief (`BriefLotEditEntry` carries quantity, Part link and exclusion only), so a Research session cannot see them today. The `values` entry fixes that for Research.
+- Capture runs its notices before taking the stream head ("Notices take job locks, so they come before the revision takes the stream head", `capture/capture.service.ts:1353`), so `valueNotices` must run there, not in `publish()`.
+- `groupPendingInbox` feeds both the wake decision and the `pending_inbox` count in tool results (`handlers.service.ts:931`), so the quiet period cannot go in it.
+- A Match decision tells only Research and Images (`selectOutcomeSessions`); the lead never hears that the operator chose a Part with another MPN.
+- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with a TODO at the site. Related: #1129.
+
+### Adversarial pass before review round 1 (2026-12-21)
+
+What the plan does: derive overrides and broken reliance from BI-071's field model after each write; tell the originator once per pair; stale and tell the users of a changed value once per write; refuse a publish citing a changed value; stale an identity only on a reading change; hold quiet notices from waking an idle session for a minute.
+
+Tried against it, and what was folded in:
+
+- **A batch default overriding many lots.** One item per lot would flood the lead. Now one item per lineage and write, split into parts like any long revision (D2).
+- **A Match decision.** It has no value of its own. Now its value is the linked Part's MPN and manufacturer, and a new-Part decision is no override (D1).
+- **Keep and Confirm of a structured value.** The agent's packaging object and the operator's record form could differ in shape, making a confirmation an override and changing the reference. Both now compare in the record's form, mapped as BI-071's Keep option maps it (D1).
+- **An identity override staled in the same write.** `tellPartChoice` stales Examine's identity before a later call could see the agent's MPN, so the override would be missed. The writer now calls the rule after applying its change and before its own stale rows (D8, task 5 regression).
+- **The value a session read.** A reference cannot be turned back into a value, so the `value` change names only the new value and reference (D3, specs).
+- **An operator editing without pause.** A pure quiet period could keep a session asleep indefinitely. A five-minute longest wait was added (D7, spec scenario).
+- **The tool-result count.** Applying the quiet period inside `groupPendingInbox` would have hidden items from a running session's `pending_inbox`. The rule now applies only to wake decisions (D7, task 6).
+- **A loop of republishes.** The lead republishing the same value after its notice forms the same pair and is not told again (D2, spec scenario, sequence invariant).
+- **An override between a read and a publish.** Caught by the publish check under the capture lock, which every operator write also takes (D4, spec scenario).
+- **A `/6` lineage.** `notifyRevision` drops the changes for earlier inputs. The rule now runs only for `/7` lots (D1).
+- **The asker as originator.** It gets the `answer` and the override; recorded as intended (D2).
+
+Not resolved by the plan, and left to implementation with a task: which lock the currentness entry points reached from media edits hold (task 5.1), whether preparation's first locked step holds the capture lock (task 9.1), the grants of the agent writer role for stale rows and inbox items on the facts publish path (task 5.1), and the model's cost per write (task 5.5).
+
+### Adversarial pass after Mitch's decisions (2026-12-21)
+
+What changed: NS-3 became an interim (reading and region still stale and release; count and same-item do not); NS-7 moved to `revalidate-stale-lots-in-session`; blocking questions and flags (D12); and, after NS-8 was revised, no new delivery path (D11) but a live check of steering with a conditional fix. The in-result delivery design drafted earlier that day was removed with its setting, columns, requirements and tasks; its pass is not kept, since none of it remains.
+
+Tried against delivery by steering, and what was folded in:
+
+- **An override arriving while a turn runs.** `deliveryLoop` polls every 500 ms and steers the item; Claude shows it after the next tool result, Codex at the next provider request (archived `bi-006-simplify-intake-entry`, "In-turn delivery"). Whether the agent acts on it was never checked on a real session: the live check's (a).
+- **An item accepted as the turn ends.** Claude's CLI may accept a stdin message after the last tool result and then end the turn; settlement acknowledges the whole accepted prefix (`session-runner.service.ts:1471-1490`), so such an item could be lost. The live check's (b) finds out; task 13 keeps such items pending if so. A requirement states the intended behaviour now, which today's code meets if (b) shows the item is shown.
+- **The end-of-turn quiet check against steered items.** Steered and accepted items are acknowledged just before the settle step's pending check, so that check never sees them and the quiet rule cannot delay them. Only items the turn never took are judged by it. If task 13 leaves accepted-but-unseen items pending, the quiet rule then applies to them, which is intended (D7).
+- **A notice landing after the last tool call but not accepted.** It stays pending; the settle step applies the quiet rule; the sweep resumes the session after the period, and the opening tells it to call `read_inbox` (D7, spec scenario).
+- **Double delivery between steering and resume.** Unchanged from today: an item steered in a turn that then fails is not acknowledged and is given again on resume, which is at-least-once as designed; agents are told to ignore item IDs already seen.
+- **A group session.** Steering already gives each lane's items in order (`nextGroupDelivery`) and acknowledges per lane; task 13's fix, if needed, keeps that per-lane bookkeeping (`groupDelivery.accept`, `acknowledged()`).
+
+Tried against responses (D12):
+
+- **A flag raised by a group session, then the lot moves.** Flags are stored on the lot's own job lineage, so the lot's next session can withdraw them, not the group's lineage, which the lot leaves.
+- **A flag after preparation.** Approval reads flags and blocking questions in its locked step and refuses a stale preparation (D12; task 3.1 confirms the lock).
+- **An agent repeating a flag after each notice.** Deduped by lot, kind, fields and text against open and resolved flags; at most 8 open per lot.
+- **A released lot with a blocking question.** The question is superseded with the attempt and stops blocking, as questions do today; the next session can ask again. A flag is not superseded.
+
+Not resolved by the plan, left to implementation with a task: whether approval's locked step holds the capture lock a flag takes (task 3.1), and which signal marks a tool call as coming after an accepted steered item (task 13.1, only if needed).
+
+### Coordinator's adversarial pass before review round 1 (2026-12-21)
+
+Done by the coordinating session over the committed plan.
+
+- **What the plan does.** It derives overrides and broken reliance from BI-071's field model after each write (D1 to D3), relies per value for the four facts (D4, D5), and makes count and same-item corrections leave the identity (D6). Notices settle before they wake an idle session (D7), are called from every writer with two backstops (D8), and are delivered by today's steering (D11). Told sessions can respond with blocking questions and flags (D12).
+- **Event orders tried:**
+  - an operator edit between a Research read and its publish: refused by D4 under the capture lock;
+  - a lead republishing the overridden value, and then a different value: D9's pair rule;
+  - a quiet item landing after a turn's last tool call: D7's settle check;
+  - a steered item accepted as the turn ends: D11 and task 13;
+  - a reading correction releasing a lot that has a blocking question: the question closes and stops blocking, while flags survive. Added as a design risk.
+- **Found and fixed:**
+  - Two leftovers of the removed in-result setting ("the new setting column", "follows BI-071's settings migration") are gone from design.md.
+  - The BI-075 number is gone. `docs/openspec.md` now says never to allocate BI numbers (#1120), so the new change is named only by `revalidate-stale-lots-in-session`.
+
+### Review round 1 (Opus subagent on `0024f747e`)
+
+Scope and bar as the coordinator set them for this plan. Seven blocking findings and ten non-blocking; all were fixed in the plan.
+
+| ID  | Finding                                                                                                                                            | Fix                                                                                                                                                                                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `value` items carry `proposal` changes, so "all changes are `override` or `value`" woke on every value item, and parts made it worse               | D7 decides the quiet class by key prefix `override:` / `value:`, parts included; task 6's table and the sequence invariant cover a value item with proposal changes and a proposal-only part; spec scenario "A value notice naming stale outputs"                                                                            |
+| 2a  | `valueInForce` over current outputs dropped every value to none when a count correction staled the facts, then restored them on the same republish | D1: the value in force reads `lotFields` over the lot's latest outputs; BI-071's used value stays on current outputs, so a stale value is never used; risk added; task 9 case and the invariant "a reference changes only when its importable value does"; stage-pipeline scenario "A count correction, then the same facts" |
+| 2b  | A second `valueNotices` call in one write reused `value:<write key>:<lineage>` and the append-once helper dropped its notice                       | Keys gain a per-transaction call ordinal (`<prefix>:<write key>:<call>:<lineage>`), within the 128-character key limit; D8's currentness rows removed, since staleness no longer changes a value in force                                                                                                                    |
+| 3   | The lead could not flag or ask a blocking question                                                                                                 | D12: the lead may flag and block any live lot of its batch, as its `ask` already names any live lot; flags keep their raising lineage; `flag` is in the set of tools every `/7` session has; task 3 lead cases; spec requirements and "A suggestion" scenario fixed, "The lead blocks a lot" added                           |
+| 4   | PR-C's BI-071 dependencies were missing; PR-A claimed issue codes "beside BI-071's"                                                                | PR-C needs BI-071 PR-B and PR-C (or draws its own flag rows); tasks 3 and 4 say why; the second pack migration starts from the other's text and digests; task 1 says the codes are plain strings (`ManualIssue.code`), added in task 3                                                                                       |
+| 5   | D8 missed Research publishes and the amendment merge                                                                                               | D8 rows for Research's `publish` and `applyIdentityWork` / `applyAmendment`; task 5 RED cases and generator events                                                                                                                                                                                                           |
+| 6   | The sealed brief's `values` entry had no state row                                                                                                 | Row added                                                                                                                                                                                                                                                                                                                    |
+| 7   | proposal.md still said BI-068 reuses items in tool results                                                                                         | Clause deleted                                                                                                                                                                                                                                                                                                               |
+| N1  | "At most one item per write" conflicted with parts, two kinds and the asker                                                                        | Spec and invariant reworded: one override item and one value item per lineage per call, apart from parts                                                                                                                                                                                                                     |
+| N2  | A count correction woke every lot session                                                                                                          | D6: for a correction with no reading or region change, lot sessions are told only where their work went stale, with fields `['quantity']` and count wording; task 2 cases; stage-pipeline sentence and scenario                                                                                                              |
+| N3  | The `fieldsSuperseded` skip covered any proposal naming the lot                                                                                    | Skips only proposals whose values name every changed field; callers that cannot say skip nothing; task 9 cases                                                                                                                                                                                                               |
+| N4  | One cap for both flag kinds                                                                                                                        | 8 open suggestions and 8 open problems per lot; spec scenario; task 3 case                                                                                                                                                                                                                                                   |
+| N5  | The backstop had no requirement                                                                                                                    | approval-preparation requirement "Preparation catches a value change no notice covered"                                                                                                                                                                                                                                      |
+| N6  | Core flows missed review and capture edits                                                                                                         | `capture-edit-lots` and `review-lots-records` rows (their evidence files checked in the flow register)                                                                                                                                                                                                                       |
+| N7  | 500→480→500→480 tells the lead only once                                                                                                           | Recorded as intended in D9                                                                                                                                                                                                                                                                                                   |
+| N8  | The append-once helper missed part keys                                                                                                            | It looks for the key and `<key>:part1` (D2, task 5)                                                                                                                                                                                                                                                                          |
+| N9  | The brief's Legacy ID line and `group-turn.service.ts` path                                                                                        | Line removed; path is `agents/session/group/group-turn.service.ts`                                                                                                                                                                                                                                                           |
+| N10 | The estimate said seven PRs                                                                                                                        | Now "seven delivery PRs plus the archive PR (A to G, and Z)"                                                                                                                                                                                                                                                                 |
+
+Pre-review impact check of the fixes:
+
+- **Quiet class by key (1).** Readers of the wake rule, found by `grep -rn 'selectPendingLineages\|selectPendingGroups\|resumeOwed(\|groupNeedsWake(\|resumeWithdrawn(' intake-server/src --include='*.ts'` (tests excluded): `lot-delivery.service.ts:85,110,118,130` (the rule's home, applies); `session-runner.service.ts:569,981` (wake and withdrawal, apply); `session-execution.service.ts:84,165,175` (the sweep, applies); `session-reads.repository.ts:355,470` (sweep reads, apply); `continuation.service.ts:454,457,504,510` (the continuation view, newly found: it would have shown a settling session as owing nothing, so D7 and task 6 add a `notices_settling` wait, which task 1 adds to `SESSION_CONTINUATION_WAITS`). Pending counts, by `grep -rn 'pendingSessionInbox(\|groupPendingInbox('`: `handlers.service.ts:931-932` (tool results, does not apply), `lot-delivery.service.ts:90,119,147` (inside the wake functions, apply through them), `session-runner.service.ts:859-860` (`turnPending`, the first prompt's count, does not apply, now said in D7), `:1498-1499` (settle check, applies). The predicate reads `idempotency_key`, confirmed as `agent_session_inbox.idempotency_key` (`migrations/0018_agent_session_runtime.sql:94`, unique per lineage, at most 128 characters).
+- **Value in force over latest outputs (2a).** Readers: `valueNotices` (both halves), the `values` brief entry (sealed and current), D4's publish check. BI-071's `lotFields` and `valueOutcome` are not built yet (`grep -rn 'lotFields\|valueOutcome' intake-server/src contracts/src frontend/src` finds nothing), so the split is stated in D1 for BI-071's implementation to keep: used values over current outputs, references over latest. Before: a stale write could change a reference; after: only a newer output or the operator can, so D8's "where in the write" ordering is no longer load-bearing and the currentness rows were removed (task 5.1 confirms no currentness entry point writes an output or capture value).
+- **Call ordinal in keys (2b).** Sibling key builders, `grep -rn 'notifyRevision(' intake-server/src` and `currentness.service.ts:179` (parts as `<key>:part<n>`): the ordinal goes before the lineage, so parts still append after it; the append-once helper checks `<key>` and `<key>:part1` (N8). A retried write rolls back and repeats its calls in order, so it forms the same keys.
+- **Lead flags (3).** `offered` in `agents/tools/server.ts:156-176`: `LEAD_ONLY`, `STAGE_LOT_ONLY`, `STAGE_ONLY`, `STAGE_RESEARCH_ONLY` and the image sets; `flag` goes in the set every `/7` session has (`STAGE_ONLY`), so the lead gets it; `ask`'s subject rule (`handlers.service.ts:3360-3369`) already lets the lead name any live lot, and `blocks_approval` follows it, refusing a Part or the batch. Withdrawal now reads the raising lineage, not the lot's job lineage.
+- **PR-C dependencies (4).** Readers of the new issues: Review's material (`issue` in `review/model.ts:111`), preparation and approval; BI-071 PR-B adds the stale-preparation refusal they reuse. The pack rows: BI-071 PR-B and task 4 both replace Examine's; task 4 now says the later migration starts from the earlier's text and digests.
+- **Research and merge writers (5).** Sites by `grep -rn 'applyIdentityWork(\|applyPendingIdentityWork('`: `identity-work.service.ts:562` (definition, applies), `:735,764` (the pending sweep calls `applyIdentityWork`, so it is covered), `session-worker-main.ts:590` (calls the sweep, covered). Research's `publish` shares the handler with Examine's.
+- **Count correction notices (N2).** Callers of `observationCorrected`, by `grep -rn 'observationCorrected('`: `evidence-observations.service.ts:313,1011,1098`; all pass the reading, region, count and same-item fields D6 keys on, which task 2.1 confirms per caller.
+- **The skip (N3).** Callers of `fieldsSuperseded`, by `grep -rn 'fieldsSuperseded('`: `evidence-observations.service.ts:966`, `capture.service.ts:1434,1487,1654`, `session-answers.service.ts:216,233`. Those that know the changed stock field (the capture edits and answers) pass it; any that cannot skip nothing, which is the conservative default.
+
+What now runs before or after: the quiet rule still runs only in wake decisions, after the settle step's acknowledgement of steered items; `valueNotices` runs where today's notices run, before the stream head; the flag tool takes the capture lock through `withSession` with `capture: true` before the job lock, as `ask` does (`handlers.service.ts:3357`); the draft named `lockCaptureForAgentWrite`, which `ask` does not use, and this round corrected it.
+
+### Coordinator's adversarial pass before review round 2 (2026-12-21)
+
+Done by the coordinating session over the round 1 fixes.
+
+- **Lead offered `flag`.** Confirmed in the code: `STAGE_ONLY` in `agents/tools/server.ts` is the set every `/7` session gets, and it already gives `read_guide` to the Examine lead. So adding `flag` there reaches the lead.
+- **"Latest" outputs need an order.** Proposal IDs are random UUIDs, and `processing_message.sequence` is unique only within an attempt. D1 now orders by attempt number, then message sequence, as `proposals.repository.ts:151` does today. Each kind of a lot comes from one job, so the order is total. Fixed in D1.
+- **Retries under per-call keys.** A retried write reruns the same calls in the same order. Its overrides are found by the told-pair read, and its value notices by the stale rows, so it appends nothing. Distinct per-call keys do not weaken that.
+- **Stale records holding references.** Tried evidence removal and a regroup that stale the facts with no republish. The reference holds, BI-071 does not use the value, and nothing is imported from it. The design records this as a risk.
+
+### Review round 2 (Opus subagent on `e6267d01e`)
+
+The reviewer verified every round 1 fix. It found 1 blocking and 5 non-blocking findings, all fixed by the coordinator.
+
+- **B1. "Latest outputs" is not ordered across Research's group attempts.**
+  - **Cause:** a group attempt belongs to its anchor lot's job, and attempt numbers are unique only per job. The "latest" read also had no identity-revision bound. A lot released and claimed into a group with another anchor could keep an older manufacturer as the agent's value, losing an override notice or telling a wrong pair.
+  - **Fix:** "latest" now applies only to the four facts fields, which come only from the lead's job. MPN and manufacturer are read over current outputs, before the write's own stale rows (D1, D8). Task 5 adds the re-anchored group case.
+- **N1:** BI-068's reuse note now says the wake rule decides by key prefix.
+- **N2:** the write key is a fresh UUID per transaction, so a Research publish and the later merge of its amendment never share keys. Task 5 adds that case.
+- **N3:**
+  - The flag invariant now covers open and resolved rows.
+  - A resolved problem raised again stays resolved.
+  - A withdrawn one raised again adds a row.
+- **N4:** added the scenario "Processing shows a session waiting for notices to settle".
+- **N5:**
+  - Risk wording fixed: 8 flags of each kind.
+  - The lead's blocking question survives a release.
+
+**Impact check of the fixes:**
+
+- **Search:** `grep -n "latest" design.md tasks.md specs/*/spec.md`.
+  - D1, D8, task 5's outcome and RED list, and the stale-record risk were updated.
+  - The D9 "count correction, then the same republish" bullet concerns facts only, so it still holds.
+  - The invariant "a reference changes only when its importable value in force does" concerns facts, so it still holds.
+- **Currentness entry points:** removing an agent MPN or manufacturer by staleness never creates an override and changes no reference (NS-1). So those entry points still need no call (D8).
+- **Order in the write:** `valueNotices` now runs before the writer's own stale rows, which is the order round 0 had. Facts are not affected by the order.
+
+### Review round 3 (Opus subagent on `3a788449b`)
+
+The reviewer verified every round 2 fix. It found 2 blocking and 2 non-blocking findings.
+
+- **B1. Staleness can expose a lower-precedence agent value.**
+  - **How:** once Research's catalogue manufacturer goes stale after the operator's Match decision, the lead's manufacturer is in force and differs from the operator's. Nothing tells the lead, which breaks D8's claim and the sequence invariant.
+  - **Same class as round 2's B1:** which agent value is in force as staleness changes outputs. Following the review-loop rule, the plan now states one rule instead of patching the case (D8, "The rule for overrides"):
+    - Overrides are judged only at writer calls and at preparation, against the value in force before that write's own stale rows.
+    - Staleness never sends one.
+    - An exposed override is told at the lot's next writer call or at preparation, always before approval.
+  - The invariant is restated to hold after every writer call and preparation. The late telling is a deferred limit, recorded in risks, here and in the PR body.
+  - The preparation backstop's override half moves to task 5 (PR-D), and a scenario is added.
+- **B2. The override requirement made "keeps its currentness" universal.** It is now scoped:
+  - the four facts keep their currentness;
+  - an MPN or manufacturer edit stales Examine's identity as before;
+  - a Match decision leaves it current.
+- **N1. Match batch answers.** D8's Match row now names `applyAnswers`, reached by single and batch answers. Match commits with `tell: false`, so the call sits after the bindings. Task 5 adds a batch case.
+- **N2. Backstop override half.** It now has a scenario ("An override no writer told") and ships with task 5.
+
+**Impact check:**
+
+- **Search:** `grep -n "backstop\|override half\|keep its currentness" design.md tasks.md specs/*/spec.md`.
+  - D8's backstop bullet, task 5.3 and task 9.3 were checked. Task 9.3 still builds the reliance half, and the override half is now task 5's.
+  - The approval-preparation requirement and scenarios were updated.
+  - The processing-agent-sessions requirement was scoped.
+- **Ordering inside `valueNotices`:** the override half runs first, then the stale rows. This is consistent with "before the write's own stale rows".
+
+### Review round 4 (Opus subagent on `322f8e353`)
+
+The reviewer verified round 3's fixes, but found 1 blocking and 5 non-blocking findings.
+
+- **B1. The invariant checked the state after a call; the rule judged before its stale rows.**
+  - **How:** a write's own stale rows can expose a lower-precedence agent value within the same call. One example is a quantity edit staling Research's catalogue choice after a Match decision.
+  - **Pattern:** this is the third round in this class. So the class is now closed by design, not by rewording. Each writer calls `valueNotices` before and after its own stale rows, and each call runs the override half before and after its reliance stale rows, into one item. An override the write hides and one it exposes are both told in the write.
+  - **What remains:** only staleness from entry points no writer reaches (evidence removal, regroup, a removed observation) is told late, at the next writer or at preparation. The deferred limit is narrowed to that.
+  - **Changed:** the invariant now holds in both states. The spec requirement is reworded, and a new scenario "A write exposes a manufacturer" is added.
+- **N1:** task 5's and 9's Acceptance now cite the new requirements.
+- **N2:** task 5 now names `applyAnswers` and the preparation call.
+- **N3:** the proposal's caller list is corrected, and its cost measurement now points to task 5.4.
+- **N4:** the Match call sits after `settleAnswer`'s records and before `scope.publish()`.
+- **N5:** task 5.1 now confirms the told-pair read's lock for preparation and the amendment merge.
+
+**Impact check:**
+
+- **Search:** `grep -n "before that write's own stale rows\|told late\|at the next writer" design.md specs/*/spec.md tasks.md notes.md`. Updated in D8, risks, the spec requirement and its scenario, task 5's outcome and RED list, and open items.
+- **"One override item per lineage per call":** still holds, because both passes of a call collect into one item. A writer now makes two calls, with distinct ordinals.
+
+### Review round 5 (Opus subagent on `3be2d28f2`)
+
+The reviewer found 2 blocking and 5 non-blocking findings, all fixed.
+
+- **B1. Round 4's before-and-after rule never reached the implementation steps.** Task 5.3 now calls `valueNotices` twice per writer, with two override passes per call. Task 9.3 places the reliance half between the passes. Task 9 adds a RED case: a quantity edit staling a values-naming Research catalogue output after a Match decision, which tells the lead in that write.
+  - **Why the round 4 impact check missed it:** it searched for the old wording, not for the steps that implement the rule. This round searched `grep -n "valueNotices" tasks.md`, and checked every match against D8.
+- **B2. A same-item mark can move the operator's quantity.** It does so when the operator's quantity equalled the old count (`capture.service.ts:765-779`, confirmed). It is now an operator value change, judged in the write like any edit:
+  - D3 tells the Research outputs that use the quantity;
+  - the lead gets an override, which is accepted because D6 already asks it to republish.
+  - Updated: D1, D9, the invariant, a stage-pipeline scenario, and RED cases in tasks 5 and 9.
+- **N1:** Match's call after `settleAnswer` cannot tell an override of Research work the settlement ended. Research gets the `match` item instead. This is recorded as an exception in D8 and the invariant, and task 5.1 confirms it.
+- **N2:** the deferred limit is narrowed. Operator observation edits run inside `edit`, and the second call tells their exposures. Only staleness that no writer call follows (evidence removal outside a capture command) is late. Task 5.1 confirms the scope and where evidence removal runs.
+- **N3:** within a call, the second pass drops the first pass's pairs in memory.
+- **N4:** D1's rejected alternative is reworded.
+- **N5:** the proposal now states the before-and-after judging.
+
+### Review round 6 (Opus subagent on `3482c4d6f`)
+
+The reviewer found 1 blocking and 6 non-blocking findings, all fixed.
+
+- **B1. Round 5's Match exception contradicted the spec and misread `queue.service.ts`.** It was not needed: `settleAnswer` records the decision (`answers.service.ts:443-453`, confirmed) before `settleOutcomeStages` (`:456`) ends or requeues work. Match now makes its first call between those two steps, and its second before `scope.publish()`. The exception is gone from D8 and the invariant. Task 5 adds a skip-or-requeue case.
+- **N1:** the same-item scenario moved to "A changed value stales the outputs that used it", which task 9 (PR-E) accepts, so PR-B is no longer held to it.
+- **N2:** the same-item branch calls `fieldsSuperseded` with the field `quantity` when it moves the quantity. Task 9 adds a case for it.
+- **N3:** D8's scope now includes observation-set changes. The first call already sees observation edits' stale rows.
+- **N4:** the deferred limit now reads "staleness from a command that is not a D8 writer (evidence removal)".
+- **N5:** round 5's B2 siblings were searched with `grep -n "select(lotId, 'quantity'\|followItemCountEstimate" intake-server/src/capture`. The search found the same-item branch and `followItemCountEstimate`. Task 1.1 confirms which of them BI-071's accepted estimate reads.
+- **N6:** the second call sits after Match's `afterEdit` and just before `locked.publish()`. (Round 7 corrected this: `afterEdit` does change field-model inputs, through `recordOperatorChoice` and the identity corrections, and the second call covers them.)
+
+### Review round 7 (Opus subagent on `a4127da48`)
+
+No blocking findings, so the review loop stops here. All 8 non-blocking findings are batch-fixed:
+
+1. **A Match decision unpins a `research/1` manufacturer.** It does so through the outcome pin, before Match's first call. D8 now says so: Research learns of the decision from its `match` item. Task 5's case now uses an amendment's manufacturer, and adds a catalogue-choice case that tells the lead.
+2. **Task 1.1** now confirms which estimate BI-071's accepted estimate reads.
+3. **The N6 note is corrected.** `afterEdit` does change inputs, and D8's Match row names the operator's Part choice in `edit`.
+4. **Match's second call** is unconditional: after the settle loop and before the `if (changed)` block.
+5. **Write key and call ordinal** now live in the `transaction()` scope. Task 5 adds a pooled-client case.
+6. **Task 9's scope and step 9.3** name the same-item branch's `fieldsSuperseded` call.
+7. **D8 states that approval's refusal rolls back the backstop's writes,** and that the next preparation writes them again.
+8. **The history wording issue** is filed as #1129.
+
+## Implementation (PR-A)
+
+### What task 1.1 found (2026-12-22)
+
+- **`lotFields`** (`contracts/src/lot-fields.ts`) reads only current outputs: `lotOutput` and `currentOutput` keep entries with `current` set. D1's "latest `examine-facts/1`, current or stale" is therefore not something `lotFields` gives by itself. Whoever builds the model for `valueNotices` and the `values` entry (tasks 5 and 9) must pass a Processing read in which the lot's latest facts record counts as current. The contract function takes the field it is given and does not choose.
+- **The selected agent value** for each of the six fields is the `LotField` whose `key` is the field's name. Research's catalogue choice, when Review does not choose it, is placed under `research_mpn` and `research_manufacturer` as shown-only and is not the selected value; `valueInForce` refuses a field under another key.
+- **BI-071's operator-state input** is not a value. `LotField.operator` is a boolean worked out inside `lotFields` (`quantityGiven`, `decidedStockFact`, `operatorIdentity`). For MPN and manufacturer it is true on any Match decision, a new-Part decision included, while D1 says a new-Part decision leaves the agent's value in force. So `valueInForce` takes the operator's value as a separate input and does not read `LotField.operator`. `operatorFactValue` reads the four facts' operator values from Capture by BI-071's rule (`quantityGiven`, `decided`). The operator's MPN and manufacturer (a Part spec, a draft's name, a Match decision's Part) are left to task 5's caller, which has the catalogue and Match reads.
+- **`canonicalRecord`** is in `contracts/src/json.ts`, which the contracts README keeps server-only, and `valueInForce` sits in the browser-safe barrel beside `lotFields`. `valueRef` and `overridePair` therefore use `keySortedJson` and `sha256Hex`, the encoding BI-071's `fieldBasis` uses. For these values (strings, plain objects, null, no numbers) the bytes are the same as `canonicalRecord`'s; the tests pin the bytes with Node's SHA-256 over hand-written JSON.
+- **Exhaustive readers of `RevisionChange` and `BriefEntry`.**
+  - `grep -rn "case 'lot_left'\|case 'facts'"` over `contracts/src`, `intake-server/src`, `intake-server/tests` and `frontend/src` found two matches. `intake-server/src/processing/brief/brief-removal.service.ts:79` (`deliverable`, a switch over `BriefEntry`) applies. `intake-server/tests/processing/facts-identity-sequence.integration.test.ts:249` does not: it switches over the test's own event kinds.
+  - After the kinds were added, `pnpm typecheck` failed only in `brief-removal.service.ts` (TS2366, a missing return), and `pnpm lint:readability`, which runs the exhaustive-switch rule over `frontend/src`, `intake-server/src`, `contracts/src`, `media-decoder/src` and `test-kit/src`, found nothing else.
+  - No exhaustive `switch` over `RevisionChange` exists. Its readers branch on single kinds and pass over the rest: `processing/currentness.service.ts:214,221`, `agents/session/synthetic-turn.ts:183,478` and `agents/session/synthetic-lead/synthetic-lead.ts:823,830`.
+  - `frontend/src/processing/brief-view.ts` groups entries with `ofKind` and is not exhaustive, so it builds unchanged and leaves `values` entries out until task 9 lists them (D5).
+- **The capture estimate after a same-item mark** (D9). BI-071's accepted estimate is the facts record's quantity, but only while it equals the capture estimate: `factFields` places an agent lot's quantity only when `estimateShown`, and `lotEstimate` (`contracts/src/records-proposed.ts:849`) gives `current` only when the current facts value equals `lot.estimated_quantity`. `followItemCountEstimate` (`intake-server/src/capture/evidence-observations.service.ts:1028`) moves `estimated_quantity` without a new facts record, so the facts quantity is then `withdrawn` and `lotFields` places no agent quantity. The two can't disagree: Review shows no estimate rather than a different one. But for an agent lot inheriting its estimate, a same-item mark that moves the estimate removes the agent quantity from the model until the lead republishes. Read through `lotFields`, the quantity in force would then fall to none and its reference would change, which D1's "latest facts" reading and D9's invariant ("a same-item correction that leaves the operator's quantity as it was leaves every reference as it was") rule out. This is an open item for tasks 5 and 9 (below); PR-A's function only takes the field it is given.
+
+### Readings chosen where the design left a shape open
+
+- **`valueInForce`'s input** is `{ field, agent, operator, observations }`: the `lotFields` field for that key (or none), the operator's value in the record's form with how it came (`edit`, `answer`, `match`), and the batch's catalogue observations. A new-Part Match decision is its own operator state (`{ via: 'match', decision: 'new_part' }`), so the agent's value stays in force (D1).
+- **The record's form.** Quantity and MPN are their text. Packaging, date code and condition are what `stockFactConfirm` (Review's Keep) sets; when Keep is blocked, the agent's value as given. A manufacturer is `{ company_pk }` when Match's company rule (`observedManufacturer`, now exported from `records-proposed.ts`) finds it in the catalogue, otherwise `{ name }`, the name a confirmation drafts. Companies compare by key only, so the operator choosing the same company through another observation is not an override. "Could not determine" is `{ unknown: true }`.
+- **`operatorFactValue`** follows BI-071 exactly, including a lot quantity left `unset`, which `quantityGiven` counts as given; it is read as `{ cleared: true }`. Only a set stock default counts when inherited, as `decided` reads it.
+- **`overridePair`** is the SHA-256 of `{ agent, operator }` with sorted keys. **`valueOverride`**, D1's override condition, is in the module beside `valueInForce`, so task 5 and the sequence test use one rule.
+- **The field-to-coarse-field mapping** is `coarseField`. `LOT_VALUE_FIELDS` and `RELIED_VALUE_FIELDS` live in `processing.ts`, beside `ProcessingField`, so `sessions.ts` and `brief.ts` use them without an import cycle.
+- **`flag`'s arguments are one object**, with `kind`, `lot_id`, `fields` and `text` to raise and `withdraw` to withdraw, all optional. A union at the top of a tool's input schema is refused by providers (Anthropic's tool `input_schema` must be an object without a top-level `anyOf`), and `contractSchema` (`agents/tools/server.ts`) hands the contract's schema to the agent as it is. The handler (task 3) refuses any other mix. The schema still refuses long or blank text, an empty `fields` list and other kinds.
+- **`flag`'s result** is `flag` on `SessionToolResult`: the flag as it stands (`id`, `kind`, `lot_id`, `fields`, `text`, `state`), with `created` false when the call returned an existing flag or withdrew one.
+- **`override` values** are display text, or null when there is none to show (cleared, or not determined). The server words them in task 5.
+- **The `values` brief entry** is one entry per lot with exactly four values, in the order quantity, packaging, date code, condition (a `prefixItems` tuple, so each field is there once). Each has `field`, `value` (typed per field, `{ cleared }`, `{ unknown }` or null), `from` (`operator`, or `agent` with stage `examine` and its proposal, or null; the four facts come only from `examine-facts/1`), `used` (BI-071's `ValueUse`) and `ref`. Each slot is one of four branches that keep the three in step with BI-071's rule: nothing (`null`, `null`, `blank`); the operator's value in its Capture schema (`Quantity`, `StockPackaging`, `StockBatch`, `StockCondition`), cleared or unknown (always `accepted`); Examine's typed value (`accepted`, `provisional` or `held`, or `blank` when its record is stale or withdrawn, D1); Examine's undetermined `{ unknown }` (`held` or `blank`). Examine's packaging accepts an unread seal (`unknown`), its typed form when Keep can't confirm it. **Accepted looseness:** the schema takes `accepted` for an Examine value Keep can't confirm, though BI-071's rule makes that value `provisional` (`edit_refuses`) or `held`. The server derives `used` with `valueOutcome`, so the schema does not repeat the rule. The tuple is written as `prefixItems` rather than `Type.Tuple`, which emits draft-07's array `items` that strict 2020 AJV refuses. Its TypeScript type stays a list of the four value shapes: typed as a tuple, the frontend's `ProcessingClient` no longer accepted the client's brief type (`frontend/src/App.tsx:532`), while the generated client's tuple is assignable to the list. The generated client (`openapi-fetch`'s `Readable`) also drops a property whose only type is null, so in that type a blank slot's `value` and `from` are optional; the schema still requires both.
+- **`relies_on.values`** holds one to four `{ lot_id, field, ref }`, with `uniqueItems`. D4's checks that each entry names the output's own lot and a current reference, with `uniqueItems`, already refuse two entries for one lot and field: two such entries either repeat each other or differ only in `ref`, and only one `ref` can be current. Task 9 needs no separate duplicate check.
+- **`notices_settling`** reads "the notices of the operator's recent changes settle", with a straight apostrophe like its siblings, so a queued session says "The queued session continues once the notices of the operator's recent changes settle."
+- **`blocks_approval` is a boolean**, with `false` the same as leaving it out. This departs from D12's literal `true`: models send `false` explicitly, and refusing it would cost a correctable retry for a question that never meant to block. Task 3 stores `false` as not blocking.
+- **`brief-removal`** passes a `values` entry through unchanged, as the task's no-op. A values entry names a facts proposal, never evidence. D5 asks for it to be treated as the `facts` entry; task 9, which first builds the entry, decides whether that needs more than the whole-entry `namesRemoved` check that already runs.
+- **The issue codes** `question_unanswered` and `agent_problem_open` need no contract change, as task 1 says; task 3 adds them.
+- **No fixture builders.** `@invimport/contracts/testing` gains none for notices or the `values` entry (Mitch, 2026-12-23; see review round 4). Tasks 5 and 9 build theirs through the real `lotFields`.
+- **Generated files.** `contracts/generated/openapi.json` and `api.d.ts` grow by about 13,800 lines, because brief entries and revision changes are inlined wherever they appear.
+
+### Coordinator's adversarial pass before review (PR-A)
+
+**What was tried:**
+
+- Agent quantity text against the operator's quantity. Both are the canonical `Quantity` string, so confirming the agent's count is no override.
+- The packaging and text limits in the brief against Examine's `packagingFound` and `stageText`. They match at 256 characters.
+- `blocks_approval` on a `/2` ask, and `false` on a `/7` ask. Both are refused and tested. (superseded by round 1's N3)
+- `valueRef` across reordered keys, and its independence from who gave the value.
+- The inherited-default cases for each stock fact and for quantity.
+
+**What was found and fixed:**
+
+- **The "operator gave it" rule was written twice.** `value-in-force.ts` had its own selection reader beside `decided` in `records-stock.ts`, and its own quantity reader beside `quantityGiven` in `lot-fields.ts`. Both rules now live in `records-stock.ts`:
+  - `heldSelection` is the decided selection, with cleared and unknown kept apart. `decided` is its text form.
+  - `heldQuantity` is the operator's quantity. `quantityGiven` and `operatorFactValue` both read it.
+- **Behaviour is unchanged.** `quantityGiven` was true for a non-inherit lot quantity, and for an inherit lot made by the operator whose default is neither unset nor inherit. `heldQuantity` gives a value in exactly those cases.
+- **Gates re-run after the fold:** contracts tests, typecheck, `lint:readability`, `lint:unused`, `contracts:check`. All pass.
+
+### Review round 1 (Opus subagent on `b3cb79b32`)
+
+One blocking and seven non-blocking findings, all fixed in place.
+
+| ID | Finding                                                                                                                                                                                                                      | Fix                                                                                                                                                                                                                                             |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | `valueChange` and `overrideChange` in `contracts/src/testing/notices.ts` hashed display text, while D1 computes `ref` and `pair` over the record form; they differ for packaging, condition, manufacturer and a null display | Both take record values and derive the text from Review's wording; a case per field in `notices.test.ts` compares `ref` with `valueRef` of `valueInForce`'s value and `pair` with `valueOverride`'s. Reintroducing text hashing fails two cases |
+| N1 | `BriefValuesEntry.values` let a field repeat or the order vary                                                                                                                                                               | A `prefixItems` tuple of `LOT_VALUE_SCHEMAS` in `RELIED_VALUE_FIELDS` order; refusals for a repeated field and for a wrong order, beside a valid control                                                                                        |
+| N2 | `from.stage` allowed `research`, though the four facts come only from `examine-facts/1`                                                                                                                                      | `stage` is the literal `examine`; the Research-sourced case is now a refusal                                                                                                                                                                    |
+| N3 | `blocks_approval: false` was refused, and models send it                                                                                                                                                                     | `Type.Boolean()`, false meaning absent; a departure from D12's literal `true`, recorded in the readings and in task 3                                                                                                                           |
+| N4 | Task 9 had no refusal for `relies_on.values` outside `/7`                                                                                                                                                                    | Added to task 9's RED list                                                                                                                                                                                                                      |
+| N5 | The notes didn't say whether task 9 needs a duplicate check                                                                                                                                                                  | The `relies_on.values` reading now says D4's own-lot and current-reference checks with `uniqueItems` already refuse duplicates                                                                                                                  |
+| N6 | An explicitly `unset` operator lot quantity is the operator value `{ cleared: true }`, which an override would word as "(none)"                                                                                              | Open item for task 5                                                                                                                                                                                                                            |
+| N7 | `notices_settling`'s words used a curly apostrophe                                                                                                                                                                           | Straight, like its siblings; the test follows                                                                                                                                                                                                   |
+
+**Impact check of the fixes**, by `grep -rn` over `contracts/src`, `intake-server/src`, `intake-server/tests`, `frontend/src` and `e2e`:
+
+- `overrideChange\|valueChange(` and `lotValues(`: only `contracts/src/testing/notices.ts`, its test `notices.test.ts`, the `testing/index.ts` export and the `ids.ts` comment. No other package uses the builders yet, so the signature change has no other caller.
+- `BriefValuesEntry\|LOT_VALUE_SCHEMAS`: `contracts/src/brief.ts` and `contracts/src/testing/notices.ts` only. No server code builds a values entry yet; the generated files were regenerated.
+- `blocks_approval`: `contracts/src/sessions.ts` and its contract test only. The ask handler reads no new field until task 3. (Wrong: the handler spreads the validated arguments into the sealed question, and the tool server publishes the whole schema. See round 5.)
+- `notices_settling\|continuationWaitWords`: `contracts/src/session-continuation.ts`, its test, and `frontend/src/processing/continuation.ts:5,72`, which shows the words as given. No server sends the wait until task 6.
+- Siblings of the apostrophe fix: the other `WAIT_WORDS` already use straight apostrophes.
+
+### Review round 2 (Opus subagent on `4894a703b`)
+
+Round 2 confirmed every round 1 fix and found three blocking and four non-blocking findings. The three blocking findings are the same class as round 1's B1: a builder or schema accepted a state no server produces. Two rounds in a row found that class, so it is fixed by design rather than case by case.
+
+*Superseded for the builders by the decision in review round 4, which removed them; kept as history.*
+
+**The rule.** The notice builders are derived from the rule functions the server will call; they take no free-form values. `overrideChange` takes a `ValueInput` and calls `valueOverride`, refusing by name when it returns null. `valueChange` takes a `ValueInput` and names `valueRef(lot, field, valueInForce(input).value)`. `lotValues` builds each slot from `valueInForce` plus a `used`. Every input passes one check, `checkedInput`: the agent side against Examine's schemas (and Review's Confirm for a stock fact, as `lotFields` places it), the operator side against Capture's, with `via: 'match'` only for MPN and manufacturer. So equal values, and a value in the wrong form for its field, cannot be built. The value forms come only from `agentValue` and Capture's readers.
+
+| ID | Finding                                                                                                                                                                                        | Fix                                                                                                                                                                                    |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | `overrideChange` built an override whose two values were equal                                                                                                                                 | Built only through `valueOverride`, so equal values are a named refusal; cases for quantity `480` on both sides and for packaging with reordered keys                                  |
+| B2 | The builders took any `RecordValue` for any field, such as quantity `5,000`, seal `bogus`, an agent `{ cleared }`, `via: 'match'` for quantity, or `{ name }` as packaging (a raw `TypeError`) | `checkedInput` and the thin `agentField` and `operatorValue`; each case is a named refusal. `valueRef` takes only a `ReliedField`, since NS-1 gives MPN and manufacturer no references |
+| B3 | A `BriefValuesEntry` slot accepted a `value`, `from` and `used` that disagree                                                                                                                  | Four branches per slot (see the values-entry reading); a test of each branch's control and of eight disagreeing slots                                                                  |
+| N1 | `safePath` named no field inside a `prefixItems` slot                                                                                                                                          | It descends into the slot's own schema; new colocated `validation-issues.test.ts`, whose gap entry is removed. Reverting the descent fails it                                          |
+| N2 | `displayText` worded any company observation, not only one mapped as a manufacturer                                                                                                            | It requires `mapping.manufacturer`, as `observedManufacturer` does; task 5 gains an item to replace `displayText` with the server's wording function, shared from contracts            |
+| N3 | The PR-A adversarial pass still said `blocks_approval: false` is refused                                                                                                                       | Marked superseded by round 1's N3                                                                                                                                                      |
+| N4 | `valueRef` took any `ValueField`                                                                                                                                                               | Covered by B2                                                                                                                                                                          |
+
+**BI-071's `used`, checked before writing B3's branches** (`contracts/src/value-outcome.ts`, `contracts/src/lot-fields.ts`):
+
+- An operator-given field is always `accepted`.
+- `blank` is not only for no value. An undetermined Examine value whose field doesn't matter is `blank` from the agent, so the undetermined branch allows `held` or `blank`.
+- `shown` arises only for `shownOnly` fields. `factFields` never marks the four facts `shownOnly`, so Examine's typed branch is `accepted`, `provisional` or `held`, narrower than the brief's `VALUE_USES`.
+- A determined Examine value is never `blank` while its record is current; it is `blank` when the value in force comes from a stale or withdrawn record (D1). Round 3 corrected this line.
+
+**Mutation checks.** Each was made on a backup copy, run, and restored from the backup:
+
+- Skipping `checkedInput` fails the refusals test.
+- Allowing `via: 'match'` for a stock fact fails it.
+- Reverting `safePath`'s descent fails `validation-issues.test.ts`.
+
+**Impact check**, by `grep -rn` over the repository outside `node_modules`:
+
+- `valueRef(`: `value-in-force.ts`, its test (every call names a relied field) and `testing/notices.ts`. Narrowing it to `ReliedField` breaks no caller.
+- `overrideChange\|valueChange(\|lotValues(\|agentField\|operatorValue(`: only `contracts/src/testing/notices.ts`, its test, the `testing/index.ts` export and the `ids.ts` comment. `lotValues` in `records-projection.ts:1518` is an unrelated local.
+- `LOT_VALUE_SCHEMAS\|BriefValuesEntry`: `brief.ts` and `testing/notices.ts`. The generated files were regenerated, and the frontend build and typecheck pass.
+- `safePath` and `copyValidationIssues`:
+  - These are read by `validationIssues` in `index.ts` and by `checkedPart`.
+  - The descent changes only paths under a schema with `prefixItems`. `BriefValuesEntry` is the only one, found by `grep -rn prefixItems contracts/src`.
+  - Paths elsewhere are unchanged, as the deep validation-equivalence test confirms.
+- Siblings of the class: `grep -rln RecordValue contracts/src/testing/` finds only `notices.ts`, so no other builder takes a record value. `grep -rn prefixItems contracts/src` finds only `brief.ts`, `validation-issues.ts` and `validation-schemas.ts`; the last already lists `prefixItems` among its schema keywords.
+
+**Departures from the brief.**
+
+- `overrideChange` takes `proposal_id` from the agent field and `via` from the operator value, rather than as separate options, so neither can disagree with the input.
+- `valueChange` takes a `ValueInput`, not a `ValueInForce`, so its value passes the same check.
+- Examine's typed branch is narrower than `VALUE_USES`, as found above.
+- Task 5's new item is 5.4. The cost measurement is now 5.5 and verification is 5.6, and their references in the design, proposal and these notes are updated.
+
+### Review round 3 (Opus subagent on `785e852e2`)
+
+Round 3 confirmed round 2's fixes and found one blocking and six non-blocking findings.
+
+*Superseded for the builders by the decision in review round 4, which removed them; kept as history.*
+
+**The class rule, extended.** Every part of a built entry comes from a rule function, not only its values and references. A brief slot's `used` now comes from BI-071's `valueOutcome` under the batch's decision settings, or `blank` for Examine's value from a stale or withdrawn record (D1). The operator side is checked against `OperatorValue`'s closed union before anything else.
+
+**The class across rounds.** Rounds 1, 2 and 3 each found the brief schema or the builders disagreeing with states the server produces:
+
+- round 1: hashed text;
+- round 2: free record values and loose slots;
+- round 3: a slot schema stricter than D1, and a free `used`.
+
+What closes it:
+
+- the builders take no free value, reference or use;
+- each part is worked out by `valueInForce`, `valueOverride`, `valueRef` or `valueOutcome`;
+- each side passes one check against Examine's and Capture's schemas;
+- the slot schema's branches are tested against those rule outputs, including the stale case.
+
+| ID | Finding                                                                                                                                                                                                    | Fix                                                                                                                                                                                                                                                                                                                                                                             |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | The Examine typed branch refused `used: 'blank'`, which D1 gives a value in force from a stale record (a count or same-item correction, D6) or an estimate `estimateShown` withdraws (`lot-fields.ts:767`) | `blank` allowed in that branch, `shown` still refused; the contract test's refusal is now a valid control citing D1; a `lotValues` stale case; the notes line on BI-071's `used` corrected                                                                                                                                                                                      |
+| N1 | `checkedOperator` returned before checking when `decision` was present                                                                                                                                     | Checked first against the closed union `{ via, value }` or `{ via: 'match', decision: 'new_part' }`; refusals for `{ via: 'edit', value: '5,000', decision: 'new_part' }` on quantity and `{ via: 'edit', decision: 'new_part' }` on MPN                                                                                                                                        |
+| N2 | A Match decision could give a drafted manufacturer name                                                                                                                                                    | Under `via: 'match'` the manufacturer must be `{ company_pk }`; refusal case added                                                                                                                                                                                                                                                                                              |
+| N3 | `lotValues` took `used` as a free input                                                                                                                                                                    | The `used` option is removed. The builder takes `settings` (the defaults unless given) and a per-slot `stale` flag. `used` is `valueOutcome`'s for Examine's field, told whether the operator gave it. It is rule 1's `accepted` for the operator's value with no Examine field, and `blank` for no value or a stale Examine value. `stale` without an Examine value is refused |
+| N4 | An override can show null on both sides (`{ unknown }` against `{ cleared }`)                                                                                                                              | Open item for task 5, beside the unset quantity                                                                                                                                                                                                                                                                                                                                 |
+| N5 | The blank slot's TS type makes `value` and `from` optional                                                                                                                                                 | Task 9 builds each brief slot through the schema check                                                                                                                                                                                                                                                                                                                          |
+| N6 | `LotValuesOptions` slot objects were open                                                                                                                                                                  | Closed with `additionalProperties: false`                                                                                                                                                                                                                                                                                                                                       |
+
+**Mutation checks.** Each was made on a backup copy, run, and restored from the backup:
+
+- Dropping the closed-union check fails the refusals test.
+- Dropping the Match manufacturer check fails it.
+- Ignoring `stale` fails the `lotValues` test.
+
+**Impact check**, by `grep -rn` over the repository outside `node_modules`:
+
+- `lotValues(`: only `contracts/src/testing/notices.ts` and its test, in `contracts`, `frontend` and `intake-server`.
+- `used:` in the builders' tests is gone from every `lotValues` call, so no caller passes the removed option.
+- `checkedOperator`: `checkedInput` and `operatorValue`, both in `notices.ts`.
+- `LOT_VALUE_SCHEMAS\|BriefValuesEntry`: `brief.ts` and `testing/notices.ts`. The generated files were regenerated.
+- `valueOutcome(`: `value-outcome.ts`, `value-outcome.test.ts`, `lot-fields.contract.test.ts`, `value-in-force.test.ts`, and now `testing/notices.ts`, which calls it without changing it.
+
+### Review round 4 (Opus subagent on `108384c77`)
+
+Two blocking and four non-blocking findings. Both blocking findings are the class of rounds 1 to 3 again, in the fixture builders:
+
+- **B1:** `agentField` set `editable` from `determined` and left `notImportable` empty, where `lotFields` marks a value Keep can't confirm `edit_refuses`.
+- **B2:** `stale` was given per slot, though staleness belongs to the whole facts record.
+
+**Decision (Mitch, 2026-12-23): remove the builders from PR-A.** They copied by hand what `lotFields` builds, so each round found another difference. Tasks 5 and 9 build their fixtures by running the real `lotFields` on schema-checked Capture and Examine inputs (tasks 5.2 and 9.2).
+
+**Removed:** `contracts/src/testing/notices.ts` and its test, their export in `testing/index.ts`, `TEST_IDS.proposal`, and two exports nothing else reads: `VALUE_USES` (`ValueUse` is a plain union again) and `LOT_VALUE_SCHEMAS` (now private to `brief.ts`).
+
+**Moved to `value-in-force.test.ts`**, because no other test covered them. The first two run the real `lotFields` and `operatorFactValue`:
+
+- an override of each of the four facts is compared in the record's form;
+- a packaging with its keys in another order is no override, beside a different seal that is one;
+- none, cleared and unknown give three references;
+- a stock selection left `unset` gives nothing, even over a set default.
+
+The other cases tested only the builders, or rules `value-in-force.test.ts` and the brief contract test already cover.
+
+**The non-blocking findings:**
+
+- **The operator branch of the `values` entry** took values Capture cannot hold. It now uses each field's own Capture schema. Refusals beside valid controls: a condition outside the list, a packaging kind of 51 characters, an operator seal of `unknown`, and a batch of 101 characters. `operatorFactValue` returns a Capture selection's value unchanged, so every value it can give passes; a test runs every condition, every seal, the longest texts, cleared and unknown through both.
+- **The typed Examine branch** takes `accepted` for a value Keep can't confirm. Accepted looseness, recorded in the `values` entry reading above.
+- **Two builder-only findings** (`checkedAgent` did not check the step; `agentField` always gave the Examine step) went away with the builders.
+
+**Mutation checks**, each restored from a backup: comparing an override's values without sorting keys fails the key-order case, and giving the operator branch Examine's typed schema fails the new refusals.
+
+**Impact check**, by `grep -rnE` over `contracts`, `frontend/src`, `intake-server/src`, `intake-server/tests`, `test-kit`, `tooling`, `e2e` and `docs`:
+
+- `overrideChange|lotValues\(|valueChange\(|agentField|operatorValue\(|testing/notices|TEST_IDS\.proposal|VALUE_USES`: no match is left.
+- `LOT_VALUE_SCHEMAS`: `brief.ts` only.
+- `BriefValuesEntry`: `brief.ts` and the generated files, which were regenerated. No server code builds the entry until task 9.
+- `StockPackaging|StockBatch|StockCondition` are read by the operator branch and otherwise unchanged, so Capture's own checks are unaffected.
+
+### Coordinator's adversarial pass before review round 5 (PR-A)
+
+- **Leftovers.** A search of contracts, intake-server, frontend, test-kit and tooling for the removed builders, their options and their constants finds nothing.
+- **Schema compile time.** "every contract schema compiles under the strict validator" timed out once on a loaded machine. Three alternating runs against `main` took 18.7 to 22.8 s here and 18.2 to 18.5 s there, against a 60 s limit, so the larger schemas are not the cause.
+- **The narrowed operator branch.** It takes Capture's own schemas, and `operatorFactValue` returns Capture's value unchanged, so it refuses nothing the server can hold.
+
+### Review round 5 (Opus subagent on `beae2ce75`)
+
+1 blocking and 3 non-blocking findings. The builder removal and the narrowed operator branch were verified, and the class of rounds 1 to 4 did not recur.
+
+- **B1: `ask` with `blocks_approval` failed as `tool_failed`.** `SessionStageAskArgs` is the live schema of every `/7` session's `ask`, so agents would have been offered the field at merge. `askOf` (`agents/tools/handlers.service.ts`) spreads it into the question, and the envelope's closed `SessionAskArgsV2` then refuses it as an infrastructure fault.
+- **N1: `relies_on.values` had the same cause.** It is part of the live `propose` arguments and would have been stored unchecked until task 9.
+- **N2: the impact check for `blocks_approval` was wrong.** It searched for the field's name, which neither a spread nor a published schema shows. It is marked where it stands.
+- **N3: D12 said `blocks_approval: true`.** It now says a boolean, `false` meaning absent.
+
+**The rule:** a field on a live tool's input lands with the code that reads it. Both fields left PR-A: `blocks_approval` is task 3's and `relies_on.values` task 9's, each with its cases. The readings above still give their shapes.
+
+**Impact check,** by schema, not field name. Of the schemas PR-A extends:
+
+- `SessionStageAskArgs` and `ProcessingReliance` were live inputs, and match `main` again.
+- `RevisionChange`, `BriefEntry` and `SessionToolResult` are written by the server.
+- `SessionFlagArgs` belongs to a tool no session is offered until task 3.
+
+### Review round 6 (Opus subagent on `62219141a`)
+
+No blocking findings, so the loop stops. The reviewer compared all 21 published tool schemas with `main` and found them identical. Its 3 non-blocking findings were fixed in the plan:
+
+- **Task 9 left out the field it now owns.** Its scope and 9.3 name `relies_on.values`.
+- **Task 1 claimed shapes it no longer delivers.** Its map row, acceptance and 1.3 are corrected.
+- **A blocking `ask` matched to an earlier, non-blocking question lost its mark** (D12, unbuilt). D12 now marks the open question as blocking, and task 3 has the cases.
+
+### After review: the unit-test time budget (PR-A)
+
+CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a unit file. Eight of its tests build checked Examine and Capture inputs, which compiles the contract schemas, so they are contract tests. They moved unchanged to `value-in-force.contract.test.ts`. The same 28 tests run, and the budget is unchanged.
+
+## Implementation (Match hold)
+
+### Readers of a stale identity part (task 15.1)
+
+Search: `grep -rnE "identitySources|pinsOf|pinnedIdentityCurrent\(|claimPinnedIdentity\(|notCurrent\(|brokenBases\(|notesCurrent|identity\.notes|reliesOnMovedOutcome\(|questionAmendmentCurrent|processing_proposal_stale|groupMemberPinFailuresSql" intake-server/src`. Blocked by a stale note before, and changed:
+
+- `matchGate` (`match/gate.service.ts`): the claim, resume, Start, Start fresh, replacement and `propose`'s `refuseHeldLot` all go through it.
+- `answerRefusal` (`match/answers.service.ts`), and through it the Match work list's answerable lots (`match/work.service.ts`).
+- `matchIdentityCurrent` (`match/validation.service.ts`): preparation, approval's pin check, and the Match read's target, merged identity and label suggestion (`match/read.service.ts`).
+
+The rule doesn't apply to the rest:
+
+- Base and amendments only, never notes: `claimable` (`lot-claim.service.ts`), `startMatchedStages`, `stillBuildsOn` (`identity-work.service.ts`), `restartIdentity` with its Start fresh and replacement readers, and the sealed `pinned_proposal_ids` read by `propose`, `memberClaim`, `groupNeedsWake`, `claimGate`, `addPinned` and `groupMemberPinFailuresSql` (the SQL in `match/held.repository.ts`).
+- `matchHolds` (`match/held.repository.ts`) reads no stale rows for the identity, so the queue scan passed a lot the claim then held. The two now agree on a stale note. They still differ on a stale amendment that isn't in the sealed pins, and when `notesCurrent` fails: the scan passes a lot that the gate refuses with `identity_changed`, which is part of [#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281).
+- `stillBuildsOn` also checks the pending work's own proposal. A note that goes stale before the writer loop applies it is still superseded: its session is told and publishes again. ([#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284))
+- `local-reads.repository.ts` checks Examine's base only.
+- `questionAmendmentCurrent` reads the amendment that opened a question.
+- `reliesOnMovedOutcome` in the gate reads amendments only. In `recordIdentityWork` and `stillBuildsOn` it reads what the new work itself cites.
+- `requireCurrentReliance` refuses an output that cites a stale one, note or not. That is reliance, not the identity.
+- `readBriefProposals` shows an output as stale, and blocks nothing.
+
+### Readings chosen
+
+- **The gate still asks about amendments alone.** Adding the base would hold the lot before the claim reached its repair of a broken basis (`claimPinnedIdentity`).
+- **No requirement in the main `processing-match` spec says that a stale output holds the lot**, so the delta adds requirements and modifies none. "No outcome carries across identities" already states the rule that ends a note.
+- **An existing test changed.** `identify.integration.test.ts` expected an answer to be refused once the noted output was stale. It now expects the answer to be taken.
+- **No pack changes.** No pack, guide or tool description tells Research that an amendment relies on the quantity. The Research pack says not to propose one, and only Examine's facts are told to rely on it.
+- **No sequence test change.** The gate reads the notes' validity afresh each time and stores nothing. Republishing (task 16) does depend on order.
+
+### Existing test batches
+
+A test batch with a merged amendment that already names `quantity` can still be held by a quantity edit, since the refusal applies only to new amendments. It needs a new Examine identity, or a new batch. Nothing is migrated.
+
+### What else can stale an amendment
+
+| What happens                                                                                                                                | Way out                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Examine publishes a new identity                                                                                                            | Yes: the new identity drops the amendments. Not when an operator's correction stands (below)                                                                                                                        |
+| A reading, region, count or same-item correction, a regroup, or a member photo removed                                                      | Yes: Examine's identity is stale too, and the lead is told to look again                                                                                                                                            |
+| An answer or Part choice that changes `identity`                                                                                            | Yes on an Examine lot: its identity is stale too, and the lead is told                                                                                                                                              |
+| **An answer to a question naming a field that the amendment relies on and Examine's identity doesn't** (`research`, `images` or `markings`) | **No.** Reproduced: the lot is held, the lead is not told, and a new amendment is superseded because it builds on the stale one                                                                                     |
+| **Evidence that only the amendment cites is deleted**, such as a document                                                                   | **No.** From the code: Research and the lead are told to revise what relied on it, but Research's new amendment is superseded in the same way, and nobody is asked for the new Examine identity that would clear it |
+| **Examine publishes again while an operator's correction stands on the lot**                                                                | **No.** Reproduced: the released session's amendment goes stale, and `correctedIdentity` keeps it because the keys are the same. No Research or Images work is left to act                                          |
+| **On an operator's lot, a Part choice or answer about `identity` that leaves its keys the same**                                            | **None found.** From the code, not reproduced: there is no Examine identity to publish again                                                                                                                        |
+
+### NS-10: what republishing would do (measured on `main`'s code)
+
+Each case published a note whose key found a Part, let the operator decide, then removed the note's key and searched again.
+
+| Decision before the key is dropped                                 | After the search                                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| New Part, the dropped key's Part the only candidate                | The decision is kept, and the stages run                                                         |
+| New Part, that Part beside one the identity's own keys find        | **Asked again**, about the Part the operator already declined; Research and Images are held      |
+| Add stock, or fill what's missing, on the Part only that key found | **Asked again** as a lost target; the Part can no longer be chosen; Research and Images are held |
+
+The second and third follow the existing settlement rule: a decision stands only while the search finds exactly what it covered. That rule was written for a changed inventory or identity. Here an agent that leaves out a note it already gave would reopen the operator's decision, and the Research pack doesn't tell it to repeat its notes.
+
+Options:
+
+- **A. Keep a note's keys while a decision that covered them is in force** (recommended). The new output's keys are added and the old note stays until the decision or identity changes. No decided question is asked again.
+- **B. Drop the key and let the rule ask again.** The simplest, and the operator answers twice.
+- **C. Drop the key, and treat a decision as covering any smaller set of candidates.** It changes settlement for every search, and still loses the target of an add stock decision.
+
+The other interactions have a clear answer. A search in flight or an open question refuses the publish. Work recorded just before one is applied under the Match lock, and only the latest search settles. Two sessions' notes are told apart by the job lineage that `processing_identity_work` keeps, and each replaces only its own.
+
+### Found, not fixed
+
+**Choosing Add stock or Fill what's missing on a lot with a match note stops the lot.** Reproduced on `main`: the decision links the lot to the InvenTree Part, so the note's binding no longer matches, `notesCurrent` fails, and `matchGate` answers `identity_changed` for both stages. Check again keeps the decision and the notes, and doesn't clear it. New Part is not affected. It needs only a late alias that finds a Part and the operator accepting that Part. It is a separate defect from #1238, and bears on NS-10: once it is fixed, gaps-mode Research can republish and reach the third row above.
+
+### Coordinator's adversarial pass before review (PR-H)
+
+- **One rule in three places.** The gate, answers and validation read `identityPartsCurrent`. The gate leaves the base out, as before, so the claim can still repair a broken one.
+- **`pinsOf` moved modules.** Every importer follows, and `identitySources` has no reader left.
+- **Approval.** `matchIdentityCurrent` no longer refuses for a stale note, so a stale `research/1` must be kept out of an approval by its own staleness. The review is asked to check that.
+- **Republishing split out.** It waits for NS-10, and a top-level task ships in one PR, so it is task 16.
+- **Filed:** #1281 and #1282, both on `main` already, each with a `TODO` in `gate.service.ts`.
+
+### Review round 1 (Opus subagent on `a4efe95b7`)
+
+No blocking findings. The reviewer traced preparation, approval, the records projection, fills and the datasheet: each checks an output's staleness itself, so nothing relied on the removed check. 6 non-blocking findings:
+
+1. **`stillBuildsOn` supersedes a note that goes stale before the writer loop applies it.** Its session is told and can publish again. Filed as [#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284).
+2. **The queue scan and the gate still disagree when `notesCurrent` fails.** The sentence above is narrowed, and #1281 now covers the scan.
+3. **A stale note's text is still quoted in later match questions.** D13 now says the text stands with its keys.
+4. **Two behaviours were proved through a helper only.** Added: a real preparation after a quantity edit, whose plan leaves out the stale output's confirmed fill (`records-proposed.integration.test.ts`), and a match answer refused while a merged amendment is stale. Each was seen to fail under a mutation.
+5. **Check again on an operator's lot takes a note's key as the operator's own.** Already on `main`; added to #1281.
+6. **Existing test batches with a merged amendment naming `quantity` can still be held.** Recorded above and in the PR.
+
+The two tests and these notes landed after the round. No server source changed.
+
+## Open items
+
+- **NS-10** holds task 16 (republishing).
+
+- Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)), and the Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)).
+
+- Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
+
+- Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+
+- **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
+
+- **Unverified: models act on steered notices** (task 12's (a)). If they do not, it is raised with Mitch before PR-Z.
+
+- NS-5 option B: Research is not told when the operator edits its Part values. Follow-up change to be briefed.
+
+- NS-3's intent and NS-7: owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), brief written 2026-12-21.
+
+- The history wording found above, as a candidate known issue.
+
+- BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
+
+- From task 1.1: for an agent lot inheriting its estimate, a same-item mark that moves `lot.estimated_quantity` withdraws the agent quantity from `lotFields` until the lead republishes, so a quantity in force read through `lotFields` would change its reference (Implementation (PR-A) above). Tasks 5 and 9 must read the facts value in force without that withdrawal, or the plan must accept the extra notice; raise with Mitch if the design changes.
+
+- From review round 1 (N6), for task 5: an operator lot whose quantity is explicitly `unset` gives the operator value `{ cleared: true }`, since BI-071's `quantityGiven` (now `heldQuantity`) counts it as given. Once `valueOverride` is wired, the lead would be told of an override to "(none)". Task 5 decides whether that is intended, or treats `unset` as not given for overrides in the one helper.
+
+- From review round 3 (N4), for task 5: an override can show null on both sides, Examine's `{ unknown }` against the operator's `{ cleared }`. The server's wording function must say "cleared" or "marked unknown" rather than null.
+
+- From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
