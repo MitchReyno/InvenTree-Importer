@@ -14,22 +14,22 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                            | Outcome                                                                                                                                                                 | Prerequisites            |
-| ---- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 1    | Contract                        | `override` and `value` changes, `relies_on.values`, the `values` brief entry, `valueInForce` and `valueRef`; `blocks_approval`, `flag` and the two blocking issue codes | BI-071 PR-A merged       |
-| 2    | Server and migration            | Only a reading or region change makes the identity stale                                                                                                                | None                     |
-| 3    | Server and migration            | Blocking questions and flags, and the approval issues                                                                                                                   | 1; BI-071 PR-B merged    |
-| 4    | Frontend, migration and cutover | Review shows and resolves flags; packs teach responses                                                                                                                  | 3; BI-071 PR-C merged    |
-| 5    | Server behaviour                | `valueNotices` tells the session that gave a value                                                                                                                      | 1, 3; BI-071 PR-B merged |
-| 6    | Server behaviour                | Override and value notices wait for a quiet period before waking                                                                                                        | 5                        |
-| 7    | Migration and cutover           | Examine's pack teaches overrides                                                                                                                                        | 5                        |
-| 8    | Test                            | Seeded sequence test of overrides and waking                                                                                                                            | 5, 6, 7                  |
-| 9    | Server and frontend             | Research relies on values; changed values stale its outputs and tell it                                                                                                 | 8                        |
-| 10   | Migration and cutover           | Research's pack teaches values                                                                                                                                          | 9                        |
-| 11   | Test                            | The sequence test covers value reliance                                                                                                                                 | 9, 10                    |
-| 12   | Manual check                    | One batch on the real VM agents, with the two steering checks                                                                                                           | 11                       |
-| 13   | Server behaviour (conditional)  | A steered item is acknowledged only once the agent could see it, if the check shows a loss                                                                              | 12                       |
-| 14   | Sync and archive                | Specs synced and change archived                                                                                                                                        | Every other PR merged    |
+| Task | Type                            | Outcome                                                                                             | Prerequisites            |
+| ---- | ------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------ |
+| 1    | Contract                        | `override` and `value` changes, the `values` brief entry, `valueInForce` and `valueRef`; and `flag` | BI-071 PR-A merged       |
+| 2    | Server and migration            | Only a reading or region change makes the identity stale                                            | None                     |
+| 3    | Server and migration            | Blocking questions and flags, and the approval issues                                               | 1; BI-071 PR-B merged    |
+| 4    | Frontend, migration and cutover | Review shows and resolves flags; packs teach responses                                              | 3; BI-071 PR-C merged    |
+| 5    | Server behaviour                | `valueNotices` tells the session that gave a value                                                  | 1, 3; BI-071 PR-B merged |
+| 6    | Server behaviour                | Override and value notices wait for a quiet period before waking                                    | 5                        |
+| 7    | Migration and cutover           | Examine's pack teaches overrides                                                                    | 5                        |
+| 8    | Test                            | Seeded sequence test of overrides and waking                                                        | 5, 6, 7                  |
+| 9    | Server and frontend             | Research relies on values; changed values stale its outputs and tell it                             | 8                        |
+| 10   | Migration and cutover           | Research's pack teaches values                                                                      | 9                        |
+| 11   | Test                            | The sequence test covers value reliance                                                             | 9, 10                    |
+| 12   | Manual check                    | One batch on the real VM agents, with the two steering checks                                       | 11                       |
+| 13   | Server behaviour (conditional)  | A steered item is acknowledged only once the agent could see it, if the check shows a loss          | 12                       |
+| 14   | Sync and archive                | Specs synced and change archived                                                                    | Every other PR merged    |
 
 ## PR delivery map
 
@@ -48,27 +48,27 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-A.
 
-- Outcome: the `override` and `value` change kinds, `relies_on.values`, the `values` brief entry, `valueInForce` and `valueRef` exist with vectors; so do `blocks_approval` on `SessionStageAskArgs`, the `flag` tool's arguments and result. Nothing reads them yet. The issue codes `question_unanswered` and `agent_problem_open` need no contract change: a manual issue's `code` is any `^[a-z_]{1,64}$` string (`ManualIssue`, `contracts/src/manual.ts:19`), so task 3 adds them as server constants.
+- Outcome: the `override` and `value` change kinds, the `values` brief entry, `valueInForce` and `valueRef` exist with vectors; so do the `flag` tool's arguments and result. Nothing reads them yet. A field on a live tool's input is offered to agents as soon as it merges, so it lands with its reader: `blocks_approval` in task 3 and `relies_on.values` in task 9. The issue codes `question_unanswered` and `agent_problem_open` need no contract change: a manual issue's `code` is any `^[a-z_]{1,64}$` string (`ManualIssue`, `contracts/src/manual.ts:19`), so task 3 adds them as server constants.
 
-- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, `SessionStageAskArgs.blocks_approval`, `SessionFlagArgs` and its result), the continuation wait `notices_settling` and its words (`contracts/src/session-continuation.ts`), `contracts/src/processing.ts` (`ProcessingReliance`), `contracts/src/brief.ts` (`BriefValuesEntry` in `BriefEntry`), and a new module beside BI-071's field model for `valueInForce` and `valueRef`. The builders in `@invimport/contracts/testing` accept the new shapes. Every exhaustive `switch` over `RevisionChange` or `BriefEntry` in other packages gets the new kinds as a no-op, so the server and frontend build unchanged.
+- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, `SessionFlagArgs` and its result), the continuation wait `notices_settling` and its words (`contracts/src/session-continuation.ts`), `contracts/src/processing.ts` (the value field names), `contracts/src/brief.ts` (`BriefValuesEntry` in `BriefEntry`), and a new module beside BI-071's field model for `valueInForce` and `valueRef`. Tasks 5 and 9 build the notice and brief fixtures. Every exhaustive `switch` over `RevisionChange` or `BriefEntry` in other packages gets the new kinds as a no-op, so the server and frontend build unchanged.
 
 - Prerequisites: BI-071 PR-A merged (`lotFields`).
 
-- Acceptance: design D1, D2's and D3's change shapes, D4's `values` shape, D5's entry and D12's shapes.
+- Acceptance: design D1, D2's and D3's change shapes, D5's entry and D12's `flag` shapes.
 
-- TDD approach: RED vectors for `valueInForce` (operator value, cleared, unknown, an inherited set default, a Match decision linking a Part and a new-Part decision, an agent value at each outcome, "could not determine" equal to unknown, a packaging object and a manufacturer in the catalogue and one to be drafted, each equal to its Keep mapping, none) and `valueRef` (digests computed independently in the test, equal for reordered keys, different for another lot or field), and schema cases for each new shape with a valid control beside each refusal (a flag with 501 characters or no fields, `blocks_approval` on a `/2` question), failing because they don't exist; GREEN by adding them.
+- TDD approach: RED vectors for `valueInForce` (operator value, cleared, unknown, an inherited set default, a Match decision linking a Part and a new-Part decision, an agent value at each outcome, "could not determine" equal to unknown, a packaging object and a manufacturer in the catalogue and one to be drafted, each equal to its Keep mapping, none) and `valueRef` (digests computed independently in the test, equal for reordered keys, different for another lot or field), and schema cases for each new shape with a valid control beside each refusal (a flag with 501 characters or no fields), failing because they don't exist; GREEN by adding them.
 
 - Verification: `pnpm contracts:check`, `pnpm typecheck`.
 
 - Risks and decisions: none.
 
-- [ ] 1.1 Confirm `lotFields`, BI-071's operator-state input and `canonicalRecord` are as design D1 assumes, and list every exhaustive reader of `RevisionChange` and `BriefEntry` (`grep -rn "case 'lot_left'\|case 'facts'"` and the typed-rule failures after adding the kinds); confirm whether BI-071's accepted estimate reads the capture estimate that `followItemCountEstimate` moves (`capture/capture.service.ts:778`) or the facts record, so a same-item mark cannot make them differ.
+- [x] 1.1 Confirm `lotFields`, BI-071's operator-state input and `canonicalRecord` are as design D1 assumes, and list every exhaustive reader of `RevisionChange` and `BriefEntry` (`grep -rn "case 'lot_left'\|case 'facts'"` and the typed-rule failures after adding the kinds); confirm whether BI-071's accepted estimate reads the capture estimate that `followItemCountEstimate` moves (`capture/capture.service.ts:778`) or the facts record, so a same-item mark cannot make them differ.
 
-- [ ] 1.2 RED: add the vectors and schema cases above, and run them failing.
+- [x] 1.2 RED: add the vectors and schema cases above, and run them failing.
 
-- [ ] 1.3 GREEN: add the change kinds, `relies_on.values`, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), `blocks_approval`, the `flag` shapes, the issue codes and the builders; add no-op cases to the exhaustive readers.
+- [x] 1.3 GREEN: add the change kinds, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), and the `flag` shapes; add no-op cases to the exhaustive readers.
 
-- [ ] 1.4 Verify the contract, typecheck and build gates.
+- [x] 1.4 Verify the contract, typecheck and build gates.
 
 ## 2. Only a reading or region change makes the identity stale
 
@@ -116,11 +116,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: whether approval's locked step holds the capture lock a flag takes is confirmed in 3.1.
 
-- [ ] 3.1 Confirm the `ask` path's lock and dedupe, approval's and preparation's locked step and its blocking-issue reads, and where BI-071 adds its issues; record them in notes.md.
+- [ ] 3.1 Confirm the `ask` path's lock and dedupe (`coveringQuestion`), and that the matched question's row can take the blocking mark there, approval's and preparation's locked step and its blocking-issue reads, and where BI-071 adds its issues; record them in notes.md.
 
 - [ ] 3.2 RED: add the cases above and run them failing.
 
-- [ ] 3.3 GREEN: the migration, `blocks_approval`, the `flag` tool, the operator command and the blocking issues.
+- [ ] 3.3 GREEN: the migration, `blocks_approval`, the `flag` tool, the operator command and the blocking issues. Add `blocks_approval` to `SessionStageAskArgs` as an optional boolean, storing `false` as not blocking, the same as leaving it out. `askOf` takes it out before the question is sealed: the envelope's `SessionAskArgsV2` is closed and refuses it. Cover a `/7` ask without it, with `false` and with `true`, each stored through the handler, and a `/2` ask refused for it. Cover a blocking ask matched to an open question that doesn't block (marked, and the issue raised), to one that already blocks, and to an answered one (nothing blocked).
 
 - [ ] 3.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
 
@@ -168,13 +168,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 Confirm each row of design D8 against the code: that the path reaches the named point, which lock it holds (including the currentness entry points reached from media edits, preparation's `lockedCapture` and the amendment merge, and whether each serialises the told-pair read against agent writes), Match's first call between `updateMatchDecided` and `settleOutcomeStages`, whether lots whose observation set changed are in a capture command's scope, and whether any D8 writer follows evidence removal in the same transaction, whether Match's `afterEdit` changes any field-model input, and which lots it changes; confirm that no currentness entry point writes an output or a capture value (so none needs a call, design D8), and that the longest write key fits the 128-character key limit with a part suffix; add any missing writer to D8 and notes.md.
 
-- [ ] 5.2 RED: add the cases above and run them failing for the intended reason.
+- [ ] 5.2 RED: add the cases above and run them failing for the intended reason. Build each notice fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, never by hand-writing a `LotField` or a notice; share a helper with task 9 only if both need the same setup.
 
 - [ ] 5.3 GREEN: write `valueNotices`' override half (run before the call's own stale rows and again after them, the second pass dropping the first's pairs in memory, into one item), its call in preparation's and approval's first locked step, the originating-lineage and told-pair reads and the append-once helper, and call it from every D8 writer twice, as D8's "The rule for overrides" and "Where in the write" name: once after the capture change is applied and before the writer's own stale rows, and again after them, both before the stream head, each call with its own ordinal.
 
-- [ ] 5.4 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
+- [ ] 5.4 Put the wording function for override and value text in `@invimport/contracts`, so the server and the tests share it.
 
-- [ ] 5.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
+- [ ] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
+
+- [ ] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
 
 ## 6. Notices settle before they wake
 
@@ -256,13 +258,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research's brief has the `values` entry; its publish names values and is checked; a changed value stales the outputs that named it and tells their sessions once; `fieldsSuperseded` skips `/7` outputs that name values; preparation and approval run the backstop.
 
-- Scope and approach: design D3, D4, D5 and D8's backstops. The same-item branch of `edit` (`capture/capture.service.ts:765-779`) calls `fieldsSuperseded` with the field `quantity` when it moves the operator's quantity, loading Processing lazily as `edit` does. `valueNotices`' reliance half; a repository read of current `/7` proposals naming a lot and field with another reference, beside `selectProposalsOnFields`; the publish checks in `agents/tools/handlers.service.ts` beside `requireCurrentReliance`; the brief builder (`processing/brief/brief.service.ts`), `brief-removal.service.ts` and `frontend/src/processing/brief-view.ts`; `fieldsSuperseded`'s skip, only for proposals whose values name every changed field, with the changed fields passed by callers that know them; the first locked step of preparation and approval (`review/approve-preparation.service.ts` and the preparation service).
+- Scope and approach: design D3, D4, D5 and D8's backstops. `relies_on.values` joins `ProcessingReliance` in `contracts/src/processing.ts`, with its reader. The same-item branch of `edit` (`capture/capture.service.ts:765-779`) calls `fieldsSuperseded` with the field `quantity` when it moves the operator's quantity, loading Processing lazily as `edit` does. `valueNotices`' reliance half; a repository read of current `/7` proposals naming a lot and field with another reference, beside `selectProposalsOnFields`; the publish checks in `agents/tools/handlers.service.ts` beside `requireCurrentReliance`; the brief builder (`processing/brief/brief.service.ts`), `brief-removal.service.ts` and `frontend/src/processing/brief-view.ts`; `fieldsSuperseded`'s skip, only for proposals whose values name every changed field, with the changed fields passed by callers that know them; the first locked step of preparation and approval (`review/approve-preparation.service.ts` and the preparation service).
 
 - Prerequisites: 8.
 
 - Acceptance: "Research relies on lot values by reference", "Publishing checks the values relied on", "A changed value stales the outputs that used it" and "Research's brief gives each lot's values with their references", and "Preparation catches a value change no notice covered".
 
-- TDD approach: RED integration cases, each with a valid control: every refusal of D4; a publish accepted with a current reference; the operator, an answer and an Examine publish each staling only the outputs naming the changed value, with one `value` item per lineage and none to the asker; the operator's value standing over a new Examine value; a confirmation keeping the reference; the brief entry sealed and current; preparation staling an output whose value changed through a path the test leaves uncalled; a count correction staling the facts record, then the lead republishing the same values, leaving every reference, every Research output and every inbox as they were, and a republish with a new quantity then staling and telling once; `fieldsSuperseded` staling a proposal whose values name only packaging when the quantity changes, and skipping one whose values name the quantity; a Research output with a catalogue manufacturer naming the quantity in `values`, staled by a quantity edit after the operator's Match decision, telling the lead its manufacturer in that write; a same-item mark that moves a confirmed quantity staling and telling the outputs naming the quantity once, and staling through `fieldsSuperseded` an output relying on the coarse quantity that names only packaging. They fail because nothing reads values yet. A frontend unit case lists the `values` entry.
+- TDD approach: RED integration cases, each with a valid control: every refusal of D4 (this task adds `relies_on.values` to `ProcessingReliance`: one to four unique `{ lot_id, field, ref }` over `ReliedValueField`, with schema refusals for an empty or fifth entry, an identity field, a bad reference and an extra key), and `relies_on.values` on an output outside `/7` refused as for Examine and Images; a publish accepted with a current reference; the operator, an answer and an Examine publish each staling only the outputs naming the changed value, with one `value` item per lineage and none to the asker; the operator's value standing over a new Examine value; a confirmation keeping the reference; the brief entry sealed and current; preparation staling an output whose value changed through a path the test leaves uncalled; a count correction staling the facts record, then the lead republishing the same values, leaving every reference, every Research output and every inbox as they were, and a republish with a new quantity then staling and telling once; `fieldsSuperseded` staling a proposal whose values name only packaging when the quantity changes, and skipping one whose values name the quantity; a Research output with a catalogue manufacturer naming the quantity in `values`, staled by a quantity edit after the operator's Match decision, telling the lead its manufacturer in that write; a same-item mark that moves a confirmed quantity staling and telling the outputs naming the quantity once, and staling through `fieldsSuperseded` an output relying on the coarse quantity that names only packaging. They fail because nothing reads values yet. A frontend unit case lists the `values` entry.
 
 - Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:frontend`; `pnpm build`; `pnpm test:obligations`. Flows: `processing-stages` (`intake-server/tests/processing/stage-briefs.functional.test.ts`, extended: Research names a value and gets a `value` notice when it changes) and `approval-prepare` (`intake-server/src/review/manual.functional.test.ts`, extended with the backstop).
 
@@ -270,9 +272,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
 
-- [ ] 9.2 RED: add the cases above and run them failing.
+- [ ] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
 
-- [ ] 9.3 GREEN: the brief entry, the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
+- [ ] 9.3 GREEN: `relies_on.values` on `ProcessingReliance` (`contracts/src/processing.ts`), the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
 
 - [ ] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
 

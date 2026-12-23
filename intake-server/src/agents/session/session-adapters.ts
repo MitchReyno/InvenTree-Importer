@@ -716,6 +716,7 @@ function requireAppItem(
     typeof item.tool === 'string' &&
     tools.includes(item.tool)
   if (!appCall) {
+    // TODO(#1199): the failure doesn't record which item type was refused.
     throw new NativeSessionError('agent_tool_refused')
   }
 }

@@ -9,7 +9,7 @@
 Known issues are defects, unhandled cases and technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
 Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here.
 Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)).
-Technical debt of any size is tracked here as Tech Debt issues, from one awkward helper to a cost that crosses modules. [Connect each one to related debt](#connecting-technical-debt).
+Technical debt of any size is tracked here as Tech Debt issues, from one awkward helper to a cost that crosses modules. [Technical debt](tech-debt.md) says what counts, how to rank it and how to keep an issue current.
 Planned features belong in the [OpenSpec changes](openspec.md).
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
@@ -34,7 +34,7 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
-| Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
+| Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. For Tech Debt, use [its own ranking](tech-debt.md#ranking-debt) instead. Do not add a `priority:` label. |
 | Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
 | Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
 | Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                  |
@@ -162,26 +162,11 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
 
-   For Tech Debt, do this whenever another debt issue is related; see [Connecting technical debt](#connecting-technical-debt).
+   For Tech Debt, do this whenever another debt issue is related; see [Connecting debt](tech-debt.md#connecting-debt).
 
 5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same problem; the search in step 1 is what keeps the list to one issue each.
-
-## Connecting technical debt
-
-Debt is easier to rank and clear when related pieces are visible together. Before filing a Tech Debt issue, search for debt in the same code or with the same cause, then connect what you find:
-
-- **Part of a larger piece:** make it a sub-issue. File large debt as a parent that states the overall cost and direction, with a sub-issue for each part that can be cleared on its own.
-- **Several issues with one cause:** when no parent exists, file one for the shared cause and add them as sub-issues.
-- **Overlapping, but neither contains the other:** relate them.
-- **One has to be cleared first:** use a blocked-by link.
-
-Leave an issue unconnected when nothing is related. Do not invent a parent for a single issue. [Filing an issue](#filing-an-issue) gives the commands for each link.
-
-```sh
-gh issue list --state all --search 'type:"Tech Debt" session bridge' --limit 20
-```
 
 ## Starting a fix
 

@@ -922,6 +922,50 @@ test('a file that runs SQL is marked: a repository, a query on a client, or a qu
   assert.deepEqual(found['src/db/database.ts'], [])
 })
 
+test('a repository with logic owes no unit test, in the intake server only', (t) => {
+  const found = (name) => {
+    const files = [`${name}/src/things.repository.ts`, `${name}/src/things.service.ts`]
+    const directory = repository(t, Object.fromEntries(files.map((file) => [file, QUERY])))
+    const { owed, logicFiles } = packageObligations(directory, name, NO_REGISTER)
+    return { logicFiles, owed: owed.map(({ file, kind }) => `${file} ${kind}`) }
+  }
+  assert.deepEqual(found('intake-server'), {
+    logicFiles: 1,
+    owed: [
+      'src/things.repository.ts integration-test',
+      'src/things.service.ts unit-test',
+      'src/things.service.ts integration-test',
+    ],
+  })
+  assert.deepEqual(found('contracts'), {
+    logicFiles: 2,
+    owed: ['src/things.repository.ts unit-test', 'src/things.service.ts unit-test'],
+  })
+})
+
+test('a repository that also starts a process owes that functional test too', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const directory = repository(t, { [file]: `import 'node:child_process'\n${QUERY}` })
+  assert.deepEqual(
+    packageObligations(directory, 'intake-server', NO_REGISTER).owed.map(({ kind }) => kind),
+    ['integration-test', 'functional-test'],
+  )
+})
+
+test('a repository may still have a unit test, and a tested-by entry for one is refused', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const beside = 'intake-server/src/things.repository.test.ts'
+  const directory = repository(t, { [file]: QUERY, [beside]: "import './things.repository.ts'\n" })
+  const problems = (testedBy) =>
+    packageObligations(directory, 'intake-server', { ...NO_REGISTER, testedBy }).problems.map(
+      ({ rule, message }) => `${rule}: ${message}`,
+    )
+  assert.deepEqual(problems([]), [])
+  assert.deepEqual(problems([{ file, kind: 'unit-test', test: beside }]), [
+    'tested-by: a tested-by entry for a file that does not owe unit-test. Remove it',
+  ])
+})
+
 test('a helper the register lists marks the files that import it', (t) => {
   const found = triggers(
     t,

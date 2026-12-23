@@ -88,7 +88,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `publication.service.ts` holds every proposal check and write helper. Each check keeps throwing `ToolRefusal` with its issue list. `handlers.service.ts` keeps `sessionTools` and its orchestration only.
 
-- Scope and approach: verbatim moves. Update `agents/tools/README.md`, `agents/stages.md` and `docs/tech-debt.md` where they name moved functions.
+- Scope and approach: verbatim moves. Update `agents/tools/README.md` and `agents/stages.md` where they name moved functions. The change clears [#1191](https://github.com/MitchReyno/InvenTree-Importer/issues/1191).
 
 - Prerequisites: task 2; BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D merged.
 

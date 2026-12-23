@@ -675,9 +675,9 @@ export class FakeSocket {
   }
 
   /**
-   * The live route's checks on a frame, in its order (`intake-server/src/live/routes.ts`): one
-   * frame only, the protocol, the `LiveSubscribe` contract, then the CSRF token (`authorizeLive`)
-   * and unique cursor streams. Returns the close code of a refusal.
+   * The live route's checks on a frame, in its order: one frame only
+   * (`intake-server/src/live/routes.ts`), the protocol, the `LiveSubscribe` contract, then the CSRF
+   * token and unique cursor streams (`live/subscription.ts`). Returns the close code of a refusal.
    */
   #subscribe(frame: string, csrf: string): number | undefined {
     if (this.#framed) {
