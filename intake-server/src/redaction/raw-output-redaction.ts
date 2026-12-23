@@ -554,6 +554,11 @@ export class Redactor {
 
   /** Known credential fragments only, without diagnostic pattern heuristics. */
   leaksKnownValue(text: string): boolean {
+    return this.holdsPiece(text) || this.holdsShortForm(text)
+  }
+
+  /** Whether text holds any `LEAK_WINDOW` run of a known value. */
+  private holdsPiece(text: string): boolean {
     const pieces = this.leakPieces()
     if (!pieces.size) {
       return false
@@ -570,6 +575,11 @@ export class Redactor {
         return true
       }
     }
+    return false
+  }
+
+  /** Whether text holds a known form too short to have a piece, whole. */
+  private holdsShortForm(text: string): boolean {
     return [...this.labels.keys()].some((form) => form.length < LEAK_WINDOW && text.includes(form))
   }
 

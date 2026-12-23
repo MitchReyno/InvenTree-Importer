@@ -35,7 +35,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
   - Follow the design's module table and invariants. The TLS handler keeps its inline checks and `refuseOutdatedPeer`, which calls the service's `markOutdated`.
   - Both the status and command services receive the shared observation factory.
   - The turn sets stay in the closure, and `coordinator.ts` registers their cleanup inside the same single close listener.
-  - Update `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they describe the service code, and `docs/tech-debt.md`'s "Most-changed large files" entry: the guest services are split; turn lanes and turn running remain in `coordinator.ts`.
+  - Update `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they describe the service code, and update [#1190](https://github.com/MitchReyno/InvenTree-Importer/issues/1190) after the merge: the guest services are split; turn lanes and turn running remain in `coordinator.ts`.
   - Split the `clock-rule.json` entry as the timer audit requires.
   - Open TODOs move with their code.
 
