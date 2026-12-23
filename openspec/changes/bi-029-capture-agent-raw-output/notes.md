@@ -1078,7 +1078,7 @@ PR-F review round 6 (GPT-6.2 Sol, at `8625195f0`): one P3, fixed. The guide and 
 PR-F review round 7 (GPT-6.2 Sol, at `3c733f4bf`): one P3, fixed, and one filed.
 
 1. P3, fixed: the guide said the worker opens one connection more than before, which is its maximum but not what it holds. With retention on it holds every pool full from startup: the coordinator role's four plus raw output's one, the writer's four when configured, and the scheduler's four (thirteen, or nine without the writer). The guide now gives those counts and says the startup check doesn't reserve room for the API.
-2. Filed as #688 (Medium): a backup's `SHARE` lock on every table makes a store or sweep that overlaps it fail its lock wait. Store and sweep failures release the connection as broken, so raw output stops until restart. Turns are unaffected, and the guide already says to restart after `raw_output_disabled`. Marked `TODO(#688)` where the connection is released.
+2. Filed as #688 (Medium): a backup's `SHARE` lock on every table makes a store or sweep that overlaps it fail its lock wait. Store and sweep failures release the connection as broken, so raw output stops until restart. Turns are unaffected, and the guide already says to restart after `raw_output_disabled`. Fixed since; see the last section.
 
 PR-F review round 8 (GPT-6.2 Sol, at `ee8bef21f`): two P3, fixed, and one filed.
 
@@ -1112,4 +1112,4 @@ Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. E
 
 The storage requirement and design here said a store or sweep that fails or is cut loses the raw output connection until the worker restarts. A backup's lock reached that in normal use, so the connection is now rolled back and kept while it still answers. The main spec, this change's delta and the design's rule on losing the client were amended together.
 
-Left open: #1264 (Low), the startup logging check can accept an answer handled after its deadline. Marked `TODO(#1264)` at the check.
+Left open: #1264 (Low), the startup logging check can accept an answer handled after its deadline. Marked at the check.
