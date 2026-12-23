@@ -787,6 +787,8 @@ Impact check of the fix:
 
 No blocking findings. The reviewer probed `addsKey` over 1,728 combinations of keys that share a value: whenever it said nothing was added, the key list was unchanged. 1 non-blocking finding, fixed after the round: the new case didn't check that each publish was accepted, so a refused one would have passed.
 
+After the round, CI's written-lines rule found `operatorKeysOf` run only by integration tests. A unit test in `state.service.test.ts` now covers it.
+
 ## Implementation (Republished notes)
 
 Task 16, in the same PR. It also fixes [#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284).
