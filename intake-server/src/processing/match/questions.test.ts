@@ -77,6 +77,35 @@ describe('questions', () => {
     )
   })
 
+  test('Parts that share a name, or whose name ends like a number, are told apart', () => {
+    const labels = (...names: [pk: string, name: string, ipn?: string][]) =>
+      questionOptions(
+        'candidates',
+        names.map(([pk, name, ipn]) =>
+          partCandidate({ part: { pk, name, ...(ipn ? { ipn } : {}), has_image: true } }),
+        ),
+      )
+        .map(({ label }) => label)
+        .slice(0, names.length)
+
+    assert.deepEqual(labels(['1', 'Diode'], ['2', 'Diode']), [
+      'Add stock to Diode (Part 1)',
+      'Add stock to Diode (Part 2)',
+    ])
+    assert.deepEqual(labels(['1', 'Diode'], ['2', 'Relay']), [
+      'Add stock to Diode',
+      'Add stock to Relay',
+    ])
+    // The label shows the IPN, so revisions of one Part share it whatever their names are.
+    assert.deepEqual(labels(['1', 'Old', 'D-1'], ['2', 'New', 'D-1']), [
+      'Add stock to D-1 (Part 1)',
+      'Add stock to D-1 (Part 2)',
+    ])
+    const [cut, alike] = labels(['144', 'R'.repeat(68)], ['145', `${'R'.repeat(55)}… (Part 144)`])
+    assert.strictEqual(cut, `Add stock to ${'R'.repeat(55)}… (Part 144)`)
+    assert.notStrictEqual(cut, alike)
+  })
+
   test('keeping a lot held decides nothing, and only that question refuses other words', () => {
     const [, held] = questionOptions('contribution', [])
     const other = (kind: Kind) => {
