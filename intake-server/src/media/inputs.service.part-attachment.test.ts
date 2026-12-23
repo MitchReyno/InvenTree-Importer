@@ -23,7 +23,8 @@ function longNotes(): Media {
     label: `Bag ${index + 1}`,
     note: {
       id: testId('4', index + 1),
-      version: String(index + 2),
+      // After the batch, its lot, its Part and their link.
+      version: String(index + 5),
       text: 'i'.repeat(8000),
       actor_id: TEST_IDS.actor,
       created_at: '2026-11-02T04:00:00.000Z',
@@ -32,6 +33,7 @@ function longNotes(): Media {
   const evidence = withPhotoNotes(linkedPhotos(40, LOT), 5000).map((photo, index) => ({
     ...photo,
     group_id: groups[index % 10].id,
+    linked_subject_ids: [index % 2 ? PART : LOT],
   }))
   return { evidence, groups }
 }

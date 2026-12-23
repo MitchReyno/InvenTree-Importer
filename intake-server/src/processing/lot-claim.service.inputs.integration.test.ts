@@ -459,8 +459,8 @@ describe('lot claim inputs', () => {
     { weight: 2, arbitrary: fc.record({ kind: fc.constant('attach'), selected: fc.boolean() }) },
     {
       weight: 4,
-      // `during` sends the attachment edit once the claim has locked the batch, so it lands
-      // between the claim's choice of lots and its commit.
+      // `during` sends the attachment edit once the claim has locked the batch, so it waits and
+      // lands after the claim commits.
       arbitrary: fc.record({
         kind: fc.constant('claim'),
         during: fc.option(fc.boolean(), { nil: undefined }),
