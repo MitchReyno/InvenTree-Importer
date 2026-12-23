@@ -3660,6 +3660,8 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 
 **Review round 1 (Codex, `d0f2289bc`).** Two blocking findings, both fixed. "Older guest image" said a save is refused on an older image; a save writes only to PostgreSQL, so the scenario now covers checks and sign-ins. BI-034's two timeout requirements disagreed on a compatible guest started for another waiter; both now count it as busy. Searched the synced specs for other claims that a save needs the VM, and BI-034 for every `busy`, `idle` and `demand`: no others.
 
+**Review round 2 (Codex, `bc3d1a6bb`).** Two blocking findings, both in BI-034's claim design: how long an unused guest lives, and a flowchart missing the capacity check. Round 1 had found one there too, so patching stopped. That design now states only the rules it must keep, checked against `turnConnection` and `leaveLane`, and its task 6.1 does the redesign.
+
 **Departures.**
 
 - Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.

@@ -84,13 +84,13 @@ A VM turn whose manifest schema no manifest revision reads SHALL fail with `agen
 
 ### Requirement: A manifest the guest can't read is refused before dispatch
 
-The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted and a guest of the route greeted during that wait with a lower manifest revision. A compatible connection that belongs to another turn SHALL keep today's capacity requeue.
+The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted and a guest of the route greeted during that wait with a lower manifest revision. A compatible connection that belongs to another turn or probe SHALL keep today's capacity requeue.
 
 #### Scenario: An older guest with the same input identifier
 
 - **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose `bench-intake-input/6` manifest carries step instructions
 - **WHEN** the session worker runs the turn and the relay starts a guest for it
-- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, the wait did not close the freshly greeted guest, no guest was started after its greeting, and the slot is released
+- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, no guest was started after that guest's greeting, that guest is closed, and the slot is released
 
 #### Scenario: A manifest within the guest's revision
 
@@ -106,7 +106,7 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 
 #### Scenario: A busy compatible guest is capacity, not an outdated VM
 
-- **GIVEN** an admitted revision-2 connection that is busy with another turn, or idle and started for another turn's waiter, and a revision-1 guest that greets during a revision-2 turn's wait
+- **GIVEN** an admitted revision-2 connection that is busy with another turn, or idle and started for another waiter, and a revision-1 guest that greets during a revision-2 turn's wait
 - **WHEN** the wait ends
 - **THEN** the turn is requeued for capacity as today, not failed with `agent_vm_outdated`
 
@@ -194,4 +194,4 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 - **GIVEN** a turn needing manifest revision 2, and a relay whose image advertises revision 1
 - **WHEN** the guest started for that turn greets
-- **THEN** the turn does not use it, no other guest is started during that turn's wait, and the unused guest closes as an unclaimed one
+- **THEN** the turn does not use it, no other guest is started during that turn's wait, and the unused guest is closed when the wait ends
