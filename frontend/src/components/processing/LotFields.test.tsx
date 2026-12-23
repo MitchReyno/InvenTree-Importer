@@ -25,7 +25,7 @@ const value = (
   key: string,
   label: string,
   text: string,
-  given: { names?: string[]; picks?: ('mpn' | 'manufacturer')[] } = {},
+  given: Pick<Extract<ExamineField, { kind: 'value' }>, 'picks'> = {},
 ): ExamineField => ({
   key,
   label,
@@ -181,10 +181,9 @@ describe('LotFields', () => {
           kind: 'identity',
           proposalId: 'i',
           fields: [
-            value('candidate:0', 'Candidate', 'Regulator', { picks: [] }),
+            value('candidate:0', 'Candidate', 'Regulator', { picks: {} }),
             value('candidate:1', 'Other candidate', 'LM337T · TO-220', {
-              names: ['LM337T'],
-              picks: ['mpn'],
+              picks: { mpn: 'LM337T' },
             }),
           ],
         },

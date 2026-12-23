@@ -1149,6 +1149,19 @@ Three findings, all blocking and all fixed.
 - **Refused answers:** a conflict, a changed question and a lost connection on the second save each leave the answer in the new form; its next save sends the start alone, since the manufacturer is saved. Restoring a backup and discarding changes clear it.
 - **Readers of `examinePickEntry`:** the publish check and `examinePick` read only the value and level. **Other uses of the source chip** all pass their reason.
 
+### PR-C: review round 2 (GPT-6.2 Sol, `24ad182ad`)
+
+Two findings, both blocking and both fixed.
+
+1. **A refused identity answer vanished when both questions had closed meanwhile.** The second case in a row of an answer lost to a remount or a closing question, so the rule is now stated once: an answer not yet saved, typed or refused, is `held`, and whatever is held keeps its rows, its form and its place open until it is saved or discarded. `useIdentityQuestion` works out `held` and everything reads it. `useIdentityQuestion.test.tsx` checks the rule for every combination of screen (with and without Processing's reload), what happens to the questions between the two saves, and the second save's result.
+2. **A manufacturer with doubled spaces lost its mark in Examine,** because the words shown were compared with the tidied value the lot takes. Each value now carries what the lot takes from it, as the shared rule gives it, and that is compared.
+
+**Impact check of the fixes**
+
+- **Readers of a held answer:** the two lines, the form, `RecordFields`' kept rows and Examine's rows. The other fields' answers live in `FieldQuestion`, which one save answers, so no reload falls inside it.
+- **Set and cleared:** set by typing or by a refusal; cleared by a save, by Discard, by closing the line of an unchanged form, and by discarding all changes or loading a restored batch.
+- **Readers of `picks`:** `askedBy` and `outcomeOf` only. Facts compare by proposal, not by words, so spacing can't affect them.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

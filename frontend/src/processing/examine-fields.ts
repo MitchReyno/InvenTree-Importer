@@ -29,6 +29,8 @@ export const STALE_REASON: Record<StaleReason, string> = {
   subject_retired: 'the lot was retired',
 }
 
+type IdentityPicks = { mpn?: string; manufacturer?: string }
+
 export type ExamineField =
   | {
       key: string
@@ -38,10 +40,8 @@ export type ExamineField =
       confidence: ConfidenceDto
       sources: RecordSourcesDto
       why?: string
-      /** A candidate's or maker's MPN and manufacturer, apart from the words shown. */
-      names?: string[]
-      /** Which of the identity's fields the lot takes from this value. */
-      picks?: ('mpn' | 'manufacturer')[]
+      /** The identity fields the lot takes from this value, as it takes them. */
+      picks?: IdentityPicks
     }
   | { key: string; label: string; kind: 'undetermined'; why: string }
 
@@ -116,11 +116,8 @@ const SEAL: Record<'sealed' | 'opened' | 'unknown', string> = {
   unknown: '',
 }
 
-const named = (
-  names: string[],
-  picks: ('mpn' | 'manufacturer')[],
-  shown: ExamineField,
-): ExamineField => (shown.kind === 'value' ? { ...shown, names, picks } : shown)
+const named = (picks: IdentityPicks, shown: ExamineField): ExamineField =>
+  shown.kind === 'value' ? { ...shown, picks } : shown
 
 const unread = (key: string, label: string, why: string): ExamineField => ({
   key,
@@ -130,10 +127,19 @@ const unread = (key: string, label: string, why: string): ExamineField => ({
 })
 
 function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof field>[5]) {
-  const picked = (['mpn', 'manufacturer'] as const).map((asks) => ({
-    asks,
-    from: examinePickEntry(value, asks),
-  }))
+  const taken = {
+    mpn: examinePickEntry(value, 'mpn'),
+    manufacturer: examinePickEntry(value, 'manufacturer'),
+  }
+
+  // What the lot takes from one candidate, or from the maker, which has no candidate.
+  const picksFrom = (candidate: number | undefined): IdentityPicks => ({
+    ...(taken.mpn && taken.mpn.candidate === candidate ? { mpn: taken.mpn.value } : {}),
+    ...(taken.manufacturer && taken.manufacturer.candidate === candidate
+      ? { manufacturer: taken.manufacturer.value }
+      : {}),
+  })
+
   const candidates = value.candidates.flatMap((candidate, index) => {
     // Every name the candidate gives: Match reads its manufacturer apart from its part number.
     const name = [candidate.manufacturer, candidate.mpn, candidate.type, candidate.description]
@@ -143,11 +149,9 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
       return []
     }
     const label = index === 0 ? 'Candidate' : 'Other candidate'
-    const names = [candidate.mpn, candidate.manufacturer].filter((part) => part !== undefined)
     return [
       named(
-        names,
-        picked.filter(({ from }) => from?.candidate === index).map(({ asks }) => asks),
+        picksFrom(index),
         field(
           `candidate:${index}`,
           label,
@@ -171,8 +175,7 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
     ...(value.maker
       ? [
           named(
-            [value.maker.name],
-            ['manufacturer'],
+            picksFrom(undefined),
             field(
               'maker',
               'Manufacturer',

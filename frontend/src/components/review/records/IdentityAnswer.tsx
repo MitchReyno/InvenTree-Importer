@@ -160,11 +160,12 @@ export function IdentityAnswer({
   const tellUnsaved = useEffectEvent(onUnsaved)
   useEffect(() => tellUnsaved(unsaved), [unsaved])
 
-  if (!current && !unsaved) {
+  const held = unsaved || refused !== undefined
+  if (!current && !held) {
     return null
   }
 
-  if (!kind && !unsaved) {
+  if (!kind && !held) {
     return (
       <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
     )

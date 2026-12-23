@@ -17,7 +17,8 @@ export function lotOfRecords(
 /** The questions asked on a field of Examine's list: a candidate can give both identity fields. */
 export function askedBy(field: ExamineField): readonly AskingField[] {
   if (field.kind === 'value' && field.picks) {
-    return field.picks
+    const { picks } = field
+    return (['mpn', 'manufacturer'] as const).filter((asks) => picks[asks] !== undefined)
   }
   switch (field.key) {
     case 'mpn':
@@ -58,7 +59,7 @@ export function outcomeOf(
       asks === 'mpn'
         ? proposed?.proposal_id === examined.proposalId
         : proposed?.manufacturer?.step === 'examine'
-    return same && value && field.names?.includes(value.value)
+    return same && value && field.picks?.[asks] === value.value
       ? { used: value.used, reasons: value.reasons, waits_on: value.waits_on, blocks: true }
       : undefined
   }

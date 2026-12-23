@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { AskingField, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { QuestionLine } from '#/components/operator/QuestionLine'
 import type { Asked } from '#/records/field-rows'
@@ -56,9 +56,15 @@ export function useIdentityQuestion({
   // Both while either is asked: the record and the questions are read apart, and one form answers.
   const own =
     askedOn('mpn') || askedOn('manufacturer') ? questions.filter((item) => item.field in NAMES) : []
-  const expanded = opened !== undefined || unsaved || refused
+  // Whatever holds an answer not yet saved keeps its rows and form, open, asked or not.
+  const held = unsaved || refused
+  const expanded = opened !== undefined || held
   const under =
-    opened && (askedOn(opened) || unsaved) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
+    opened && (askedOn(opened) || held) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
+  useEffect(() => {
+    onKept('mpn', held)
+    onKept('manufacturer', held)
+  }, [held, onKept])
 
   function toggle(field: IdentityField) {
     setOpened(expanded ? undefined : field)
@@ -83,7 +89,7 @@ export function useIdentityQuestion({
     )
   }
 
-  const form = lotId && (askedOn('mpn') || askedOn('manufacturer') || unsaved) && (
+  const form = lotId && (askedOn('mpn') || askedOn('manufacturer') || held) && (
     <div id={panel} hidden={!expanded}>
       <IdentityAnswer
         batch={batch}
@@ -93,11 +99,7 @@ export function useIdentityQuestion({
         save={save}
         disabled={disabled}
         report={report}
-        onUnsaved={(value) => {
-          setUnsaved(value)
-          onKept('mpn', value)
-          onKept('manufacturer', value)
-        }}
+        onUnsaved={setUnsaved}
         onAnswered={() => setOpened(undefined)}
       />
     </div>

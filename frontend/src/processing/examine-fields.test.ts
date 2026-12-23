@@ -118,16 +118,16 @@ describe('examineRecords', () => {
 
     const candidates = [
       { type: 'Regulator', confidence: 'low', sources },
-      { mpn: 'LM337T', manufacturer: 'ST', confidence: 'low', sources },
+      { mpn: 'LM337T', manufacturer: ' ST  Micro ', confidence: 'low', sources },
       { mpn: 'LM317T', confidence: 'low', sources },
     ]
-    expect(picksOf({ candidates })).toEqual([[], ['mpn', 'manufacturer'], []])
+    expect(picksOf({ candidates })).toEqual([{}, { mpn: 'LM337T', manufacturer: 'ST Micro' }, {}])
     expect(
       picksOf({
         candidates,
         maker: { name: 'ON Semi', method: 'text', confidence: 'high', sources },
       }),
-    ).toEqual([[], ['mpn'], [], ['manufacturer']])
+    ).toEqual([{}, { mpn: 'LM337T' }, {}, { manufacturer: 'ON Semi' }])
   })
 
   it('keeps the lot’s identity when a newer record only reads its markings', () => {
