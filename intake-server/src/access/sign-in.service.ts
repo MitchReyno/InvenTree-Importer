@@ -25,8 +25,8 @@ import { deleteAllSessions } from './sessions.repository.ts'
 export const CALLBACK_PATH = '/api/v1/session/callback'
 /** A sign-in must finish within this. */
 export const LOGIN_LIFETIME_MS = 10 * 60 * 1000
-/** All of InvenTree's answers to one callback must arrive before the server's 10-second connection limit. */
-export const CALLBACK_LIMIT_MS = 9000
+/** With the permission check that follows, this stays under the server's 10-second connection limit. */
+export const CALLBACK_LIMIT_MS = 6000
 /** Shorter than any code InvenTree sends; redacting a tiny value would damage every log record. */
 const MIN_CODE_LENGTH = 16
 /** Attempts in progress; a new one replaces the oldest. */

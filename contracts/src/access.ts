@@ -30,9 +30,17 @@ export const SignInBootstrap = object({
   status: Type.Union([
     Type.Literal('setup_required'),
     Type.Literal('sign_in_required'),
-    /** Signed in, but no check has shown that the user has the permissions needed. */
+    /** Signed in, but nothing current shows whether the user has the permissions needed. */
     Type.Literal('access_unverified'),
+    /** Signed in, and InvenTree's answer showed that a permission is missing. */
+    Type.Literal('access_denied'),
+    /** Signed in with every permission needed. */
+    Type.Literal('configured'),
   ]),
+  /** What the user lacks, such as `stock.change`. Empty unless access is denied. */
+  missing_permissions: Type.Array(Type.String({ pattern: '^[a-z_]+\\.[a-z]+$', maxLength: 64 }), {
+    maxItems: 64,
+  }),
   ...serverIdentity,
 })
 
@@ -50,6 +58,8 @@ export const SignInStarted = object({
   authorization_url: Type.String({ pattern: '^https?://', maxLength: 4096 }),
 })
 export const SignInActivity = object({ status: Type.Literal('active') })
+/** Permissions were asked for again; bootstrap says what access the session has now. */
+export const SignInChecked = object({ status: Type.Literal('checked') })
 export const SignedOut = object({ status: Type.Literal('signed_out') })
 
 export const accessSchemas = {
@@ -57,6 +67,7 @@ export const accessSchemas = {
   SignInStart,
   SignInStarted,
   SignInActivity,
+  SignInChecked,
   SignedOut,
 }
 

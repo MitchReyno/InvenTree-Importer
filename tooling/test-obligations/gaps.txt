@@ -586,7 +586,6 @@ intake-server/src/review/part-attachments.service.ts integration-test
 intake-server/src/review/preparation/preparation-issues.repository.ts integration-test
 intake-server/src/review/preparation/preparation-issues.service.ts integration-test
 intake-server/src/review/preparation/preparations.repository.ts integration-test
-intake-server/src/review/run-commands.service.ts integration-test
 intake-server/src/review/runs.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/time/install.ts unit-test

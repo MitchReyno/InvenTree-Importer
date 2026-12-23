@@ -11,7 +11,17 @@ export function accessGrantPlan(): GrantStatement[] {
       on: 'table',
       privileges: ['UPDATE'],
       objects: ['access_session'],
-      columns: ['last_used_at', 'sealed_tokens', 'token_expires_at', 'refresh_started_at'],
+      columns: [
+        'last_used_at',
+        'sealed_tokens',
+        'token_expires_at',
+        'refresh_started_at',
+        'check_result',
+        'check_missing',
+        'check_needed',
+        'check_started_at',
+        'check_completed_at',
+      ],
     },
   ]
 }
