@@ -127,6 +127,34 @@ describe('answers.service', () => {
     })
   })
 
+  test('one already imported changes nothing in the capture', async () => {
+    const { answers, capture, choose, matchOf, partOf } = await world()
+
+    await choose('already_imported')
+
+    assert.deepInclude(answers()[0], { decision: 'already_imported' })
+    assert.strictEqual(matchOf(FIRST).state, 'decided')
+    assert.strictEqual(partOf(FIRST), DRAFTED)
+    assert.strictEqual(capture.capture_batch![0]!.revision, '2')
+  })
+
+  test('adding stock again for the Part a lot is on makes no other edit', async () => {
+    const setup = await world()
+    await setup.choose('add_stock_1')
+    setup.found(FIRST, [FOUND])
+    await reopenMatch(setup.pool, setup.config, BATCH, FIRST, 'again')
+    const { question_id, settled_generation } = setup.matchOf(FIRST)
+
+    await answerMatchQuestion(setup.pool, setup.config, BATCH, String(question_id), 'same', {
+      expected_question_revision: String(settled_generation),
+      steps: [{ step_id: MATCH_STEP_ID, value: { kind: 'choice', option_id: 'add_stock_1' } }],
+    } as never)
+
+    assert.lengthOf(setup.answers(), 2)
+    assert.strictEqual(setup.partOf(FIRST), EXISTING)
+    assert.strictEqual(String(setup.capture.capture_batch![0]!.revision), '3', 'the first edit’s')
+  })
+
   test('a new Part keeps a draft, and moves a lot off an existing Part onto its own', async () => {
     const drafted = await world()
     await drafted.choose('new_part')

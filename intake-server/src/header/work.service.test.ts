@@ -60,6 +60,15 @@ describe('work.service', () => {
     assert.include(queries[from + 1]!.text, 'REPEATABLE READ READ ONLY')
   })
 
+  test('a batch of an earlier version is not listed as Match’s', async () => {
+    const { config, pool } = await world()
+    const earlier = { ...config, profileId: 'shared-vm-agent/1' } as unknown as HeaderReadConfig
+
+    const { match_batches } = await headerWork(pool, earlier, BATCH)
+
+    assert.deepEqual(match_batches, [])
+  })
+
   test('names the paused batches, and counts one that is open too only once', async () => {
     const { facts, header } = await world([BATCH])
     facts.paused = true

@@ -188,6 +188,21 @@ describe('read.service', () => {
       )
     })
 
+    test('a session no longer in use has no open questions', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+      const archived = { ...setup.snapshot, archived: true }
+
+      const { jobs } = await processingSummary(setup.client, setup.config, archived)
+
+      assert.deepEqual(
+        jobs.map(({ open_questions, state }) => [state, open_questions]),
+        [
+          ['superseded', 0],
+          ['superseded', 0],
+        ],
+      )
+    })
+
     test('gives an interrupted session’s state, which says whether it can resume', async () => {
       const setup = await fakeProcessingRead()
       const states = async () =>

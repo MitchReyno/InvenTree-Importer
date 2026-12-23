@@ -60,13 +60,16 @@ export const keysOf = (mpn: string): MatchKeyDto[] => [
 ]
 export const MPN = 'RC0603FR-0710KL'
 
+/** A company InvenTree has; a drafted one has no key yet. */
+const pkOf = (company?: object) => (company && 'pk' in company ? company.pk : null)
+
 /** What of a draft its binding follows. */
 const identifying = ({ name, manufacturer, supplier }: DraftSpec) => ({
   name,
   mpn: manufacturer?.mpn ?? null,
-  manufacturer: manufacturer?.company ?? null,
+  manufacturer: pkOf(manufacturer?.company),
   sku: supplier?.sku ?? null,
-  supplier: supplier?.company ?? null,
+  supplier: pkOf(supplier?.company),
 })
 
 /**
@@ -326,7 +329,7 @@ export function fakeMatchBatch() {
       ...change,
       search_generation: '0',
       settled_generation: '0',
-      outcome_revision: null,
+      outcome_revision: '0',
       question_id: null,
     }
     claim.tables.processing_match!.push(row)
@@ -373,10 +376,11 @@ export function fakeMatchBatch() {
       result_bytes: bytes,
       result_digest: sha256(bytes),
       settlement: unavailable ? 'unavailable' : 'settled',
+      settled_at: '2026-01-01 00:00:00+00',
     })
     row.settled_generation = generation
     if (unavailable) {
-      row.state = 'unavailable'
+      Object.assign(row, { state: 'unavailable', waits: ['research', 'images'] })
     }
   }
   /** The operator moves the lot onto another Part, or changes what a Part is. */

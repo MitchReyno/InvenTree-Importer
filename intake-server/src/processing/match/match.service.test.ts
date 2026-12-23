@@ -273,6 +273,14 @@ describe('match.service', () => {
       assert.deepInclude(matchOf(FIRST), { state: 'decided', waits: ['images'] })
       assert.deepInclude(requested(FIRST), { reason: 'operator_choice', keys: keysOf(MPN) })
       assert.strictEqual(matchOf(SECOND).state, 'clear')
+
+      const { search_generation, outcome_revision } = matchOf(FIRST)
+      await edited(setup, { kind: 'lot', id: FIRST, quantity: { mode: 'set', value: '5' } })
+      assert.deepInclude(
+        matchOf(FIRST),
+        { search_generation, outcome_revision },
+        'another edit does not choose it again',
+      )
     })
 
     test('a lot Match has never seen is searched once a Part says what it is', async () => {
