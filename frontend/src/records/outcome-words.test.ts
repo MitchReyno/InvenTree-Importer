@@ -22,6 +22,14 @@ describe('outcomeWords', () => {
     )
   })
 
+  it('says what an MPN or manufacturer read alone is missing', () => {
+    expect(outcomeWords({ used: 'shown', waits_on: 'manufacturer' })).toBe(
+      'Not imported without a manufacturer.',
+    )
+    expect(outcomeWords({ used: 'shown', waits_on: 'mpn' })).toBe('Not imported without an MPN.')
+    expect(outcomeWords({ used: 'shown' })).toBe('Shown for reference; it is never imported.')
+  })
+
   it('says nothing about a value simply used', () => {
     expect(outcomeWords({ used: 'accepted' })).toBeUndefined()
     expect(valueWhy('Printed on the label', {})).toBe('Printed on the label.')

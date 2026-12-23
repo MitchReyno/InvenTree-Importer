@@ -219,6 +219,9 @@ export function Batch({
   const editPending = useRef(false)
   const editIntent = useRef<{
     command: 'edit' | 'answer'
+    /** What the operator's press asked for, which a retry asks again. */
+    asked: CaptureEditDto | FieldAnswerDto
+    /** What was last sent for it: the same, or as planned again on a newer batch. */
     request: CaptureEditDto | FieldAnswerDto
     key: string
   } | null>(null)
@@ -397,7 +400,7 @@ export function Batch({
     }
     if (
       editIntent.current &&
-      JSON.stringify([editIntent.current.command, editIntent.current.request]) !==
+      JSON.stringify([editIntent.current.command, editIntent.current.asked]) !==
         JSON.stringify([command, request])
     ) {
       setError(
@@ -406,7 +409,8 @@ export function Batch({
       return false
     }
     let reread = false
-    editIntent.current ??= { command, request, key: crypto.randomUUID() }
+    editIntent.current ??= { command, asked: first, request, key: crypto.randomUUID() }
+    request = editIntent.current.request as T
     editPending.current = true
     setBusy(true)
     setError('')
@@ -432,7 +436,7 @@ export function Batch({
             return false
           }
           request = next
-          editIntent.current = { command, request, key: crypto.randomUUID() }
+          editIntent.current = { command, asked: first, request, key: crypto.randomUUID() }
         }
       }
     } catch (error) {

@@ -1277,6 +1277,19 @@ If the batch keeps moving, the answer stays with a message and the next press is
 
 **Tests.** The sequence test now has agents moving the server's revision on, a refused save planned again, an answer discarded at any time and current values loaded over a refused one. Two App tests cover a batch that moved on once and one that keeps moving, over a fake server with the real revision check.
 
+### PR-C: review round 11 (Claude Opus 5.6, `39d4924d2`)
+
+**Nothing blocking.** Three findings that weren't, all in code this change adds, so all fixed before merge:
+
+1. **An answer planned again and then left unconfirmed could not be retried,** since the retry was compared with what was last sent and not with what the operator had asked for. The save in hand now keeps both: a press that asks the same resends exactly what was sent, under its key. An App test drops the reply to the resend and retries.
+2. **An MPN or manufacturer read alone said "never imported",** though it is once the other is given. The projection now says which it lacks (`waits_on`), every screen words it as D9 does, and the special case in Proposed values is gone.
+3. **A comment had moved off `CaptureEdit`.** It is back.
+
+**Impact check of the fixes**
+
+- **Readers of `waits_on`:** `outcomeWords` only. A pair where neither is missing is unchanged.
+- **The save in hand** is set in one place, planned again in one place, and cleared on a reply, a definite refusal or a reload, as before.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

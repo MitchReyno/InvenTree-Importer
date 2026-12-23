@@ -472,6 +472,8 @@ function askedQuantityServer() {
 
   /** Agents publishing faster than an answer can be sent. */
   const moving = { on: false }
+  /** A send that reaches the server but gets no usable reply. */
+  const lost = { next: false, sends: [] as unknown[] }
 
   const answered = () => answers.length > 0
 
@@ -534,6 +536,11 @@ function askedQuantityServer() {
       refused.push(answer)
       return fail(412, 'revision_conflict', 'refresh')
     }
+    if (lost.next) {
+      lost.next = false
+      lost.sends.push(answer)
+      return fail(500, 'internal_error', 'none')
+    }
     answers.push(answer)
     server.batch = editedRead(server.batch, (read) => ({
       ...read,
@@ -541,7 +548,7 @@ function askedQuantityServer() {
     }))
     return server.batch
   })
-  return { server, answers, refused, moving }
+  return { server, answers, refused, moving, lost }
 }
 
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
@@ -649,4 +656,23 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await waitFor(() =>
     expect(answers).toEqual([expect.objectContaining({ answer: { kind: 'number', value: '48' } })]),
   )
+})
+
+test('an answer sent again on a newer batch, then left unconfirmed, is retried as it was sent', async () => {
+  const user = userEvent.setup()
+  const { server, answers, lost } = examinedServer()
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  server.batch = editedRead(server.batch, (read) => read)
+  lost.next = true
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() => expect(answers).toHaveLength(1))
+  expect(lost.sends).toHaveLength(1)
+  expect(answers[0]).toEqual(lost.sends[0])
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
 })

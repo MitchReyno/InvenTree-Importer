@@ -223,6 +223,24 @@ describe('a /7 lot’s identity', () => {
     ])
   })
 
+  test('once Match settles, a maker read without its MPN says it is not imported without one', () => {
+    const maker = { name: 'Lite-On', method: 'text', confidence: 'high', sources: [photoRef] }
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      HOLDING,
+      onPart(),
+      examineIdentity({
+        candidates: [],
+        maker,
+        undetermined: { mpn: { why: 'The label is worn.' } },
+        questions: { mpn: material },
+      }),
+      { merged: merged(null, 'Lite-On') },
+    )
+    assert.strictEqual(record.identity?.manufacturer?.used, 'shown')
+    assert.strictEqual(record.identity?.manufacturer?.waits_on, 'mpn')
+  })
+
   test('a maker read without its MPN is on the lot’s record with how it is used', () => {
     const maker = { name: 'Lite-On', method: 'text', confidence: 'low', sources: [photoRef] }
     const record = stockRecord(

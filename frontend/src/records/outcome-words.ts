@@ -53,7 +53,9 @@ export function outcomeWords({ used, reasons = [], waits_on: other, blocks }: Ou
         ? `Not used until the ${name}’s question is answered.`
         : 'Not used until its question is answered.'
     case 'shown':
-      return 'Shown for reference; it is never imported.'
+      return name
+        ? `Not imported without ${other === 'mpn' ? 'an MPN' : 'a manufacturer'}.`
+        : 'Shown for reference; it is never imported.'
     case 'accepted':
     case undefined:
       return undefined

@@ -45,13 +45,6 @@ function proposedBy(value: RecordProposedValueDto) {
   return kind ? `${step} · ${kind}${via}` : `${step}${via}`
 }
 
-/** What the value's use means; an MPN alone says what it lacks, since only a pair is imported. */
-function proposedOutcome(value: RecordProposedValueDto) {
-  return value.field === 'mpn' && value.used === 'shown' && !value.manufacturer
-    ? 'Not imported without a manufacturer.'
-    : outcomeWords(value)
-}
-
 /** One proposed value with its source and what confirming it does. */
 function ProposedValue({
   known,
@@ -69,7 +62,7 @@ function ProposedValue({
   const source = proposedBy(value)
   const said = evidenceWords(value)
   const confirm = value.confirm
-  const outcome = proposedOutcome(value)
+  const outcome = outcomeWords(value)
 
   return (
     <Item aria-label={`${value.label}: ${value.value}`}>

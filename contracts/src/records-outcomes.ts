@@ -71,6 +71,9 @@ export function outcomeFor(
 
 type PairField = 'mpn' | 'manufacturer'
 
+const lacksItsPair = ({ field, outcome }: FieldOutcome) =>
+  outcome.used === 'shown' && field.shownOnly === 'identity_incomplete'
+
 /** How far a used value can be used, from least: the pair is used no further than its lesser. */
 const LESSER = ['held', 'provisional', 'accepted'] as const
 
@@ -91,6 +94,10 @@ function pairUse(outcomes: readonly FieldOutcome[], field: PairField) {
   // Confirming one confirms both, so approval waits for either.
   const blocks = outcome.blocks ?? beside?.blocks
   const shown = { ...outcome, ...(blocks ? { blocks } : {}) }
+  // Read without the other, which the identity needs before it can be imported at all.
+  if (outcomes.some((item) => item.field.key === field && lacksItsPair(item))) {
+    return { outcome: shown, used: outcome.used, waits_on: other }
+  }
   return own >= 0 && limit >= 0 && limit < own
     ? { outcome: shown, used: LESSER[limit], waits_on: other }
     : { outcome: shown, used: outcome.used }

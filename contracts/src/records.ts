@@ -236,7 +236,8 @@ export const RecordProvisionalReason = choice([
 ])
 /**
  * An MPN and its manufacturer are saved together, so one that would be used waits while the other
- * is held or unconfirmed: the one it waits for, in place of reasons of its own.
+ * is held or unconfirmed, and one is only shown while the other is missing: the one it waits for,
+ * in place of reasons of its own.
  */
 const waitsOn = Type.Union([Type.Literal('mpn'), Type.Literal('manufacturer')])
 
