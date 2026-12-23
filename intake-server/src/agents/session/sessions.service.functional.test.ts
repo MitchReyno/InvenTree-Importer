@@ -141,20 +141,22 @@ describe('sessions', () => {
     }
   }
 
-  // Each echo is over the 256 KiB line limit of a session without tools, and over 2 MiB together.
-  for (const [provider, guestTools] of [
-    ['claude', true],
-    ['claude', false],
-    ['codex', false],
+  // These only test the output limits: the CLI makes the images up. Each case is over the 256 KiB
+  // line and 2 MiB total of a session without tools.
+  for (const [provider, guestTools, mode, shown] of [
+    ['claude', true, 'guest-image-echo', 'image results'],
+    ['claude', false, 'image-echo', 'image results'],
+    ['claude', false, 'preview-echo', 'a full question preview'],
+    ['codex', false, 'image-echo', 'image results'],
   ] as const) {
     test(
-      `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} reads echoed image results`,
+      `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} takes ${shown} its CLI repeats`,
       { timeout: 60000 },
       async () => {
         const harness = await sessionHarness(provider, { guestTools })
         try {
           const outcome = await runSessionTurn(
-            harness.deps(guestTools ? 'guest-image-echo' : 'image-echo'),
+            harness.deps(mode),
             harness.session.attempt,
             new AbortController().signal,
           )

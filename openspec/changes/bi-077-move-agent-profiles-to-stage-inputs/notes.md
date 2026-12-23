@@ -326,7 +326,7 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 
 - **Scope:** a server on `native-agent/3` seals, claims and runs `/7` lead, Research and Images sessions on the host; its texts; the D5 release, hold and citation rules under any order of fetch, reply, disconnect, abort and restart; the D5b refusal.
 - **Not in scope:** retiring `native-agent/2` or the dev default (PR-D), the synthetic bridge (PR-C), a live provider run (task 5.8), web access for host sessions.
-- **Blocking:** a defect an operator or a session can reach in normal use on `native-agent/3`, or any change to how the VM, synthetic or `native-agent/2` routes behave.
+- **Blocking:** a defect an operator or a session can reach in normal use on `native-agent/3`, or any change to how the VM, synthetic or `native-agent/2` routes behave. Amended in round 3: `native-agent/2` shares the larger output limits.
 
 ### 2026-12-23T14:00:12+11:00: adversarial pass before round 1
 
@@ -358,8 +358,27 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 - Larger limits let a runaway host CLI print up to 512 MiB in a turn before it is stopped, as in the VM. Nothing but captured raw output, which has its own cap, keeps it.
 - The sequence test passed seeds 1 to 24.
 
+### 2026-12-23T15:43:36+11:00: PR-B review round 3 (Codex gpt-6.2-sol, on `f1fd034d`)
+
+3 blocking, 3 non-blocking.
+
+- **Blocking: the host driver skipped the last check before the opening.** The runner checks Match, the batch and the opening again under locks as a turn is sent (`sendGate`), for drivers that wait first. Host CLIs take seconds to admit, but the host driver ignored the gate. Both adapters now send a `/7` opening through it.
+  A gated Codex turn records its thread after the send, not before, or a turn put back would leave an empty thread to resume. Without a gate (the VM guest, whose coordinator has gated the turn already, and `/6`) the order is as before.
+- **Blocking: a full question preview still broke a Claude host session.** Up to five pictures, 6 MiB together, come back in one line of 8 MiB. Host sessions now have limits of their own (`HOST_SESSION_LIMITS`, 12 MiB a line), and `strictJson`'s ceiling rises to match. The VM is unaffected: it hands pictures over by path.
+- **Blocking under this section's bar: the limits also changed `native-agent/2`.** Kept, and the bar is amended. The change only lets turns finish that failed on a photo, and `/2` retires in PR-D. The send check is not applied to it: `/6` has no Match state to check.
+- **Fixed:** the sequence test could demand a citation of a release whose commit had passed the bound; it now does so only when it saw the release stored in time. Echo fixtures stay within real image sizes and are described as testing output limits only. Seeded photos record their own size.
+- **Not changed:** the batch PDF's original is a header, not a readable file. `seedPages` is shared, nothing under test opens the original, and the version's type and decoded page are what these paths read.
+
+**Impact and adversarial pass on the fixes.**
+
+- **A gap in round 2's checks:** `session-adapters.effort.functional.test.ts` had failed since `2d92183b`, because its "oversize" line fitted the new limit. `git grep -l "session-agent.cjs"` lists every test on the shared fake CLI; all of them now pass.
+- `git grep -n "sendGate" -- intake-server/src`: the coordinator, the runner and now the two adapters. The scripted driver waits only for its local MCP connection and sends nothing outside the process, so it needs none.
+- Tried a chat and a Match hold landing while each CLI was held in admission: nothing is sent, no thread is recorded, and the next claim sends a fresh opening.
+- The gate holds its locks while the opening is written. The CLI has just answered its admission, so it is reading, and a cancelled or expired turn kills it, which fails the write.
+
 ## Open items
 
+- **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.

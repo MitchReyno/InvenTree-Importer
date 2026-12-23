@@ -58,8 +58,8 @@ async function released(name) {
     await pause(100)
   }
 }
-/** A line longer than the default 256 KiB frame limit, which fails the reading child. */
-const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n'
+/** A line longer than any session's frame limit (12 MiB on the host), which fails the reading child. */
+const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(13 * 1024 * 1024) }) + '\n'
 /** Logs the app's SIGTERM, which it sends once its child has recorded a failure, then exits. */
 function logSigterm() {
   process.on('SIGTERM', () => {
@@ -378,10 +378,10 @@ async function work(waitForDelivery, opening) {
   }
   // The kernel's out-of-memory kill, optionally after a line longer than any frame limit.
   if (mode === 'oversize-then-oom') {
-    // The app's SIGTERM on the oversize line must not end it before the kernel's kill.
-    process.on('SIGTERM', () => {})
-    process.stdout.write(JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n')
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // The app's SIGTERM says the line was read and refused; the kernel's kill follows it.
+    const refused = new Promise((resolve) => process.on('SIGTERM', resolve))
+    process.stdout.write(OVERSIZE_LINE)
+    await refused
   }
   if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
     process.kill(process.pid, 'SIGKILL')
@@ -818,6 +818,7 @@ if (args[0] === 'app-server') {
       })
     }
     if (frame.method === 'mcpServerStatus/list') {
+      await admissionDelay('mcp_status')
       const intake = await intakeServer()
       const tools = Object.fromEntries(intake.tools.map((name) => [name, {}]))
       reply({ data: [{ name: 'intake', tools }] })
@@ -976,7 +977,7 @@ if (args[0] === 'app-server') {
                 server: 'intake',
                 tool: 'fetch_evidence',
                 status: 'completed',
-                arguments: {},
+                arguments: { evidence_id: randomUUID(), version_id: randomUUID() },
                 result: {
                   content: [{ type: 'image', data: 'A'.repeat(900000), mimeType: 'image/jpeg' }],
                 },
@@ -1157,8 +1158,14 @@ if (args[0] === 'app-server') {
       nestedStderr()
     }
     // Claude echoes each tool result, an image included, as one stream-json line.
-    if (mode === 'image-echo' || mode === 'guest-image-echo') {
-      for (let n = 0; n < 2; n++) {
+    // One evidence image is at most 1.25 MiB, and a question preview's five are 6 MiB together.
+    const echoed = {
+      'image-echo': [[1747624], [1747624]],
+      'guest-image-echo': [[1747624], [1747624]],
+      'preview-echo': [Array.from({ length: 5 }, () => 1677720)],
+    }[mode]
+    if (echoed) {
+      for (const images of echoed) {
         send({
           type: 'user',
           message: {
@@ -1166,12 +1173,10 @@ if (args[0] === 'app-server') {
             content: [
               {
                 type: 'tool_result',
-                content: [
-                  {
-                    type: 'image',
-                    source: { type: 'base64', media_type: 'image/jpeg', data: 'A'.repeat(1800000) },
-                  },
-                ],
+                content: images.map((length) => ({
+                  type: 'image',
+                  source: { type: 'base64', media_type: 'image/jpeg', data: 'A'.repeat(length) },
+                })),
               },
             ],
           },

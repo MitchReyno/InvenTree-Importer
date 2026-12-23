@@ -38,6 +38,16 @@ export const TOOL_SESSION_LIMITS: ChildLimits = {
   // before reading well inside its 640 MiB container.
   queuedBytes: 8 * 1024 * 1024,
 }
+
+/**
+ * On the host a question preview comes inline too: up to 6 MiB of images in one result
+ * (`FIGURE_PREVIEW_MAX_BYTES`), 8 MiB as base64. No container bounds the worker's memory there.
+ */
+export const HOST_SESSION_LIMITS: ChildLimits = {
+  ...TOOL_SESSION_LIMITS,
+  frameBytes: 12 * 1024 * 1024,
+  queuedBytes: 24 * 1024 * 1024,
+}
 const REAP_DEADLINE_MS = 2000
 const ESCALATION_MS = 250
 const REAP_TICK_MS = 20

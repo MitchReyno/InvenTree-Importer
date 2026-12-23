@@ -2,8 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { linkToLot } from '#test/support/host-releases.ts'
-import { patternedPage, seedPages } from '#test/support/question-figures.ts'
+import { labelledLot } from '#test/support/host-releases.ts'
+import { linkToLot, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import { citations, inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
@@ -170,7 +170,8 @@ describe('host-stage-profile', () => {
           mediaType: 'application/pdf',
           pages: [await patternedPage(300, 400)],
         })
-        await linkToLot(formed, batchId, pdf.evidence, '16 mhz crystal')
+        const lot = await labelledLot(formed, batchId, '16 mhz crystal')
+        await linkToLot(formed, batchId, pdf.evidence, lot.id, 1)
       },
     })
     const { fixture } = batch

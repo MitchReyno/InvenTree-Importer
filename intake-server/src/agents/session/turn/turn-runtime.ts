@@ -7,7 +7,10 @@ export function nativeDriver(
   host: NativeAgentHost,
   selection: NonNullable<SessionInputDto['agent']>,
 ): SessionDriver {
-  return async (turn, context) => {
+  return async (ungated, context) => {
+    // Only a stage input has the Match state and opening brief the gate checks.
+    const stage = context.manifest.schema_version === 'bench-intake-input/7'
+    const turn = stage ? { ...ungated, sendGate: context.sendGate } : ungated
     const env = agentEnvironment(host, selection, context.cwd)
     if (selection.provider === 'codex') {
       await privateDirectory(env.CODEX_HOME!)

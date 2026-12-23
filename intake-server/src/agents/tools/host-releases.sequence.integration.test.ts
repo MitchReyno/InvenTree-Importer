@@ -225,7 +225,7 @@ describe('host-releases-sequence', () => {
             answeredAfter = performance.now() - asked
             return replies
           })
-          let letGoInTime = false
+          let storedInTime = false
           if (event.beside === 'fetch') {
             await Promise.all([
               call,
@@ -237,10 +237,16 @@ describe('host-releases-sequence', () => {
             if (pending) {
               await sleep(WAITING_MS)
               // A slow machine may reach the bound first, where the call may answer.
-              letGoInTime = performance.now() - asked < HOLD_MS * 0.8
-              assert.ok(!letGoInTime || answeredAfter === undefined, `not held for ${pending}`)
+              const inTime = performance.now() - asked < HOLD_MS
+              assert.ok(!inTime || answeredAfter === undefined, `not held for ${pending}`)
             }
             releases.letGo()
+            // Seen stored before the bound could pass, a release is there when the call goes on.
+            while (!storedInTime && performance.now() - asked < HOLD_MS) {
+              const stored = await releasedVersions(fixture, attemptId)
+              storedInTime =
+                stored.has(photos[event.photo].version_id) && performance.now() - asked < HOLD_MS
+            }
           }
           const [reply] = await call
           if (pending && event.beside !== 'let_go') {
@@ -254,7 +260,7 @@ describe('host-releases-sequence', () => {
           const shown = JSON.stringify({ reply, pending })
           if (!inScope || !after.has(version)) {
             assert.strictEqual(reply.error, 'source_not_delivered', shown)
-          } else if (before.has(version) || letGoInTime) {
+          } else if (before.has(version) || storedInTime) {
             assert.strictEqual(reply.ok, true, shown)
           } else {
             // Persisted while the call ran: either side of its validation read.

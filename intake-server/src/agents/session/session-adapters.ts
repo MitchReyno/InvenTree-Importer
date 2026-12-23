@@ -4,7 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child/child.ts'
+import {
+  AgentChild,
+  DEFAULT_LIMITS,
+  HOST_SESSION_LIMITS,
+  record,
+  TOOL_SESSION_LIMITS,
+} from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
@@ -55,6 +61,11 @@ export interface SessionTurn {
    * carrying it is written. Never called for a turn on Default.
    */
   onEffortSent: (effort: AgentEffortDto) => Promise<void>
+  /**
+   * Sends the opening once the runner has checked again that the turn may start: admitting the CLI
+   * takes seconds, in which Review can change it. Throws, having sent nothing, when it may not.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
 }
 
 // Defined with the turn's error mapping; their importers keep this path.
@@ -209,7 +220,7 @@ export async function runClaudeSession(
     childEnv,
     turnSignal,
     'lines',
-    host.guestTools || !host.guest ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    claudeLimits(host),
     host.containerOomKills,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -256,7 +267,10 @@ export async function runClaudeSession(
   let stopDelivery: (() => Promise<void>) | undefined
   try {
     await admitClaudeSession(child, turn.tools, turnSignal)
-    await fromChild(child.send(userMessage(turn.text)))
+
+    const send = () => fromChild(child.send(userMessage(turn.text)))
+
+    await (turn.sendGate ? turn.sendGate(send) : send())
     if (selection.effort !== undefined) {
       await turn.onEffortSent(selection.effort)
     }
@@ -337,6 +351,13 @@ export async function runClaudeSession(
   if (!ended.ok) {
     throw ended.error
   }
+}
+
+function claudeLimits(host: NativeAgentHost) {
+  if (!host.guest) {
+    return HOST_SESSION_LIMITS
+  }
+  return host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS
 }
 
 function turnRecorder(
@@ -430,7 +451,7 @@ export async function runCodexSession(
     turnSignal,
     'lines',
     // A VM tool session views its images by path; on the host they come back in the tool result.
-    host.guest ? DEFAULT_LIMITS : TOOL_SESSION_LIMITS,
+    host.guest ? DEFAULT_LIMITS : HOST_SESSION_LIMITS,
     undefined,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -590,23 +611,35 @@ export async function runCodexSession(
     }
     checkGuestMetadata(host, threadId, thread.model)
     await rememberAdmission(cwd, selection, threadId)
-    await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
+    const started = { providerSessionId: threadId, actualModel: thread.model }
+
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last
     // override or the user's configured default.
-    const turnStart = await fromChild(
-      write('turn/start', {
-        threadId,
-        input: [{ type: 'text', text: turn.text, text_elements: [] }],
-        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-      }),
-    )
+    const start = () =>
+      fromChild(
+        write('turn/start', {
+          threadId,
+          input: [{ type: 'text', text: turn.text, text_elements: [] }],
+          ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+        }),
+      )
+
+    let turnStart: Awaited<ReturnType<typeof start>>
+    if (turn.sendGate) {
+      turnStart = await gated(turn.sendGate, start)
+      // Only now: a turn the gate put back must not leave an empty thread to resume.
+      await turn.onStarted(started)
+    } else {
+      await turn.onStarted(started)
+      turnStart = await start()
+    }
     if (selection.effort !== undefined) {
       await turn.onEffortSent(selection.effort)
     }
     let turnId: string
     try {
-      const started = await result(turnStart.replied)
-      const id = record(started.turn).id
+      const reply = await result(turnStart.replied)
+      const id = record(reply.turn).id
       if (typeof id !== 'string') {
         throw new NativeSessionError('agent_protocol_invalid')
       }
@@ -687,6 +720,15 @@ export async function runCodexSession(
   if (!ended.ok) {
     throw ended.error
   }
+}
+
+/** Runs `send` through the gate and returns what it gave; a gate that sent nothing throws. */
+async function gated<T>(gate: NonNullable<SessionTurn['sendGate']>, send: () => Promise<T>) {
+  let sent: { value: T } | undefined
+  await gate(async () => {
+    sent = { value: await send() }
+  })
+  return sent!.value
 }
 
 /** Item types an app-tools session can produce; anything else, such as a command, is refused. */

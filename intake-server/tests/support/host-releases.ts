@@ -1,15 +1,15 @@
 /** Raw calls to the session tool server, and control over each photo release's outcome. */
-import { randomUUID } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
 import type { CaptureSnapshotDto, SessionToolResultDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { interruptRunningSessions } from '#/agents/session/session-runner.service.ts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
-import { patternedPage } from './question-figures.ts'
+import { linkToLot, patternedPage } from './question-figures.ts'
 import { seedPhoto } from './sessions.ts'
 import { running } from './stage-sessions.ts'
 
@@ -125,20 +125,10 @@ export function cutReply(response: ServerResponse, sent: 'none' | 'some') {
   }) as ServerResponse['end']
 }
 
-/** Links evidence to one lot of the batch, by the lot's label, as the operator does in Review. */
-export async function linkToLot(
-  fixture: Fixture,
-  batchId: string,
-  evidenceId: string,
-  lotLabel: string,
-) {
+/** The batch's lot with this label. */
+export async function labelledLot(fixture: Fixture, batchId: string, label: string) {
   const batch = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  const lot = batch.lots.find((item) => item.label === lotLabel)!
-  await fixture.db.pool.query(
-    `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
-     VALUES($1,$2,$3,$4,true,1,$5)`,
-    [randomUUID(), batchId, evidenceId, lot.id, fixture.identity.actor],
-  )
+  return batch.lots.find((lot) => lot.label === label)!
 }
 
 /**
@@ -155,11 +145,13 @@ export async function lotPhoto(
 ) {
   const content = bytes ?? (await patternedPage(64, 48, label.length))
   await transaction(fixture.db.pool, (client) => store.publish(client, content))
-  const photo = await seedPhoto(fixture, batchId, { width: 64, height: 48 }, label, 0, {
+  const { width, height } = await sharp(content).metadata()
+  const photo = await seedPhoto(fixture, batchId, { width: width!, height: height! }, label, 0, {
     original: content,
     preview: content,
   })
-  await linkToLot(fixture, batchId, photo.evidence, lotLabel)
+  const lot = await labelledLot(fixture, batchId, lotLabel)
+  await linkToLot(fixture, batchId, photo.evidence, lot.id, 1)
   return { evidence_id: photo.evidence, version_id: photo.version }
 }
 

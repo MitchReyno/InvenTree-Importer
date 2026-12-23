@@ -1,13 +1,15 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { assert, test, describe, vi } from 'vitest'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
+import type { TestHooks } from '@invimport/test-kit'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { leadSession } from '#test/support/sessions.ts'
 import { stageJob } from '#test/support/stage-outputs.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import {
   runSessionTurn,
@@ -33,70 +35,100 @@ describe('host-stage-sessions', () => {
     )
   }
 
+  /** Runs `act` while the fake CLI in `directory` holds its admission, then lets it go on. */
+  async function landDuring(directory: string, act: () => Promise<void>) {
+    await vi.waitFor(() => access(join(directory, 'admission-held')), { timeout: 20_000 })
+    try {
+      await act()
+    } finally {
+      await writeFile(join(directory, 'admit'), '')
+    }
+  }
+
+  /** A formed host batch, and a way to run its queued sessions on the host's own driver. */
+  async function hostBatch(t: TestHooks, provider: 'claude' | 'codex') {
+    const own = ownedResources(t)
+    const agent = {
+      provider,
+      authentication: 'api_key',
+      model: `fake-${provider}-model`,
+    } as const
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      profileId: 'native-agent/3',
+      lotsPerSession: { research: 2, images: 1 },
+      beforeMatch: (fixture) => saveProvider(fixture, agent),
+    })
+    const { fixture } = batch
+    const { stateRoot } = batch.deps.host
+    const executable = join(stateRoot, 'provider.cjs')
+    const source = await readFile(
+      new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
+      'utf8',
+    )
+    await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
+
+    /** Runs one queued session on the host's own driver; its outcome and what its CLI logged. */
+    const turn = async (
+      attemptId: string,
+      mode: 'normal' | 'image-echo' | 'extra-tool',
+      /** Lands once the CLI has started and is being admitted, before it is sent anything. */
+      duringAdmission?: () => Promise<void>,
+    ) => {
+      const session = await fixture.db.pool.query<{ job: string }>(
+        'SELECT job_id AS job FROM processing_attempt WHERE id=$1',
+        [attemptId],
+      )
+      const directory = join(stateRoot, 'sessions', session.rows[0].job)
+      const log = join(stateRoot, `${attemptId}.log`)
+      await mkdir(directory, { recursive: true, mode: 0o700 })
+      await writeFile(
+        join(directory, 'fake-session.json'),
+        JSON.stringify({
+          mode,
+          log,
+          ...(duringAdmission ? { admission: { subtype: 'mcp_status', release: 'admit' } } : {}),
+        }),
+      )
+      const landed = duringAdmission && landDuring(directory, duringAdmission)
+      const outcome = await ownedTask(own, (signal) =>
+        runSessionTurn(
+          {
+            ...batch.deps,
+            drivers: undefined,
+            host: {
+              codexExecutable: executable,
+              claudeExecutable: executable,
+              stateRoot,
+              env: {
+                PATH: process.env.PATH,
+                HOME: stateRoot,
+                OPENAI_API_KEY: 'synthetic-only',
+                ANTHROPIC_API_KEY: 'synthetic-only',
+              },
+            },
+          },
+          attemptId,
+          AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        ),
+      )
+      await landed
+      const events = (await readFile(log, 'utf8').catch(() => ''))
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { event: string; tools?: string[] })
+      return { outcome, events }
+    }
+    return { batch, agent, turn }
+  }
+
   for (const provider of ['claude', 'codex'] as const) {
     test(
-      `${provider}: each host stage session runs with its own tools and no others, and reads its photos`,
+      `${provider}: each host stage session runs with its own tools and no others`,
       { timeout: 120_000 },
       async (t) => {
-        const own = ownedResources(t)
-        const agent = {
-          provider,
-          authentication: 'api_key',
-          model: `fake-${provider}-model`,
-        } as const
-        const batch = await formedBatch(t, {
-          stageInputs: true,
-          profileId: 'native-agent/3',
-          lotsPerSession: { research: 2, images: 1 },
-          beforeMatch: (fixture) => saveProvider(fixture, agent),
-        })
+        const { batch, agent, turn } = await hostBatch(t, provider)
         const { fixture } = batch
-        const { stateRoot } = batch.deps.host
-        const executable = join(stateRoot, 'provider.cjs')
-        const source = await readFile(
-          new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
-          'utf8',
-        )
-        await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
-
-        /** Runs one queued session on the host's own driver; its outcome and what its CLI logged. */
-        const turn = async (attemptId: string, mode: 'image-echo' | 'extra-tool') => {
-          const session = await fixture.db.pool.query<{ job: string }>(
-            'SELECT job_id AS job FROM processing_attempt WHERE id=$1',
-            [attemptId],
-          )
-          const directory = join(stateRoot, 'sessions', session.rows[0].job)
-          const log = join(stateRoot, `${attemptId}.log`)
-          await mkdir(directory, { recursive: true, mode: 0o700 })
-          await writeFile(join(directory, 'fake-session.json'), JSON.stringify({ mode, log }))
-          const outcome = await ownedTask(own, (signal) =>
-            runSessionTurn(
-              {
-                ...batch.deps,
-                drivers: undefined,
-                host: {
-                  codexExecutable: executable,
-                  claudeExecutable: executable,
-                  stateRoot,
-                  env: {
-                    PATH: process.env.PATH,
-                    HOME: stateRoot,
-                    OPENAI_API_KEY: 'synthetic-only',
-                    ANTHROPIC_API_KEY: 'synthetic-only',
-                  },
-                },
-              },
-              attemptId,
-              AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-            ),
-          )
-          const events = (await readFile(log, 'utf8').catch(() => ''))
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => JSON.parse(line) as { event: string; tools?: string[] })
-          return { outcome, events }
-        }
-
         const lead = await leadSession(fixture, await fixture.seedCapture(), {
           state: 'queued',
           profile: { id: 'native-agent/3', agent, settingsRevision: '1' },
@@ -122,6 +154,54 @@ describe('host-stage-sessions', () => {
         assert.strictEqual(refused.outcome, 'failed', JSON.stringify(refused.events))
         assert.ok(refused.events.some((event) => event.event === 'tools-listed'))
         assert.ok(!refused.events.some((event) => event.event === 'opening'))
+      },
+    )
+
+    test(
+      `${provider}: a host turn sends nothing when its opening or Match changed while its CLI started`,
+      { timeout: 120_000 },
+      async (t) => {
+        const { batch, turn } = await hostBatch(t, provider)
+        const { fixture } = batch
+        const sentOpening = (events: { event: string }[]) =>
+          events.some((event) => event.event === 'opening' || event.event === 'turn-start')
+        const threadOf = async (attemptId: string) =>
+          (
+            await fixture.db.pool.query<{ id: string | null }>(
+              'SELECT native_session_id AS id FROM agent_session WHERE attempt_id=$1',
+              [attemptId],
+            )
+          ).rows[0].id
+
+        const chatted = await stageJob(batch, '16 mhz crystal', 'images')
+        const unsent = await turn(chatted.attemptId, 'normal', async () => {
+          await submitSessionInbox(fixture.api.pool, {
+            binding: fixture.config,
+            lineageId: chatted.jobId,
+            actorId: fixture.identity.actor,
+            idempotencyKey: 'during-admission',
+            kind: 'chat',
+            payload: { text: 'One more thing.' },
+          })
+        })
+        assert.strictEqual(unsent.outcome, 'queued', JSON.stringify(unsent.events))
+        assert.ok(!sentOpening(unsent.events))
+        // Nothing to resume: the next claim starts afresh, with an opening that counts the chat.
+        assert.strictEqual(await threadOf(chatted.attemptId), null)
+        const again = await turn(chatted.attemptId, 'normal')
+        // Its outcome depends on whether the CLI took the chat before it finished.
+        assert.ok(sentOpening(again.events), again.outcome)
+        assert.ok(await threadOf(chatted.attemptId))
+
+        const held = await stageJob(batch, 'led 0603 red', 'images')
+        const stopped = await turn(held.attemptId, 'normal', async () => {
+          await fixture.db.pool.query(
+            'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
+            [held.lot.id],
+          )
+        })
+        assert.strictEqual(stopped.outcome, 'queued', JSON.stringify(stopped.events))
+        assert.ok(!sentOpening(stopped.events))
       },
     )
   }
