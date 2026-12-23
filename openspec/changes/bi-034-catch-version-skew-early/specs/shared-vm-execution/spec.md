@@ -84,13 +84,13 @@ A VM turn whose manifest schema no manifest revision reads SHALL fail with `agen
 
 ### Requirement: A manifest the guest can't read is refused before dispatch
 
-The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted, idle or busy, and a guest of the route greeted during that wait with a lower manifest revision. A busy compatible connection SHALL keep today's capacity requeue.
+The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted and a guest of the route greeted during that wait with a lower manifest revision. A compatible connection that belongs to another turn or probe SHALL keep today's capacity requeue.
 
 #### Scenario: An older guest with the same input identifier
 
 - **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose `bench-intake-input/6` manifest carries step instructions
 - **WHEN** the session worker runs the turn and the relay starts a guest for it
-- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, the wait did not close the freshly greeted guest, no guest was started after its greeting, and the slot is released
+- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, no guest was started after that guest's greeting, that guest is closed, and the slot is released
 
 #### Scenario: A manifest within the guest's revision
 
@@ -106,15 +106,9 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 
 #### Scenario: A busy compatible guest is capacity, not an outdated VM
 
-- **GIVEN** an admitted revision-2 connection busy with another turn, and a revision-1 guest that greets during a revision-2 turn's wait
+- **GIVEN** an admitted revision-2 connection that is busy with another turn, or idle and started for another waiter, and a revision-1 guest that greets during a revision-2 turn's wait
 - **WHEN** the wait ends
 - **THEN** the turn is requeued for capacity as today, not failed with `agent_vm_outdated`
-
-#### Scenario: A pool with mixed revisions
-
-- **GIVEN** an idle revision-1 connection and an idle revision-2 connection of the same route
-- **WHEN** a turn needing revision 2 claims a connection
-- **THEN** it takes the revision-2 connection, and the revision-1 connection stays idle
 
 ### Requirement: Probes keep reaching guests that can answer them
 
@@ -136,12 +130,12 @@ Probes of a recorded command SHALL keep going to any guest with the needed probe
 
 ### Requirement: Relays start guests only on demand
 
-A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one eligible for it (its manifest revision reads the turn's manifest), the same rule claim, idle eviction and timeout classification use; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only for one waiting turn or terminal probe of its route, with a start line naming the credential version the turn needs, the guest default, or a probe that mounts no credential. The guest SHALL greet with the start line it was started for, the version it mounted and its run, and only the waiter it was started for SHALL use it. A turn SHALL use that guest only when the guest's advertised manifest revision reads the turn's manifest; a probe needs only the probe capabilities it asks for. Once a guest started for a turn has greeted with a lower revision, the coordinator SHALL ask for no other guest during that turn's wait. The relay SHALL then open its next offer.
 
 #### Scenario: Unclaimed started guest
 
-- **GIVEN** a guest the coordinator asked for whose waiter has gone
-- **WHEN** no turn or probe takes its connection within 30 s
+- **GIVEN** a guest that has greeted and that its waiter has not used
+- **WHEN** its waiter stops waiting, or 30 s pass after it greeted, whichever is first
 - **THEN** the coordinator closes it and the guest's containers are removed
 
 #### Scenario: Full relay
@@ -160,16 +154,44 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 - **GIVEN** an idle relay with one open offer
 - **WHEN** a turn of its route starts
-- **THEN** the coordinator asks that offer for a guest, the relay starts one and opens another offer, and the turn runs on the new guest
+- **THEN** the coordinator asks that offer for a guest for that turn, the relay starts one and opens another offer, and the turn runs on the new guest
+
+#### Scenario: Two turns across a credential change
+
+- **GIVEN** two waiting turns of one route, and a credential save between their starts
+- **WHEN** each turn's guest greets
+- **THEN** each turn runs on the guest started for it, with the version its start line named, and neither takes the other's guest
+
+#### Scenario: The started version is missing
+
+- **GIVEN** a turn whose start line names a version the guest no longer has, or a default of none
+- **WHEN** its guest greets that its credential is missing
+- **THEN** the turn sends nothing and waits for login
+
+#### Scenario: A journal probe disconnects while the intake worker is still running
+
+- **GIVEN** a turn with a recorded command and a lost terminal reply
+- **WHEN** a probe disconnects before answering
+- **THEN** the coordinator retries the same recorded command on another available probe within the original 45-second budget, subject to the cleanup hold below, and starts no provider
+- **AND** an exact terminal journal settles the turn as recorded, while a removal record without a terminal result confirms interruption
+- **AND** if the budget expires without an answer, the existing interruption and reap checks apply
+
+#### Scenario: A probe disconnects before greeting
+
+- **GIVEN** a live coordinator checking a lost terminal result with another relay offer available
+- **WHEN** its probe disconnects before the guest greets
+- **THEN** the coordinator holds new guest starts on all routes for 30 seconds to allow cleanup, counting that time against the original 45-second budget
+- **AND** if time remains after cleanup, it requests a replacement probe for the same command
+- **AND** if the budget expires during cleanup, it starts no replacement for that check and follows the existing pending-reap path
 
 #### Scenario: Startup reap check
 
 - **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof
 - **WHEN** it checks held capacity
-- **THEN** it asks a relay of the turn's route for a guest and asks that guest for the proof
+- **THEN** it asks a relay of the turn's route for a probe guest, which mounts no credential, and that guest answers from the turn keeper's removal record of the turn's run, so a reap works after a sign-out or a deleted version
 
-#### Scenario: Only an incompatible connection is idle
+#### Scenario: The guest started for a turn can't read its manifest
 
-- **GIVEN** a relay with a free lane and an idle connection of its route that advertises revision 1
-- **WHEN** a turn needing revision 2 waits
-- **THEN** the coordinator asks the offer for a guest, and the idle connection stays available for other turns
+- **GIVEN** a turn needing manifest revision 2, and a relay whose image advertises revision 1
+- **WHEN** the guest started for that turn greets
+- **THEN** the turn does not use it, no other guest is started during that turn's wait, and the unused guest is closed by the time the wait ends

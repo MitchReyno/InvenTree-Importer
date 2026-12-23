@@ -1,4 +1,7 @@
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
+import {
+  currentEvidenceFormat,
+  evidenceFormatHeader,
+} from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
@@ -338,7 +341,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
         .end('{"error":"capability_refused"}')
       return undefined
     }
-    res.setHeader(evidenceFormatHeader, 'current')
+    res.setHeader(evidenceFormatHeader, currentEvidenceFormat)
     /** The views this response carries, by request ID: the transport sends one reply for each. */
     const views = new Map<string | number, string | undefined>()
     if (hostStageInput(principal.manifest)) {
