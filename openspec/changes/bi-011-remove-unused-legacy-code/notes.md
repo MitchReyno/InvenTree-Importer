@@ -1,6 +1,6 @@
 # Implementation notes
 
-BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
+BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. The checkboxes in `tasks.md` say what is implemented. This file is written at planning because the plan departs from the brief in places.
 
 ## Changes to the plan
 
@@ -41,7 +41,7 @@ BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 
 ## Decisions made during implementation
 
-- **2026-12-22T01:57+11:00, plan:** BI-011 owns the lane check (`bench-lane/1`, `noteOutdatedLane`) as an outdated-VM-image guard, but only its version constant goes (PR-C). The outdated report stays so an operator can see why an older relay's turns wait. BI-040's delta requires the refusal; the main spec still admits the older relay until BI-040 syncs. Rejected: deleting the report.
+- **2026-12-22T01:57+11:00, plan:** BI-011 owns the lane check (`bench-lane/1`, `noteOutdatedLane`) as an outdated-VM-image guard, but only its version constant goes (PR-C). The outdated report stays (design D5). Rejected: deleting it.
 - **2026-12-22T01:57+11:00, plan:** The plain provider route goes in BI-011 PR-F, following BI-077's design D7. BI-078 expects BI-077 to delete it (design Q1).
 - **2026-12-22T01:57+11:00, plan:** `media-inputs/2` needs no replacement signal: Processing already refuses any `part_attachment` destination, so the version test is redundant (design D4).
 
@@ -481,7 +481,7 @@ Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench
 | `relay.mjs`, `bench-lane/1` in the lanes and credential command tests | Keep: the relay writes `/2`, and the tests are refusal controls |
 | `legacy` in `decoder-dispatch.sh`, `runner.Dockerfile`, `keeper/install.sh`, the frontend's keys and server mode | Not this family |
 
-- **No persisted state, contract or migration.** No wipe. `contracts/generated/` is untouched.
+- **No persisted state or migration, and no contract change.** No wipe. `contracts/src/sessions.ts` only names a schema it already had inline, so `contracts/generated/` is untouched.
 - **Tests.** Dedicated and removed: "a guest updated before its host still stages an older host's deliveries". Mixed, moved to `current` with a delivered digest: repeated large files and failed writes. Rewritten: the paired bridge test, in two turns, because the coordinator ends the turn on a refused label. New: `stage-evidence.test.ts` and `lane-offers.test.ts`, which take two entries off `gaps.txt`; the offer case moved from `shared-vm-startup.test.ts`.
 - **RED.** On the old code a `legacy` reply crossed the paired bridge, was staged and earned a citation grant.
 - **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
@@ -498,9 +498,15 @@ Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench
 - **Impact check on the round 2 fixes.** The proxy is the only way a provider's text reaches the coordinator's tool request, and every later reader in it uses the parsed message. The guest key check still reads the original text first. `evidenceRequest` skips calls to tools that return no image, `ask` without a preview, and any image tool call with no string or number id or a wrong `jsonrpc`. The tool server refuses those malformed calls or treats them as notifications, so none returns an image (nine shapes tried against the installed MCP server).
 - **Round 3 (GPT-6.3 Astra, `d33978c2`): 1 blocking, 3 minor, all fixed here.** The round 2 impact note above misstated the refusal status and what `evidenceRequest` skips. Writing a message out again turned a number out of range into null, so the proxy now reads every turn's request with `strictJson`, as API-key turns already did. The fetch fixtures in the evidence staging, release and paired tests now match the contract, and the paired test reports a failed set-up at once instead of waiting for its time limit.
 - **Round 4 (GPT-6.3 Astra, `d3088b01`): 2 blocking, 4 minor, all fixed here; 2 out of scope, filed.** No production problem.
-  - The round 3 note claimed every fetch fixture matched the contract. Three more files had made-up identifiers and one lacked `delivered`; all are corrected. D5, the proposal and an earlier note said the main spec requires the outdated lane report; only BI-040's delta requires the refusal.
+  - The round 3 note claimed every fetch fixture matched the contract. Three more files had made-up identifiers and one lacked `delivered`; all are corrected. D5, the proposal and an earlier note credited the wrong spec for the outdated lane rules.
   - The paired test now asserts a refusal's body is empty, one test name and one comment claimed too much, and the flow evidence omitted `agent-turn`.
   - Filed, both older than this change: #1202 (the main spec still promises original photos) and #1203 (the guest writes an image before checking its release ID).
+- **Impact check on the round 3 and 4 fixes.** `singleMessage` has one caller, the proxy, and `strictJson` runs with the byte limit `safeToolRequest` already used, so both sign-in types accept the same requests. Round 4 changed no runtime code; the identifiers were searched for in every shared VM test.
+- **Round 5 (GPT-6.3 Astra, `599b94ba`): 2 blocking, 2 minor, all fixed here.** No production problem.
+  - The round 4 correction still conflated a guest refusal with a relay offer refusal. As this was the second round on the same claim, D5 now holds it once, one row per case with its source, and the proposal and the notes point there.
+  - This file's introduction gave a stale status; it now points at `tasks.md`. A sweep of every PR-C statement also corrected D5, which still described `legacy` as accepted, and the contract line above.
+  - The refusal tests now run in both delivery modes, and the impact check above was missing.
+- **Found while running the gates:** an unrelated unit test, the BlobStore binding race, failed once on the test placement guard under heavy load. Filed as #1207.
 - **Not verified:** the pinned Claude Code and Codex clients weren't observed on the wire. Current MCP has no batching, and a client that sent a batch would now get a 400.
 
 ## Open items

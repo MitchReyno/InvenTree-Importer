@@ -55,31 +55,33 @@ describe('stage-evidence', () => {
     assert.deepEqual(await readFile(metadata.local_file.path), bytes)
   })
 
-  test('a reply not labelled current is refused before anything is written', async () => {
-    for (const format of ['legacy', 'unknown', '', null, undefined]) {
-      await expect(
-        stageEvidence(1, fetchReply({ delivered }), unused, 'file', format),
-        String(format),
-      ).rejects.toThrow(/invalid_evidence_format/)
-    }
-  })
+  for (const delivery of ['file', 'inline'] as const) {
+    test(`a reply not labelled current is refused before anything is written, for ${delivery} delivery`, async () => {
+      for (const format of ['legacy', 'unknown', '', null, undefined]) {
+        await expect(
+          stageEvidence(1, fetchReply({ delivered }), unused, delivery, format),
+          String(format),
+        ).rejects.toThrow(/invalid_evidence_format/)
+      }
+    })
 
-  test('a current reply must state the digest and type of the image it carries', async () => {
-    const refused = {
-      'no delivered image': {},
-      'page sizes instead of a digest': { pages: [{ page: 1, width: 1, height: 1 }] },
-      'no digest': { delivered: { ...delivered, sha256: undefined } },
-      "another image's digest": { delivered: { ...delivered, sha256: otherSha256 } },
-      'no width': { delivered: { ...delivered, width: undefined } },
-      'a negative height': { delivered: { ...delivered, height: -1 } },
-      'no scale': { delivered: { ...delivered, scale: undefined } },
-      'another type': { delivered: { ...delivered, media_type: 'image/jpeg' } },
-    }
-    for (const [name, metadata] of Object.entries(refused)) {
-      await expect(
-        stageEvidence(1, fetchReply(metadata), unused, 'file', 'current'),
-        name,
-      ).rejects.toThrow(/invalid_evidence_file/)
-    }
-  })
+    test(`a current reply must describe the image it carries, for ${delivery} delivery`, async () => {
+      const refused = {
+        'no delivered image': {},
+        'page sizes instead of a digest': { pages: [{ page: 1, width: 1, height: 1 }] },
+        'no digest': { delivered: { ...delivered, sha256: undefined } },
+        "another image's digest": { delivered: { ...delivered, sha256: otherSha256 } },
+        'no width': { delivered: { ...delivered, width: undefined } },
+        'a negative height': { delivered: { ...delivered, height: -1 } },
+        'no scale': { delivered: { ...delivered, scale: undefined } },
+        'another type': { delivered: { ...delivered, media_type: 'image/jpeg' } },
+      }
+      for (const [name, metadata] of Object.entries(refused)) {
+        await expect(
+          stageEvidence(1, fetchReply(metadata), unused, delivery, 'current'),
+          name,
+        ).rejects.toThrow(/invalid_evidence_file/)
+      }
+    })
+  }
 })
