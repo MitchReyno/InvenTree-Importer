@@ -248,18 +248,16 @@ function partStatus(
       </>
     )
   }
-  if (
-    unstarted &&
-    output.certainty === 'none' &&
-    output.remote_pks.length === 0 &&
-    output.verification === null
-  ) {
-    return 'Will be created once this round is queued'
+  if (output.certainty === 'none') {
+    return unstarted ? 'Will be created once this round is queued' : 'Not created yet'
   }
-  if (output.certainty === 'none' && output.remote_pks.length === 0) {
-    return 'Not created yet'
+  if (output.certainty === 'unknown') {
+    return 'Its result isn’t known yet; it is never created again.'
   }
-  return 'Its result isn’t known yet; it is never created again.'
+  // A confirmed Part that isn't usable failed its latest inspection (`recordUsable`).
+  const inspection =
+    output.verification === 'unavailable' ? 'couldn’t read it' : 'found it missing or changed'
+  return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. It is never created again.`
 }
 
 /** One approval round: what it added, what isn't known yet, and its own recovery actions. */

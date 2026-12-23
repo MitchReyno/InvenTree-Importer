@@ -6,6 +6,7 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   ManualWorkspaceDto,
+  PartOutputDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
@@ -540,6 +541,98 @@ describe('Added', () => {
     expect(round).not.toHaveTextContent('isn’t known yet')
     expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
   })
+
+  // Every Part output the server can report (`review/runs.service.ts` `partOutputs`): a usable one
+  // is confirmed as one record with no failed inspection (`execution/effects/state-rules.ts`
+  // `recordUsable`), and a verification that matches confirms an unknown create.
+  const LOST = 'Its result isn’t known yet; it is never created again.'
+  it.each([
+    [
+      'unsent, before the round is queued',
+      { certainty: 'none' },
+      { unstarted: true },
+      'Will be created once this round is queued',
+    ],
+    ['unsent, once the round has started', { certainty: 'none' }, {}, 'Not created yet'],
+    ['unknown, never inspected', { certainty: 'unknown' }, {}, LOST],
+    [
+      'unknown, inspected missing or changed',
+      { certainty: 'unknown', remote_pks: ['77'], verification: 'missing_or_changed' },
+      {},
+      LOST,
+    ],
+    [
+      'unknown, inspection unreadable',
+      { certainty: 'unknown', remote_pks: ['77'], verification: 'unavailable' },
+      {},
+      LOST,
+    ],
+    [
+      'confirmed, never inspected',
+      { certainty: 'confirmed', remote_pks: ['77'], usable: true },
+      {},
+      'Part 77 is ready',
+    ],
+    [
+      'confirmed, inspected and matching',
+      { certainty: 'confirmed', remote_pks: ['77'], usable: true, verification: 'matches' },
+      {},
+      'Part 77 is ready',
+    ],
+    [
+      'confirmed, inspected missing or changed',
+      { certainty: 'confirmed', remote_pks: ['77'], verification: 'missing_or_changed' },
+      {},
+      'Part 77 was created, but its latest inspection found it missing or changed. It is never created again.',
+    ],
+    [
+      'confirmed, inspection unreadable',
+      { certainty: 'confirmed', remote_pks: ['77'], verification: 'unavailable' },
+      {},
+      'Part 77 was created, but its latest inspection couldn’t read it. It is never created again.',
+    ],
+    [
+      'deleted in InvenTree',
+      { certainty: 'confirmed', remote_pks: ['77'], deleted: true },
+      {},
+      'Part 77 was deleted in InvenTree. It is never created again.',
+    ],
+    [
+      'refused by InvenTree',
+      { certainty: 'unknown' },
+      { refused: true },
+      'InvenTree refused this Part, so it was not created.',
+    ],
+  ] satisfies [string, Partial<PartOutputDto>, { unstarted?: true; refused?: true }, string][])(
+    'a Part output %s says exactly what is known',
+    (_, output, round, line) => {
+      const unstarted = 'unstarted' in round
+      setup(
+        [
+          run(7, {
+            capability: 'inventree-effects/1',
+            state: unstarted ? 'queued' : 'settled_incomplete',
+            dispatch_state: unstarted ? 'not_requested' : 'finished',
+            effect_certainty: 'none',
+            operations: [stockLine('none', null)],
+            part_outputs: [{ ...part('unknown', []), usable: false, ...output }],
+            supported_effects: [
+              effect('create_part', partKey, {
+                certainty: output.certainty,
+                ...('refused' in round ? { rejected: true } : {}),
+              }),
+            ],
+          }),
+        ],
+        [],
+        WORKSHOP,
+      )
+      const paragraphs = within(screen.getByRole('region', { name: 'Round 7' })).getAllByText(
+        (_, element) => element?.tagName === 'P' && element.textContent === line,
+      )
+      expect(paragraphs).toHaveLength(1)
+    },
+  )
 
   it('a cancelled request shows it stopping and keeps its warning', () => {
     // A queued request a newer cancellation revoked, which the server reports as stopping.

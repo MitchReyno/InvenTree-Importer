@@ -1090,7 +1090,16 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 **7. An unsent Part (fixed).** `partStatus` fell back to "Its result isn’t known yet" for every Part output that isn't refused, deleted, usable or still waiting for an unstarted round. These outputs reach that fallback:
 - `unknown`, in any state. The fallback is true here.
 - `none` once the round has started. This covers a queued or running dispatch before the Part create is sent, `stopping`, and `settled_incomplete`. Nothing is unknown, so it now says "Not created yet", with a test of a running apply before its Part is sent.
-- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). "Isn't known yet" says less than the run knows rather than more, so the rule doesn't apply. It is recorded here for review and is not changed.
+- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). This contradicted the page's own effect row, "Created new Part #77", so it is fixed too. It now says "Part 77 was created, but its latest inspection found it missing or changed." or "… couldn’t read it.", each followed by "It is never created again."
+
+`partStatus` now branches on certainty, so "isn’t known yet" is reached only by `unknown`. The unstarted branch no longer also needs no PK and no verification, since an unsent Part has neither. A test table covers every Part output the server can report, with the exact line for each:
+- `none`, before and after the round starts;
+- `unknown`, never inspected, inspected missing or changed, and inspection unreadable;
+- `confirmed`, never inspected, matching, missing or changed, and unreadable;
+- deleted;
+- refused.
+
+Two rows failed first: the two `confirmed` rows whose inspection failed.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
