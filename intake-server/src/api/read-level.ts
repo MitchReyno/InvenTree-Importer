@@ -10,7 +10,7 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * details read; level 6 added the agent's reason to a record's value and origin, and a removed file's
  * versions to the media snapshot; level 7 added whether a counted batch is archived to the header
  * and attention reads, and whether more batches wait than the header
- * counts. Level 9 added the value a proposed name or description would replace to the records read.
+ * counts. Level 8 added the value a proposed name or description would replace to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -48,7 +48,7 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
  * The read level that added a record edit's `base`, by operation. The field's name is older on other
  * edits, one of which requires it, so its level goes by the operation holding it.
  */
-const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 9, set_description: 9 }
+const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),

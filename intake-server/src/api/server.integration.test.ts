@@ -420,10 +420,10 @@ describe('server', () => {
         assert.deepEqual(await read(clientLevel[READ_LEVEL_HEADER]), reads[name])
         assert.isNotEmpty(olderBuildIssues(name, reads[name], 5))
         assert.deepEqual(olderBuildIssues(name, await read('5'), 5), [])
-        assert.deepEqual(olderBuildIssues(name, await read('8'), 8), [])
+        assert.deepEqual(olderBuildIssues(name, await read('7'), 7), [])
         assert.deepEqual(olderBuildIssues(name, await read(), 0), [])
       }
-      assert.isNotEmpty(olderBuildIssues('BatchRecords', reads.BatchRecords, 8))
+      assert.isNotEmpty(olderBuildIssues('BatchRecords', reads.BatchRecords, 7))
     } finally {
       await app.close()
     }

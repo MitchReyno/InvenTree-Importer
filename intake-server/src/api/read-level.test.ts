@@ -25,7 +25,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('9'), value), value)
+    assert.strictEqual(forReadLevel(at('8'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -98,8 +98,8 @@ describe('read-level', () => {
       // A stock edit has always carried its base, and its schema requires it.
       { kind: 'lot', stock: { set: { packaging: 'Reel' }, base: { packaging: null } } },
     ]
-    assert.deepEqual(forReadLevel(at('9'), confirms), confirms)
-    assert.deepEqual(forReadLevel(at('8'), confirms) as unknown, [
+    assert.deepEqual(forReadLevel(at('8'), confirms), confirms)
+    assert.deepEqual(forReadLevel(at('7'), confirms) as unknown, [
       { kind: 'record', operation: { op: 'set_name', value: 'New' } },
       { kind: 'record', operation: { op: 'set_description', value: 'New' } },
       confirms[2],

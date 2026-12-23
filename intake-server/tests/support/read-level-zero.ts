@@ -40,7 +40,7 @@ const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>
 }
 
 /** The record operations whose `base` a read level added; on others the field is older. */
-const BASE_ADDED_AT: Readonly<Record<string, number>> = { set_name: 9, set_description: 9 }
+const BASE_ADDED_AT: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
 /** The level that added a property of an object schema. */
 function addedAt(name: string, properties: Record<string, unknown>) {
