@@ -198,6 +198,16 @@ describe('lot claim inputs', () => {
     assert.strictEqual(created.status, 201, JSON.stringify(created.value))
     const batchId = (created.value as CaptureSnapshotDto).id
     const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+    /** A photo linked before the test's first edit, without an edit for each of up to 64. */
+    const linkedPhoto = async (lotId: string) => {
+      const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
+      await fixture.db.pool.query(
+        `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+         VALUES($1,$2,$3,$4,true,1,$5)`,
+        [randomUUID(), batchId, photo.evidence, lotId, fixture.identity.actor],
+      )
+      return photo
+    }
     const addPhoto = async (lotId: string) => {
       const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
       await media.applied({
@@ -215,11 +225,11 @@ describe('lot claim inputs', () => {
       lotIds.push(lots.find((lot) => lot.label === label)!.id)
     }
     const [first, second] = lotIds
-    let photo = await addPhoto(first)
+    const firstPhoto = await linkedPhoto(first)
     for (let count = 1; count < photos; count += 1) {
-      photo = await addPhoto(first)
+      await linkedPhoto(first)
     }
-    const secondPhoto = await addPhoto(second)
+    const secondPhoto = await linkedPhoto(second)
     const partId = await confirmSharedPart(fixture, batchId, lotIds)
     const jobOf = async (lotId: string) =>
       (await researchJobs(fixture, batchId)).find((job) => job.subject_id === lotId)!
@@ -239,7 +249,7 @@ describe('lot claim inputs', () => {
     return {
       partId,
       first,
-      firstPhoto: photo,
+      firstPhoto,
       secondPhoto,
       media,
       addPhoto,
