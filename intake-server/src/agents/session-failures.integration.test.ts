@@ -11,7 +11,8 @@ import {
   runSessionTurn,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError, sessionFailure } from './failures/failure-model.ts'
+import { NativeSessionError, providerError, sessionFailure } from './failures/failure-model.ts'
+import { finalFrame, readFinalFrame, turnEndError, turnEndOf } from './shared-vm/turns/turn-end.ts'
 import { readSessionFailure } from './failures/failures.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
@@ -305,6 +306,65 @@ describe('session-failures', () => {
       await fixture.dispose()
     }
   })
+
+  for (const route of ['host', 'vm'] as const) {
+    test(`a usage limit on a ${route} turn is stored and read as the account's limit`, async () => {
+      const profileId = route === 'host' ? 'native-agent/2' : 'shared-vm-agent/1'
+      const fixture = await processingFixture({ profileId })
+      const root = await mkdtemp(join(tmpdir(), 'session-usage-limit-'))
+      try {
+        const capture = await fixture.seedCapture()
+        const session = await lotSession(fixture, capture, capture.packetA, {
+          state: 'queued',
+          profile: {
+            id: profileId,
+            agent: { provider: 'codex', authentication: 'api_key', model: 'gpt-5.5' },
+            settingsRevision: '1',
+          },
+        })
+        const limit = new NativeSessionError('agent_turn_failed', {
+          providerError: providerError('codex', { kind: 'usageLimitExceeded' }),
+        })
+        const acrossTheVm = () =>
+          turnEndError(readFinalFrame(finalFrame(turnEndOf(limit)), 'codex', () => {})!)
+        const deps = {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+          toolUrl: 'http://127.0.0.1:1/unused',
+          drivers: {
+            [profileId]: async () => {
+              throw route === 'host' ? limit : acrossTheVm()
+            },
+          },
+        }
+        const settled = await runSessionTurn(deps, session.attempt, new AbortController().signal)
+        // The advice changes; how the turn settles does not.
+        assert.strictEqual(settled, 'failed')
+        const expected: Partial<SessionFailureDto> = {
+          category: 'resources',
+          summary: "The provider account's usage limit was reached.",
+          recovery:
+            "Check the account's credit or plan with the provider. Once it has credit or its limit resets, run the step again.",
+        }
+        const list = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+        const listed = list.sessions.find((item) => item.attempt_id === session.attempt)!.failure!
+        const history = (
+          await fixture.http(`/batches/${capture.batch.id}/processing/${session.job}/history`)
+        ).value as SessionHistoryDto
+        const attempt = history.session.attempts.find((item) => item.id === session.attempt)!
+        const details = await fixture.http(
+          `/agent-sessions/${session.attempt}/failures/${listed.id}`,
+        )
+        for (const failure of [listed, attempt.failure, details.value]) {
+          assert.deepInclude(failure as SessionFailureDto, expected)
+        }
+      } finally {
+        await fixture.dispose()
+        await rm(root, { recursive: true, force: true })
+      }
+    })
+  }
 
   for (const route of ['host', 'vm'] as const) {
     test(`a ${route} CLI crash reads with the advice for the state it settled in`, async () => {

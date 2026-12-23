@@ -161,6 +161,21 @@ const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   lot_excluded: 'excluded',
 }
 
+/** The Review filter an issue's lot opens under. */
+export const issueFilter = (code: string): ReviewFilter => ISSUE_FILTERS[code] ?? 'all'
+
+/** Whether the operator settles the issue in Review, rather than reviewing or including the lot. */
+const settled = (code: string) => !['changed', 'excluded'].includes(issueFilter(code))
+
+/** Everything to settle on the lots that can't be approved yet, in the lots' order. */
+export function issuesToSettle(workspace: Pick<ManualWorkspaceDto, 'lots'>) {
+  return workspace.lots
+    .filter(
+      ({ issues }) => !issues.some(({ code }) => code === APPROVED || code === 'lot_excluded'),
+    )
+    .flatMap(({ issues }) => issues.filter(({ code }) => settled(code)))
+}
+
 export function leftOutLots(workspace: Pick<ManualWorkspaceDto, 'lots'>): LeftOutLot[] {
   return workspace.lots.flatMap((lot): LeftOutLot[] => {
     if (lot.issues.some((issue) => issue.code === APPROVED)) {
@@ -168,9 +183,7 @@ export function leftOutLots(workspace: Pick<ManualWorkspaceDto, 'lots'>): LeftOu
     }
     if (lot.issues.length > 0) {
       const issue = lot.issues[0]
-      return [
-        { lotId: lot.lot_id, reason: issue.message, filter: ISSUE_FILTERS[issue.code] ?? 'all' },
-      ]
+      return [{ lotId: lot.lot_id, reason: issue.message, filter: issueFilter(issue.code) }]
     }
     return lot.reviewed
       ? []

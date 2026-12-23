@@ -1,0 +1,303 @@
+import type { CaptureEditDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import { assert, describe, expect, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { STOCK_PLAN } from '#test/support/fake-executor.ts'
+import { BATCH, STREAM } from '#test/support/fake-manual-run.ts'
+import {
+  captureInTransaction,
+  captureService,
+  lockCaptureForAgentWrite,
+  lockCaptureForEdit,
+  lockCaptureForInputs,
+  lockCaptureForInputSettlement,
+  lockCaptureForOperatorCommand,
+  observationsInTransaction,
+} from './capture.service.ts'
+import { FIRST, SECOND, set, capture } from '#test/support/fake-capture.ts'
+
+useSystemClock()
+
+describe('capture.service', () => {
+  test('an operator command needs a live batch, at the revision it saw, with room', async () => {
+    const { client, config, tables } = capture()
+    const open = (revision: string) =>
+      lockCaptureForOperatorCommand(client, config, BATCH, revision)
+
+    await expect(open('2')).rejects.toMatchObject({ code: 'revision_conflict' })
+    const scope = await open('1')
+    while (scope.subjectCount < 100) {
+      await scope.addPart('Diode')
+    }
+    await expect(scope.addPart('One more')).rejects.toMatchObject({ code: 'capture_capacity' })
+    tables.capture_batch![0]!.archived = true
+    await expect(open('1')).rejects.toMatchObject({ code: 'batch_archived' })
+  })
+
+  describe('a locked edit', () => {
+    const quantity = (lot: string, value: string, revision: string): CaptureEditDto => ({
+      expected_revision: revision,
+      change: { kind: 'lot', id: lot, quantity: set(value) },
+    })
+    const note = (revision: string): CaptureEditDto => ({
+      expected_revision: revision,
+      change: { kind: 'note', subject_id: null, text: 'Counted.' },
+    })
+    const lock = () => {
+      const world = capture()
+      return { ...world, open: () => lockCaptureForEdit(world.client, world.config, BATCH, '1') }
+    }
+
+    test('applies quantities and notes in order, each on the last one’s revision', async () => {
+      const { events, open } = lock()
+      const locked = await open()
+
+      const after = await locked.applyInOrder([
+        quantity(FIRST, '1', '1'),
+        quantity(SECOND, '2', '2'),
+        note('3'),
+      ])
+
+      assert.strictEqual(after.revision, '4')
+      assert.lengthOf(events(), 0)
+      await locked.publish()
+      assert.deepEqual(events(), [['capture_changed', { batch_id: BATCH, revision: '4' }]])
+      assert.deepEqual((await locked.readPublished()).lots, after.lots)
+    })
+
+    test('refuses a sequence it could not check, or one out of order', async () => {
+      const relabel: CaptureEditDto = {
+        expected_revision: '2',
+        change: { kind: 'lot', id: FIRST, quantity: set('1'), label: 'Reel' },
+      }
+      const archive: CaptureEditDto = {
+        expected_revision: '2',
+        change: { kind: 'batch', archived: true },
+      }
+      for (const [inputs, code] of [
+        [[], 'capture_edit_required'],
+        [[note('1'), relabel], 'capture_edit_sequence_unsupported'],
+        [[note('1'), archive], 'capture_edit_sequence_unsupported'],
+        [[note('1'), note('1')], 'revision_conflict'],
+      ] as const) {
+        const { open } = lock()
+        const locked = await open()
+        await expect(locked.applyInOrder(inputs)).rejects.toMatchObject({ code })
+      }
+    })
+
+    test('is applied once, then published, then read', async () => {
+      const { open } = lock()
+      const locked = await open()
+
+      await expect(locked.publish()).rejects.toMatchObject({
+        code: 'capture_edit_publication_order',
+      })
+      await locked.apply(note('1'))
+      await expect(locked.apply(note('2'))).rejects.toMatchObject({
+        code: 'capture_edit_already_applied',
+      })
+      await expect(locked.readPublished()).rejects.toMatchObject({
+        code: 'capture_edit_publication_required',
+      })
+      await locked.publish()
+      await expect(locked.publish()).rejects.toMatchObject({
+        code: 'capture_edit_publication_order',
+      })
+    })
+  })
+
+  describe('work that reads the batch under its lock', () => {
+    test('needs a live batch at the revision it saw, unless it only settles', async () => {
+      const { client, config, tables } = capture()
+
+      assert.deepInclude(await lockCaptureForInputs(client, config, BATCH, '1'), {
+        sourceId: STOCK_PLAN.sourceId,
+        streamId: STREAM,
+      })
+      await expect(lockCaptureForInputs(client, config, BATCH, '2')).rejects.toMatchObject({
+        code: 'revision_conflict',
+      })
+
+      tables.capture_batch![0]!.archived = true
+      await expect(lockCaptureForInputs(client, config, BATCH)).rejects.toMatchObject({
+        code: 'batch_archived',
+      })
+      assert.isTrue((await lockCaptureForInputSettlement(client, config, BATCH)).snapshot.archived)
+    })
+
+    test('is refused when the batch’s source is not its own', async () => {
+      for (const change of [{ namespace_key: 'other' }, { created_by: testId('a', 9) }]) {
+        const { client, config, tables } = capture()
+        Object.assign(tables.capture_source![0]!, change)
+
+        await expect(captureInTransaction(client, config, BATCH)).rejects.toMatchObject({
+          code: 'native_source_binding_invalid',
+        })
+      }
+    })
+
+    test('may read the observations alone', async () => {
+      const { client, config, service } = capture()
+
+      assert.deepEqual(
+        await observationsInTransaction(client, config, BATCH),
+        (await service.read(BATCH)).observations,
+      )
+      await expect(
+        observationsInTransaction(client, { ...config, actorId: testId('a', 9) }, BATCH),
+      ).rejects.toMatchObject({ code: 'not_found' })
+    })
+  })
+
+  describe('an agent’s write', () => {
+    test('is one revision, kept under its session', async () => {
+      const { client, config, events, revision, tables } = capture()
+      const session = testId('9', 1)
+
+      const write = await lockCaptureForAgentWrite(client, config, BATCH)
+      assert.deepInclude(write, { revision: '1', nextRevision: '2' })
+      assert.strictEqual(await write.finish({ formed: 1 }, session), '2')
+
+      assert.strictEqual(revision(), '2')
+      assert.deepInclude(tables.capture_revision![0], { agent_session_id: session })
+      assert.lengthOf(events(), 1)
+    })
+
+    test('that would make the batch unreadable is refused as over capacity', async () => {
+      const { client, config, events, tables } = capture()
+      const write = await lockCaptureForAgentWrite(client, config, BATCH)
+      const [note] = tables.capture_note!
+      for (let n = 0; n < 130; n += 1) {
+        tables.capture_note!.push({ ...note!, id: testId('e', n + 1), text: 'x'.repeat(2000) })
+      }
+
+      await expect(write.finish({}, testId('9', 1))).rejects.toMatchObject({
+        code: 'capture_capacity',
+      })
+      assert.lengthOf(events(), 0)
+    })
+
+    test('is refused for an archived batch', async () => {
+      const { client, config, tables } = capture()
+      tables.capture_batch![0]!.archived = true
+
+      await expect(lockCaptureForAgentWrite(client, config, BATCH)).rejects.toMatchObject({
+        code: 'batch_archived',
+      })
+    })
+  })
+
+  describe('a record read', () => {
+    const read = (n: number) => ({
+      id: testId('e', n),
+      model: 'part' as const,
+      pk: String(100 + n),
+      label: 'Diode',
+      target_context_id: STOCK_PLAN.contextId,
+      observed_at: '2026-01-02T00:00:00.000Z',
+    })
+
+    test('is kept for choosing from, without a new revision', async () => {
+      const { events, revision, service } = capture()
+
+      assert.deepEqual(await service.observe(BATCH, 'key', read(1)), read(1))
+
+      assert.deepInclude((await service.read(BATCH)).observations.at(-1), { pk: '101' })
+      assert.strictEqual(revision(), '1')
+      assert.strictEqual(events()[0]![0], 'capture_observation')
+    })
+
+    test('is refused past a hundred, or for an archived batch', async () => {
+      const { client, config, service, tables } = capture()
+      const [first] = tables.capture_observation!
+      while (tables.capture_observation!.length < 100) {
+        const n = tables.capture_observation!.length + 100
+        tables.capture_observation!.push({ ...first!, id: testId('e', n) })
+      }
+
+      await expect(service.observe(BATCH, 'key', read(1))).rejects.toMatchObject({
+        code: 'capture_capacity',
+      })
+      const scope = await lockCaptureForOperatorCommand(client, config, BATCH, '1')
+      await expect(scope.retainObservation(read(1))).rejects.toMatchObject({
+        code: 'capture_capacity',
+      })
+      tables.capture_batch![0]!.archived = true
+      await expect(service.observe(BATCH, 'key', read(1))).rejects.toMatchObject({
+        code: 'batch_archived',
+      })
+    })
+  })
+
+  describe('an answer to a field question', () => {
+    const answer = {
+      expected_capture_revision: '1',
+      lot_id: FIRST,
+      field: 'quantity',
+      basis: '0'.repeat(64),
+    }
+
+    test('needs Processing to check it', async () => {
+      const { edit } = capture()
+
+      await expect(
+        edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
+          field_basis: { lot_id: FIRST, basis: answer.basis },
+        }),
+      ).rejects.toMatchObject({ code: 'field_answers_unavailable' })
+    })
+
+    test('is checked before the edit, and the edit seen before it is published', async () => {
+      const seen: unknown[] = []
+      const { edit, events } = capture({
+        async checkFieldBasis(_client, before, basis) {
+          seen.push(['checked', before.revision, basis.lot_id])
+        },
+        async afterEdit(_client, after, change) {
+          seen.push(['applied', after.revision, change.kind, events().length])
+        },
+      })
+
+      await edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
+        field_basis: { lot_id: FIRST, basis: answer.basis },
+      })
+
+      assert.deepEqual(seen, [
+        ['checked', '1', FIRST],
+        ['applied', '2', 'lot', 0],
+      ])
+      assert.lengthOf(events(), 1)
+    })
+  })
+
+  test('the list is the operator’s batches, newest first, a page at a time', async () => {
+    const { service, tables } = capture()
+    const [first] = tables.capture_batch!
+    const more = (n: number, change: object) => ({
+      ...first!,
+      id: testId('7', 60 + n),
+      updated_at: new Date(`2026-01-0${n}T00:00:00.000Z`),
+      ...change,
+    })
+    tables.capture_batch!.push(
+      more(3, { title: 'Newest' }),
+      more(2, { title: 'Put away', archived: true }),
+      more(4, { title: 'Someone else’s', actor_id: testId('a', 9) }),
+    )
+    const titles = async (options: Parameters<typeof service.list>[0]) =>
+      (await service.list(options)).batches.map((found) => found.title)
+
+    assert.deepEqual(await titles({}), ['Newest', 'Put away', 'Bench'])
+    assert.deepEqual(await titles({ archived: 'exclude' }), ['Newest', 'Bench'])
+    assert.deepEqual(await titles({ offset: '2' }), ['Bench'])
+    assert.isFalse((await service.list()).truncated)
+  })
+
+  test('another operator’s batch does not exist', async () => {
+    const { config, pool } = capture()
+    const service = captureService(pool, { ...config, actorId: testId('a', 9) })
+
+    await expect(service.read(BATCH)).rejects.toMatchObject({ code: 'not_found' })
+  })
+})

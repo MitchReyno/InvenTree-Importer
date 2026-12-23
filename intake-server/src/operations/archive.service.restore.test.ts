@@ -39,6 +39,7 @@ describe('archive.service', () => {
       }
       const history = queries.findIndex(({ text }) => text.includes('history_identity'))
       const owner = queries.findIndex(({ text }) => /credential_owner/i.test(text))
+      assert.isAtLeast(ran('BEGIN'), 0)
       assert.isTrue(ran('BEGIN') < history && history < ran('COMMIT'))
       assert.isTrue(ran('BEGIN') < owner && owner < ran('COMMIT'))
     })

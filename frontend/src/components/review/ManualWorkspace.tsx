@@ -8,6 +8,7 @@ import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
+  ManualIssueDto,
   ManualRunDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
@@ -20,6 +21,7 @@ import {
   type RunRecoverySelection,
 } from '#/manual/types'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
 import { ReviewWorkspace } from './ReviewWorkspace'
 import { ReviewSkeleton } from './ReviewSkeleton'
@@ -155,6 +157,8 @@ export function ManualWorkspace({
   const confirm = useConfirmation()
   const [error, setError] = useState('')
   const [issueGroups, setIssueGroups] = useState<{ batchId: string; pageId: string } | null>(null)
+  /** What stopped the last preparation, until the next command. */
+  const [blocked, setBlocked] = useState<{ batchId: string; issues: ManualIssueDto[] } | null>(null)
 
   /** Reads the workspace again, waiting through a live update's cancel for its replacement. */
   function refresh() {
@@ -232,6 +236,7 @@ export function ManualWorkspace({
 
   async function perform(label: string, work: () => Promise<void>) {
     setIssueGroups(null)
+    setBlocked(null)
     setBusy(label)
     setError('')
     try {
@@ -323,9 +328,12 @@ export function ManualWorkspace({
       )
       if (result.status === 'blocked') {
         if (result.issue_groups) {
+          // Too many to send at once: one line says how many, and the groups list them.
           setIssueGroups({ batchId: batch.id, pageId: result.issue_groups })
+          setError(result.issues.map((value) => value.message).join(' '))
+        } else {
+          setBlocked({ batchId: batch.id, issues: result.issues })
         }
-        setError(result.issues.map((value) => value.message).join(' '))
         return
       }
       setLastPreview(result.preparation)
@@ -490,6 +498,9 @@ export function ManualWorkspace({
             </Button>
           </Banner>
         </div>
+      )}
+      {blocked?.batchId === batch.id && (
+        <ApprovalCheck batch={batch} issues={blocked.issues} refused />
       )}
       {issueGroups?.batchId === batch.id && client.issuePage && (
         <PreparationIssues

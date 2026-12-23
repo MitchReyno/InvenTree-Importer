@@ -14,8 +14,19 @@ import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
+import type { FieldAnswerDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
+import {
+  captureSnapshot,
+  examineFacts,
+  nextCapture,
+  processingJob,
+  processingSnapshot,
+  testId,
+} from '@invimport/contracts/testing'
+import { agentSettings } from './test/agent-settings'
+import { sessionList } from './test/agent-sessions'
+import { builtinModelCatalog } from './test/model-catalog'
 import { fail } from './test/fake-intake'
 import { captureFrom } from './test/capture-history'
 import {
@@ -27,6 +38,7 @@ import {
   editedRead,
   inboxWorkflow,
   inboxWorkflowOf,
+  manualWorkspace,
   retitled,
   warmUpBatchRoute,
   type AppServer,
@@ -52,6 +64,7 @@ beforeAll(async () => {
   await Promise.all([
     import('./components/settings/Settings'),
     import('./components/agents/AgentSessions'),
+    import('./components/processing/ProcessingStage'),
   ])
   await warmUpBatchRoute()
 })
@@ -444,4 +457,222 @@ test('a dirty Review subject editor fences sibling lot commands that would remou
   await user.type(within(editor).getByLabelText('Lot label'), 'Packet C')
   expect(within(quick).getByLabelText('Quantity')).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Add shared Part proposal' })).toBeDisabled()
+})
+
+/** A lot whose quantity is asked and holds approval, until it is answered. */
+function askedQuantityServer() {
+  const server = batchServer(
+    editedRead(fixture, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'inherit' as const } }],
+    })),
+  )
+  const answers: unknown[] = []
+  const refused: unknown[] = []
+
+  /** Agents publishing faster than an answer can be sent. */
+  const moving = { on: false }
+  /** A send that reaches the server but gets no usable reply. */
+  const lost = { next: false, sends: [] as unknown[] }
+
+  const answered = () => answers.length > 0
+
+  const message = 'Answer the question about this lot’s quantity before approving it.'
+  server.on('GET /api/v1/batches/{id}/manual', () => {
+    const workspace = manualWorkspace(server.batch)
+    const issue = { code: 'field_unanswered', message, lot_id: lotId, run_id: null }
+    return {
+      ...workspace,
+      lots: workspace.lots.map((lot) => ({ ...lot, issues: answered() ? [] : [issue] })),
+    }
+  })
+  server.on('GET /api/v1/batches/{id}/records', () => {
+    const read = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: server.batch,
+      processing: processingSnapshot(server.batch),
+      lotGroups: null,
+    })
+    return {
+      ...read,
+      records: read.records.map((record) =>
+        record.type === 'stock_item' && !answered()
+          ? { ...record, asked: [{ field: 'quantity', line: 'holds_approval' }] }
+          : record,
+      ),
+    }
+  })
+  server.on('GET /api/v1/batches/{id}/field-questions', () => ({
+    batch_id: batchId,
+    capture_revision: server.batch.revision,
+    questions: answered()
+      ? []
+      : [
+          {
+            lot_id: lotId,
+            field: 'quantity',
+            prompt: 'Is it a full bag of 50?',
+            step: {
+              id: 'quantity',
+              prompt: 'Is it a full bag of 50?',
+              assumption: 'Approval waits for the answer.',
+              answer: {
+                kind: 'choice',
+                options: [
+                  { id: 'opt-0', label: '50' },
+                  { id: 'opt-1', label: '45' },
+                ],
+                other: true,
+              },
+            },
+            basis: 'a'.repeat(64),
+          },
+        ],
+  }))
+  server.on('POST /api/v1/batches/{id}/field-answers', (request) => {
+    const answer = request.body as FieldAnswerDto
+    // An older revision is refused before anything is applied (`capture/capture.service.ts`).
+    if (moving.on || answer.expected_capture_revision !== server.batch.revision) {
+      refused.push(answer)
+      return fail(412, 'revision_conflict', 'refresh')
+    }
+    if (lost.next) {
+      lost.next = false
+      lost.sends.push(answer)
+      return fail(500, 'internal_error', 'none')
+    }
+    answers.push(answer)
+    server.batch = editedRead(server.batch, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
+    }))
+    return server.batch
+  })
+  return { server, answers, refused, moving, lost }
+}
+
+test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
+  const user = userEvent.setup()
+  const { answers } = askedQuantityServer()
+
+  location.hash = `${batchId}/changes`
+  render(<App />)
+  expect(await screen.findByText('1 lot can’t be approved yet')).toBeVisible()
+  await user.click(
+    within(screen.getByRole('region', { name: 'Packet A' })).getByRole('link', { name: 'Answer' }),
+  )
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity\. Holds approval/ }))
+  await user.click(screen.getByRole('button', { name: '45' }))
+  const quantity = await screen.findByRole('row', { name: 'Quantity as saved' })
+  await waitFor(() => expect(within(quantity).getByText('45')).toBeVisible())
+  expect(within(quantity).getByRole('button', { name: /You/ })).toBeVisible()
+  expect(screen.queryByText('Holds approval')).not.toBeInTheDocument()
+  expect(answers).toEqual([
+    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: 'opt-1' } }),
+  ])
+})
+
+function examinedServer() {
+  const { server, ...asked } = askedQuantityServer()
+  const settings = agentSettings('7', {
+    provider: 'claude',
+    authentication: 'subscription',
+    model: 'sonnet',
+  })
+  server.on('GET /api/v1/agent-settings', () => settings)
+  server.on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
+  server.on('GET /api/v1/agent-sessions', () => sessionList())
+  const facts = examineFacts({ subject_id: lotId })
+  server.on('GET /api/v1/batches/{id}/processing', () =>
+    processingSnapshot(server.batch, {
+      pipeline: 'match',
+      jobs: [
+        processingJob({
+          subject_id: null,
+          stage: 'examine',
+          proposals: [{ id: testId('f', 1), message_id: testId('f', 2), value: facts }],
+        }),
+      ],
+    }),
+  )
+  return { server, ...asked }
+}
+
+test('an answer typed in Processing › Examine stays when its question has changed', async () => {
+  const user = userEvent.setup()
+  const { server } = examinedServer()
+  server.on('POST /api/v1/batches/{id}/field-answers', () =>
+    fail(409, 'field_question_changed', 'refresh'),
+  )
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/The question changed since it was shown/)).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('48')
+})
+
+test('an answer given in Processing › Examine is saved though agents have moved the batch on', async () => {
+  const user = userEvent.setup()
+  const { server, answers, refused } = examinedServer()
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  // The page keeps the revision it opened with while an agent publishes.
+  server.batch = editedRead(server.batch, (read) => read)
+  const { revision } = server.batch
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() =>
+    expect(answers).toEqual([
+      expect.objectContaining({ field: 'quantity', expected_capture_revision: revision }),
+    ]),
+  )
+  expect(refused).toHaveLength(1)
+  expect(screen.queryByText(/Another client saved first/)).toBeNull()
+})
+
+test('an answer the batch keeps outrunning is kept, and saves on another try', async () => {
+  const user = userEvent.setup()
+  const { answers, refused, moving } = examinedServer()
+  moving.on = true
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(refused).toHaveLength(4)
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
+
+  // Nothing is left unconfirmed, so a changed answer is a new save.
+  moving.on = false
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '8')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() =>
+    expect(answers).toEqual([expect.objectContaining({ answer: { kind: 'number', value: '48' } })]),
+  )
+})
+
+test('an answer sent again on a newer batch, then left unconfirmed, is retried as it was sent', async () => {
+  const user = userEvent.setup()
+  const { server, answers, lost } = examinedServer()
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  server.batch = editedRead(server.batch, (read) => read)
+  lost.next = true
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() => expect(answers).toHaveLength(1))
+  expect(lost.sends).toHaveLength(1)
+  expect(answers[0]).toEqual(lost.sends[0])
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
 })

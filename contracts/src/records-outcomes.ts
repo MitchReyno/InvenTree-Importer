@@ -36,33 +36,87 @@ const MODEL_KEYS: Record<string, string> = {
   category: 'category',
 }
 
+/** An agent value's outcome, and whether approval waits until the operator confirms or replaces it. */
+type AgentOutcome = ValueOutcome & { blocks?: true }
+
+/** Every reader of what stops approval asks this, so a value's words and Review's issue agree. */
+const needsConfirming = ({ field, outcome }: FieldOutcome) =>
+  outcome.used === 'provisional' && field.asks
+
+const withBlocks = (item: FieldOutcome): AgentOutcome =>
+  needsConfirming(item) ? { ...item.outcome, blocks: true } : item.outcome
+
 /**
  * The agent's outcome for the field a proposed value or Review candidate stands for: none for the
  * operator's own context, a field the model doesn't place (tags, notes), or one the operator gave.
- * An MPN is written with its manufacturer, so it is used no further than the manufacturer is.
  */
 export function outcomeFor(
   outcomes: readonly FieldOutcome[],
   value: { field: string; template_pk?: string; step?: string },
-): ValueOutcome | undefined {
+): AgentOutcome | undefined {
   if (value.step === 'context') {
     return undefined
   }
   if (value.field === 'parameter') {
-    return outcomes.find(
+    const found = outcomes.find(
       (item) =>
         item.outcome.from === 'agent' &&
         item.field.field === 'parameter' &&
         item.field.template_pk === value.template_pk,
-    )?.outcome
+    )
+    return found && withBlocks(found)
   }
   const key = MODEL_KEYS[value.field]
-  const own = key === undefined ? undefined : agentOutcome(outcomes, key)
-  const maker = key === 'mpn' ? agentOutcome(outcomes, 'manufacturer') : undefined
-  if (own && maker?.used === 'held') {
-    return maker
+  if (key === 'mpn') {
+    const use = pairUse(outcomes, 'mpn')
+    return use && { ...use.outcome, used: use.used }
   }
-  return own?.used === 'accepted' && maker?.used === 'provisional' ? maker : own
+  return key === undefined ? undefined : agentOutcome(outcomes, key)
+}
+
+type PairField = 'mpn' | 'manufacturer'
+
+const lacksItsPair = ({ field, outcome }: FieldOutcome) =>
+  outcome.used === 'shown' && field.shownOnly === 'identity_incomplete'
+
+/** How far a used value can be used, from least: the pair is used no further than its lesser. */
+const LESSER = ['held', 'provisional', 'accepted'] as const
+
+/**
+ * How an MPN or manufacturer is used beside the other: they are one edit, so one that would be
+ * used further than the other waits on it instead. One given alone is used by its own outcome.
+ */
+function pairUse(outcomes: readonly FieldOutcome[], field: PairField) {
+  const other: PairField = field === 'mpn' ? 'manufacturer' : 'mpn'
+  const outcome = agentOutcome(outcomes, field)
+  const beside = agentOutcome(outcomes, other)
+  if (!outcome) {
+    return undefined
+  }
+  const [own, limit] = [outcome.used, beside?.used].map((used) =>
+    LESSER.findIndex((item) => item === used),
+  )
+  // Confirming one confirms both, so approval waits for either.
+  const blocks = outcome.blocks ?? beside?.blocks
+  const shown = { ...outcome, ...(blocks ? { blocks } : {}) }
+  // Read without the other, which the identity needs before it can be imported at all.
+  if (outcomes.some((item) => item.field.key === field && lacksItsPair(item))) {
+    return { outcome: shown, used: outcome.used, waits_on: other }
+  }
+  return own >= 0 && limit >= 0 && limit < own
+    ? { outcome: shown, used: LESSER[limit], waits_on: other }
+    : { outcome: shown, used: outcome.used }
+}
+
+/** A pair member's use as its record or proposed value carries it. */
+function pairFields(outcomes: readonly FieldOutcome[], field: PairField) {
+  const use = pairUse(outcomes, field)
+  if (!use) {
+    return undefined
+  }
+  return use.waits_on
+    ? { ...blocksOf(use.outcome), used: use.used, waits_on: use.waits_on }
+    : fieldsOf(use.outcome)
 }
 
 /**
@@ -80,25 +134,41 @@ export function leftOutOfConfirmAll(
 
 /** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */
 function agentOutcome(outcomes: readonly FieldOutcome[], key: string) {
-  return outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')?.outcome
+  const found = outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')
+  return found && withBlocks(found)
 }
 
-function use(outcome: ValueOutcome) {
+const blocksOf = ({ blocks }: AgentOutcome) => (blocks ? { blocks } : {})
+
+function fieldsOf(outcome: AgentOutcome) {
   return {
     used: outcome.used,
+    ...blocksOf(outcome),
     ...(outcome.reasons.length ? { reasons: outcome.reasons } : {}),
   }
 }
 
 /** An origin for a value the agent's outcome lets fill its field, or the origin as it was. */
-export function agentOrigin(origin: RecordOriginDto, outcome: ValueOutcome | undefined) {
+export function agentOrigin(origin: RecordOriginDto, outcome: AgentOutcome | undefined) {
   if (!outcome || (outcome.used !== 'accepted' && outcome.used !== 'provisional')) {
     return origin
   }
   if (origin.kind !== 'step' && origin.kind !== 'estimate') {
     return origin
   }
-  return { ...origin, ...use(outcome) } as RecordOriginDto
+  return { ...origin, ...fieldsOf(outcome) } as RecordOriginDto
+}
+
+/** An MPN's or manufacturer's origin where the pair fills a created Part. */
+export function pairOrigin(
+  origin: RecordOriginDto,
+  outcomes: readonly FieldOutcome[],
+  field: PairField,
+) {
+  const use = pairFields(outcomes, field)
+  return use && origin.kind === 'step' && (use.used === 'accepted' || use.used === 'provisional')
+    ? ({ ...origin, ...use } as RecordOriginDto)
+    : origin
 }
 
 /** The output that gave an accepted agent value, which a plan using the value keeps as its source. */
@@ -236,8 +306,39 @@ export function usedValues(
     if (outcome.used === 'accepted') {
       return fills(value) ? [] : [value]
     }
-    return [{ ...value, ...use(outcome) }]
+    if (value.field !== 'mpn') {
+      return [{ ...value, ...fieldsOf(outcome) } as RecordProposedValueDto]
+    }
+    const maker = value.manufacturer && pairFields(outcomes, 'manufacturer')
+    return [
+      {
+        ...value,
+        ...pairFields(outcomes, 'mpn'),
+        ...(maker && ['provisional', 'held', 'shown'].includes(maker.used)
+          ? { manufacturer: { ...value.manufacturer, ...maker } }
+          : {}),
+      } as RecordProposedValueDto,
+    ]
   })
+}
+
+/** The agents' MPN and manufacturer for a lot, each with its evidence and how the lot uses it. */
+export function lotIdentity(outcomes: readonly FieldOutcome[]): BatchRecordDto['identity'] {
+  const identity: NonNullable<BatchRecordDto['identity']> = {}
+  for (const name of ['mpn', 'manufacturer'] as const) {
+    const field = outcomes.find((item) => item.field.key === name)?.field
+    const use = pairFields(outcomes, name)
+    if (field?.determined && field.text && use && use.used !== 'blank') {
+      identity[name] = {
+        value: field.text,
+        step: field.step,
+        proposal_id: field.proposal_id,
+        ...field.said,
+        ...use,
+      } as NonNullable<typeof identity.mpn>
+    }
+  }
+  return identity.mpn || identity.manufacturer ? identity : undefined
 }
 
 /** Each asked field's line under its row. */
@@ -302,9 +403,7 @@ export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | un
   const held = agent
     .filter((item) => item.outcome.used === 'held')
     .map((item) => item.field.field as AskingField)
-  const unconfirmed = agent
-    .filter((item) => item.outcome.used === 'provisional' && item.field.asks)
-    .map((item) => item.field.field as AskingField)
+  const unconfirmed = agent.filter(needsConfirming).map((item) => item.field.field as AskingField)
   if (!values.length && !held.length && !unconfirmed.length) {
     return undefined
   }

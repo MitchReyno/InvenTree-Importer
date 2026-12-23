@@ -14,6 +14,7 @@ const HEADING_TOP: Record<AgentSubsectionId, number> = {
   models: 1400,
   instructions: 2300,
   descriptions: 2700,
+  confidence: 2950,
   tags: 3200,
   research: 3500,
 }

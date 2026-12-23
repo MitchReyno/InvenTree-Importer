@@ -1,17 +1,24 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+import type { Replan } from '#/capture/types'
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { useRecordReload, useRecordSaving } from '#/context'
 
-/** Sends a record edit; `fieldBasis` names the identity question it answers, when it does. */
+/**
+ * Sends a record edit; `fieldBasis` names the identity question it answers, when it does. It gives
+ * the saved batch when the server returned one, whose revision a follow-up names as `after`.
+ * `replan` plans the edit again when the batch moved on.
+ */
 export type Save = (
   change: CaptureEditDto['change'],
   fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
-) => Promise<boolean>
+  after?: string,
+  replan?: Replan,
+) => Promise<CaptureSnapshotDto | boolean>
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
@@ -72,6 +79,8 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
   async function send(
     change: RecordChangeDto | CaptureEditDto['change'],
     fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
+    after?: string,
+    replan?: Replan,
   ) {
     if (change.kind === 'record') {
       const refused = refusal(batch, change)
@@ -85,7 +94,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     setBusy(true)
     setSaving(true)
     try {
-      const saved = await (fieldBasis ? save(change, fieldBasis) : save(change))
+      const saved = await (replan ? save(change, fieldBasis, after, replan) : save(change))
       setUnsaved(!saved)
       if (saved) {
         onSaved?.()

@@ -14,6 +14,7 @@ import { clearPending } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { forgetSent, sentKey } from '#/records/sent-answers'
 import { TYPE_LABELS, STATE_LABELS } from '#/records/model'
 import {
   existingRead,
@@ -92,8 +93,8 @@ export function RecordsStage({
   const { edit, observe } = useBatchCommands()
 
   // Record editors need a definite outcome; only false means the change was not saved.
-  const save: Save = async (change, fieldBasis) =>
-    (await (fieldBasis ? edit(change, undefined, fieldBasis) : edit(change))) !== false
+  const save: Save = async (change, fieldBasis, after, replan) =>
+    (await (replan ? edit(change, after, fieldBasis, replan) : edit(change))) ?? true
 
   const { processing } = useApiClients()
   const routeType = RECORD_TYPES.find((value) => value === initialType) ?? null
@@ -398,6 +399,7 @@ export function RecordsStage({
                         onClick={() => {
                           if (selected) {
                             clearPending(`${batch.id}:ask:${selected.key}:`)
+                            selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
                           }
                           // The matrix's conflict questions are drafts of this page too.
                           for (const record of records.records) {

@@ -44,7 +44,7 @@ describe('cutover.service', () => {
     }
   })
 
-  test('only each run’s latest dispatch counts', async (t) => {
+  test('a later dispatch decides, whatever the first one did', async (t) => {
     const settled = await fenced(t, [
       { state: 'interrupted', sequence: 1 },
       { state: 'finished', sequence: 2 },

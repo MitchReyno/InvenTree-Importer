@@ -1643,7 +1643,6 @@ export function sessionTools(context: SessionToolContext) {
       await recordIdentityWork(
         client,
         {
-          snapshot: capture.snapshot,
           batchId: principal.batchId,
           lineageId: principal.jobId,
           attemptId: principal.attemptId,

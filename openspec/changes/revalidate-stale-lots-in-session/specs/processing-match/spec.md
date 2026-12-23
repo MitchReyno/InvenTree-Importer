@@ -2,13 +2,19 @@
 
 ### Requirement: The identity revision follows what the identity says
 
-A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, or which of them could not be determined, an operator's SKU counting as an alias. Which proposal, stage or operator gave a value, and match notes other than aliases, SHALL NOT count.
+A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, or which of them could not be determined, an operator's SKU counting as an alias. Which proposal, stage or operator gave a value, and match notes other than aliases, SHALL NOT count. A lot that keeps its revision SHALL keep Research's match notes.
 
 #### Scenario: The same identifiers from a new identity
 
 - **GIVEN** a lot at identity revision 3 whose identity gives MPN 74HC00 by Texas Instruments
 - **WHEN** Examine's identity replaces a stale one with the same MPN, manufacturer and aliases
 - **THEN** the lot stays at revision 3, and its outcome stays in force
+
+#### Scenario: The same identifiers after a note's Part was accepted
+
+- **GIVEN** a lot decided as add stock on a Part only Research's match note found
+- **WHEN** Examine publishes the same MPN, manufacturer and aliases again
+- **THEN** Match still searches the note's key, the decision stays in force, and nothing is asked
 
 #### Scenario: The same identifiers at a higher confidence
 

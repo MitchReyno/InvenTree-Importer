@@ -17,6 +17,9 @@
   --ok-weak: #e0f0e5;
   --warn: #8d5a00;
   --warn-weak: #fbefd6;
+  --hold: #b23a0a;
+  --hold-weak: #fde8dc;
+  --on-hold: #ffffff;
   --bad: #a8271f;
   --bad-weak: #fbe4e1;
   --info: #5a4a9a;
@@ -63,6 +66,9 @@
   --ok-weak: #1a2e21;
   --warn: #e3b452;
   --warn-weak: #33280f;
+  --hold: #f28a4b;
+  --hold-weak: #3a2318;
+  --on-hold: #131715;
   --bad: #f2918a;
   --bad-weak: #3a1c1a;
   --info: #b4a6ee;
