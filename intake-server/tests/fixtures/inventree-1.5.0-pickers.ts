@@ -107,8 +107,7 @@ async function locationsHeld(client: Client) {
       description: String(body.description ?? ''),
       parent: parent === null ? null : Number(parent),
     })
-    const unseeded = parent && !held.has(parent) && !generated(parent, 'record')
-    if (unseeded && !(await locationDeleted(client, parent))) {
+    if (parent && !held.has(parent) && !generated(parent, 'record')) {
       held.set(parent, unseededLocation(parent))
     }
   }
