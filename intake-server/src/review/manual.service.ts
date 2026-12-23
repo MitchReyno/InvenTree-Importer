@@ -8,8 +8,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
-import { canonical, canonicalRecord } from '@invimport/contracts/json'
+import { canonical } from '@invimport/contracts/json'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
@@ -29,7 +28,7 @@ import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
 import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
-import { prepareSelection } from './prepare-selection.service.ts'
+import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
@@ -93,6 +92,8 @@ function untickedReason(lot: OperatorReviewDto['lots'][number]) {
 /** Runs and preparations listed at most; one more row is read to tell whether a list is truncated. */
 const ACTIVITY_RUNS = 100
 const LISTED_PREPARATIONS = 20
+/** The size of the largest preview, so the newest preparation is always listed. */
+const LISTED_PREPARATION_BYTES = MAX_PREVIEW_BYTES
 
 export function manualService(
   pool: Pool,
@@ -257,6 +258,8 @@ export function manualService(
           LISTED_PREPARATIONS + 1,
         )
         const preparations: ManualPreviewDto[] = []
+        let listedBytes = 0
+        let truncated = preparationsResult.length > LISTED_PREPARATIONS
         for (const row of preparationsResult.slice(0, LISTED_PREPARATIONS)) {
           const retained = await retainedPreparation(client, config, row.id)
           const material = await materializeWithMedia(
@@ -282,6 +285,11 @@ export function manualService(
             material.bytes.equals(retained.row.dependency_bytes) &&
             canonical(reviews) === retained.row.review_bytes.toString('utf8')
           ) {
+            listedBytes += Buffer.byteLength(canonical(retained.preview))
+            if (listedBytes > LISTED_PREPARATION_BYTES) {
+              truncated = true
+              break
+            }
             preparations.push(retained.preview)
           }
         }
@@ -293,14 +301,12 @@ export function manualService(
           lots,
           runs,
           preparations,
-          preparations_truncated: preparationsResult.length > LISTED_PREPARATIONS,
+          preparations_truncated: truncated,
           cursor: capture.snapshot.cursor,
         }
+        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and each
+        // lot is approved once.
         validate('ManualWorkspace', result)
-        // TODO(#1363): a few large preparations pass this limit, and no read can then succeed.
-        if (Buffer.byteLength(canonicalRecord(result)) > 245760) {
-          fail('manual_workspace_capacity', 409)
-        }
         return result
       })
     },
