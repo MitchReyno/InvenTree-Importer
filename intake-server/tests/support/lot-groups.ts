@@ -15,7 +15,8 @@ import { formedBatch, type Fixture } from './lot-pipeline.ts'
 import { call, withClients, type StageToolResult } from './stage-sessions.ts'
 import { childImageOperations } from './decoder-child.ts'
 import { transaction } from '#/db/database.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 

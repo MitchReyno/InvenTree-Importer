@@ -1,0 +1,378 @@
+import { randomUUID } from 'node:crypto'
+import { assert, describe, test } from 'vitest'
+import {
+  validate,
+  type MediaLitViewRecipeDto,
+  type SessionInspectRegionArgsDto,
+  type SessionMatchLogoArgsDto,
+} from '@invimport/contracts'
+import {
+  checkedGridInput,
+  checkedLogoMatchInput,
+  checkedPreviewInput,
+  type GridInput,
+  type GridResult,
+  type LogoMatchInput,
+  type LogoMatchResult,
+  type PreviewInput,
+  type PreviewResult,
+} from '@invimport/media-decoder/protocol'
+import {
+  assertMediaGridOutputHeader,
+  assertMediaLogoMatchOutputHeader,
+  assertMediaPreviewOutputHeader,
+  MEDIA_TOOLCHAIN,
+} from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { sessionPrincipal } from '#test/support/session-principals.ts'
+import { inspectRegionPlan, matchLogoPlan, previewImagesPlan } from './image-stage-tools.service.ts'
+import type { SessionImageOperations } from './image-tools.service.ts'
+import { ToolRefusal } from './refusal.ts'
+
+describe('image stage tools', () => {
+  const PAGE = { width: 800, height: 600 }
+  const bytes = Buffer.from('page preview')
+  const evidence = randomUUID()
+  const versions = Array.from({ length: 5 }, () => randomUUID())
+  const deliverable = versions.map((version_id) => ({ evidence_id: evidence, version_id }))
+  const digest = 'a'.repeat(64)
+
+  /** Decoded pages of present originals, as `selectToolPage` returns them. */
+  async function client() {
+    const { pool, queries } = fakePool([
+      {
+        match: 'LEFT JOIN public.media_preview',
+        reply: () => [
+          {
+            evidence_id: evidence,
+            kind: 'original',
+            version_digest: digest,
+            removed: false,
+            ...PAGE,
+            preview_digest: sha256Hex(bytes),
+            preview_bytes: String(bytes.length),
+          },
+        ],
+      },
+    ])
+    return { client: await pool.connect(), queries }
+  }
+
+  const image = { width: 200, height: 150, bytes: Buffer.from('rendered') }
+  const header = {
+    width: image.width,
+    height: image.height,
+    digest: sha256Hex(image.bytes),
+    byte_size: image.bytes.length,
+  }
+
+  const grid = {
+    region: { x: 0, y: 0, ...PAGE },
+    scale: 1.5,
+    step: 50,
+    x_labels: [0, 50],
+    y_labels: [0, 50],
+    boxes: [],
+  }
+  const candidates = [
+    {
+      id: 'texas-1',
+      manufacturer: 'Texas Instruments',
+      family: 'shape',
+      page: 'grid-1',
+      score: 0.9,
+    },
+  ]
+  const rendered = [
+    {
+      state: 'rendered' as const,
+      label: 'Front',
+      width: 100,
+      height: 50,
+      flags: [],
+      white_balance_gains: null,
+    },
+  ]
+
+  /** Operations that check each input as the decoder does and answer in its output contract. */
+  function operations(failure?: 'malformed' | 'limit_exceeded') {
+    const inputs: { grid: GridInput[]; logo: LogoMatchInput[]; preview: PreviewInput[] } = {
+      grid: [],
+      logo: [],
+      preview: [],
+    }
+    const ready = { state: 'ready', toolchain: MEDIA_TOOLCHAIN } as const
+    const failed = failure && { state: failure, toolchain: MEDIA_TOOLCHAIN }
+    const run: SessionImageOperations = {
+      grid: async (input): Promise<GridResult> => {
+        checkedGridInput(input)
+        inputs.grid.push(input)
+        assertMediaGridOutputHeader(failed ?? { ...ready, ...grid, image: header })
+        return failed ?? { ...ready, ...grid, image }
+      },
+      logo: async (input): Promise<LogoMatchResult> => {
+        checkedLogoMatchInput(input)
+        inputs.logo.push(input)
+        assertMediaLogoMatchOutputHeader(failed ?? { ...ready, candidates, sheet: header })
+        return failed ?? { ...ready, candidates, sheet: image }
+      },
+      preview: async (input): Promise<PreviewResult> => {
+        checkedPreviewInput(input)
+        inputs.preview.push(input)
+        assertMediaPreviewOutputHeader(failed ?? { ...ready, crops: rendered, montage: header })
+        return failed ?? { ...ready, crops: rendered, montage: image }
+      },
+    }
+    return { run, inputs }
+  }
+
+  function inspect(fields: Partial<SessionInspectRegionArgsDto> = {}) {
+    const args = { evidence_id: evidence, ...fields }
+    validate('SessionInspectRegionArgs', args)
+    return inspectRegionPlan(args)
+  }
+
+  const view: SessionMatchLogoArgsDto['view'] = {
+    region: { x: 10, y: 20, width: 100, height: 80 },
+    quarter_turns: 0,
+    straighten_millidegrees: 0,
+  }
+
+  function match(fields: Partial<SessionMatchLogoArgsDto> = {}) {
+    const args = { evidence_id: evidence, view, ...fields }
+    validate('SessionMatchLogoArgs', args)
+    return matchLogoPlan(args)
+  }
+
+  function recipe(version: string): MediaLitViewRecipeDto {
+    return {
+      version: 'bench-intake-view/2',
+      source_version_id: version,
+      source_digest: digest,
+      page: 1,
+      page_width: PAGE.width,
+      page_height: PAGE.height,
+      view,
+      light: {
+        white_balance: false,
+        contrast_clip_permille: null,
+        gamma_thousandths: null,
+        sharpen: false,
+      },
+    }
+  }
+
+  function preview(crops: { label: string; recipe: MediaLitViewRecipeDto }[]) {
+    const args = { crops }
+    validate('SessionPreviewImagesArgs', args)
+    return previewImagesPlan(args)
+  }
+
+  async function refusal(work: Promise<unknown>) {
+    const error = await work.then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    )
+    assert.instanceOf(error, ToolRefusal)
+    return { code: error.code, message: error.message, issues: error.listIssues() }
+  }
+
+  type Plan = ReturnType<typeof inspect>
+
+  async function planned(
+    plan: Plan,
+    stage: 'examine' | 'research' | 'images',
+    run = operations().run,
+    input: 6 | 7 = 7,
+  ) {
+    const { client: db } = await client()
+    return plan(db, sessionPrincipal({ stage, input }), deliverable, run)
+  }
+
+  describe('the stages that have each tool', () => {
+    const front = [{ label: 'Front', recipe: recipe(versions[0]) }]
+    for (const { tool, plan, stages } of [
+      { tool: 'inspect_region', plan: inspect(), stages: ['examine', 'images'] },
+      { tool: 'match_logo', plan: match(), stages: ['examine', 'research'] },
+      { tool: 'preview_images', plan: preview(front), stages: ['images'] },
+    ]) {
+      test(`${tool} runs in ${stages.join(' and ')} and is refused elsewhere`, async () => {
+        for (const stage of ['examine', 'research', 'images'] as const) {
+          if (stages.includes(stage)) {
+            assert.lengthOf((await planned(plan, stage)).pages, 1)
+            continue
+          }
+          assert.deepEqual(await refusal(planned(plan, stage)), {
+            code: 'tool_not_allowed',
+            message: `This session has no ${tool} tool.`,
+            issues: undefined,
+          })
+        }
+      })
+    }
+
+    test('a /6 session has no image tool, whatever its stage', async () => {
+      assert.deepEqual(await refusal(planned(inspect(), 'images', operations().run, 6)), {
+        code: 'tool_not_allowed',
+        message: 'This session has no inspect_region tool.',
+        issues: undefined,
+      })
+    })
+  })
+
+  describe('inspect_region', () => {
+    test('the grid is 1,200 pixels wide over the whole page unless the agent says', async () => {
+      const { run, inputs } = operations()
+      const plan = await planned(inspect(), 'images', run)
+
+      assert.deepEqual(await plan.run([bytes]), { kind: 'ready', fields: { grid }, image })
+      assert.deepEqual(inputs.grid, [
+        {
+          version: 'media-grid/1',
+          digest: sha256Hex(bytes),
+          bytes,
+          ...PAGE,
+          region: null,
+          preview_width: 1200,
+          step: null,
+          object: null,
+          boxes: [],
+        },
+      ])
+    })
+
+    test('what the agent asks for reaches the decoder', async () => {
+      const { run, inputs } = operations()
+      const region = { x: 400, y: 300, width: 400, height: 300 }
+      const asked = {
+        region,
+        preview_width: 900,
+        step: 25,
+        object: { x: 450, y: 350, width: 50, height: 40 },
+        boxes: [{ name: 'Marking', box: { x: 460, y: 360, width: 20, height: 10 } }],
+      }
+      await (await planned(inspect(asked), 'images', run)).run([bytes])
+
+      const { region: sent, preview_width, step, object, boxes } = inputs.grid[0]
+      assert.deepEqual({ region: sent, preview_width, step, object, boxes }, asked)
+    })
+
+    test('a region one pixel past the page is refused at its own field', async () => {
+      const past = { x: 401, y: 0, width: 400, height: 10 }
+      for (const [fields, path] of [
+        [{ region: past }, '/region'],
+        [{ object: past }, '/object'],
+        [{ boxes: [{ name: 'Marking', box: past }] }, '/boxes/0/box'],
+      ] as const) {
+        const args = { ...fields } as Partial<SessionInspectRegionArgsDto>
+        assert.deepEqual(await refusal(planned(inspect(args), 'images')), {
+          code: 'validation_failed',
+          message: 'The region must lie within the page preview, 800 × 600 pixels.',
+          issues: [{ path, rule: 'maximum', reason: 'The region is outside the page preview.' }],
+        })
+      }
+    })
+  })
+
+  describe('match_logo', () => {
+    test('it returns ten candidates unless the agent says', async () => {
+      const { run, inputs } = operations()
+      const byDefault = await planned(match(), 'research', run)
+      const asked = await planned(match({ top: 3 }), 'research', run)
+
+      assert.deepEqual(await byDefault.run([bytes]), {
+        kind: 'ready',
+        fields: { candidates },
+        image,
+      })
+      await asked.run([bytes])
+      assert.deepEqual(
+        inputs.logo.map((input) => ({ view: input.view, top: input.top })),
+        [
+          { view, top: 10 },
+          { view, top: 3 },
+        ],
+      )
+    })
+  })
+
+  describe('preview_images', () => {
+    const crops = (count: number) =>
+      versions.slice(0, count).map((version) => ({ label: 'Crop', recipe: recipe(version) }))
+
+    test('crops of one page share it, in the order asked', async () => {
+      const { run, inputs } = operations()
+      const [first, second] = versions
+      const asked = [
+        { label: 'Front', recipe: recipe(first) },
+        { label: 'Back', recipe: recipe(second) },
+        { label: 'Marking', recipe: recipe(first) },
+      ]
+      const plan = await planned(preview(asked), 'images', run)
+
+      assert.deepEqual(await plan.run([bytes, bytes]), {
+        kind: 'ready',
+        fields: { crops: rendered },
+        image,
+      })
+      assert.deepEqual(
+        inputs.preview[0].pages.map((page) => page.source_version_id),
+        [first, second],
+      )
+      assert.deepEqual(
+        inputs.preview[0].crops.map((crop) => ({ label: crop.label, page: crop.page })),
+        [
+          { label: 'Front', page: 0 },
+          { label: 'Back', page: 1 },
+          { label: 'Marking', page: 0 },
+        ],
+      )
+    })
+
+    test('it renders from four pages and refuses a fifth', async () => {
+      assert.lengthOf((await planned(preview(crops(4)), 'images')).pages, 4)
+      assert.deepEqual(await refusal(planned(preview(crops(5)), 'images')), {
+        code: 'validation_failed',
+        message: 'A preview renders crops from at most 4 pages; preview fewer at a time.',
+        issues: undefined,
+      })
+    })
+  })
+
+  test('a request the decoder refuses keeps its reason, and each tool words it', async () => {
+    const front = [{ label: 'Front', recipe: recipe(versions[0]) }]
+    for (const { plan, stage, refused } of [
+      {
+        plan: inspect(),
+        stage: 'images',
+        refused: {
+          malformed: 'The grid could not be drawn for that page or region.',
+          limit_exceeded: 'That region is too large to draw a grid over.',
+        },
+      },
+      {
+        plan: match(),
+        stage: 'research',
+        refused: {
+          malformed: 'That view doesn’t fit its page once turned and straightened.',
+          limit_exceeded: 'That view is too large to match.',
+        },
+      },
+      {
+        plan: preview(front),
+        stage: 'images',
+        refused: {
+          malformed: 'The decoder found a crop that doesn’t fit its page.',
+          limit_exceeded: 'These crops are too large to preview together; preview fewer at a time.',
+        },
+      },
+    ] as const) {
+      for (const failure of ['malformed', 'limit_exceeded'] as const) {
+        const checked = await planned(plan, stage, operations(failure).run)
+        assert.deepEqual(await checked.run([bytes]), { kind: failure })
+        assert.deepEqual(checked.refused, refused)
+      }
+    }
+  })
+})

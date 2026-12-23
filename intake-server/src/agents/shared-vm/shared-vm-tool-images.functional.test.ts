@@ -276,8 +276,8 @@ describe('shared-vm-tool-images', () => {
 
   /**
    * A `/7` fetch_evidence reply delivering `image` as a JPEG, in the tool server's shape
-   * (`tools/server.ts` `toolResult`, `tools/handlers.service.ts` `fetchEvidenceImage`, which names
-   * the recorded view as `view_seq` for a `/7` input).
+   * (`tools/server.ts` `toolResult`, `tools/image-delivery.service.ts` `fetchEvidenceImage`, which
+   * names the recorded view as `view_seq` for a `/7` input).
    */
   function fetchReply(id: number, image: Buffer, viewSeq = String(id + 900)) {
     const digest = sha256Hex(image)

@@ -224,7 +224,7 @@ describe('shared-vm-policy', () => {
                   result: {
                     structuredContent: {
                       ok: true,
-                      // A `/7` fetch names the view it recorded (handlers.service.ts,
+                      // A `/7` fetch names the view it recorded (image-delivery.service.ts,
                       // `fetchEvidenceImage`), which the coordinator releases by.
                       view_seq: viewSeq,
                       source: {

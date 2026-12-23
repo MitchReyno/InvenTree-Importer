@@ -33,8 +33,9 @@ describe('retained session question', () => {
 
   /**
    * A question's stored message and spec, sealed as the `ask` tool seals them
-   * (`sealSessionEnvelope` and the `ask` handler in `src/agents/tools/handlers.service.ts`): the
-   * envelope carries the ask as its payload, and the spec is the ask's own canonical bytes.
+   * (`sealSessionEnvelope` in `src/agents/tools/session-messages.service.ts` and the `ask` handler
+   * in `src/agents/tools/handlers.service.ts`): the envelope carries the ask as its
+   * payload, and the spec is the ask's own canonical bytes.
    */
   function stored(envelopeAsk: SessionAskArgsV2Dto, spec: unknown = envelopeAsk) {
     const envelope = sealed({
