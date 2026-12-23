@@ -191,7 +191,6 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
   - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs.
-  - \#1172 (High, filed by the coordinator; `TODO(#1172)` at the claim gate in `runner.service.ts`): a barcode link's resend or settle chosen in the app is queued but never claimed or settled, since the gate admits only verification-only selections on a run that needs checking. It predates this change (review round 3).
   - \#1173 (Low, filed by the coordinator; `TODO(#1173)` at the cancel's early return in `run-commands.service.ts`): a waiting inspection of a completed run can't be cancelled, since the run reports `settled_complete` and a cancel returns early. It predates this change (review round 3).
   - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
   - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
@@ -1297,3 +1296,41 @@ Codex raised no runtime finding. Three blocking findings and two low ones, all f
 **What the fixes could break.** The fake pool and the plan helpers are used only by these unit tests. The plans' evidence digests changed to match real bytes, and no test pins them. The fake journal refuses a link, which it doesn't model.
 
 The written-lines figure is now 102 of 121 (84.3%).
+
+### Link resend and settle never claimed (#1172 fix), 2026-12-23
+
+**Cause.** `retainDispatch` returned without claiming or settling a queued dispatch when the run needed checking and the selection wasn't verification only. `supportedVerificationOnly` accepts only `verify_effect`. A link's resend and settle are offered only while its result is unknown, so every one the operator chose was refused there, and nothing delivers a dispatch twice. The recovery tests called apply directly, so none went through the runner.
+
+**Fix.** Under the decision lock, before the row lock, `neverRuns` says why a queued dispatch will never run, or that it may (design D9). A link choice may run while `linkRecovery` still offers it. One that will never run is settled, `dispatch_cancelled` or the new `dispatch_not_offered`, by the one path that already settled a cancelled dispatch. Apply's own checks are unchanged, so a resend is still sent at most once.
+
+**Queued dispatches the gate refused:**
+
+| Queued dispatch | Before | Reachable | Now |
+| --- | --- | --- | --- |
+| Link resend or settle the run still offers | Stuck | Yes: #1172 | Claimed, applied once |
+| Link resend or settle no longer offered | Stuck, or claimed and did nothing on a `settled_incomplete` run | Only if a killed runner's apply child records a reply after the next runner settled its dispatch and the operator chose again | `dispatch_not_offered` |
+| Start, with a result unknown or the run complete | Stuck | No: a start needs an untouched run with no dispatch | `dispatch_not_offered` |
+| `resume_effect`, a stock resume or an attachment repair, with a result unknown or the run complete | Stuck | No in normal use: none is offered then, and the run offers nothing new while its dispatch is queued | `dispatch_not_offered` |
+| A link choice mixed with anything else | Stuck | No: a request takes one kind of key, and nothing else is offered beside an unknown link but checks | `dispatch_not_offered` while a result is unknown |
+
+A check is claimed in every state, as before. A verify-only runner's refusal, the target-switch rules and the permanent refusals, which fail the workflow, are unchanged.
+
+**Decisions:**
+- A settle waits for the writer check too. It sends no write, but it runs in the writer process, its scan uses the write token, and an unreadable scan spends the choice. A waiting one can be cancelled.
+- `finished`, not `interrupted`: an `interrupted` dispatch reports a settled run as needing checks, and this one sent nothing.
+- The reason is decided once, before the source is released. Deciding again under the row lock could settle a dispatch whose source was never released.
+
+**Searches:**
+- `git grep linkRecovery(` in `intake-server/src`: Review's offer (`supported-effect-result.ts`), the selection (`effects-recovery.service.ts`), the journal (`effects-journal.service.ts`), and apply's resend, settle and re-check (`stock-attribution.service.ts`). The claim now uses the same rule; none of the others changed.
+- `git grep selectSupportedRecoveryKinds`: `supportedVerificationOnly`, which reads only `kind`, and the new `selectedLinks`.
+- `git grep 'launch: false'` in `runner.service.ts`: three returns, each after a settle or for a dispatch no longer queued.
+- `git grep safe_code` and `safeCode`: `run-state.ts` shows only writer waits, so the new code reaches no page. `manual_dispatch.safe_code` has no list of allowed values.
+
+**Impact check and adversarial pass:**
+- Lock order: the source is still released in apply's own transaction between the decision lock and the row lock. The new reads take no lock.
+- The runner loop's sweep reads dispatches the same way, so a cancelled run's dispatch that is no longer offered is settled there too.
+- A dispatch already `running` when delivered again is settled for inspection, as before.
+- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (\#1159, now reachable from these two choices). After it, the run settles and its source is free. The link was sent at most once each time.
+- Sent requests: a resend reads the item, links it and scans the key; a settle scans the key.
+
+**Tests.** The three integration tests of the claim decision failed before the fix; the cancelled case already passed. The functional tests, and the link choices added to the runner's seeded sequence, are left to CI.

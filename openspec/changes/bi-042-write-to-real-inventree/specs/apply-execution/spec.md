@@ -137,6 +137,18 @@ Recovery SHALL be a selected action under the original run and approval: resume 
 - **WHEN** the operator next chooses a recovery
 - **THEN** the one resend is still unused and `resend_link` is offered again.
 
+#### Scenario: Resend chosen in the app
+
+- **GIVEN** a link whose response was lost, a read-back that found no owner, and `resend_link` chosen in the app
+- **WHEN** the runner takes the queued request and the writer check passes
+- **THEN** it is claimed and applied once: the link is sent once and confirmed on the created item, the run completes, and its source is free.
+
+#### Scenario: Request the run no longer offers
+
+- **GIVEN** a queued request for a recovery its run no longer offers
+- **WHEN** the runner takes it
+- **THEN** nothing is sent, the request is settled as no longer offered rather than left queued, and the source is released once no result of the run is unknown.
+
 ## ADDED Requirements
 
 ### Requirement: Apply real stock attribution
@@ -204,6 +216,12 @@ Under `bench-effects-plan/4`, an unknown link SHALL always offer a recovery that
 - **GIVEN** a link and its one resend both lost, and a read-back after the resend that finds no owner
 - **WHEN** the operator chooses a recovery
 - **THEN** `settle_without_link` is offered, and selecting it settles the run as `settled_incomplete` with the stock confirmed and the item named as not linked.
+
+#### Scenario: Settle chosen in the app
+
+- **GIVEN** a link and its one resend both lost, and `settle_without_link` chosen in the app
+- **WHEN** the runner takes the queued request and the writer check passes
+- **THEN** it is claimed and applied once: the key is scanned once more, no link is sent, the run settles as `settled_incomplete`, and its source is free.
 
 #### Scenario: Label stops the resend
 

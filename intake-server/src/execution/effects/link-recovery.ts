@@ -37,6 +37,12 @@ export type LinkState = Pick<
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'
 
 /**
+ * What a dispatch's selections are to its run's links: only resends and settles, every one still
+ * `offered` or some `withdrawn`, or anything `other`.
+ */
+export type LinkSelection = 'offered' | 'withdrawn' | 'other'
+
+/**
  * The one recovery an unknown `/4` link offers (design D4, "Link recovery"). Each sends something
  * new or settles the link, so a link never waits on a check that can't change anything. Review's
  * offer, recovery selection, the journal's resend check and apply's settle all ask this.
@@ -72,4 +78,22 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   // (`dependencyMet`, attribution alone); the resend's item read decides the rest.
   const resendable = !facts.resent && dependencyMet(state.kind, stock) && !otherUnknown
   return resendable ? 'resend_link' : 'settle_without_link'
+}
+
+/** Judges a dispatch's selections by the rule that offered them, on the run's current states. */
+export function linkSelection(
+  selected: readonly { operationKey: string; kind: string }[],
+  states: readonly LinkState[],
+): LinkSelection {
+  const onlyLinks =
+    selected.length > 0 &&
+    selected.every(({ kind }) => kind === 'resend_link' || kind === 'settle_without_link')
+  if (!onlyLinks) {
+    return 'other'
+  }
+  const offered = selected.every(({ operationKey, kind }) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state !== undefined && linkRecovery(state, states) === kind
+  })
+  return offered ? 'offered' : 'withdrawn'
 }

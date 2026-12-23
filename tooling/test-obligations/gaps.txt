@@ -667,7 +667,6 @@ intake-server/src/execution/effects/effects-journal.service.ts unit-test
 intake-server/src/execution/effects/effects-keys.ts unit-test
 intake-server/src/execution/effects/effects-output.service.ts unit-test
 intake-server/src/execution/effects/effects-preconditions.service.ts unit-test
-intake-server/src/execution/effects/effects-recovery.service.ts unit-test
 intake-server/src/execution/effects/effects-request.service.ts unit-test
 intake-server/src/execution/effects/effects-sent-body.service.ts unit-test
 intake-server/src/execution/effects/effects-source.service.ts unit-test
@@ -677,7 +676,6 @@ intake-server/src/execution/effects/identities.repository.ts integration-test
 intake-server/src/execution/effects/identities.repository.ts unit-test
 intake-server/src/execution/effects/identities.service.ts unit-test
 intake-server/src/execution/effects/link-facts.service.ts unit-test
-intake-server/src/execution/effects/link-recovery.ts unit-test
 intake-server/src/execution/effects/stage-effects-scope.ts unit-test
 intake-server/src/execution/effects/stock-attribution.service.ts unit-test
 intake-server/src/execution/effects/stock-scan.ts unit-test

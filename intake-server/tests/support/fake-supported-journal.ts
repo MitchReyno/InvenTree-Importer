@@ -7,7 +7,7 @@ import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
 import { replyRules, supportedResponseEvidence } from '#/execution/effects/effects-evidence.ts'
 import { indexedSupportedOperations } from '#/execution/effects/effects-index.service.ts'
-import type { SupportedConflictReason } from '#/execution/schema.ts'
+import type { SupportedConflictReason, SupportedRecoveryKind } from '#/execution/schema.ts'
 
 /** The run, approval, actor and command every fake run uses. */
 export const RUN = '00000000-0000-4000-8000-000000000801'
@@ -48,6 +48,15 @@ export interface MissingRead {
 export interface Journalled {
   sent?: readonly SentWrite[]
   missing?: readonly MissingRead[]
+  /** The recoveries the operator selected; none has run. */
+  recoveries?: readonly SelectedRecovery[]
+}
+
+/** A recovery the operator selected, as `selectSupportedRecovery` keeps it. */
+export interface SelectedRecovery {
+  id: string
+  operationKey: string
+  kind: SupportedRecoveryKind
 }
 
 const FILE_KINDS = ['part_attachment', 'datasheet_fill', 'part_image', 'stock_attachment']
@@ -119,6 +128,7 @@ type JournalTable = 'intent' | 'result' | 'effect' | 'assessment' | 'conflict'
  */
 class FakeJournal {
   readonly #kinds: Map<string, string>
+  readonly #recoveries: readonly SelectedRecovery[]
   readonly #tables: Record<JournalTable, Row[]> = {
     intent: [],
     result: [],
@@ -127,7 +137,8 @@ class FakeJournal {
     conflict: [],
   }
 
-  constructor(plan: EffectsPlan, { sent = [], missing = [] }: Journalled = {}) {
+  constructor(plan: EffectsPlan, { sent = [], missing = [], recoveries = [] }: Journalled = {}) {
+    this.#recoveries = recoveries
     this.#kinds = new Map(indexedSupportedOperations(plan).map(({ key, kind }) => [key, kind]))
     for (const write of sent) {
       const { operationKey, body, updatedPk, reply } = write
@@ -297,6 +308,17 @@ class FakeJournal {
       {
         match: /from "executor_supported_assessment" where/,
         reply: (_values, text) => select(text, this.#tables.assessment),
+      },
+      {
+        // `selectSupportedRecoveryKinds`: the run's selections of the given IDs.
+        match: 'from "executor_supported_recovery" where',
+        reply: (values, text) =>
+          select(
+            text,
+            this.#recoveries
+              .filter(({ id }) => values.includes(id))
+              .map(({ operationKey, kind }) => ({ operation_key: operationKey, kind })),
+          ),
       },
       // Link intents and their receipts, which this journal never holds.
       { match: /from "executor_supported_(intent|assessment)"/, reply: () => [] },

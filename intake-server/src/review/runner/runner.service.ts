@@ -32,9 +32,12 @@ import {
   verifyEarlierRun,
 } from '#/execution/verification-entry.service.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { selectedLinks } from '#/execution/effects/effects-recovery.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
+import { stillOffered } from './dispatch-offer.ts'
 import {
   isWriterWait,
   waitReason,
@@ -63,6 +66,11 @@ const DISPATCHES_PER_PASS = 10
 /** The code on a dispatch settled because a cancellation revoked it before it was claimed. */
 const DISPATCH_CANCELLED = 'dispatch_cancelled'
 
+/** The code on a dispatch settled because its run no longer offers what it asks for. */
+const DISPATCH_NOT_OFFERED = 'dispatch_not_offered'
+
+type NeverRuns = typeof DISPATCH_CANCELLED | typeof DISPATCH_NOT_OFFERED
+
 /** One bounded delivery pass. Scheduler ACK grants no physical ownership or new approved scope. */
 export async function dispatchManualCommands(
   pool: Pool,
@@ -77,8 +85,8 @@ export async function dispatchManualCommands(
 }
 
 /**
- * One pass over every queued dispatch whose run has a cancellation, settling each that the
- * cancellation revoked. It runs from the runner's own loop, so a cancelled dispatch settles and its
+ * One pass over every queued dispatch whose run has a cancellation, settling each that will never
+ * run (`neverRuns`). It runs from the runner's own loop, so a cancelled dispatch settles and its
  * source is released even while another dispatch holds the queue's only worker. With `failures`,
  * one dispatch's failure is reported under its ID and the pass goes on to the rest; without, it
  * is thrown.
@@ -97,7 +105,7 @@ export async function settleRevokedDispatches(
     for (const dispatch of page) {
       after = dispatch.sequence
       try {
-        if (await settleIfRevokedCommand(pool, config, dispatch.command_id)) {
+        if (await settleCommandIfNeverRuns(pool, config, dispatch.command_id)) {
           settled += 1
         }
         failures?.succeeded(dispatch.id)
@@ -114,11 +122,14 @@ export async function settleRevokedDispatches(
   }
 }
 
-async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, commandId: string) {
+async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, commandId: string) {
   const command = (await selectCommandById(pool, commandId))[0]
   const payload: unknown = strictJson(command.payloadBytes.toString('utf8'))
   return transaction(pool, async (client) => {
-    return settleIfRevoked(client, await readDispatch(client, config, command.workflowId, payload))
+    return settleIfNeverRuns(
+      client,
+      await readDispatch(client, config, command.workflowId, payload),
+    )
   })
 }
 
@@ -126,9 +137,9 @@ async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, co
  * One attempt at a dispatch, run as a durable step. A resumed step is inspection-only once the
  * dispatch was claimed; only a new explicit original-run recovery selection authorizes further
  * attempts. Before the claim, a failure that can pass leaves the dispatch queued and returns
- * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch a
- * cancellation revoked is settled, never claimed, and an attempt that sees the runner's stop
- * before its claim claims nothing.
+ * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch
+ * that will never run (`neverRuns`) is settled, never claimed, and an attempt that sees the
+ * runner's stop before its claim claims nothing.
  * `checkWriter` is the designated writer's identity check, replaceable only by controlled tests.
  */
 export async function attemptManualDispatch(
@@ -233,19 +244,23 @@ type Retained =
       readOnly: boolean
     }
 
-interface ReadDispatch {
+interface CheckedDispatch {
   row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
   authority: RunAuthority
   recoveryIds: string[]
-  /** Queued and revoked by a cancellation, with its settled source already released. */
-  revoked: boolean
+}
+
+interface ReadDispatch extends CheckedDispatch {
+  verificationOnly: boolean
+  /** Why it is queued and will never run, with its settled source already released. */
+  neverRuns: NeverRuns | null
 }
 
 /**
  * Takes the run's dispatch-decision lock, then locks the workflow's dispatch and checks it against
- * its command and run; a mismatch is refused. A revoked dispatch's source is released between the
- * two, so the target is never locked while the dispatch row is held. Under the decision lock a
- * queued dispatch stays queued and its revocation cannot change.
+ * its command and run; a mismatch is refused. The source of a dispatch that will never run is
+ * released between the two, so the target is never locked while the dispatch row is held. Under the
+ * decision lock a queued dispatch stays queued and its revocation cannot change.
  */
 async function readDispatch(
   client: PoolClient,
@@ -261,10 +276,16 @@ async function readDispatch(
     payload,
     await selectWorkflowDispatch(client, workflowId),
   )
-  const revoked =
-    seen.row.state === 'queued' &&
-    (await selectionRevoked(client, seen.row.run_id, seen.recoveryIds))
-  if (revoked) {
+  const verificationOnly = await verificationOnlySelection(
+    client,
+    seen.row.run_id,
+    seen.authority.plan,
+    seen.recoveryIds,
+  )
+  // Decided once: a journal an earlier apply child still moves on after this is apply's to refuse.
+  const refusal =
+    seen.row.state === 'queued' ? await neverRuns(client, seen, verificationOnly) : null
+  if (refusal) {
     // No other dispatch of the run can need the source: the run offers no new start or recovery
     // while its latest dispatch is queued, and checks that under the decision lock.
     await releaseSettledSource(config, seen.authority)
@@ -275,7 +296,26 @@ async function readDispatch(
     payload,
     await lockWorkflowDispatch(client, workflowId),
   )
-  return { ...read, revoked }
+  return { ...read, verificationOnly, neverRuns: refusal }
+}
+
+/**
+ * Why a queued dispatch will never run, or `null` while it may: a cancellation revoked it, or its
+ * run no longer offers what it asks for. Nothing would deliver it again, so it must be settled.
+ */
+async function neverRuns(
+  client: PoolClient,
+  { row, authority, recoveryIds }: CheckedDispatch,
+  verificationOnly: boolean,
+): Promise<NeverRuns | null> {
+  if (await selectionRevoked(client, row.run_id, recoveryIds)) {
+    return DISPATCH_CANCELLED
+  }
+  const links = isEffectsPlan(authority.plan)
+    ? await selectedLinks(client, row.run_id, authority.plan, recoveryIds)
+    : 'other'
+  const journal = await snapshot(client, row.run_id)
+  return stillOffered({ verificationOnly, links }, journal.state) ? null : DISPATCH_NOT_OFFERED
 }
 
 function payloadRunId(payload: unknown) {
@@ -291,7 +331,7 @@ async function checkedDispatch(
   config: ManualRunnerConfig,
   payload: unknown,
   result: Awaited<ReturnType<typeof lockWorkflowDispatch>>,
-): Promise<Omit<ReadDispatch, 'revoked'>> {
+): Promise<CheckedDispatch> {
   const row = result[0]
   if (!row) {
     throw new Error('manual_dispatch_authority_missing')
@@ -337,12 +377,12 @@ async function checkedDispatch(
   return { row, authority, recoveryIds }
 }
 
-/** Settles a queued dispatch that a cancellation revoked, launching nothing. */
-async function settleIfRevoked(client: PoolClient, read: ReadDispatch) {
-  if (!read.revoked) {
+/** Settles a queued dispatch that will never run, launching nothing. */
+async function settleIfNeverRuns(client: PoolClient, read: ReadDispatch) {
+  if (!read.neverRuns) {
     return false
   }
-  await settleDispatch(client, read.row, 'finished', DISPATCH_CANCELLED)
+  await settleDispatch(client, read.row, 'finished', read.neverRuns)
   await publishManualRun(client, read.row.run_id)
   return true
 }
@@ -357,14 +397,7 @@ async function retainDispatch(
   stopping: () => boolean,
 ): Promise<Retained> {
   const read = await readDispatch(client, config, workflowId, payload)
-  const { row, authority, recoveryIds } = read
-  const original = await snapshot(client, row.run_id)
-  const verificationOnly = await verificationOnlySelection(
-    client,
-    row.run_id,
-    authority.plan,
-    recoveryIds,
-  )
+  const { row, authority, recoveryIds, verificationOnly } = read
   // Once the target has switched, an earlier run's verification runs read-only in this process,
   // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
   const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
@@ -374,7 +407,7 @@ async function retainDispatch(
   }
   const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
   const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
-  if (await settleIfRevoked(client, read)) {
+  if (await settleIfNeverRuns(client, read)) {
     return { ...retained, launch: false }
   }
   if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
@@ -382,13 +415,9 @@ async function retainDispatch(
     await publishManualRun(client, row.run_id)
     return { ...retained, launch: false }
   }
-  if (
-    row.state !== 'queued' ||
-    // TODO(#1172): a barcode link's resend or settle is refused here, so it stays queued for good.
-    (!verificationOnly && original.state === 'recovery_required') ||
-    (!verificationOnly && original.state === 'settled_complete')
-  ) {
+  if (row.state !== 'queued') {
     if (row.state === 'running') {
+      const original = await snapshot(client, row.run_id)
       await settleDispatch(
         client,
         row,
