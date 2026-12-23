@@ -1180,6 +1180,8 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 - **2026-12-23T21:27+11:00, decision on task 9 (9.1):** Mitch approved it. It starts once PR-E and BI-077's host profile and bridge retirement PRs have merged; he chose to wait for them and not start early.
 
+- **2026-12-23T21:30+11:00, review of the task 9 decision, round 1, Codex, on `67891746e`:** two blocking findings, both valid and fixed. `.openspec.yaml` still said no other item was a prerequisite, and the proposal's scope and impact left task 9 out. Impact check: re-read the proposal, design, tasks and `.openspec.yaml` for every statement of scope or prerequisites.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after #419). If another branch takes them first, this one moves to the next free IDs when it merges:
