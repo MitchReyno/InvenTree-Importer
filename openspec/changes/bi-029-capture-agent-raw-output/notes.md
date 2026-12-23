@@ -1111,3 +1111,5 @@ Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. E
 ## A failed statement no longer loses the connection (2026-12-23, #688)
 
 The storage requirement and design here said a store or sweep that fails or is cut loses the raw output connection until the worker restarts. A backup's lock reached that in normal use, so the connection is now rolled back and kept while it still answers. The main spec, this change's delta and the design's rule on losing the client were amended together.
+
+Left open: #1264 (Low), the startup logging check can accept an answer handled after its deadline. Marked `TODO(#1264)` at the check.

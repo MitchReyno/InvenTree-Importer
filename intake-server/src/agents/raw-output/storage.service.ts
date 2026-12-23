@@ -626,6 +626,7 @@ export async function retainRawOutput(
 export async function rawOutputRetentionAllowed(pool: ConnectionSource, signal?: AbortSignal) {
   try {
     const until = clock.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    // TODO(#1264): an answer handled after the deadline, before its timer runs, is still accepted.
     if (await boundedClient(pool, until, signal, parametersLogged)) {
       report('raw_output_logging_unsafe')
       return false
