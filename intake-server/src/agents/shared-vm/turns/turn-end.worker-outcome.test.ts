@@ -1,8 +1,20 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { testId } from '@invimport/contracts/testing'
+import {
+  NativeSessionError,
+  providerError,
+  sessionFailure,
+} from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { readWorkerFrame, turnEndError, workerFailure } from './turn-end.ts'
+import {
+  finalFrame,
+  readFinalFrame,
+  readWorkerFrame,
+  turnEndError,
+  turnEndOf,
+  workerFailure,
+} from './turn-end.ts'
 
 useSystemClock()
 
@@ -34,6 +46,31 @@ describe('shared-vm-worker-outcome', () => {
       (workerOutcomeError(expired, 'claude') as NativeSessionError).providerError,
       login,
     )
+  })
+
+  test("a provider's limit reads the same from a VM turn as from a host's", () => {
+    const context = {
+      attemptId: testId('a', 1),
+      lineageId: testId('b', 1),
+      turn: '1',
+      stage: 'turn',
+      provider: 'codex',
+    } as const
+    const limit = new NativeSessionError('agent_turn_failed', {
+      providerError: providerError('codex', { kind: 'usageLimitExceeded' }),
+    })
+    const worker = workerOutcomeError(JSON.parse(JSON.stringify(workerFailure(limit))), 'codex')
+    const final = JSON.parse(JSON.stringify(finalFrame(turnEndOf(worker))))
+    const vm = sessionFailure(turnEndError(readFinalFrame(final, 'codex', () => {})!), context)
+    const host = sessionFailure(limit, context)
+
+    for (const failure of [host, vm]) {
+      assert.strictEqual(failure.code, 'agent_turn_failed')
+      assert.strictEqual(failure.category, 'resources')
+      assert.strictEqual(failure.summary, "The provider account's usage limit was reached.")
+      assert.match(failure.recovery, /credit or plan/)
+    }
+    assert.deepEqual(vm.provider_error, host.provider_error)
   })
 
   test('the supervisor keeps only listed values and maps every other outcome as before', () => {

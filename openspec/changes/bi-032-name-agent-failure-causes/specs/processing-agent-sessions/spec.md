@@ -2,7 +2,7 @@
 
 ### Requirement: A failed VM turn is described by its cause
 
-When a VM guest reports a failed turn (`agent_turn_failed`) with a registered cause, the retained failure SHALL keep the code `agent_turn_failed` and that cause, and SHALL take its category, summary and recovery from the cause, as a host turn failing with that code would. A failed turn that carries a provider error SHALL keep the category of `agent_turn_failed`. A cause the guest reports as untyped (`agent_unknown`) SHALL give the `internal` category.
+When a VM guest reports a failed turn (`agent_turn_failed`) with a registered cause, the retained failure SHALL keep the code `agent_turn_failed` and that cause, and SHALL take its category, summary and recovery from the cause, as a host turn failing with that code would. A failed turn that carries a provider error SHALL be described by that error, as the next requirement says, and not by a cause beside it. A cause the guest reports as untyped (`agent_unknown`) SHALL give the `internal` category.
 
 #### Scenario: Unsupported CLI version in the VM
 
@@ -14,7 +14,7 @@ When a VM guest reports a failed turn (`agent_turn_failed`) with a registered ca
 
 - **GIVEN** a VM turn whose provider ends the turn with the error kind `overloaded`
 - **WHEN** the turn's failure is retained
-- **THEN** it is stored as `agent_turn_failed` with the provider error, in the `provider_network` category, as before
+- **THEN** it is stored as `agent_turn_failed` with the provider error, in the `provider_network` category, and its summary says the provider had no capacity
 
 #### Scenario: Untyped failure in the guest
 
@@ -27,6 +27,29 @@ When a VM guest reports a failed turn (`agent_turn_failed`) with a registered ca
 - **GIVEN** a VM turn whose CLI's admission times out
 - **WHEN** the turn settles
 - **THEN** it goes back to the queue as a startup timeout, and once the retries are spent fails with code `agent_admission_timeout` in the `timeout` category, as before
+
+### Requirement: A provider error decides the advice
+
+A turn that fails with a provider error (`agent_turn_failed`) SHALL take its category, summary and recovery from the error's kind, on a host and on a VM alike, and SHALL say only what the kind proves. Only a kind that reports a failed connection SHALL have the network advice, unless it carries an HTTP status by which the provider refused the request.
+A kind that names no cause SHALL use its result type or HTTP status where that names one, and otherwise SHALL say that the provider named no cause, without claiming a network fault. The provider's message text SHALL NOT be stored or shown in the failure. The advice SHALL NOT change how the turn settles or whether it is retried.
+
+#### Scenario: Usage limit
+
+- **GIVEN** a Codex turn, on a host or a VM, that ends with the error kind `usageLimitExceeded`
+- **WHEN** the turn settles and its failure is read
+- **THEN** the session is `failed` as before, the summary says the provider account's usage limit was reached, and the recovery points to the account's credit or plan and not to the network
+
+#### Scenario: Connection failure
+
+- **GIVEN** a Codex turn that ends with `httpConnectionFailed` and no HTTP status
+- **WHEN** its failure is read
+- **THEN** its category is `provider_network` and its recovery is to check provider availability and connection settings
+
+#### Scenario: Unnamed error
+
+- **GIVEN** a Claude turn that ends with the kind `unknown`, and no result type or HTTP status that names a cause
+- **WHEN** its failure is read
+- **THEN** its category is `internal`, and it says the provider named no cause
 
 ### Requirement: Failure categories follow where the failure came from
 
