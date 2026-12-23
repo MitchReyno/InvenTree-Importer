@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import type { manualFixture } from './manual.ts'
 import { attemptManualDispatch } from '#/review/runner/runner.service.ts'
+import { applyInProcess } from './in-process-apply.ts'
 
 // A started run's dispatch and the runner's attempts at it. The owned fixture has no designated
 // writer, so each attempt is given the writer check's outcome as `requireDesignatedWriter`
@@ -104,6 +105,64 @@ export async function selectRecovery(fixture: Fixture, runId: string, lotId: str
 }
 
 export type StartedDispatch = Awaited<ReturnType<typeof startedDispatch>>
+
+/** What an operator can choose for a barcode link whose reply was lost. */
+export type LinkChoice = 'resend_link' | 'settle_without_link'
+
+/** The run's `/4` barcode link, as the run reports it. */
+export async function linkEffect(fixture: Fixture, runId: string) {
+  const links = (await readRun(fixture, runId)).supported_effects!.filter(
+    (effect) => effect.kind === 'link_stock_barcode',
+  )
+  assert.strictEqual(links.length, 1)
+  return links[0]
+}
+
+/** Chooses the link recovery the run offers, which must be `choice`, as the round's button does. */
+export async function chooseLink(fixture: Fixture, runId: string, choice: LinkChoice) {
+  const link = await linkEffect(fixture, runId)
+  assert.strictEqual(link.recovery_action, choice)
+  const chosen = await fixture.http(`/runs/${runId}/recover`, {
+    expected_run_revision: (await readRun(fixture, runId)).revision,
+    effect_keys: [link.operation_key],
+  })
+  assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
+  return newestDispatch(fixture, runId)
+}
+
+/** The recoveries a dispatch selects: none for a start. */
+export function selectedRecoveries(dispatch: StartedDispatch) {
+  return (dispatch.payload as { recoveryIds?: string[] }).recoveryIds ?? []
+}
+
+/** Applies a queued dispatch and settles it as the runner does, with no child process. */
+async function applyDispatch(fixture: Fixture, dispatch: StartedDispatch) {
+  const move = (from: string, to: string) =>
+    fixture.db.pool.query('UPDATE manual_dispatch SET state=$3 WHERE run_id=$1 AND state=$2', [
+      dispatch.runId,
+      from,
+      to,
+    ])
+  await move('queued', 'running')
+  await applyInProcess(fixture, dispatch.runId, { recoveryIds: selectedRecoveries(dispatch) })
+  await move('running', 'finished')
+}
+
+/**
+ * A `/4` run whose link reply was lost and whose read-back found no owner, with `choice` queued.
+ * The settle is offered once the one resend was lost too. No lost link ever lands.
+ */
+export async function linkDispatch(fixture: Fixture, choice: LinkChoice) {
+  const started = await startedDispatch(fixture)
+  await fixture.fake.fault('link_deferred')
+  await applyDispatch(fixture, started)
+  if (choice === 'settle_without_link') {
+    await applyDispatch(fixture, await chooseLink(fixture, started.runId, 'resend_link'))
+  }
+  await fixture.fake.fault('')
+  await fixture.fake.dropDeferredLinks()
+  return chooseLink(fixture, started.runId, choice)
+}
 
 export function attemptDispatch(
   fixture: Fixture,

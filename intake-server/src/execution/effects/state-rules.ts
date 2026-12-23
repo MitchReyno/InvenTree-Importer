@@ -175,7 +175,9 @@ type CreatedRecord = Pick<
 
 /**
  * Whether later work may use the record a create made: confirmed with one PK, not proven deleted,
- * and not inspected as missing, changed or unreadable. Every use of a created Part asks this.
+ * and not inspected as missing, changed or unreadable. A stock create doesn't ask this of its new
+ * Part: it reads the Part again before it sends (`effects-preconditions.service.ts`), and stops if
+ * the Part is gone or no longer has its approved name, category and tags.
  */
 export function recordUsable(create: CreatedRecord | undefined): create is CreatedRecord {
   const inspectedBad =

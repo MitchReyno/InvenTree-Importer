@@ -6,19 +6,24 @@ import { until } from '@invimport/test-kit/io'
 import type { ManualRunDto } from '@invimport/contracts'
 import {
   attemptDispatch,
+  chooseLink,
   dispatchRow,
   dispatchRows,
   guardHolder,
   hostClaimed,
+  linkDispatch,
+  linkEffect,
   readRun,
   recoveryDispatch,
   requestCancel,
+  selectedRecoveries,
   selectRecovery,
   sentSince,
   startedDispatch,
   writer,
   type Check,
   type Fixture,
+  type LinkChoice,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
@@ -144,6 +149,73 @@ describe('runner.service', () => {
     }
   })
 
+  /** A run whose link reply the fake loses, applied by the runner: its read-back finds no owner. */
+  async function lostLink(fixture: Fixture) {
+    const started = await startedDispatch(fixture)
+    await fixture.fake.fault('link_deferred')
+    assert.strictEqual((await attemptDispatch(fixture, started, writer('ok'))).kind, 'decided')
+    const lost = await readRun(fixture, started.runId)
+    assert.strictEqual(lost.state, 'recovery_required')
+    assert.strictEqual(await guardHolder(fixture, started.runId), 1)
+    return started
+  }
+
+  const linkSends = (sent: string[]) => sent.filter((row) => row === 'POST /api/barcode/link/')
+
+  test('a lost barcode link the operator resends is linked once, and its source is free', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      const { runId } = await lostLink(fixture)
+      await fixture.fake.fault('')
+      const resend = await chooseLink(fixture, runId, 'resend_link')
+      assert.strictEqual((await attemptDispatch(fixture, resend, writer('ok'))).kind, 'decided')
+      // A repeated delivery only inspects.
+      assert.strictEqual((await attemptDispatch(fixture, resend, writer('ok'))).kind, 'decided')
+      assert.deepEqual(await dispatchRows(fixture, runId), [
+        { state: 'finished', safe_code: null },
+        { state: 'finished', safe_code: null },
+      ])
+      assert.strictEqual(linkSends(await sentSince(fixture, resend)).length, 1)
+      assert.strictEqual((await readRun(fixture, runId)).state, 'settled_complete')
+      assert.strictEqual((await linkEffect(fixture, runId)).certainty, 'confirmed')
+      const items = await fixture.fake.items()
+      assert.strictEqual(items.length, 1)
+      assert.notStrictEqual(items[0].barcode_hash, '')
+      assert.strictEqual(await guardHolder(fixture, runId), 0)
+      assert.strictEqual(hostClaimed(fixture), false)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a barcode link lost twice settles without it when the operator chooses, and its source is free', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      const { runId } = await lostLink(fixture)
+      const resend = await chooseLink(fixture, runId, 'resend_link')
+      assert.strictEqual((await attemptDispatch(fixture, resend, writer('ok'))).kind, 'decided')
+      assert.strictEqual((await readRun(fixture, runId)).state, 'recovery_required')
+      await fixture.fake.fault('')
+      const settle = await chooseLink(fixture, runId, 'settle_without_link')
+      assert.strictEqual((await attemptDispatch(fixture, settle, writer('ok'))).kind, 'decided')
+      assert.deepEqual((await dispatchRows(fixture, runId)).at(-1), {
+        state: 'finished',
+        safe_code: null,
+      })
+      // One more scan of the key, and no link.
+      assert.deepEqual(await sentSince(fixture, settle), ['POST /api/barcode/'])
+      assert.strictEqual((await readRun(fixture, runId)).state, 'settled_incomplete')
+      assert.strictEqual((await linkEffect(fixture, runId)).conflict, 'link_not_attributed')
+      const items = await fixture.fake.items()
+      assert.strictEqual(items.length, 1)
+      assert.strictEqual(items[0].barcode_hash, '')
+      assert.strictEqual(await guardHolder(fixture, runId), 0)
+      assert.strictEqual(hostClaimed(fixture), false)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test(
     'a statement timeout before the claim waits, and the run applies once the lock is free',
     { timeout: 60000 },
@@ -211,22 +283,26 @@ describe('runner.service', () => {
   })
 
   /**
-   * Two queued runs, each a start or a recovery, under random orders of writer checks, cancels
-   * (before an attempt, during its writer check, or racing it), runner sweeps, stops (before an
-   * attempt, during its check, or once it claimed) and restarts. A stopped runner keeps refusing to
-   * claim, so a writer that passes during shutdown is covered. After every step:
+   * Two queued runs, under random orders of writer checks, cancels (before an attempt, during its
+   * writer check, or racing it), runner sweeps, stops (before an attempt, during its check, or once
+   * it claimed) and restarts. Each is a start or a stock recovery, or on a `/4` target each is a
+   * chosen link resend or settle. A stopped runner keeps refusing to claim, so a writer that passes
+   * during shutdown is covered. After every step:
    * - a dispatch cancelled before an attempt began is settled as cancelled and never launched;
    * - a stopped runner claims nothing;
-   * - at most one stock create per run;
-   * - the source is held exactly while the run's dispatch is queued (nothing here is unknown, so a
-   *   settled journal is always safe);
+   * - each dispatch sends its one write at most once, and a settle sends none;
+   * - the source is held exactly while the run's dispatch is queued or its link is unknown;
    * - no host claim is left behind.
    */
   test(
     'seeded sequences of two runs: checks, cancels, sweeps, stops and restarts',
     { timeout: 600000 },
     async () => {
-      const fixture = await manualFixture()
+      const stock = await manualFixture()
+      const links = await manualFixture({ media: true, fourth: true }).catch(async (error) => {
+        await stock.dispose()
+        throw error
+      })
       const attempt = fc.record({
         kind: fc.constant('attempt' as const),
         run: fc.constantFrom(0, 1),
@@ -249,9 +325,11 @@ describe('runner.service', () => {
         fc.record({ kind: fc.constant('stop' as const) }),
         fc.record({ kind: fc.constant('restart' as const) }),
       )
-      const kinds = fc.tuple(
-        fc.constantFrom('start', 'recovery'),
-        fc.constantFrom('start', 'recovery'),
+      const pairOf = (...kinds: SequenceKind[]) =>
+        fc.tuple(fc.constantFrom(...kinds), fc.constantFrom(...kinds))
+      const kinds = fc.oneof(
+        pairOf('start', 'recovery'),
+        pairOf('resend_link', 'settle_without_link'),
       )
       try {
         await check(
@@ -259,11 +337,11 @@ describe('runner.service', () => {
           'two-runs',
           [kinds, fc.array(event, { minLength: 1, maxLength: 8 })],
           async (runKinds, events) => {
+            const fixture = isLinkChoice(runKinds[0]) ? links : stock
             const runs: SequenceRun[] = []
             for (const kind of runKinds) {
-              const dispatch =
-                kind === 'start' ? await startedDispatch(fixture) : await recoveryDispatch(fixture)
-              runs.push({ dispatch, cancelled: false, raced: false, decided: false })
+              const dispatch = await sequenceDispatch(fixture, kind)
+              runs.push({ kind, dispatch, cancelled: false, raced: false, decided: false })
             }
             let runner = sequenceRunner(fixture)
             try {
@@ -300,27 +378,25 @@ describe('runner.service', () => {
               for (const run of runs) {
                 const rows = await dispatchRows(fixture, run.dispatch.runId)
                 const last = rows[rows.length - 1]
-                const creates = await createsSent(fixture, run.dispatch.runId)
+                const writes = await writesSent(fixture, run)
                 if (run.cancelled) {
                   assert.deepEqual(last, { state: 'finished', safe_code: 'dispatch_cancelled' })
-                  assert.strictEqual(creates, 0)
+                  assert.strictEqual(writes, 0)
                 } else if (!run.raced) {
                   assert.deepEqual(last, { state: 'finished', safe_code: null })
-                  assert.strictEqual(creates, 1)
+                  assert.strictEqual(writes, writesOf(run.kind))
                   assert.strictEqual(
                     (await readRun(fixture, run.dispatch.runId)).state,
-                    'settled_complete',
+                    run.kind === 'settle_without_link' ? 'settled_incomplete' : 'settled_complete',
                   )
                 }
               }
-              const stocks = (await fixture.fake.records()).filter(
-                (row) => row.method === 'POST' && row.path === '/api/stock/',
+              const path = fixture === links ? '/api/barcode/link/' : '/api/stock/'
+              const sent = (await fixture.fake.records()).filter(
+                (row) => row.method === 'POST' && row.path === path,
               ).length
-              let journalled = 0
-              for (const run of await allRunIds(fixture)) {
-                journalled += await createsSent(fixture, run)
-              }
-              assert.strictEqual(stocks, journalled, 'every stock create sent was journalled once')
+              const journalled = await journalledWrites(fixture, fixture === links)
+              assert.strictEqual(sent, journalled, 'every write sent was journalled once')
             } finally {
               runner.lifecycle.stop()
               await runner.lifecycle.settled()
@@ -329,13 +405,33 @@ describe('runner.service', () => {
           },
         )
       } finally {
-        await fixture.dispose()
+        await links.dispose()
+        await stock.dispose()
       }
     },
   )
 })
 
+type SequenceKind = 'start' | 'recovery' | LinkChoice
+
+function isLinkChoice(kind: SequenceKind): kind is LinkChoice {
+  return kind === 'resend_link' || kind === 'settle_without_link'
+}
+
+function sequenceDispatch(fixture: Fixture, kind: SequenceKind): Promise<StartedDispatch> {
+  if (isLinkChoice(kind)) {
+    return linkDispatch(fixture, kind)
+  }
+  return kind === 'start' ? startedDispatch(fixture) : recoveryDispatch(fixture)
+}
+
+/** The writes a dispatch of this kind sends once applied: its stock create or its link. */
+function writesOf(kind: SequenceKind) {
+  return kind === 'settle_without_link' ? 0 : 1
+}
+
 interface SequenceRun {
+  kind: SequenceKind
   dispatch: StartedDispatch
   /** A cancellation committed before an attempt decided the dispatch, so none may launch it. */
   cancelled: boolean
@@ -408,7 +504,7 @@ async function sequenceAttempt(
 ) {
   const before = await dispatchRows(fixture, run.dispatch.runId)
   const prior = before[before.length - 1]
-  const createsBefore = await createsSent(fixture, run.dispatch.runId)
+  const writesBefore = await writesSent(fixture, run)
   const during = async () => {
     if (step.cancel === 'during_check') {
       await cancelSequenceRun(fixture, run)
@@ -430,6 +526,15 @@ async function sequenceAttempt(
         runner.lifecycle.stopping,
       ),
     )
+    .catch((error: Error) => {
+      // A cancel after the claim ends a supported recovery's apply child with an error, where a
+      // stock run's stops quietly.
+      const interrupted = error.message === 'apply_interrupted_inspect_original_run'
+      if (step.cancel !== 'racing' || !isLinkChoice(run.kind) || !interrupted) {
+        throw error
+      }
+      return { kind: 'decided' as const }
+    })
     .finally(() => {
       ended = true
     })
@@ -449,7 +554,7 @@ async function sequenceAttempt(
   const stoppingAtClaim = stoppedBefore || step.stop === 'during_check'
   const rows = await dispatchRows(fixture, run.dispatch.runId)
   const row = rows[rows.length - 1]
-  const creates = await createsSent(fixture, run.dispatch.runId)
+  const writes = await writesSent(fixture, run)
   const wasDecided = run.decided
   if (racing && !run.decided) {
     // A dispatch still queued after the race was not claimed, so the cancel revoked it; a decided
@@ -463,35 +568,35 @@ async function sequenceAttempt(
   run.decided ||= outcome.kind === 'decided'
   if (wasDecided || prior.state !== 'queued') {
     assert.strictEqual(outcome.kind, 'decided', 'a decided dispatch only inspects')
-    assert.strictEqual(creates, createsBefore)
+    assert.strictEqual(writes, writesBefore)
     return
   }
   if (cancelledAtStart) {
     assert.strictEqual(outcome.kind, 'decided')
     assert.deepEqual(row, { state: 'finished', safe_code: 'dispatch_cancelled' })
-    assert.strictEqual(creates, 0, 'a cancelled dispatch never launches')
+    assert.strictEqual(writes, 0, 'a cancelled dispatch never launches')
     return
   }
   if (racing) {
     // The cancel landed before or after the claim; apply sends nothing once it sees it.
-    assert.ok(creates <= 1)
+    assert.ok(writes <= writesOf(run.kind))
     return
   }
   if (step.check !== 'ok') {
     assert.deepEqual(outcome, { kind: 'waiting', reason: step.check })
     assert.deepEqual(row, { state: 'queued', safe_code: step.check })
-    assert.strictEqual(creates, 0)
+    assert.strictEqual(writes, 0)
     return
   }
   if (stoppingAtClaim) {
     assert.deepEqual(outcome, { kind: 'waiting', reason: 'runner_stopping' })
     assert.deepEqual(row, prior, 'a stopped runner claims nothing')
-    assert.strictEqual(creates, 0)
+    assert.strictEqual(writes, 0)
     return
   }
   assert.strictEqual(outcome.kind, 'decided')
   assert.deepEqual(row, { state: 'finished', safe_code: null })
-  assert.strictEqual(creates, 1)
+  assert.strictEqual(writes, writesOf(run.kind))
 }
 
 async function assertSequenceInvariants(fixture: Fixture, runs: SequenceRun[]) {
@@ -499,30 +604,46 @@ async function assertSequenceInvariants(fixture: Fixture, runs: SequenceRun[]) {
   for (const run of runs) {
     const rows = await dispatchRows(fixture, run.dispatch.runId)
     const row = rows[rows.length - 1]
-    const creates = await createsSent(fixture, run.dispatch.runId)
-    assert.ok(creates <= 1, 'at most one stock create per run')
+    const writes = await writesSent(fixture, run)
+    assert.ok(writes <= writesOf(run.kind), 'each dispatch sends its write at most once')
     if (row.safe_code === 'dispatch_cancelled') {
-      assert.strictEqual(creates, 0, 'a cancelled dispatch never launches')
+      assert.strictEqual(writes, 0, 'a cancelled dispatch never launches')
     }
     assert.notStrictEqual(row.state, 'running', 'no claim outlives its attempt')
+    const linkUnknown =
+      isLinkChoice(run.kind) &&
+      (await linkEffect(fixture, run.dispatch.runId)).certainty === 'unknown'
     assert.strictEqual(
       await guardHolder(fixture, run.dispatch.runId),
-      row.state === 'queued' ? 1 : 0,
-      'the source is held exactly while the dispatch is queued',
+      row.state === 'queued' || linkUnknown ? 1 : 0,
+      'the source is held exactly while the dispatch is queued or its link is unknown',
     )
   }
 }
 
-/** Stock creates the run's journal authorised: each is sent once it is recorded. */
-async function createsSent(fixture: Fixture, runId: string) {
-  const rows = await fixture.db.pool.query(
-    "SELECT count(*)::int AS n FROM executor_intent WHERE run_id=$1 AND kind='create_stock'",
-    [runId],
-  )
+/** The writes the dispatch's journal authorised: each is sent once it is recorded. */
+async function writesSent(fixture: Fixture, run: SequenceRun) {
+  const rows = isLinkChoice(run.kind)
+    ? await fixture.db.pool.query(
+        `SELECT count(*)::int AS n FROM executor_supported_intent
+          WHERE run_id=$1 AND kind='create' AND recovery_id=ANY($2::uuid[])`,
+        [run.dispatch.runId, selectedRecoveries(run.dispatch)],
+      )
+    : await fixture.db.pool.query(
+        "SELECT count(*)::int AS n FROM executor_intent WHERE run_id=$1 AND kind='create_stock'",
+        [run.dispatch.runId],
+      )
   return rows.rows[0].n as number
 }
 
-async function allRunIds(fixture: Fixture) {
-  const rows = await fixture.db.pool.query('SELECT id FROM executor_run')
-  return rows.rows.map((row: { id: string }) => row.id)
+/** Every link, or every stock create, that any run of the fixture journalled. */
+async function journalledWrites(fixture: Fixture, links: boolean) {
+  const rows = await fixture.db.pool.query(
+    links
+      ? `SELECT count(*)::int AS n FROM executor_supported_intent
+          WHERE kind='create'
+            AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'='link_stock_barcode'`
+      : "SELECT count(*)::int AS n FROM executor_intent WHERE kind='create_stock'",
+  )
+  return rows.rows[0].n as number
 }

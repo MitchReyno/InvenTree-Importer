@@ -112,7 +112,7 @@ One deleted-record 404 for a Part or stock item, in any read or check the run jo
 A 404 whose body the journal didn't keep (over 64 KiB, as a file download can answer) proves nothing.
 By the rules in `effects/state-rules.ts`, `supportedStates` then marks two things:
 
-- **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it.
+- **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends, and stops if the Part is gone or no longer has its approved name, category and tags.
 - **`targetDeleted`**, on each effect never sent that would be written to it, whether the Part was created, reused or existing. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
 
 An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Until InvenTree has given that answer, a new Part's parameter, manufacturer or supplier create can still be sent, because those re-read only their template or company (#1160).
@@ -137,7 +137,7 @@ A line has four journalled steps (`effects/stock-attribution.service.ts`, design
 2. **Create.** The stock body carries no barcode. Its reply must be a one-element list whose sent fields match, the quantity compared as a decimal (`effects-evidence.ts`'s `replyRules`); none, several rows or other values leave it unknown with every trustworthy PK attributed, and a key scan never adopts a create whose reply gave no PK.
 3. **Link.** The item is read first (`get_stock`). An empty `barcode_hash` sends `POST /api/barcode/link/` (`transport.sendStockLink`), because a link replaces an existing barcode.
    The run's own hash goes straight to the read-back when this run sent a link; with no link of this run, any other hash records `attribution_conflict` and the own hash `attribution_key_unlinked` against that read.
-   Another hash after this run sent a link records nothing: the step stops with the link unknown, since the earlier send may still land and replace that barcode, and the next read-back decides.
+   Another hash after this run sent a link records no conflict: the step stops with the link unknown, since the earlier send may still land and replace that barcode, and the next read-back decides.
    A link is attributed to its item and never confirmed by its reply. A link intent left without a result by a crash is closed as lost and attributed to the item when a recovery next runs the step.
 4. **Read-back.** A second scan, journalled as a verification, records a receipt against the latest link: naming the item is `matches` and confirms every send of the link; no owner is `missing_or_changed`; unreadable is `unavailable`.
    What each offers next is below. A scan naming another item records `attribution_conflict`, after which the link counts as unwritten and a late commit is refused by InvenTree.
@@ -146,8 +146,8 @@ An unknown link always offers a recovery that sends something new or settles it 
 It also takes whether the stock line is attributed, confirmed with one PK (`dependencyMet`), the rule apply's link gate uses for every send.
 A read-back newer than the latest link that found no owner offers `resend_link` while the resend is unused, no item read stopped it, the stock line is attributed and nothing else is unknown.
 An inspection of the stock line as changed or unreadable doesn't withdraw it, because the resend's own item read sees what the item holds now, and `settle_without_link` otherwise; after an item read that stopped a resend, a newer read-back that finds no owner offers `settle_without_link`.
-Anything else offers `verify_effect`. Review's offer, recovery selection, the journal's authorisation of the resend and apply's settle all call it on a fresh read.
-`settle_without_link` sends no write. Apply scans the key once more and then works `linkRecovery` out again from the journal: a scan naming the item confirms the link, one naming another item records `attribution_conflict`, and an unreadable or lost scan leaves the link unknown.
+Anything else offers `verify_effect`. Review's offer, recovery selection, the runner's claim, the journal's authorisation of the resend and apply's settle all call it on a fresh read.
+`settle_without_link` sends no write. Apply scans the key once more and then works `linkRecovery` out again from the journal: a scan naming the item confirms the link, one naming another item records `attribution_conflict`, and an unreadable or lost scan leaves the link unknown. An unreadable one is assessed as unavailable, so `verify_effect` is offered next. A lost one keeps its intent and a `transport_loss` result but adds no assessment, so the earlier one stands and the settle is offered again.
 Only a scan finding no owner, with the settle still offered, records `link_not_attributed` against that scan, so the stock stays confirmed, its attachments are never sent and the run can settle incomplete.
 A lost link may still land after that scan; the Added view says the item was not linked and asks the operator to check its barcode.
 
