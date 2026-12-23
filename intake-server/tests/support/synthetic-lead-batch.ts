@@ -17,9 +17,10 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  * Each behaviour names the `intake-server/src` code it follows:
  *
  * - Arguments that do not match the tool's schema are refused as `validation_failed`
- *   (`agents/tools/handlers.service.ts` `validated`; schemas per tool in `agents/tools/server.ts`, a `/7`
- *   session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `publishedProposal` checks them).
- * - Every reply carries the pending inbox count (`handlers.ts` `ok`, `withLeadSession`).
+ *   (`agents/tools/session-envelope.service.ts` `validated`; schemas per tool in
+ *   `agents/tools/server.ts`, a `/7` session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `publishedProposal` checks them).
+ * - Every reply carries the pending inbox count (`agents/tools/session-envelope.service.ts` `ok`,
+ *   `withLeadSession`).
  * - `record_observation` adds an observation at the next batch revision
  *   (`capture/evidence-observations.service.ts` `recordObservation`).
  * - `propose_lot` answers `stale`, with one conflict per cited observation that is missing, on a

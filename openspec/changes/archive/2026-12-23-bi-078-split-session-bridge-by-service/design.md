@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-The [proposal](proposal.md) describes the closure. The [agent runtime boundary](../../../intake-server/src/agents/ARCHITECTURE.md#shared-vm-session-driver) and [worker setup](../../../intake-server/src/agents/worker.md#shared-vm-session-driver) describe what the coordinator guarantees: one TLS server for paired guests, lane offers from relays on a TCP front, per-service allowances, and turn admission bound to an offer.
+The [proposal](proposal.md) describes the closure. The [agent runtime boundary](../../../../intake-server/src/agents/ARCHITECTURE.md#shared-vm-session-driver) and [worker setup](../../../../intake-server/src/agents/worker.md#shared-vm-session-driver) describe what the coordinator guarantees: one TLS server for paired guests, lane offers from relays on a TCP front, per-service allowances, and turn admission bound to an offer.
 None of those guarantees change. This is a nontrivial refactor because the four services share connection bookkeeping and `connected`, which the status, catalogue and command answers all read. `vmMemory` is turn state: `noteMemory` sets it from a turn greeting and `turnCapacity()` reads it.
 
 The shared-VM folder already keeps state in small classes with explicit lifetimes: `LaneOffers` (`lane-offers.ts`), `StartupGate` (`startup-gate.ts`) and `Frames` (`frames.ts`). The split follows that pattern.
@@ -21,13 +21,13 @@ The shared-VM folder already keeps state in small classes with explicit lifetime
 
 All new files live under `intake-server/src/agents/shared-vm/bridge/`. Each module owns the state named here; everything else reaches it as a constructor or function argument.
 
-| Module | Owns | PR |
-| --- | --- | --- |
-| `limits.ts` | Every peer allowance and their sum, `MAX_PEERS`. No imports from other bridge modules | A |
-| `peers.ts` | `BridgePeers`: every admitted TLS connection, the single close cleanup, `vmReachable()` | A |
-| `status-service.ts`, `catalog-service.ts`, `command-service.ts` | Each service's peers, allowance, borrowed reads or command, outdated mark (`markOutdated`) and absent answers | A |
-| `greeting.ts` | `serviceProvider` | A |
-| `coordinator.ts` | Pairing, the TLS server and handler with its greeting dispatch and turn admission, the front server, lane offers, the idle pool, turn lanes, probes, reap proofs, the VM memory report, `runTurn` and the `driver` (all unmoved), the two lifetime controllers, wiring, and the returned object | — |
+| Module                                                          | Owns                                                                                                                                                                                                                                                                                            | PR |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -- |
+| `limits.ts`                                                     | Every peer allowance and their sum, `MAX_PEERS`. No imports from other bridge modules                                                                                                                                                                                                           | A  |
+| `peers.ts`                                                      | `BridgePeers`: every admitted TLS connection, the single close cleanup, `vmReachable()`                                                                                                                                                                                                         | A  |
+| `status-service.ts`, `catalog-service.ts`, `command-service.ts` | Each service's peers, allowance, borrowed reads or command, outdated mark (`markOutdated`) and absent answers                                                                                                                                                                                   | A  |
+| `greeting.ts`                                                   | `serviceProvider`                                                                                                                                                                                                                                                                               | A  |
+| `coordinator.ts`                                                | Pairing, the TLS server and handler with its greeting dispatch and turn admission, the front server, lane offers, the idle pool, turn lanes, probes, reap proofs, the VM memory report, `runTurn` and the `driver` (all unmoved), the two lifetime controllers, wiring, and the returned object | —  |
 
 ### Dependency direction
 
@@ -39,11 +39,11 @@ Calls go downward only: coordinator → services → peers → limits; greeting 
 - **Observation factory.** `options.beginObservation` allocates request order for both status reads and credential commands. Both services receive the same factory, and each keeps when it allocates, when it awaits persistence and when it rechecks its deadline.
 - **Failure contract.** Each greeting refusal stays thrown at the same logical check, in the same order relative to the state changes around it, and still reaches the TLS handler's existing `catch`. The turn refusals written inline in the handler today (for example `runner_capacity` and `runner_protocol_mismatch`) stay there; a service refusal may move into the service's `admit` together with its check. No refusal becomes a returned value or is caught on the way. The handler's `catch` destroys the socket, and no other caller acts on a greeting refusal. The absent-service answers differ per service and stay so, in the order outdated, unreachable, unavailable:
 
-  | Service | Outdated | VM unreachable | Connected, no peer |
-  | --- | --- | --- | --- |
-  | Status | `'guest_outdated'` | `'vm_unreachable'` (`!vmReachable()`) | `'service_unavailable'` |
-  | Catalogue | `failure: 'guest_outdated'` | `failure: 'vm_unreachable'` (`connected.size === 0`) | `failure: 'unavailable'` |
-  | Command | `outcome: 'guest_outdated'` | `outcome: 'vm_unreachable'` (`!vmReachable()`) | `outcome: 'service_unavailable'` |
+  | Service   | Outdated                    | VM unreachable                                       | Connected, no peer               |
+  | --------- | --------------------------- | ---------------------------------------------------- | -------------------------------- |
+  | Status    | `'guest_outdated'`          | `'vm_unreachable'` (`!vmReachable()`)                | `'service_unavailable'`          |
+  | Catalogue | `failure: 'guest_outdated'` | `failure: 'vm_unreachable'` (`connected.size === 0`) | `failure: 'unavailable'`         |
+  | Command   | `outcome: 'guest_outdated'` | `outcome: 'vm_unreachable'` (`!vmReachable()`)       | `outcome: 'service_unavailable'` |
 - **Detached callbacks.** `credentialCommand`, `providerStatus` and `modelCatalog` now come from service objects. The worker detaches `credentialCommand` (as `send`), and calls `providerStatus` and `modelCatalog` through the returned object; a functional test detaches `providerStatus`. All three stay callable without `this`: the returned object binds each to its service, so a class method is never copied onto the bridge unbound. `confirmReaped`, `driver` and `turnCapacity` are unmoved and stay detachable.
 - **Lifetimes.** State is created when `startSessionBridge` runs, cleared per socket on close and ended by `close()`, which aborts `lifetime` and `closing`, destroys every transport and closes the front server, as today.
 
