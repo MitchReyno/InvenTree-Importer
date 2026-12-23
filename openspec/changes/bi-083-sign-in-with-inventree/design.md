@@ -141,11 +141,11 @@ Bootstrap, reads, commands, media and live connections all use the same function
 
 Some requests don't use a stored check:
 
-| Request                                         | Access needed                                                                                                                                  |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| End of sign-in                                  | A fresh check                                                                                                                                  |
-| A new approval, or starting or recovering a run | A fresh check, finished before any transaction opens. No grace period                                                                          |
-| Cancelling a run                                | A current session only, because stopping writes is always safe. The denied and unverified pages keep **Cancel** for a run the page was showing |
+| Request                                         | Access needed                                                         |
+| ----------------------------------------------- | --------------------------------------------------------------------- |
+| End of sign-in                                  | A fresh check                                                         |
+| A new approval, or starting or recovering a run | A fresh check, finished before any transaction opens. No grace period |
+| Cancelling a run                                | A current session only, because stopping writes is always safe        |
 
 Other rules:
 
@@ -160,28 +160,40 @@ Other rules:
 
 A repeated approval passes the ordinary rule, then the server looks for an approval of that preparation, as it does today. If one exists, the original result is returned without a fresh check. The lookup can't rely on the idempotency key, because the page makes a new key for each press.
 
-Approval sends nothing to InvenTree; the separate start command does. A run that has started continues with the designated writer, which has its own checks, and signing out doesn't cancel it. T11 also asked for a check of the user before each write. Under PM-1 the write isn't made with the user's authority, so the start command is the last point where it decides anything. A permission lost after the start doesn't stop the run, though the operator can still cancel it. The follow-up in "Risks" owns this limit.
+Approval sends nothing to InvenTree; the separate start command does. A run that has started continues with the designated writer, which has its own checks, and signing out doesn't cancel it. T11 also asked for a check of the user before each write. Under PM-1 the write isn't made with the user's authority, so the start command is the last point where it decides anything. A permission lost after the start doesn't stop the run. The follow-up in "Risks" owns this limit.
+
+A repeated start is handled like a repeated approval: if the run was already queued, the server says so under the ordinary rule, without a fresh check.
+
+### Cancelling works after access is lost
+
+Today every run command must name the run's current revision (`intake-server/src/review/run-commands.service.ts`). A run that is writing changes its revision with each step, and a page without access can't read the new one, so its cancel would always be refused as out of date.
+
+Cancelling therefore stops naming a revision, in both access modes, and gets its own contract. It is already durable and safe to repeat, and it only stops work. Starting and recovering keep the revision check. A cancel from an out-of-date page can also stop a recovery chosen since; that is accepted, because the operator can choose it again.
+
+A page that was showing a run in progress keeps **Cancel run** while access is denied or unverified. The access-denied page shows nothing else about the run.
 
 ### An open page keeps its work
 
 The live connection closes every five minutes, and the page then reads bootstrap again. Today a bootstrap without a CSRF token replaces the page and would discard drafts. In sign-in mode:
 
-| Bootstrap answer on a page that already shows a workspace | What the page does                                                                                                          |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Allowed                                                   | Carries on, and adopts the CSRF token                                                                                       |
-| `sign_in_required`                                        | Keeps the content and drafts, disables commands and offers sign-in in a new tab. After sign-in it adopts the new CSRF token |
-| `access_unverified`                                       | Keeps the content and drafts, disables commands and offers to check again                                                   |
-| `access_denied`                                           | Covers the workspace with the access-denied page. Drafts stay in memory and return if access does                           |
-| Allowed, but for a different operator, target or context  | Reloads after warning about unsaved edits                                                                                   |
-| `setup_required`                                          | Keeps the content and drafts, disables commands and says the server needs setting up                                        |
+| Bootstrap answer on a page that already shows a workspace | What the page does                                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Allowed                                                   | Carries on                                                                                                           |
+| `sign_in_required`                                        | Keeps the content and drafts, disables commands and offers sign-in in a new tab                                      |
+| `access_unverified`                                       | Keeps the content and drafts, disables commands except **Cancel run**, and offers to check again                     |
+| `access_denied`                                           | Covers the workspace with the access-denied page and **Cancel run**. Drafts stay in memory and return if access does |
+| Allowed, but for a different operator, target or context  | Reloads after warning about unsaved edits                                                                            |
+| `setup_required`                                          | Keeps the content and drafts, disables commands and says the server needs setting up                                 |
+
+Bootstrap includes the session's CSRF token whenever there is a session, whatever its access, and the page always adopts it. **Cancel run**, **Check again** and signing out need it.
 
 Full access pages appear only in a tab that has not shown a workspace.
 
 Only a bootstrap answer changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
-Signing out on purpose is different, and tabs learn of it through a `BroadcastChannel` message:
+Below, "unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
 
-"Unsaved edits" here means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
+Signing out on purpose is different, and tabs learn of it through a `BroadcastChannel` message:
 
 - The tab signing out warns first if it has unsaved edits.
 - Every other tab without unsaved edits clears its workspace data and shows the sign-in page.
@@ -243,7 +255,8 @@ An approval that was refused for access can be sent again after sign-in, because
 | A route without the gate                     | A test over every registered route, signed out and denied                                                                                                                                                |
 | Session state depends on event order         | A seeded sequence test of sign-in, refresh, lost refresh response, role loss, outage, expiry, sign-out and restart, a changed issuer, and overlapping checks, with events between the calls of a request |
 | Secrets leak                                 | Existing log-contract tests, extended with codes, tokens, session IDs and callback URLs                                                                                                                  |
-| Rights lost just before approval             | An integration test that removes a role between preparation and approval                                                                                                                                 |
+| Rights lost just before approval or start    | Integration tests that remove a role between preparation and approval, and between approval and start                                                                                                    |
+| A running run can't be stopped               | An integration test that denies access, lets the run record more progress, then cancels                                                                                                                  |
 | An open page loses drafts                    | Feature tests that end the session, and stop InvenTree, with an unsaved edit and no save attempted, then let the live connection close                                                                   |
 | Pages and recovery                           | Frontend feature tests, and a recorded walkthrough against the local InvenTree                                                                                                                           |
 
@@ -273,4 +286,5 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 - **Endpoints with their own permission classes.** Scopes may not limit them as expected. Task 1 lists each endpoint the app reads and what it enforces.
 - **A lost refresh response** can cost a sign-in. This is accepted.
 - **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).
+- **Cancelling needs a session.** If the InvenTree tokens are revoked, or the session expires during an outage, the operator can't sign in to cancel. The setup guide says to stop the apply runner instead, which is a separate process.
 - **PM-5 is open** until task 1 has results. Mitch accepted PM-1 to PM-4 as written here. PM-6 was added in review and awaits his confirmation. All are in the [proposal](proposal.md#open-decisions-and-assumptions).

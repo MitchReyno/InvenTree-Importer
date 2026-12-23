@@ -118,7 +118,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule, except where a requirement names another. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -190,7 +190,7 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 
 ### Requirement: Losing access keeps unsaved edits
 
-When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands other than cancelling a run, and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
 
 #### Scenario: Session ends before saving
 
@@ -203,6 +203,12 @@ When a session ends or access is lost while a page is open, the app SHALL keep e
 - **GIVEN** an unsaved lot edit on a page whose session has ended
 - **WHEN** the owner signs in from the offered tab and returns
 - **THEN** the edit is still there and saves when they choose to save.
+
+#### Scenario: Cancel from a covered page
+
+- **GIVEN** an open page showing a run in progress
+- **WHEN** access is denied, including after a new sign-in
+- **THEN** the page covers workspace data but still offers to cancel that run, and cancelling works.
 
 #### Scenario: Old command token after signing in again
 

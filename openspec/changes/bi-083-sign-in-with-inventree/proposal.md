@@ -45,7 +45,7 @@ In scope:
 
 - Sign-in with InvenTree through OAuth2/OIDC, for one configured owner.
 - Bench Intake sessions that expire and can be revoked, with sign-out.
-- A permission and scope check before workspace data, and again before approval.
+- A permission and scope check before workspace data, and again before approving and before starting or recovering a run.
 - Sign-in, access-denied and access-unverified pages, and sign-in again after expiry without losing unsaved edits.
 - Local development InvenTree support, setup instructions and backup behavior.
 
@@ -91,7 +91,7 @@ None. The behavior extends `access-identity`.
 ## Impact and dependencies
 
 - `contracts`: bootstrap gains a sign-in mode and access states, plus session endpoints. Generated files change.
-- `intake-server`: a new `access` module, one migration, a route gate in `api/server.ts`, and calls from approval and live updates.
+- `intake-server`: a new `access` module, one migration, a route gate in `api/server.ts`, and calls from approval, run commands and live updates. Cancelling a run no longer names its revision.
 - `frontend`: access pages around the existing app, an account menu, and clearing stored reads at sign-out.
 - `tooling`: the local InvenTree enables the flag and registers a client. The launcher and tailnet gateway pass the public origin.
 - External: a superuser must enable the `OIDC` flag and register a client on any real InvenTree. That is the operator's action, never the application's.
@@ -103,7 +103,7 @@ Mitch accepted the recommendations for PM-1 to PM-4 on 2026-12-24. PM-5 stays op
 | ID   | Question                                                    | Decision (PM-5, PM-6: recommended)                                                                                                                                                                | Needed before |
 | ---- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | PM-1 | Do approved writes use the signed-in user's own token?      | Not in this change. Keep the designated writer, and record who approved. T11 wanted no service account, but delegated writes would change the write credential `bi-042` has just proven           | Task 3        |
-| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except approvals. Then block until a check succeeds                                                                                  | Task 3        |
+| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except for approving and for starting or recovering a run. Then block until a check succeeds                                         | Task 3        |
 | PM-3 | How long does a session last?                               | 12 hours idle, 7 days in total                                                                                                                                                                    | Task 2        |
 | PM-4 | May the session row be ours instead of a library's?         | Yes, for the reason above                                                                                                                                                                         | Task 2        |
 | PM-5 | What if task 1 shows the provider doesn't work well enough? | Stop and decide then. No fallback to passwords or to the development key                                                                                                                          | Task 2        |

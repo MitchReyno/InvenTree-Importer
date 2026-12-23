@@ -29,7 +29,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | ------ | ------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | PR-A   | Local InvenTree provider setup and the repeatable check                               | Task 1                  | Decides whether the rest is worth building; touches no application code                     | None                          | Base `main`; `chore/bi-083-sign-in-with-inventree-provider`; `chore(bi-083-sign-in-with-inventree): prove InvenTree sign-in locally`      | Check results on the PR, review, CI green                            |
 | PR-B   | Protocol, public origins, owner binding, sessions, and their backup and restore rules | Task 2                  | The security-critical part, reviewed alone; startup still refuses the mode                  | PR-A                          | Base `main`; `feat/bi-083-sign-in-with-inventree-sessions`; `feat(bi-083-sign-in-with-inventree): create sessions from InvenTree sign-in` | Task 2 checks, security-focused review, CI green                     |
-| PR-C   | Access rule, route gate, approval and live updates                                    | Task 3                  | One rule applied at every entry point                                                       | PR-B                          | Base `main`; `feat/bi-083-sign-in-with-inventree-access`; `feat(bi-083-sign-in-with-inventree): require InvenTree permissions`            | Task 3 checks, sequence test at the deep profile, review, CI green   |
+| PR-C   | Access rule, route gate, approval, run commands and live updates                      | Task 3                  | One rule applied at every entry point                                                       | PR-B                          | Base `main`; `feat/bi-083-sign-in-with-inventree-access`; `feat(bi-083-sign-in-with-inventree): require InvenTree permissions`            | Task 3 checks, sequence test at the deep profile, review, CI green   |
 | PR-D   | Launcher settings, gateway origin and readiness                                       | Task 4                  | The mode can be started before anyone is offered it; startup still refuses it outside tests | PR-C                          | Base `main`; `feat/bi-083-sign-in-with-inventree-launcher`; `feat(bi-083-sign-in-with-inventree): start the app in sign-in mode`          | Task 4 checks, review, CI green                                      |
 | PR-E   | Pages, account menu, recovery and setup guide; the mode is allowed                    | Task 5                  | The first point where the mode works for a person, with everything it needs already merged  | PR-D                          | Base `main`; `feat/bi-083-sign-in-with-inventree-pages`; `feat(bi-083-sign-in-with-inventree): add sign-in and access pages`              | Task 5 checks and walkthrough, demo recording, review, CI green      |
 | PR-Z   | Sync delta specs into main specs and archive the change                               | Task 6                  | Closes the change once all delivered work has merged                                        | Every other bundle merged     | Base `main`; `docs/bi-083-sign-in-with-inventree-archive`; `docs(bi-083-sign-in-with-inventree): sync specs and archive`                  | Overlap check, strict validation, no unchecked box, review, CI green |
@@ -104,13 +104,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check.
+- Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check, except cancelling a run.
 
-- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval and before starting or recovering a run.
+- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval and before starting or recovering a run; give cancelling its own contract without a run revision, and update the frontend that sends it.
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Cancelling doesn't depend on access or run revision", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 
@@ -118,7 +118,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests. Cancel after denial, once the run has recorded more progress.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
@@ -175,15 +175,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
-  - [ ] 5.2.3 Access is denied and then restored.
+  - [ ] 5.2.3 Access is denied and then restored, and a run in progress can be cancelled meanwhile.
   - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message.
   - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
-- [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
+- [ ] 5.3 GREEN: the pages, with **Cancel run** where the design keeps it, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
 
 - [ ] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
 
-- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, going back to development-key mode and the loopback cookie note.
+- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping the apply runner when nobody can sign in, going back to development-key mode and the loopback cookie note.
 
 - [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
 
