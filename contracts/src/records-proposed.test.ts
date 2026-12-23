@@ -55,6 +55,14 @@ describe('parameterReadings', () => {
     assert.strictEqual(shown([unmapped, { ...unmapped, value: '7 V' }])[0].value, '5 V')
   })
 
+  test('shows the first usable reading before one that only has a mapping', () => {
+    const readings = parameterReadings([reading('1', '5 V'), reading('1', '7 V')], (at) => at === 1)
+    assert.deepEqual(
+      readings.map(({ index, parameter, origins }) => [index, parameter.value, origins]),
+      [[1, '7 V', ['/parameters/0']]],
+    )
+  })
+
   test('never joins values that name no template', () => {
     assert.strictEqual(shown([reading(null, '5 V'), reading(null, '7 V')]).length, 2)
   })

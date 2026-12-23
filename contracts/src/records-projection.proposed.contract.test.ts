@@ -1159,10 +1159,11 @@ test('a template Research gives twice is one proposed value, its other reading a
   )
 })
 
-test('a repeated template’s other reading is not also listed apart, and an origin holds four alternatives', () => {
-  const { category_mapping: _link, ...unlinked } = frequency('8 MHz', 'low')
-  const part = (parameters: object[], spec = diodeSpec) =>
+test('a repeated template shows a reading its Part can take, and lists each value when there is none', () => {
+  const unlinked = { ...frequency('8 MHz', 'low'), category_mapping: null }
+  const part = (parameters: object[], spec = diodeSpec, catalogueCreation = false) =>
     project({
+      catalogueCreation,
       capture: captureWith(
         [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
         [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
@@ -1185,6 +1186,45 @@ test('a repeated template’s other reading is not also listed apart, and an ori
     [],
   )
 
+  // With no reading the Part can take, each different value is still listed, or offered.
+  const neither = [{ ...unlinked, value: '16 MHz' }, unlinked, unlinked]
+  const apart = byKey(part(neither), `part:${diodePart}`)
+  assert.deepEqual(
+    (apart.unsupported ?? []).map((item) => item.value),
+    ['Frequency: 16 MHz', 'Frequency: 8 MHz'],
+  )
+  const offered = byKey(part(neither, diodeSpec, true), `part:${diodePart}`)
+  assert.deepEqual(
+    (offered.draft_offers ?? []).map((item) => item.value),
+    ['16 MHz', '8 MHz'],
+  )
+
+  // A link the Part's category can't use doesn't hide a later reading it can.
+  const misfit = {
+    ...frequency('16 MHz', 'high'),
+    category_mapping: { ...ref(905, 'category_parameter'), pk: '999' },
+  }
+  const usable = part([misfit, frequency('8 MHz', 'low')])
+  const [value] = byKey(usable, `part:${diodePart}`).proposed_values!.filter(
+    (item) => item.field === 'parameter',
+  )
+  assert.deepEqual(
+    [value.value, value.sources?.others.map((other) => other.value)],
+    ['8 MHz', ['16 MHz']],
+  )
+  assert.isEmpty(byKey(usable, `part:${diodePart}`).unsupported ?? [])
+  const taken = part([misfit, frequency('8 MHz', 'low')], {
+    ...diodeSpec,
+    parameters: [
+      {
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        value: '8 MHz',
+      },
+    ],
+  })
+  assert.strictEqual(byKey(taken, `parameter:${diodePart}:201`).fields[0].origin.kind, 'step')
+
   const readings = ['16 MHz', '1 MHz', '2 MHz', '3 MHz', '4 MHz', '5 MHz']
   const confirmed = part(
     readings.map((value) => frequency(value, 'high')),
@@ -1204,13 +1244,12 @@ test('a repeated template’s other reading is not also listed apart, and an ori
 })
 
 test('a gap fill shows every reading Research gave its template', () => {
-  const gaps = research(fillLot, {
-    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'medium')],
-  })
-  const fills =
+  const fillsFor = (values: object) =>
     byKey(
       project({
-        processing: processing([job(703, fillLot, 'research', [proposal(750, gaps)])]),
+        processing: processing([
+          job(703, fillLot, 'research', [proposal(750, research(fillLot, values))]),
+        ]),
         match: match([
           decided(
             fillLot,
@@ -1225,10 +1264,26 @@ test('a gap fill shows every reading Research gave its template', () => {
       }),
       `part:${fillPart}`,
     ).fills ?? []
+  const fills = fillsFor({
+    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'medium')],
+  })
   assert.strictEqual(fills.length, 1)
   assert.strictEqual(fills[0].proposed?.value, '16 MHz')
   assert.deepEqual(
     fills[0].proposed?.sources?.others.map((other) => other.value),
     ['8 MHz'],
   )
+
+  // The same reading a lot's fields show: the first the category can use.
+  const [usable] = fillsFor({
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+    parameters: [
+      {
+        ...frequency('16 MHz', 'high'),
+        category_mapping: { ...ref(905, 'category_parameter'), pk: '999' },
+      },
+      frequency('8 MHz', 'medium'),
+    ],
+  })
+  assert.strictEqual(usable.proposed?.value, '8 MHz')
 })

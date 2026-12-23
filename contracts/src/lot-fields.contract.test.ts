@@ -1026,6 +1026,32 @@ describe('Research', () => {
     )
   })
 
+  test('a template given twice shows the reading its Part can take', () => {
+    const reading = (value: string, link: object) => ({
+      name: 'Output voltage',
+      value,
+      template: ref(903),
+      category_mapping: link,
+      sources: [datasheet],
+      confidence: 'high',
+    })
+    const twice = research({
+      category: {
+        choice: 'existing',
+        reference: ref(901),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      parameters: [reading('-1.2 V', { ...ref(905), pk: '999' }), reading('-1.25 V', ref(905))],
+    })
+    const all = fields({ processing: processing([researchJob(proposal(720, twice))]) })
+    const field = byKey(all, 'parameter:template:201')
+    assert.deepEqual(
+      [field.text, field.shownOnly, field.alternatives.map((other) => other.text)],
+      ['-1.25 V', undefined, ['-1.2 V']],
+    )
+  })
+
   test.each([
     { order: 'the mapped reading first', mapped: 0 },
     { order: 'the unmapped reading first', mapped: 1 },

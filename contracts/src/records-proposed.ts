@@ -185,11 +185,14 @@ const MAX_ALTERNATIVES = 8
 
 /**
  * Research's parameters with each template once. A template given more than once is one field: its
- * first reading with a category mapping is shown (its first, when none has one), and the others
- * are alternatives to it, each with its own level and sources. `index` is the shown reading's
- * place in Research's list, and `origins` each alternative's, as a JSON pointer.
+ * first `usable` reading is shown (failing that its first with a category mapping, then its first),
+ * and the others are alternatives to it, each with its own level and sources. `index` is the shown
+ * reading's place in Research's list, and `origins` each alternative's, as a JSON pointer.
  */
-export function parameterReadings<P extends Reading>(parameters: readonly P[]) {
+export function parameterReadings<P extends Reading>(
+  parameters: readonly P[],
+  usable: (index: number) => boolean = () => false,
+) {
   type Alternative = NonNullable<P['alternatives']>[number]
 
   return parameters.flatMap((first, at) => {
@@ -202,7 +205,10 @@ export function parameterReadings<P extends Reading>(parameters: readonly P[]) {
     if (same[0].index !== at) {
       return []
     }
-    const shown = same.find(({ parameter }) => parameter.category_mapping) ?? same[0]
+    const shown =
+      (same.length > 1 ? same.find((reading) => usable(reading.index)) : undefined) ??
+      same.find(({ parameter }) => parameter.category_mapping) ??
+      same[0]
     const rest = same.filter((reading) => reading !== shown)
 
     const own = ({ parameter, index }: (typeof same)[number]) =>
@@ -382,6 +388,22 @@ function confirmedMaker(
   }
 }
 
+type ObservedIn = Pick<CaptureSnapshotDto, 'target_context_id' | 'observations'>
+
+/** Whether the parameter at an index of a catalogue could enter a Part spec as it stands. */
+export function usableParameters(catalogue: CatalogueProposalDto, capture: ObservedIn) {
+  let paths: Set<string> | undefined
+
+  return (index: number) => {
+    paths ??= new Set(
+      assessCatalogue(catalogue, capture.target_context_id, capture.observations).flatMap((item) =>
+        item.status === 'applicable' ? [item.path] : [],
+      ),
+    )
+    return paths.has(`parameters.${index}`)
+  }
+}
+
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
 export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
@@ -465,7 +487,9 @@ export function candidatesOf(input: PartInput): Candidate[] {
       }),
     })
   }
-  for (const { index, parameter } of parameterReadings(catalogue?.parameters ?? [])) {
+  for (const { index, parameter } of parameterReadings(catalogue?.parameters ?? [], (at) =>
+    applicable(`parameters.${at}`),
+  )) {
     const template = parameter.template
     const mapping = parameter.category_mapping
     if (!research || !template || !mapping || !applicable(`parameters.${index}`)) {
@@ -1111,6 +1135,7 @@ export function existingPartFills(
     stageEffects: boolean
   },
   media: MediaKinds,
+  capture: ObservedIn,
 ): Fill[] {
   const fills: Fill[] = []
   if (!found.length) {
@@ -1162,7 +1187,9 @@ export function existingPartFills(
     })
   }
   for (const item of filling) {
-    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills, media))
+    fills.push(
+      ...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills, media, capture),
+    )
   }
 
   // Retained confirmations remain reachable even when a failed recheck lists no gaps.
@@ -1181,8 +1208,14 @@ function parameterFills(
   current: ReturnType<ResearchOf>,
   confirmations: readonly FillConfirmation[],
   media: MediaKinds,
+  capture: ObservedIn,
 ): Fill[] {
-  const readings = parameterReadings(current?.value.parameters ?? [])
+  const readings = current
+    ? parameterReadings(
+        current.value.parameters ?? [],
+        usableParameters(researchCatalogue(current.value), capture),
+      )
+    : []
   const name = found.target.name
   const fills: Fill[] = []
   const missing = new Set(

@@ -27,6 +27,14 @@ const carbon = {
 }
 const composition = { kind: 'parameter', part_subject_id: partA, template_pk: '201' } as const
 const supplierPart = { kind: 'supplier_part', part_subject_id: partA } as const
+const maker = { company: ref(909, 'company'), mpn: 'CF-47' }
+const manufacturerPart: BatchRecordDto = {
+  ...records.records.find((record) => record.type === 'supplier_part')!,
+  key: `manufacturer_part:${partA}`,
+  type: 'manufacturer_part',
+  label: 'CF-47 · Carbon film resistor',
+  target: { kind: 'manufacturer_part', part_subject_id: partA },
+}
 const yageo = { company: ref(909, 'company'), sku: 'S-47' }
 
 const change = (target: RecordChangeDto['target'], operation: Operation): RecordChangeDto => ({
@@ -89,7 +97,7 @@ function Stage({
           read: async () => ({
             ...records,
             revision: current.revision,
-            records: records.records.map((record): BatchRecordDto => {
+            records: [...records.records, manufacturerPart].map((record): BatchRecordDto => {
               const sharing = record.key === 'company:supplier:12'
               return sharing ? { ...record, part_ids: [partA, partB] } : record
             }),
@@ -191,6 +199,19 @@ describe('a value saved elsewhere while the operator had a draft over it', () =>
       elsewhere: change(supplierPart, { op: 'set_sku', ...yageo, sku: 'S-99', base: yageo }),
       now: 'S-99',
       mine: { op: 'set_sku', ...yageo, sku: 'Mine', base: { ...yageo, sku: 'S-99' } },
+    },
+    {
+      name: 'manufacturer part',
+      record: [/^Manufacturer parts/, 'CF-47 · Carbon film resistor'] as const,
+      label: 'MPN',
+      group: 'Manufacturer and MPN',
+      save: 'Save',
+      elsewhere: change(
+        { kind: 'manufacturer_part', part_subject_id: partA },
+        { op: 'set_mpn', ...maker, mpn: 'CF-99', base: maker },
+      ),
+      now: 'CF-99',
+      mine: { op: 'set_mpn', ...maker, mpn: 'Mine', base: { ...maker, mpn: 'CF-99' } },
     },
   ])('$name: nothing replaces it until the operator keeps theirs', async (field) => {
     const user = userEvent.setup()
@@ -463,7 +484,7 @@ describe('an edit across Parts another Part joined', () => {
 
   it('waits before mapping the template of a Part that began using it since', async () => {
     const user = userEvent.setup()
-    stage({
+    const sent = stage({
       start,
       elsewhere: [
         change(
@@ -486,6 +507,14 @@ describe('an edit across Parts another Part joined', () => {
     const choice = await changed('Parts using this template')
     expect(choice).toHaveTextContent('also used by Ceramic capacitor')
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await user.click(within(choice).getByRole('button', { name: 'Keep mine' }))
+    await pickOption(user, 'Mapping in Capacitors', 'Capacitors · Resistor type')
+    sent.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(sent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ op: 'map_template', base_parts: [partA, partB] }),
+    )
   })
 })
 

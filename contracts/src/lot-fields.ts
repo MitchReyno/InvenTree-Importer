@@ -1028,7 +1028,11 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       ...(candidate ? { candidate } : {}),
     })
   }
-  for (const { index, parameter, origins } of parameterReadings(value.parameters ?? [])) {
+  for (const { index, parameter, origins } of parameterReadings(
+    value.parameters ?? [],
+    // The reading Review makes the Part's value, so both show the same one.
+    (at) => ofField('parameter', at) !== undefined,
+  )) {
     const template = parameter.template?.pk
     const candidate = ofField('parameter', index)
     out.push({
@@ -1131,6 +1135,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
       stageEffects: true,
     },
     context.part.media,
+    context.part.capture,
   )
   return fills.find(
     (fill) =>
