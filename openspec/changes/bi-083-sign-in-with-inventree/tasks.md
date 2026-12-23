@@ -144,7 +144,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the affected `tooling/dev` and operations tests, and `pnpm test`.
 
-- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal.
+- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal. The permissions needed depend on whether approvals can write, which an approval reads each time. The server must not go on using the read-only list after a deployment becomes writable while it runs.
 
 - [ ] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
 

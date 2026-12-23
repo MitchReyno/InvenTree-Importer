@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http'
 import { afterAll, assert, beforeAll, beforeEach, describe, test } from 'vitest'
 import { deferred, type TestHooks } from '@invimport/test-kit'
 import { systemClock } from '#/time/clock.ts'
@@ -144,6 +145,48 @@ describe('access checks', () => {
       assert.deepStrictEqual(await server.access(id), { status: 'access_unverified' })
       back()
     }
+  })
+
+  test('an error page too large to read, or an answer cut off, still ends the grant', async (t) => {
+    const { id, checks, advance } = await signedIn(t)
+    const server = checks()
+    const json = { 'content-type': 'application/json' }
+    const answers: Record<string, (res: ServerResponse) => void> = {
+      'a large 500': (res) => res.writeHead(500, json).end('x'.repeat(70 * 1024)),
+      'a large 403': (res) => res.writeHead(403, json).end('x'.repeat(70 * 1024)),
+      'a large 200': (res) => res.writeHead(200, json).end('x'.repeat(70 * 1024)),
+      'a 500 cut off': (res) => {
+        res.writeHead(500, { ...json, 'content-length': '100' }).write('{"detail"')
+        setTimeout(() => res.destroy(), 20)
+      },
+      'a 200 cut off': (res) => {
+        res.writeHead(200, { ...json, 'content-length': '100' }).write('{"roles"')
+        setTimeout(() => res.destroy(), 20)
+      },
+    }
+    for (const [name, answer] of Object.entries(answers)) {
+      assert.deepStrictEqual(await server.checkAgain(id), { status: 'allowed' })
+      world.issuer.faults.intercept = (path, res) => {
+        if (path === ROLES) {
+          answer(res)
+        }
+        return path === ROLES
+      }
+      advance(5 * MINUTE_MS)
+      assert.deepStrictEqual(await server.access(id), { status: 'access_unverified' }, name)
+      back()
+    }
+  })
+
+  test('after the clock is set back, an old grant is checked again and a denial still counts', async (t) => {
+    const { id, checks, advance } = await signedIn(t)
+    advance(60 * MINUTE_MS)
+    await checks().access(id)
+    advance(-60 * MINUTE_MS)
+    removeStockChange()
+    const denied = { status: 'access_denied', missing: ['stock.change'] } as const
+    // A restart, so nothing in memory remembers the later time.
+    assert.deepStrictEqual(await checks().access(id), denied)
   })
 
   test('a hung InvenTree is given up on, and counts as an outage', async (t) => {

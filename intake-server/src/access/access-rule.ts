@@ -27,8 +27,14 @@ export function resultAfter(
   return answer
 }
 
-/** Whether a stored result must be checked again before it is used. */
+/**
+ * Whether a stored result must be checked again before it is used. A check from the future means
+ * the clock was set back, so its age proves nothing.
+ */
 export function isDue(stored: CheckResult | undefined, ageMs: number) {
+  if (ageMs < 0) {
+    return true
+  }
   switch (stored) {
     case undefined:
       return true
@@ -46,5 +52,6 @@ export function accessFrom(stored: CheckResult | undefined, ageMs: number): Acce
   if (stored === 'denied') {
     return 'access_denied'
   }
-  return stored === 'granted' && ageMs < OUTAGE_MS ? 'allowed' : 'access_unverified'
+  const current = ageMs >= 0 && ageMs < OUTAGE_MS
+  return stored === 'granted' && current ? 'allowed' : 'access_unverified'
 }

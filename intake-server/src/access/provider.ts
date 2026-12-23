@@ -1,10 +1,5 @@
 import * as oidc from 'openid-client'
-import {
-  IdentityReadError,
-  readCurrentUser,
-  readRoles,
-  type RoleMap,
-} from '#/execution/server-identity.ts'
+import { readCurrentUser, readRoles, type RoleMap } from '#/execution/server-identity.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { clock, timeoutSignal } from '#/time/clock.ts'
@@ -47,6 +42,13 @@ export type RolesAnswer =
 
 /** A gateway in front of InvenTree answering that InvenTree is away. */
 const AWAY: ReadonlySet<number> = new Set([502, 503, 504])
+
+function refusalOf(status: number) {
+  if (status === 401) {
+    return 'rejected'
+  }
+  return AWAY.has(status) ? 'unreachable' : 'unusable'
+}
 
 /** One sign-in's own values, kept from the request until its callback. */
 export interface LoginSecrets {
@@ -272,16 +274,16 @@ export function identityProvider(settings: {
       } catch {
         return { kind: 'unreachable' }
       }
-      if (reply.status === 401 || AWAY.has(reply.status)) {
-        await reply.body?.cancel()
-        return { kind: reply.status === 401 ? 'rejected' : 'unreachable' }
+      if (reply.status !== 200) {
+        // The status decides: an error page can be too large to read, or cut off.
+        await reply.body?.cancel().catch(() => undefined)
+        return { kind: refusalOf(reply.status) }
       }
       try {
         const reads = { currentUserRoles: async () => reply }
         return { kind: 'roles', roles: await readRoles(reads, { targetId: '', contextId: '' }) }
-      } catch (error) {
-        const answered = error instanceof IdentityReadError && !limit.aborted
-        return { kind: answered ? 'unusable' : 'unreachable' }
+      } catch {
+        return { kind: limit.aborted ? 'unreachable' : 'unusable' }
       }
     },
 

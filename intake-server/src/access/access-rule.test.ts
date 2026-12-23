@@ -52,6 +52,12 @@ describe('access rule', () => {
     assert.deepStrictEqual([isDue('denied', 59_999), isDue('denied', 60_000)], [false, true])
   })
 
+  test('a grant made in the future is checked again and never used as it is', () => {
+    assert.isTrue(isDue('granted', -1))
+    assert.strictEqual(accessFrom('granted', -1), 'access_unverified')
+    assert.strictEqual(accessFrom('denied', -1), 'access_denied')
+  })
+
   test('a denial stays a denial however old, and nothing else says denied', () => {
     assert.strictEqual(accessFrom('denied', OUTAGE_MS * 10), 'access_denied')
     assert.strictEqual(accessFrom('unusable', 0), 'access_unverified')

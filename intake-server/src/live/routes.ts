@@ -88,16 +88,32 @@ export function registerLive(
 
         const send = (frame: LiveFrameDto) => sendLiveFrame(socket, frame)
 
-        /** A heartbeat, unless the session has ended or lost access since the last one. */
-        const beat = async () => {
+        const stillAllowed = async () => {
           const allowed = await liveAuthority(app)
             .stillAllowed(request)
             .catch(() => false)
-          if (allowed) {
-            send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
-          } else {
+          if (!allowed) {
             socket.close(1012, 'access_changed')
           }
+          return allowed
+        }
+
+        /** A heartbeat, unless the session has ended or lost access since the last one. */
+        const beat = async () => {
+          if (await stillAllowed()) {
+            send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
+          }
+        }
+
+        /** The first pass. The session may have ended between the upgrade and the subscription. */
+        const begin = async () => {
+          if (!(await stillAllowed()) || socket.readyState !== socket.OPEN) {
+            return
+          }
+          void read(true)
+          stopInterval = every(READ_INTERVAL_MS, () => {
+            void read(false)
+          })
         }
 
         const read = async (initial: boolean) => {
@@ -169,10 +185,7 @@ export function registerLive(
           }
           cancelAuthDeadline()
           sent = { ...sent, cursors: subscription.cursors }
-          void read(true)
-          stopInterval = every(READ_INTERVAL_MS, () => {
-            void read(false)
-          })
+          void begin()
         })
 
         const cleanup = () => {

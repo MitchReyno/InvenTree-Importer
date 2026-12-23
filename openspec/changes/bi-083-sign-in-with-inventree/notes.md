@@ -60,6 +60,13 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T10:40+11:00, task 3 (PR-C):** The first version of the sequence test passed with the order rule removed, because a later check rarely overtook an earlier one with a different answer. The generator now does that often, and removing any of the three rules makes it fail within CI's 60 seeds.
 
+- **2026-12-24T11:30+11:00, PR-C review round 1 (`f42a4ee59`):** No blocking finding. Fixed: an error page too large to read, or an answer cut off, counted as an outage and kept a grant for up to 15 minutes. The status alone now decides, except for a 200.
+  - Also fixed: a clock set back no longer extends a grant or hides a later denial, a live connection checks access again when it subscribes, and forgetting the fresh check for approvals no longer compiles.
+  - The deep sequence run and the reviewer found the same fault in the test's own model. It applied a denial that a later check had already overtaken.
+  - Left to task 4: the needed permissions are fixed at startup, but an approval reads the deployment each time.
+
+- **2026-12-24T11:30+11:00, impact check of the round 1 fixes:** `roles()` has one caller. `readRoles` is unchanged for designation. Development-key mode's live connections now wait for one resolved promise before the first pass. `registerManual` has two callers, `main.ts` and the test fixture.
+
 ## Decisions made during implementation
 
 - **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.

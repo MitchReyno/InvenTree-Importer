@@ -48,9 +48,12 @@ export function registerManual(
    * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
    * of the operator's confirmed key-parameter fills.
    */
-  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
-  /** In sign-in mode, what a new approval, start or recovery must pass first. */
-  requireFreshAccess?: (request: FastifyRequest) => Promise<void>,
+  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'>,
+  /**
+   * What a new approval, start or recovery must pass first in sign-in mode. Development-key mode
+   * says `undefined`, so forgetting it doesn't compile.
+   */
+  requireFreshAccess: ((request: FastifyRequest) => Promise<void>) | undefined,
 ) {
   const freshAccess = (request: FastifyRequest) =>
     requireFreshAccess && (() => requireFreshAccess(request))

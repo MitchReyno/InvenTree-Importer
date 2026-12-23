@@ -223,6 +223,19 @@ describe('the app in sign-in mode', () => {
     assert.strictEqual(code, 1008)
   })
 
+  test('a session that ended before subscribing gets no workspace update', async () => {
+    const { socket, subscribe } = await connected()
+    const received: string[] = []
+    socket.on('message', (bytes) => received.push(String(bytes)))
+    const closed = once(socket, 'close', { signal: AbortSignal.timeout(5000) })
+    const token = fixture.csrfToken()
+    await fixture.http('/session/sign-out', {})
+    subscribe(token)
+    const [code, reason] = (await closed) as [number, Buffer]
+    assert.deepStrictEqual([code, reason.toString()], [1012, 'access_changed'])
+    assert.deepStrictEqual(received, [])
+  })
+
   test(
     'live connections close soon after sign-out or a lost permission',
     { timeout: 60_000 },

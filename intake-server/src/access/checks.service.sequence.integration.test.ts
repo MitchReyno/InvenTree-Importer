@@ -102,11 +102,16 @@ describe('access checks in any order', () => {
       return true
     }
 
-    /** What the heard answers allow at most: a denial or error wins over anything earlier. */
+    /** The design's transition table over the answers as they came, without overtaken ones. */
     const model = () => {
       let result: 'none' | 'granted' | 'denied' | 'unusable' = 'none'
       let at = 0
-      for (const { said, at: when } of [...heard].sort((a, b) => a.order - b.order)) {
+      let latest = 0
+      for (const { said, order: started, at: when } of heard) {
+        if (started < latest) {
+          continue
+        }
+        latest = started
         if (said === 'grants') {
           result = 'granted'
         } else if (said === 'denies') {

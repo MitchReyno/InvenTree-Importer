@@ -19,6 +19,9 @@ export const CHECK_LIMIT_MS = 3000
 /** An outage is remembered this long, so it doesn't slow every request. */
 export const OUTAGE_MEMORY_MS = 10 * 1000
 
+/** Checks that overlap start seconds apart. One stored further ahead is from before a clock change. */
+const OVERLAP_MS = 60 * 1000
+
 export type Access =
   | { status: Exclude<AccessStatus, 'access_denied'> }
   | { status: 'access_denied'; missing: readonly string[] }
@@ -89,8 +92,8 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
   async function store(idHash: Buffer, startedAt: Date, { answer, missing }: Answer) {
     return transaction(pool, async (client) => {
       const [session] = await lockSession(client, idHash)
-      const newer = session?.checkStartedAt && session.checkStartedAt >= startedAt
-      if (!session || newer) {
+      const aheadMs = (session?.checkStartedAt?.getTime() ?? 0) - startedAt.getTime()
+      if (!session || (aheadMs >= 0 && aheadMs < OVERLAP_MS)) {
         return false
       }
       const before = session.checkNeeded === needed.set ? session.checkResult : null
