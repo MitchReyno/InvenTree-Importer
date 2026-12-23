@@ -117,3 +117,23 @@ export function notSentReason(block: WriteBlock, subject: string) {
   }
   return `Intake is running without its database, so ${subject} can’t be changed. Nothing was sent.`
 }
+
+/** What a provider card says of a request that didn't start: a check, or a read of the model list. */
+export const NOT_CHECKED = 'Couldn’t check'
+export const READ_NOT_STARTED = 'Couldn’t start the read'
+
+/** Refusals that say nothing of the agent VM or its worker, so only trying again is advised. */
+const NO_REASON = new Set(['invalid_request', 'not_found', 'payload_conflict'])
+
+/** `lead`, then why where the failure says: `subject` is what the request would have changed. */
+export function requestProblem(lead: string, error: unknown, subject: string) {
+  const failure = classifyCredentialFailure(error)
+  if (failure.kind === 'not_sent') {
+    return `${lead}. ${notSentReason(failure.block, subject)}`
+  }
+  if (failure.kind === 'refused' && !NO_REASON.has(failure.code)) {
+    return `${lead}. ${refusalReason(failure.code)}`
+  }
+
+  return `${lead}. Try again.`
+}

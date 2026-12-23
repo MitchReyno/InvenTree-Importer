@@ -8,7 +8,6 @@ export const CANARY = {
   capability: 'cap-7c3e1d04-canary-capability-value',
   apiKey: 'sk-ant-api03-canaryApiKeyValue0123456789',
   oauth: 'sk-ant-oat01-canaryOauthTokenValue0123456789',
-  storeToken: 'sk-ant-oat01-canaryStoreTokenValue9876543210',
   opaque: 'opaque-canary-7f3a9b2c4d5e6f708192a3b4',
   jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjYW5hcnkifQ.c2lnbmF0dXJlY2FuYXJ5',
 } as const
