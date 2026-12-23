@@ -636,7 +636,6 @@ intake-server/src/inventory/credential-store.ts functional-test
 intake-server/src/live/projection-gate.service.ts integration-test
 intake-server/src/live/projection.repository.ts integration-test
 intake-server/src/live/projection.service.ts integration-test
-intake-server/src/live/routes.ts integration-test
 intake-server/src/live/routes.ts unit-test
 intake-server/src/media/backfill.service.ts integration-test
 intake-server/src/media/backfill.service.ts unit-test
