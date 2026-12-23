@@ -657,6 +657,10 @@ As three rounds found lines of this kind, every mention of the fixtures, the ent
 
 0 blocking, 2 non-blocking, both plan text. One of the three lists above had been missed and is fixed. The other was that the commit padded every table in BI-011's design. The commit hook does that whenever the file is edited, so it stays.
 
+### 2026-12-24T00:31:37+11:00: PR-C's first full CI run (on `db4e93e0`)
+
+Every test tier passes, the functional and PostgreSQL ones for the first time. The closing-reference check failed: it searches the whole tree for the marker of an issue the PR closes, and three plan texts still spelled out the one for #478. The marker in the code was already gone. The three now say "TODO" in words.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
