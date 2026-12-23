@@ -67,6 +67,10 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T11:30+11:00, impact check of the round 1 fixes:** `roles()` has one caller. `readRoles` is unchanged for designation. Development-key mode's live connections now wait for one resolved promise before the first pass. `registerManual` has two callers, `main.ts` and the test fixture.
 
+- **2026-12-24T12:00+11:00, PR-C review round 2 (`73a882528`):** No blocking finding. The first clock fix allowed any stored check more than 60 seconds ahead to be replaced, so a computer sleeping during a check could have brought back a grant from before a denial. The order rule now compares with the latest check this process started. The pause after an outage uses the monotonic clock.
+
+- **2026-12-24T12:00+11:00, impact check of the round 2 fixes:** `lastStart` is set only when a check starts, and one server process runs at a time. `quietUntil` is read only by ordinary checks.
+
 ## Decisions made during implementation
 
 - **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.

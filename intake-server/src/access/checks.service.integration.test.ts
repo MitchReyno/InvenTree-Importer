@@ -14,6 +14,7 @@ useSystemClock()
 
 const MINUTE_MS = 60 * 1000
 const ROLES = '/api/user/me/roles/'
+const STOCK_CHANGE_DENIED = { status: 'access_denied', missing: ['stock.change'] } as const
 
 describe('access checks', () => {
   let world: SignInWorld
@@ -35,8 +36,10 @@ describe('access checks', () => {
   /** A new session, a clock the test moves, and the checks of a server whose approvals write. */
   async function signedIn(t: TestHooks, limitMs = CHECK_LIMIT_MS) {
     let offset = 0
+    let monotonic = 0
     useClock(t, {
       ...systemClock,
+      now: () => performance.now() + monotonic,
       wallNow: () => new Date(Date.now() + offset),
       epochMs: () => Date.now() + offset,
       after: (ms, fire, options) =>
@@ -52,8 +55,21 @@ describe('access checks', () => {
          check_started_at=NULL, check_completed_at=NULL`,
     )
     world.issuer.requests.length = 0
+    const advance = (ms: number) => {
+      offset += ms
+      monotonic += ms
+    }
     const checks = (approvalsWrite = true) => accessChecks(context, neededRoles(approvalsWrite))
-    return { context, id, checks, advance: (ms: number) => (offset += ms) }
+    return {
+      context,
+      id,
+      checks,
+      advance,
+      /** Moves only the wall clock, as a correction or a sleeping computer does. */
+      jump: (ms: number) => {
+        offset += ms
+      },
+    }
   }
 
   const asked = () => world.issuer.requests.filter(({ path }) => path === ROLES).length
@@ -73,6 +89,25 @@ describe('access checks', () => {
     }
   }
   const back = () => delete world.issuer.faults.intercept
+  /** Holds the first roles request, then grants it. Later ones are answered at once. */
+  function heldFirstAnswer() {
+    const reached = deferred<void>()
+    const release = deferred<void>()
+    let first = true
+    world.issuer.faults.intercept = async (path, res) => {
+      if (path !== ROLES || !first) {
+        return false
+      }
+      first = false
+      reached.resolve()
+      await release.promise
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ roles: everyRole }))
+      return true
+    }
+    return { reached: reached.promise, release: () => release.resolve() }
+  }
+
   const removeStockChange = () => {
     world.issuer.roles.stock = ['view', 'add']
   }
@@ -179,14 +214,41 @@ describe('access checks', () => {
   })
 
   test('after the clock is set back, an old grant is checked again and a denial still counts', async (t) => {
-    const { id, checks, advance } = await signedIn(t)
-    advance(60 * MINUTE_MS)
-    await checks().access(id)
-    advance(-60 * MINUTE_MS)
+    for (const ms of [60 * MINUTE_MS, 30_000]) {
+      Object.assign(world.issuer.roles, structuredClone(everyRole))
+      await world.db.pool.query('DELETE FROM access_session')
+      const { id, checks, jump } = await signedIn(t)
+      jump(ms)
+      await checks().access(id)
+      jump(-ms)
+      removeStockChange()
+      // A restart, so nothing in memory remembers the later time.
+      assert.deepStrictEqual(await checks().access(id), STOCK_CHANGE_DENIED, String(ms))
+    }
+  })
+
+  test('a computer that sleeps during a check can’t bring back a grant from before a denial', async (t) => {
+    const { id, checks, jump } = await signedIn(t)
+    const server = checks()
+    const held = heldFirstAnswer()
+    const slow = server.freshAccess(id)
+    await held.reached
     removeStockChange()
-    const denied = { status: 'access_denied', missing: ['stock.change'] } as const
-    // A restart, so nothing in memory remembers the later time.
-    assert.deepStrictEqual(await checks().access(id), denied)
+    jump(10 * MINUTE_MS)
+    assert.deepStrictEqual(await server.freshAccess(id), STOCK_CHANGE_DENIED)
+    held.release()
+    assert.deepStrictEqual(await slow, STOCK_CHANGE_DENIED)
+  })
+
+  test('setting the clock back doesn’t lengthen the pause after an outage', async (t) => {
+    const { id, checks, advance, jump } = await signedIn(t)
+    const server = checks()
+    away()
+    await server.access(id)
+    back()
+    jump(-60 * MINUTE_MS)
+    advance(OUTAGE_MEMORY_MS)
+    assert.deepStrictEqual(await server.access(id), { status: 'allowed' })
   })
 
   test('a hung InvenTree is given up on, and counts as an outage', async (t) => {
@@ -211,28 +273,14 @@ describe('access checks', () => {
   test('a slow answer from before a denial changes nothing', async (t) => {
     const { id, checks } = await signedIn(t)
     const server = checks()
-    const reached = deferred<void>()
-    const release = deferred<void>()
-    let first = true
-    world.issuer.faults.intercept = async (path, res) => {
-      if (path === ROLES && first) {
-        first = false
-        const granted = JSON.stringify({ roles: everyRole })
-        reached.resolve()
-        await release.promise
-        res.writeHead(200, { 'content-type': 'application/json' }).end(granted)
-        return true
-      }
-      return false
-    }
+    const held = heldFirstAnswer()
     const slow = server.freshAccess(id)
-    await reached.promise
+    await held.reached
     removeStockChange()
-    const denied = { status: 'access_denied', missing: ['stock.change'] } as const
-    assert.deepStrictEqual(await server.freshAccess(id), denied)
-    release.resolve()
-    assert.deepStrictEqual(await slow, denied)
-    assert.deepStrictEqual(await server.access(id), denied)
+    assert.deepStrictEqual(await server.freshAccess(id), STOCK_CHANGE_DENIED)
+    held.release()
+    assert.deepStrictEqual(await slow, STOCK_CHANGE_DENIED)
+    assert.deepStrictEqual(await server.access(id), STOCK_CHANGE_DENIED)
   })
 
   test('a token revoked in InvenTree ends the session', async (t) => {

@@ -166,7 +166,7 @@ Some requests don't use a stored check:
 Other rules:
 
 - One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives, and goes ahead only if that check's grant was stored. Otherwise it answers with the stored refusal, or `access_unverified` if there is none, and the operator can try again.
-- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one. An unreachable check stores nothing and doesn't count as completed here.
+- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one. An unreachable check stores nothing and doesn't count as completed here. A stored start later than any this process has made is from before the clock was set back, and is ignored.
 - If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
 - What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set is treated as none.
 - A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. Requests that need a fresh check and **Check again** ignore that memory.

@@ -19,9 +19,6 @@ export const CHECK_LIMIT_MS = 3000
 /** An outage is remembered this long, so it doesn't slow every request. */
 export const OUTAGE_MEMORY_MS = 10 * 1000
 
-/** Checks that overlap start seconds apart. One stored further ahead is from before a clock change. */
-const OVERLAP_MS = 60 * 1000
-
 export type Access =
   | { status: Exclude<AccessStatus, 'access_denied'> }
   | { status: 'access_denied'; missing: readonly string[] }
@@ -92,8 +89,10 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
   async function store(idHash: Buffer, startedAt: Date, { answer, missing }: Answer) {
     return transaction(pool, async (client) => {
       const [session] = await lockSession(client, idHash)
-      const aheadMs = (session?.checkStartedAt?.getTime() ?? 0) - startedAt.getTime()
-      if (!session || (aheadMs >= 0 && aheadMs < OVERLAP_MS)) {
+      const stored = session?.checkStartedAt?.getTime() ?? 0
+      // Later than any check this process has started, it's from before the clock was set back.
+      const newer = stored >= startedAt.getTime() && stored <= lastStart
+      if (!session || newer) {
         return false
       }
       const before = session.checkNeeded === needed.set ? session.checkResult : null
@@ -117,7 +116,7 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
     const startedAt = nextStart()
     const reply = await askInTime(idHash)
     if (reply?.answer === 'unreachable') {
-      quietUntil = clock.epochMs() + OUTAGE_MEMORY_MS
+      quietUntil = clock.now() + OUTAGE_MEMORY_MS
       return false
     }
     quietUntil = 0
@@ -164,7 +163,7 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
         return { status: 'sign_in_required' }
       }
       const { result, ageMs } = storedCheck(session)
-      if (isDue(result, ageMs) && clock.epochMs() >= quietUntil) {
+      if (isDue(result, ageMs) && clock.now() >= quietUntil) {
         await sharedCheck(idHash)
       }
       return storedAccess(idHash)

@@ -229,6 +229,7 @@ describe('access checks in any order', () => {
       const clock = { offset: 0 }
       useClock(t, {
         ...systemClock,
+        now: () => performance.now() + clock.offset,
         wallNow: () => new Date(Date.now() + clock.offset),
         epochMs: () => Date.now() + clock.offset,
       })
