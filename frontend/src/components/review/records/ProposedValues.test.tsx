@@ -125,10 +125,17 @@ describe('ProposedValues', () => {
   it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
     const user = userEvent.setup()
     const reasoned = structuredClone(proposedPart)
-    const none = { count: 0, kinds: [], entries: [], conflict: false, conflicting: 0, others: [] }
+    const page = {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: 'https://example.com/hc49', title: 'HC-49 crystals' }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
     Object.assign(reasoned.proposed_values![1], {
       confidence: 'high',
-      sources: none,
+      sources: page,
       source_kind: 'manufacturer_page',
       stated_reason: 'Printed under the logo.',
     })
@@ -202,6 +209,7 @@ describe('ProposedValues', () => {
     Object.assign(withMaker.proposed_values![1], {
       manufacturer: {
         value: 'Motorola',
+        stated_reason: 'The page is under their name',
         step: 'research',
         confidence: 'medium',
         sources: {
@@ -241,6 +249,7 @@ describe('ProposedValues', () => {
       name: 'Manufacturer: confidence and sources',
     })
     expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('The page is under their name.')
     expect(details).toHaveTextContent('Texas Instruments · from Examine')
   })
 

@@ -76,7 +76,7 @@ describe('ParameterFillEditor', () => {
     })
   })
 
-  it('shows Research’s value with its level and sources', () => {
+  it('shows Research’s value with its level, sources and reason', async () => {
     render(
       <RecordDetail
         batch={batch}
@@ -85,6 +85,7 @@ describe('ParameterFillEditor', () => {
             value: '32 KB',
             proposal_id: id(750),
             confidence: 'medium',
+            stated_reason: 'The datasheet covers this part.',
             sources: {
               count: 0,
               kinds: [],
@@ -101,9 +102,10 @@ describe('ParameterFillEditor', () => {
       />,
     )
 
-    expect(
+    await userEvent.click(
       screen.getByRole('button', { name: 'Flash: Medium confidence, no sources. Show details.' }),
-    ).toBeTruthy()
+    )
+    expect(screen.getByText('The datasheet covers this part.')).toBeVisible()
   })
 
   it('confirms a typed value as the operator’s, and clears a confirmed one', async () => {

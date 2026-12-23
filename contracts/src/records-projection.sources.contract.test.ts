@@ -867,6 +867,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
               reference: categories[r.category.at],
               sources: [datasheet],
               confidence: r.category.level,
+              reason: 'The closest match.',
             },
           }
         : {}),
@@ -894,6 +895,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
                 reference: companies[r.manufacturer.company],
                 sources: [datasheet],
                 confidence: r.manufacturer.level,
+                reason: 'The logo is theirs.',
               },
               mpn: MPNS[r.manufacturer.mpn],
               sources: [datasheet],
@@ -947,6 +949,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
 
 test('a confirmed field credits a stage only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
+  const reasoned = new Set<string>()
   await check('contracts/confirmed-origins', 'part', [world], (drawn) => {
     const d = drawn.spec
     const spec: Record<string, unknown> = {
@@ -991,6 +994,10 @@ test('a confirmed field credits a stage only with the level and summary its prop
       credited.add(field)
       assert.strictEqual(origin.confidence, shown.confidence, `${field}: level`)
       assert.deepEqual(origin.sources, shown.sources, `${field}: sources`)
+      assert.strictEqual(origin.stated_reason, shown.stated_reason, `${field}: reason`)
+      if (origin.stated_reason) {
+        reasoned.add(field)
+      }
     }
   })
   // Every field was credited in some run, so the check above was reached for each.
@@ -1003,5 +1010,6 @@ test('a confirmed field credits a stage only with the level and summary its prop
       'mpn',
       'name',
     ])
+    assert.deepEqual([...reasoned].sort(), ['category', 'manufacturer'])
   }
 })

@@ -21,7 +21,11 @@ const PAIR = { mpn: 'MPN', manufacturer: 'manufacturer' }
 const joined = (words: string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
 
-export const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
+/** Words ending as a sentence does; nothing for blank ones. */
+export function sentence(words = '') {
+  const said = words.trim()
+  return !said || /[.!?]$/.test(said) ? said : `${said}.`
+}
 
 export type Outcome = {
   used?: ValueUse
@@ -64,6 +68,6 @@ export function outcomeWords({ used, reasons = [], waits_on: other, blocks }: Ou
 
 /** A value's popover text: why the agent is as sure as it is, then what its outcome means. */
 export function valueWhy(why: string | undefined, outcome: Outcome) {
-  const parts = [why && sentence(why), outcomeWords(outcome)].filter(Boolean)
+  const parts = [sentence(why), outcomeWords(outcome)].filter(Boolean)
   return parts.length ? parts.join(' ') : undefined
 }

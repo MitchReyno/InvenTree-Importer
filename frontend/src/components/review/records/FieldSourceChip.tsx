@@ -22,10 +22,7 @@ function agentWhy(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }
   if (origin.kind === 'step') {
     return origin.chosen_because ?? origin.stated_reason
   }
-  const use = estimateWhy(STEP_LABELS[origin.step], origin.used)
-  const reason = origin.stated_reason?.trim()
-
-  return reason ? `${sentence(reason)} ${use}` : use
+  return `${sentence(origin.stated_reason)} ${estimateWhy(STEP_LABELS[origin.step], origin.used)}`.trim()
 }
 
 /** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
