@@ -173,3 +173,17 @@ export function fakeManualBatch({
   }
   return { ...run, scope, review, prepare, prepared, recount }
 }
+
+/** A batch whose lots are reviewed, counting the target reads preparing it makes. */
+export async function reviewedBatch() {
+  const batch = fakeManualBatch()
+  await batch.review()
+  const seen: string[] = []
+  const counting =
+    (read: CaptureRead = targetReads()): CaptureRead =>
+    (request) => {
+      seen.push(`${request.model}:${request.pk}`)
+      return read(request)
+    }
+  return { ...batch, counting, seen }
+}
