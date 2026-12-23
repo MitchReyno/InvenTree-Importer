@@ -288,7 +288,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 - `apply-run` and `apply-cancel-recover`: starting and recovering gain the fresh check, and cancelling follows the ordinary rule. Extends the flows' registered server tests.
 - `live-updates`: connections end with the session. Extends the flow's registered server tests.
 - `dev-launcher`: passes the mode and public origins. Extends the flow's registered tests.
-- `access-sign-in`: a new flow, from the sign-in page to workspace data or a refusal. Task 3 adds its server evidence and register entry, and task 5 its UI evidence.
+- `access-sign-in`: a new flow, from the sign-in page to workspace data or a refusal. Task 3 writes its server tests. Task 5 adds its register entry with the UI evidence, because the register takes a new flow only with both.
 
 ## Migration, rollout and recovery
 

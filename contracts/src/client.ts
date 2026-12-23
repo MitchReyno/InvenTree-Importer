@@ -235,6 +235,9 @@ export function sessionClient(
     /** Reports that the operator used the page, which keeps the session from expiring. */
     active: () => successfulData(client.POST('/api/v1/session/activity')),
 
+    /** Asks InvenTree for the user's permissions again. Read bootstrap for the result. */
+    checkAgain: () => successfulData(client.POST('/api/v1/session/check')),
+
     signOut: () => successfulData(client.POST('/api/v1/session/sign-out')),
   }
 }

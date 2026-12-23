@@ -155,14 +155,18 @@ export function manualService(
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
       prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match),
-    approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
-      approvePreparation(pool, config, key, input, match),
+    approve: (
+      key: string,
+      input: Parameters<typeof approvePreparation>[3],
+      requireFreshAccess?: () => Promise<void>,
+    ) => approvePreparation(pool, config, key, input, match, requireFreshAccess),
     command: (
       runId: string,
       key: string,
       input: Parameters<typeof runCommand>[4],
       action: Parameters<typeof runCommand>[5],
-    ) => runCommand(pool, config, runId, key, input, action),
+      requireFreshAccess?: () => Promise<void>,
+    ) => runCommand(pool, config, runId, key, input, action, requireFreshAccess),
     async run(runId: string) {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')

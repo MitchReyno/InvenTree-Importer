@@ -45,6 +45,12 @@ describe('access checks', () => {
     const tab = browser(world.start(context))
     await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
     const id = stored(tab.cookies.get('intake_session')!)
+    // Signing in checks too; these tests start before any check.
+    await world.db.pool.query(
+      `UPDATE access_session SET check_result=NULL, check_missing=NULL, check_needed=NULL,
+         check_started_at=NULL, check_completed_at=NULL`,
+    )
+    world.issuer.requests.length = 0
     const checks = (approvalsWrite = true) => accessChecks(context, neededRoles(approvalsWrite))
     return { context, id, checks, advance: (ms: number) => (offset += ms) }
   }

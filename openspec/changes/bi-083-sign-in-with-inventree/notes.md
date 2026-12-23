@@ -20,6 +20,10 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T04:30+11:00, task 2 (PR-B):** The gate already refuses every workspace route by default, with `access_unverified` for a signed-in owner. Task 3 replaces that last answer with the permission check.
 
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** Signing in now ends with a permission check, so the callback's limit for InvenTree's answers dropped from nine seconds to six. Together they stay under the server's ten-second connection limit.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
@@ -53,6 +57,8 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
   - If two tabs finish signing in at the same moment, the session whose cookie lost also lasts until that limit.
 
 - **2026-12-24T08:00+11:00, impact check of the round 3 fix:** `storeRefreshed` and `createSession` are the only writers of sealed tokens, and both now revoke a pair they couldn't store.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** The first version of the sequence test passed with the order rule removed, because a later check rarely overtook an earlier one with a different answer. The generator now does that often, and removing any of the three rules makes it fail within CI's 60 seeds.
 
 ## Decisions made during implementation
 

@@ -606,7 +606,6 @@ intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/reader.service.ts unit-test
 intake-server/src/records/routes.ts integration-test
-intake-server/src/review/approve-preparation.service.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/grants.ts integration-test
 intake-server/src/review/manual.service.ts integration-test
@@ -617,7 +616,6 @@ intake-server/src/review/preparation/preparation-issues.repository.ts integratio
 intake-server/src/review/preparation/preparation-issues.service.ts integration-test
 intake-server/src/review/preparation/preparations.repository.ts integration-test
 intake-server/src/review/prepare-selection.service.ts integration-test
-intake-server/src/review/run-commands.service.ts integration-test
 intake-server/src/review/runs.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/time/install.ts unit-test

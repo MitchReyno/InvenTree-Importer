@@ -2,7 +2,7 @@ import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { readPreparationIssues } from './preparation/preparation-issues.service.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import { schemas, type ManualScopeDto, type CaptureListQueryDto } from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
@@ -49,7 +49,12 @@ export function registerManual(
    * of the operator's confirmed key-parameter fills.
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
+  /** In sign-in mode, what a new approval, start or recovery must pass first. */
+  requireFreshAccess?: (request: FastifyRequest) => Promise<void>,
 ) {
+  const freshAccess = (request: FastifyRequest) =>
+    requireFreshAccess && (() => requireFreshAccess(request))
+
   const repository = manualService(pool, config, read, attachmentRead, {
     processing,
     reader: match.reader,
@@ -117,7 +122,7 @@ export function registerManual(
         if (pathId(request) !== request.body.preparation_id) {
           fail('approval_binding_mismatch', 409)
         }
-        return repository.approve(commandKey(request), request.body)
+        return repository.approve(commandKey(request), request.body, freshAccess(request))
       },
     )
     scope.get(
@@ -148,7 +153,14 @@ export function registerManual(
             response: { 200: schemas.ManualAccepted },
           },
         },
-        (request) => repository.command(pathId(request), commandKey(request), request.body, action),
+        (request) =>
+          repository.command(
+            pathId(request),
+            commandKey(request),
+            request.body,
+            action,
+            freshAccess(request),
+          ),
       )
     }
   })

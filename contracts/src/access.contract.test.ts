@@ -21,12 +21,23 @@ describe('access contracts', () => {
   test('each mode has its own bootstrap, and neither borrows the other’s claims', () => {
     validate('Bootstrap', development)
     for (const { const: status } of SignInBootstrap.properties.status.anyOf) {
-      validate('Bootstrap', { ...served, mode: 'inventree-login', status })
+      validate('Bootstrap', {
+        ...served,
+        mode: 'inventree-login',
+        status,
+        missing_permissions: status === 'access_denied' ? ['stock.change'] : [],
+      })
     }
     for (const mixed of [
       { ...development, status: 'sign_in_required' },
       { ...development, permission_gate: 'deferred_T11' },
       { ...served, mode: 'inventree-login', status: 'configured' },
+      {
+        ...served,
+        mode: 'inventree-login',
+        status: 'access_denied',
+        missing_permissions: ['Stock'],
+      },
       { ...development, mode: 'inventree-login', status: 'sign_in_required' },
     ]) {
       assert.throws(() => validate('Bootstrap', mixed), 'invalid_contract')
