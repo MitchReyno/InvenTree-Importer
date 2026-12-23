@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import {
-  isDraftReference,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -36,6 +35,7 @@ export function ProposedCompanyEditor({
   const [other, setOther] = useState('')
   // One record per Part: the projection asks only about a Part being created.
   const partId = record.part_ids.find((id) => specOf(batch, id) !== null)
+  const spec = partId ? specOf(batch, partId) : null
   const companies = companiesFor(batch, proposed.role)
   const number = proposed.number
   const noun = proposed.role === 'manufacturer' ? 'part number' : 'SKU'
@@ -56,23 +56,20 @@ export function ProposedCompanyEditor({
               op: 'set_mpn',
               company: reference,
               mpn: number,
-              // Leaving a draft maker says which, so one chosen meanwhile isn't replaced unseen.
-              ...(spec?.manufacturer && isDraftReference(spec.manufacturer.company)
-                ? { base: spec.manufacturer }
-                : {}),
+              // Proposed only while the Part has none, so one saved meanwhile is refused.
+              base: null,
             },
           }
         : {
             kind: 'record',
             target: { kind: 'supplier_part', part_subject_id: partId },
-            operation: { op: 'set_sku', company: reference, sku: number },
+            operation: { op: 'set_sku', company: reference, sku: number, base: null },
           },
     )
   }
 
   const blocked = disabled || busy || !number || !partId
   const chosen = companies.find((item) => item.id === other)
-  const spec = partId ? specOf(batch, partId) : null
   const clash = proposed.can_create ? manufacturerClash(batch, proposed.name) : undefined
   const reused = offerReuses(
     batch,

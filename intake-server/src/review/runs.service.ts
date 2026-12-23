@@ -443,6 +443,7 @@ export async function manualRunSnapshot(
       remote_pk: operation.remotePk,
       part_label: effect.part_label,
       location_label: effect.location_label,
+      // TODO(#1345): a stock plan interrupted before its first request is offered nothing here.
       // From the journal, not the projection: an interrupted dispatch whose create was never sent
       // is recovered by an explicit original-run selection, like an effect's.
       recovery_allowed:

@@ -154,13 +154,19 @@ describe('fill-confirmations', () => {
     return { fixture, batchId, reel, question }
   }
 
-  const fill = (lotId: string, templatePk: string, value: string | null) => ({
+  const fill = (
+    lotId: string,
+    templatePk: string,
+    value: string | null,
+    base: string | null = null,
+  ) => ({
     kind: 'confirm_fill',
     lot_id: lotId,
     part_pk: '3104',
     template_pk: templatePk,
     value,
     source: { kind: 'operator' },
+    base,
   })
 
   test('a key parameter fill is confirmed only for a fill-what’s-missing lot and a template Match found missing', async (t) => {
@@ -229,8 +235,21 @@ describe('fill-confirmations', () => {
     assert.strictEqual(older?.state, 'confirmed_unavailable')
     assert.deepEqual(older?.confirmed, { value: '16 MHz', source: { kind: 'operator' } })
 
+    // An edit made before that was confirmed can't replace it, nor can one not saying so.
+    const { base: _base, ...unsaid } = fill(reel.id, '205', '8 MHz')
+    for (const [change, status, code] of [
+      [fill(reel.id, '205', '8 MHz'), 409, 'record_field_changed'],
+      [fill(reel.id, '205', null), 409, 'record_field_changed'],
+      [unsaid, 422, 'record_base_missing'],
+    ] as const) {
+      const refused = await edit(fixture, batchId, change)
+      assert.strictEqual(refused.status, status, JSON.stringify(refused.value))
+      assert.strictEqual((refused.value as { code: string }).code, code)
+    }
+    assert.strictEqual((await fills(fixture, batchId, [reel.id]))[0].parameters.length, 1)
+
     // Clearing it leaves nothing confirmed; the history row stays.
-    const cleared = await edit(fixture, batchId, fill(reel.id, '205', null))
+    const cleared = await edit(fixture, batchId, fill(reel.id, '205', null, '16 MHz'))
     assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
     assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
     const rows = await fixture.db.pool.query(

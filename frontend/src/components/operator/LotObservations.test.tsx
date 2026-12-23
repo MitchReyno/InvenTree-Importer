@@ -266,3 +266,38 @@ it('shows each region as a chip as wide as the region, fitting a slip line whole
   )
   expect(screen.getByRole('img', { name: 'Region: slip' })).toHaveAttribute('sizes', '192px')
 })
+
+const reads = (readings: object, extra: object = {}) =>
+  ({
+    ...batch,
+    evidence_observations: [{ ...observation('o1', '', 'l1'), ...extra, readings }],
+  }) as unknown as CaptureSnapshotDto
+
+it('shows the text of a reading with no markings, and names its controls by it', () => {
+  const text = 'RES 10K 1%\nQTY 100'
+  const shown = reads({ markings: [], text, confidence: 'high' })
+  render(<LotObservations batch={shown} lot={lot} edit={vi.fn()} disabled={false} />)
+
+  expect(screen.getByRole('listitem')).toHaveTextContent('RES 10K 1% QTY 100')
+  expect(screen.queryByText(/No markings read/)).not.toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Region: RES 10K 1% QTY 100' })).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Move RES 10K 1% QTY 100 to' })).toBeVisible()
+})
+
+it('shows text the operator corrected as theirs, and says it in the source details', async () => {
+  const corrected = reads({ markings: [], text: 'RES 12K 1%' }, { operator_edited: true })
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
+
+  await userEvent.click(screen.getByRole('button', { name: /^Source: You/ }))
+  expect(await screen.findByRole('dialog', { name: 'Reading source' })).toHaveTextContent(
+    'Reading · RES 12K 1%',
+  )
+})
+
+it('says so when a reading has neither markings nor text', () => {
+  const neither = reads({ markings: [], confidence: 'low' })
+  render(<LotObservations batch={neither} lot={lot} disabled={false} />)
+
+  expect(screen.getByRole('listitem')).toHaveTextContent('No markings read')
+  expect(screen.getByRole('img', { name: 'Region: unread item' })).toBeInTheDocument()
+})

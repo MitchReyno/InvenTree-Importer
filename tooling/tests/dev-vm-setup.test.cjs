@@ -150,7 +150,6 @@ async function world(t, initial = {}) {
     guestDir: null,
     pair: join(root, 'state', 'vm-pair'),
     port: '14313',
-    tools: true,
     keepRunning: false,
   }
   // Where an earlier setup kept the operator key; nothing reads or writes it any more.
@@ -1514,17 +1513,13 @@ test('a refresh refuses a pairing that does not match its guest', async (t) => {
   assert.deepEqual(fake.actions, [])
 })
 
-test('a missing or changed browser policy is reinstalled when tools are on, and a failure is named', async (t) => {
+test('a missing or changed browser policy is reinstalled, and a failure is named', async (t) => {
   const fake = await prepared(t)
   fake.state.policyHash = 'changed'
   assert.equal(await fake.refresh(), true)
   assert.deepEqual(fake.actions, ['turn-keeper.sh', 'browser-policy.sh'])
 
   fake.state.policyHash = null
-  fake.actions.length = 0
-  assert.equal(await fake.refresh({ plan: { tools: false } }), false)
-  assert.deepEqual(fake.actions, [])
-
   fake.state.fail.add('browser-policy.sh')
   await assert.rejects(fake.refresh(), (error) => {
     assert.equal(

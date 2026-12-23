@@ -506,6 +506,7 @@ describe('records-proposed', () => {
       template_pk: '201',
       value: '100 V',
       source: { kind: 'proposal', proposal_id: noted },
+      base: null,
     })
     /** The prepared plan's fills, and whether any of it names Research's value. */
     const planned = async () => {

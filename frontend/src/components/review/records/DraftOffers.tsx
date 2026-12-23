@@ -30,7 +30,7 @@ const WHAT: Record<Offer['field'], string> = {
 
 /** An offer's identity among a Part's offers, which stays put as the list is read again. */
 const offerKey = (offer: Offer) =>
-  `${offer.field}:${offer.template?.pk ?? ''}:${offer.name.toUpperCase()}`
+  `${offer.field}:${offer.template?.pk ?? ''}:${offer.name.toUpperCase()}:${offer.template ? offer.value : ''}`
 
 function offerText(offer: Offer, reused: string | undefined, under: string) {
   if (offer.field === 'parameter') {

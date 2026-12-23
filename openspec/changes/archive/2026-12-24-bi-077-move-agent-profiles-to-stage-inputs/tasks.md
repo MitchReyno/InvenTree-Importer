@@ -3,8 +3,8 @@
 ## Plan context
 
 - Change name: `bi-077-move-agent-profiles-to-stage-inputs` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
+- Related changes: [`bi-011-remove-unused-legacy-code`](../../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`app-settings`](specs/app-settings/spec.md), [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
 - Reuse decision: no package. Reuse the stage pipeline and `shared-vm-agent/4`'s texts with a fixed list of host edits (design D3).
 
 ## Completion and commit ordering
@@ -155,23 +155,23 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 
 - Risks and decisions: the wipe removes every batch, not only `/6` ones, and runs once per development namespace (design D8); the PR body names the incompatible rows and the commands.
 
-- [ ] 5.0 First, before any edit, derive what design D7 "Derived, not planned" lists for this PR (every VM run and relay instruction after PR-D) and record it in `notes.md`, stopping on any of its stop conditions. Then apply the tests rule (design "Verification strategy"): make the launcher table, retired switch and `processingConfig` refusals alone; run `pnpm typecheck`, `pnpm test` and `pnpm test:tooling`; run every integration and functional file `git grep -l "native-agent/2\|shared-vm-agent/1\|INTAKE_VM_AGENT_TOOLS\|INTAKE_VM_BUILTIN_TOOLS\|plainTurn\|plain-sessions"` finds with `pnpm db:intake test:files`; record each failure and its disposition in `notes.md` before task 5.1.
+- [x] 5.0 First, before any edit, derive what design D7 "Derived, not planned" lists for this PR (every VM run and relay instruction after PR-D) and record it in `notes.md`, stopping on any of its stop conditions. Then apply the tests rule (design "Verification strategy"): make the launcher table, retired switch and `processingConfig` refusals alone; run `pnpm typecheck`, `pnpm test` and `pnpm test:tooling`; run every integration and functional file `git grep -l "native-agent/2\|shared-vm-agent/1\|INTAKE_VM_AGENT_TOOLS\|INTAKE_VM_BUILTIN_TOOLS\|plainTurn\|plain-sessions"` finds with `pnpm db:intake test:files`; record each failure and its disposition in `notes.md` before task 5.1.
 
-- [ ] 5.1 RED: write the launcher, environment, entry-point, config and sealing tests; run and record failures.
+- [x] 5.1 RED: write the launcher, environment, entry-point, config and sealing tests; run and record failures.
 
-- [ ] 5.2 GREEN: change the launcher table, retire the switch (kept in the env allowlist; refused by `resolveVmSetup` too), always start relays with tools, and refuse the two profiles in `processingConfig` (whose web call PR-C already moved before `if (db)`).
+- [x] 5.2 GREEN: change the launcher table, retire the switch (kept in the env allowlist; refused by `resolveVmSetup` too), always start relays with tools, and refuse the two profiles in `processingConfig` (whose web call PR-C already moved before `if (db)`).
 
-- [ ] 5.3 Move the two flow tests off the retired profiles with their harness: protected origins and tool-worker setup for `shared-vm.functional`, a settled, Research-eligible Match before Research in `shared-vm.functional` (D7); the worker's `INTAKE_AGENT_WRITER_DATABASE_URL` with Research started inside `fixture.beforeClaim(...)` capturing the job ID Start returns and observing the attempt the worker claims for it (not the first `agent_session` row, and not through `receiptAttempts`), the `controlled-provider` fake's baked `toolProfile` default (settings files still win), provider key relays with tools, `browser-seccomp.json` installed in `smoke.sh`'s default mode (design D7 known traps), and the launch and journal checks in `smoke.sh`, `check-journals.sh` and `qualification.md` as 5.0 derived them (design D7), with `smoke-guard.test.cjs` building its journals from the tool-turn spec and `dev-vm.test.cjs` asserting the four relays' flags; and any other test that starts a process with a retired profile (`git grep -nE "PROCESSING_PROFILE.{0,4}(native-agent/2|shared-vm-agent/1)"`).
+- [x] 5.3 Move the two flow tests off the retired profiles with their harness: protected origins and tool-worker setup for `shared-vm.functional`, a settled, Research-eligible Match before Research in `shared-vm.functional` (D7); the worker's `INTAKE_AGENT_WRITER_DATABASE_URL` with Research started inside `fixture.beforeClaim(...)` capturing the job ID Start returns and observing the attempt the worker claims for it (not the first `agent_session` row, and not through `receiptAttempts`), the `controlled-provider` fake's baked `toolProfile` default (settings files still win), provider key relays with tools, `browser-seccomp.json` installed in `smoke.sh`'s default mode (design D7 known traps), and the launch and journal checks in `smoke.sh`, `check-journals.sh` and `qualification.md` as 5.0 derived them (design D7), with `smoke-guard.test.cjs` building its journals from the tool-turn spec and `dev-vm.test.cjs` asserting the four relays' flags; and any other test that starts a process with a retired profile (`git grep -nE "PROCESSING_PROFILE.{0,4}(native-agent/2|shared-vm-agent/1)"`).
 
-- [ ] 5.4 Update the docs listed above, `.env.example`, `tooling/deployment/dispatch.md`, `credentials.md` (every relay command with `INTAKE_VM_BUILTIN_TOOLS=1`, keeping its auth flag) and `qualification.md` row L1 (tool relays and the tool lane's launch evidence); check each run 5.0 recorded is left working; check every remaining mention of `native-agent/2`, `shared-vm-agent/1` and `INTAKE_VM_AGENT_TOOLS` outside tests, migrations, `/6` contract literals and archives (`git grep`), and record the search in `notes.md`.
+- [x] 5.4 Update the docs listed above, `.env.example`, `tooling/deployment/dispatch.md`, `credentials.md` (every relay command with `INTAKE_VM_BUILTIN_TOOLS=1`, keeping its auth flag) and `qualification.md` row L1 (tool relays and the tool lane's launch evidence); check each run 5.0 recorded is left working; check every remaining mention of `native-agent/2`, `shared-vm-agent/1` and `INTAKE_VM_AGENT_TOOLS` outside tests, migrations, `/6` contract literals and archives (`git grep`), and record the search in `notes.md`.
 
-- [ ] 5.5 Impact check for the cutover: every caller of `configuredInputVersion`, `batchInputVersion`, `processingConfig`, `resolveProcessing`, `refuseRetiredSettings` and `resolveVmSetup`, with each match recorded.
+- [x] 5.5 Impact check for the cutover: every caller of `configuredInputVersion`, `batchInputVersion`, `processingConfig`, `resolveProcessing`, `refuseRetiredSettings` and `resolveVmSetup`, with each match recorded.
 
-- [ ] 5.6 Write the PR body's database section: the incompatible rows (design D8), removing `INTAKE_VM_AGENT_TOOLS` from env files first, and `pnpm dev:wipe-batches` then `pnpm dev:wipe-batches --write --yes` once per development namespace.
+- [x] 5.6 Write the PR body's database section: the incompatible rows (design D8), removing `INTAKE_VM_AGENT_TOOLS` from env files first, and `pnpm dev:wipe-batches` then `pnpm dev:wipe-batches --write --yes` once per development namespace.
 
-- [ ] 5.7 Update `bi-010-assess-native-session-admission`'s blocker text (`.openspec.yaml`) to name `native-agent/3` in place of `native-agent/2`, changing nothing else.
+- [x] 5.7 Update `bi-010-assess-native-session-admission`'s blocker text (`.openspec.yaml`) to name `native-agent/3` in place of `native-agent/2`, changing nothing else.
 
-- [ ] 5.8 Optional, only with Mitch's authorisation for live provider use: one batch on real host agents (`INTAKE_USE_MOCK_AI_AGENTS=false`); record the outcome on the PR. Otherwise record it as not run.
+- [x] 5.8 Optional, only with Mitch's authorisation for live provider use: one batch on real host agents (`INTAKE_USE_MOCK_AI_AGENTS=false`); record the outcome on the PR. Otherwise record it as not run. **Not run:** no live provider use was authorised.
 
 ## 6. Sync specs and archive
 
@@ -183,15 +183,15 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 
 - Verification: `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 6.2 Run `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, then sync the delta specs into the main specs.
+- [x] 6.2 Run `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, then sync the delta specs into the main specs.
 
-- [ ] 6.3 Apply the design's "Spec ordering" items that fall to this PR: edit `processing-coordination`'s Purpose to name `native-agent/3` and drop the retired IDs; if `bi-040-save-agent-settings-together` has synced, rename its "Host profile API key" scenario's profile in a MODIFIED delta, otherwise record it in `notes.md` for bi-040's archive.
+- [x] 6.3 Apply the design's "Spec ordering" items that fall to this PR: edit `processing-coordination`'s Purpose to name `native-agent/3` and drop the retired IDs; if `bi-040-save-agent-settings-together` has synced, rename its "Host profile API key" scenario's profile in a MODIFIED delta, otherwise record it in `notes.md` for bi-040's archive.
 
-- [ ] 6.4 Rename the `development-launcher` scenario "Relays without tools" in the synced main spec to "Relays always carry tools" (a delta cannot rename a scenario without the overlap check reporting it dropped). If BI-032 has synced first, remove its scenario "No relay for a route without tools or a subscription" from the main spec, since no synthetic session has a VM route (design "Spec ordering").
+- [x] 6.4 Rename the `development-launcher` scenario "Relays without tools" in the synced main spec to "Relays always carry tools" (a delta cannot rename a scenario without the overlap check reporting it dropped). If BI-032 has synced first, remove its scenario "No relay for a route without tools or a subscription" from the main spec, since no synthetic session has a VM route (design "Spec ordering").
 
-- [ ] 6.5 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 6.5 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

@@ -1075,3 +1075,7 @@ Each copy runs one probe. No new event class was found.
 
 - **Revises PR-A's decision, and task 1.2.2's guard, that a turn with a provider error stays `provider_network`.** That decision settled which of two facts wins, the provider error or a cause beside it, and that part stands. It gave the turn the network advice only because the category had no other text. The [design](design.md#categories-let-a-vm-cause-describe-its-turn-and-five-remaps) and the delta say what replaces it.
 - **No new category.** PR-A rejected new ones because an older build refuses a stored failure that uses them, and read levels remove fields, not values. Each kind goes to an existing category, so the category is approximate for some, such as `tool_policy` for a provider's own policy refusal. The summary and recovery are exact, and only debug mode shows the category.
+
+## 2026-12-24T07:40:02+11:00 — BI-077 retired the synthetic VM route
+
+- [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
