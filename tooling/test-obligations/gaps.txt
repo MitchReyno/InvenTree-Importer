@@ -436,14 +436,12 @@ intake-server/src/agents/session/turn/turn-runtime.ts unit-test
 intake-server/src/agents/settings.repository.ts integration-test
 intake-server/src/agents/settings.service.ts unit-test
 intake-server/src/agents/shared-vm/catalog-main.ts unit-test
-intake-server/src/agents/shared-vm/coordinator.ts unit-test
 intake-server/src/agents/shared-vm/credential-main.ts unit-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts functional-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts unit-test
 intake-server/src/agents/shared-vm/raw-output-trailer.ts unit-test
 intake-server/src/agents/shared-vm/rollback-main.ts unit-test
 intake-server/src/agents/shared-vm/tool-worker.ts unit-test
-intake-server/src/agents/shared-vm/turns/guest-turn.ts unit-test
 intake-server/src/agents/shared-vm/turns/native-turn.ts unit-test
 intake-server/src/agents/shared-vm/turns/worker-turn.ts unit-test
 intake-server/src/agents/tools/activity.service.ts unit-test

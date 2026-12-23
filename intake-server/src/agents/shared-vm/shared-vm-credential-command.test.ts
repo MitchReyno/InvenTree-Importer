@@ -315,7 +315,7 @@ describe('shared-vm-credential-command', () => {
     const socketPath = await commandService(t, root, 'claude', store.runner)
     const other = join(root, 'other')
     await mkdir(other)
-    await pairedCertificates(other)
+    await pairedCertificates(other, 'b')
 
     // A server with the guest's own identity, and one from another pairing: neither is the paired
     // coordinator, so the guest's handshake fails and no greeting or answer is sent.

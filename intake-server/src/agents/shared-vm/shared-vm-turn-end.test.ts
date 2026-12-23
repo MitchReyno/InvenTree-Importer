@@ -557,7 +557,7 @@ describe('shared-vm-turn-end', () => {
       'socket end',
       'proxy closed',
     ])
-    await expect(viaProxy(worker.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' })
+    assert.isFalse(worker.proxy.listening)
   })
 
   test('the tool worker takes one connection: its listener stops once it has accepted it', async (t) => {

@@ -158,7 +158,7 @@
       "specs": ["processing-agent-sessions", "shared-vm-execution"],
       "process": true,
       "server": [
-        "intake-server/src/agents/stage-profile-vm.functional.test.ts",
+        "intake-server/src/agents/stage-profile-vm.integration.test.ts",
         "intake-server/tests/agents/shared-vm-tools.functional.test.ts"
       ]
     },
