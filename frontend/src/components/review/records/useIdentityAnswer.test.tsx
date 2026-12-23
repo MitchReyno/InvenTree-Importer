@@ -68,13 +68,17 @@ describe('useIdentityAnswer', () => {
     const onUnsaved = vi.fn<(unsaved: boolean) => void>()
     const onAnswered = vi.fn()
 
+    // What each save was sent with; planning again is `Batch`'s to ask for.
+    const sent: Save = (change, basis, after) =>
+      after ? save(change, basis, after) : basis ? save(change, basis) : save(change)
+
     const at = (next: CaptureSnapshotDto, asking = shown) => (
       <Answer
         batch={next}
         lotId={lotId}
         questions={asking}
         proposedCategoryId={category}
-        save={save}
+        save={sent}
         disabled={false}
         report={report}
         onUnsaved={onUnsaved}

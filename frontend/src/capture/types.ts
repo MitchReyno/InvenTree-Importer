@@ -18,12 +18,21 @@ export type Reference = Snapshot['lots'][number]['location']
  * Resolves false when the change was not saved; the host shows why. `Batch` resolves the accepted
  * snapshot, so a follow-up command can use what the save created.
  */
+/**
+ * Plans an edit again on the batch as it is now, for a save refused only because the batch moved
+ * on: an agent's publish does that. Nothing when the batch no longer takes the edit. Only for an
+ * edit whose own meaning the server checks, or one that changes nothing already there.
+ */
+export type Replan = (
+  batch: CaptureSnapshotDto,
+) => Pick<CaptureEditDto, 'change' | 'field_basis'> | undefined
 export type CaptureEdit = (
   change: CaptureEditDto['change'],
   /** The revision the change applies to, for a command that follows one just confirmed. */
   expectedRevision?: string,
   /** The identity question the change answers, refused as changed once its basis moves. */
   fieldBasis?: CaptureEditDto['field_basis'],
+  replan?: Replan,
 ) => Promise<CaptureSnapshotDto | boolean | void>
 export type FieldAnswerCommand = (
   answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,

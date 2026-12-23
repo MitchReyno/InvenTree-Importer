@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+import type { Replan } from '#/capture/types'
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
@@ -10,11 +11,13 @@ import { useRecordReload, useRecordSaving } from '#/context'
 /**
  * Sends a record edit; `fieldBasis` names the identity question it answers, when it does. It gives
  * the saved batch when the server returned one, whose revision a follow-up names as `after`.
+ * `replan` plans the edit again when the batch moved on.
  */
 export type Save = (
   change: CaptureEditDto['change'],
   fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
   after?: string,
+  replan?: Replan,
 ) => Promise<CaptureSnapshotDto | boolean>
 
 /**
@@ -77,6 +80,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     change: RecordChangeDto | CaptureEditDto['change'],
     fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
     after?: string,
+    replan?: Replan,
   ) {
     if (change.kind === 'record') {
       const refused = refusal(batch, change)
@@ -90,11 +94,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     setBusy(true)
     setSaving(true)
     try {
-      const saved = await (after
-        ? save(change, fieldBasis, after)
-        : fieldBasis
-          ? save(change, fieldBasis)
-          : save(change))
+      const saved = await (replan ? save(change, fieldBasis, after, replan) : save(change))
       setUnsaved(!saved)
       if (saved) {
         onSaved?.()

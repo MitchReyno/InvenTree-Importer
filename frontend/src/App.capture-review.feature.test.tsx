@@ -14,7 +14,7 @@ import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { FieldAnswerDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
 import {
   captureSnapshot,
@@ -468,6 +468,10 @@ function askedQuantityServer() {
     })),
   )
   const answers: unknown[] = []
+  const refused: unknown[] = []
+
+  /** Agents publishing faster than an answer can be sent. */
+  const moving = { on: false }
 
   const answered = () => answers.length > 0
 
@@ -524,14 +528,20 @@ function askedQuantityServer() {
         ],
   }))
   server.on('POST /api/v1/batches/{id}/field-answers', (request) => {
-    answers.push(request.body)
+    const answer = request.body as FieldAnswerDto
+    // An older revision is refused before anything is applied (`capture/capture.service.ts`).
+    if (moving.on || answer.expected_capture_revision !== server.batch.revision) {
+      refused.push(answer)
+      return fail(412, 'revision_conflict', 'refresh')
+    }
+    answers.push(answer)
     server.batch = editedRead(server.batch, (read) => ({
       ...read,
       lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
     }))
     return server.batch
   })
-  return { server, answers }
+  return { server, answers, refused, moving }
 }
 
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
@@ -555,9 +565,8 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
   ])
 })
 
-test('an answer typed in Processing › Examine stays when its question has changed', async () => {
-  const user = userEvent.setup()
-  const { server } = askedQuantityServer()
+function examinedServer() {
+  const { server, ...asked } = askedQuantityServer()
   const settings = agentSettings('7', {
     provider: 'claude',
     authentication: 'subscription',
@@ -579,6 +588,12 @@ test('an answer typed in Processing › Examine stays when its question has chan
       ],
     }),
   )
+  return { server, ...asked }
+}
+
+test('an answer typed in Processing › Examine stays when its question has changed', async () => {
+  const user = userEvent.setup()
+  const { server } = examinedServer()
   server.on('POST /api/v1/batches/{id}/field-answers', () =>
     fail(409, 'field_question_changed', 'refresh'),
   )
@@ -590,4 +605,48 @@ test('an answer typed in Processing › Examine stays when its question has chan
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   expect(await screen.findByText(/The question changed since it was shown/)).toBeVisible()
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('48')
+})
+
+test('an answer given in Processing › Examine is saved though agents have moved the batch on', async () => {
+  const user = userEvent.setup()
+  const { server, answers, refused } = examinedServer()
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  // The page keeps the revision it opened with while an agent publishes.
+  server.batch = editedRead(server.batch, (read) => read)
+  const { revision } = server.batch
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() =>
+    expect(answers).toEqual([
+      expect.objectContaining({ field: 'quantity', expected_capture_revision: revision }),
+    ]),
+  )
+  expect(refused).toHaveLength(1)
+  expect(screen.queryByText(/Another client saved first/)).toBeNull()
+})
+
+test('an answer the batch keeps outrunning is kept, and saves on another try', async () => {
+  const user = userEvent.setup()
+  const { answers, refused, moving } = examinedServer()
+  moving.on = true
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(refused).toHaveLength(4)
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
+
+  // Nothing is left unconfirmed, so a changed answer is a new save.
+  moving.on = false
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '8')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  await waitFor(() =>
+    expect(answers).toEqual([expect.objectContaining({ answer: { kind: 'number', value: '48' } })]),
+  )
 })

@@ -507,6 +507,7 @@ describe('CompanyDecision', () => {
         }),
         undefined,
         { lot_id: lotId, basis },
+        expect.any(Function),
       ),
     )
   })

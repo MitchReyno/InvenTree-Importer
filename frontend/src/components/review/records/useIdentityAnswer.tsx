@@ -34,7 +34,6 @@ type Props = {
   onAnswered: () => void
 }
 
-type Edits = Extract<ReturnType<typeof identityAnswerEdits>, { edits: unknown }>['edits']
 type Draft = Required<OpenAnswer['edits']>
 
 /** Each option with the value it stands for: its label may be shortened or read "Keep …". */
@@ -134,20 +133,34 @@ export function useIdentityAnswer({
   const sending = busy || sent?.sending === true
   const off = disabled || sending
 
-  /** Sends the answer, in one edit or two, and says whether it was saved. */
-  const sendAnswer = async ([first, then]: Edits, basis: string) => {
-    const answers = { lot_id: lotId, basis }
-    if (!then) {
-      return Boolean(await send(first, answers))
+  /**
+   * Sends the answer, in one edit or two, and says whether it was saved. Each edit is planned on
+   * the batch it will apply to, so a manufacturer drafted meanwhile, here or elsewhere, is used.
+   */
+  const sendAnswer = async (basis: string) => {
+    let last = false
+
+    const plan = (on: CaptureSnapshotDto) => {
+      const planned = identityAnswerEdits(on, lotId, draft, () => crypto.randomUUID())
+      if ('problem' in planned) {
+        return undefined
+      }
+      const [change, then] = planned.edits
+      last = !then
+      // Only the edit that sets the identity answers the question.
+      return { change, ...(last ? { field_basis: { lot_id: lotId, basis } } : {}) }
     }
-    // The start is planned again on the batch that holds the new manufacturer. Until then nothing
-    // is answered, so a start that can't be sent leaves the answer open.
-    const drafted = await send(first)
-    if (typeof drafted !== 'object') {
-      return false
+
+    const step = async (on: CaptureSnapshotDto, after?: string) => {
+      const next = plan(on)
+      return next ? send(next.change, next.field_basis, after, plan) : false
     }
-    const next = identityAnswerEdits(drafted, lotId, draft, () => crypto.randomUUID())
-    return 'edits' in next && Boolean(await send(next.edits[0], answers, drafted.revision))
+
+    const saved = await step(batch)
+    if (last || typeof saved !== 'object') {
+      return last && Boolean(saved)
+    }
+    return Boolean(await step(saved, saved.revision)) && last
   }
 
   const confirm = async () => {
@@ -164,7 +177,7 @@ export function useIdentityAnswer({
     setUnsent(null)
     let saved = false
     try {
-      saved = await sendAnswer(planned.edits, answer.answering.basis)
+      saved = await sendAnswer(answer.answering.basis)
     } finally {
       if (saved) {
         close()
@@ -294,7 +307,13 @@ export function useIdentityAnswer({
             problem={problem || saveProblem}
             retry={retry}
             onSave={() => void confirm()}
-          />
+          >
+            {unsaved && answerable && (
+              <Button size="sm" variant="ghost" disabled={off} onClick={close}>
+                Discard my answer
+              </Button>
+            )}
+          </SaveRow>
         </Fields>
       )}
     </Form>

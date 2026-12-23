@@ -1257,6 +1257,26 @@ One blocking finding and one not, both fixed. Neither is about the identity answ
 
 **Every save made from Examine's fields** was checked for the same gap: a typed answer and an identity answer are reported through their saves already, and a choice was the only one that wasn't.
 
+### PR-C: review round 10 (Claude Opus 5.6, `bf5f0be37`)
+
+Mitch asked for Claude Opus 5.6 subagents for the reviews from here. Two findings, one blocking and one not, both fixed.
+
+1. **Blocking: an answer given in Examine was refused whenever an agent had published since the page opened,** and the only way on dropped it. Processing keeps the capture revision it opened with, each publish that sets a quantity or forms a lot raises the server's, and the server refuses an older one before it looks at the question.
+2. **Not blocking: an identity answer could only be let go by putting every field back.** The form now has "Discard my answer" beside Confirm.
+
+**The fix for the first.** An answer is about a question, not a revision, and its basis already says which: the server checks it under the capture lock. So when a save is refused only because the batch moved on, `Batch.tsx` reads the batch, has the answer planned again on it, and sends that as a new command, up to three times. A field answer is the same answer at the new revision. An identity answer is planned from the new batch by its form (`Replan`), so a manufacturer drafted meanwhile is used and not drafted twice. The edit that only drafts a manufacturer has no basis and needs none, since it adds one and changes nothing.
+
+If the batch keeps moving, the answer stays with a message and the next press is a new save. A save with no answer to it (network lost) has "Load current values, keep this draft" in Examine as in Records.
+
+**Impact check of the fixes**
+
+- **Other edits** pass no replan, so they are refused as before and their drafts are never rebased silently.
+- **A question that changed or closed meanwhile** is still refused by the basis check, after the resend as before it. A Part that became an existing one can't be planned, and the answer is kept.
+- **Review › Records** sends the same answers through the same paths and gains the resend.
+- **Examine's reading and region corrections** have the same limit from before this change: filed as #1307.
+
+**Tests.** The sequence test now has agents moving the server's revision on, a refused save planned again, an answer discarded at any time and current values loaded over a refused one. Two App tests cover a batch that moved on once and one that keeps moving, over a fake server with the real revision check.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
@@ -1266,6 +1286,8 @@ One blocking finding and one not, both fixed. Neither is about the identity answ
 - \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
 
 - \#1290 (Low): the Processing read lists a job's proposals in random order; found recording PR-C's demo.
+
+- \#1307 (Medium): a reading correction in Examine is refused once an agent has published; found in PR-C round 10, predates this change.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 

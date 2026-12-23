@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent } from '@testing-library/react'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
-import type { CaptureEdit } from '#/capture/types'
+import type { CaptureEdit, Replan } from '#/capture/types'
 import { forgetSent } from '#/records/sent-answers'
 import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
@@ -20,7 +20,9 @@ import { ExamineView } from './ExamineView'
  * Processing, before or after the form hears of it; a refused one does not; and Processing is
  * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`). The
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
- * intake-server `capture.service.ts`), so only a save it could accept is accepted here.
+ * intake-server `capture.service.ts`), so only a save it could accept is accepted here. Agents'
+ * publishes move the batch's revision on while the page keeps the one it opened with; the server
+ * refuses a save naming an older one (`lockCaptureForEdit`), and `Batch.tsx` has it planned again.
  */
 
 const lotId = IDENTITY_IDS.lot
@@ -134,32 +136,58 @@ async function run(seed: number, steps: number) {
   const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)]
 
   const log: string[] = []
+  // The batch as the page holds it, and as the server does.
   let batch = sevenLots()
+  let server = batch
   let asking: Asking = { fields: FIELDS, basis: 'a' }
   let mount = 0
   let guarded = false
   let out: {
     change: Parameters<CaptureEdit>[0]
     basis?: string
+    revision: string
+    replan: Replan
     reply: ReturnType<typeof reply>
   } | null = null
   // What the operator has given and neither saved nor discarded.
   let answer: typeof AGENT | null = null
   let accepted = 0
+  // Sent and refused, so it outlives the form, and may load current values to try again.
+  let refused = false
 
   function reply() {
     return deferred<Awaited<ReturnType<CaptureEdit>>>()
   }
 
-  const edit: CaptureEdit = (change, _revision, fieldBasis) => {
-    expect(out, 'one save at a time').toBeNull()
-    out = { change, basis: fieldBasis?.basis, reply: reply() }
+  const checked = (change: Parameters<CaptureEdit>[0], basis?: { lot_id: string }) => {
     if (change.kind === 'start_part') {
       expect(change.spec?.manufacturer?.mpn, 'the MPN sent').toBe(answer!.mpn)
-      expect(fieldBasis?.lot_id, 'the lot answered').toBe(lotId)
+      expect(basis?.lot_id, 'the lot answered').toBe(lotId)
+    } else {
+      expect(change.kind).toBe('catalogue_draft')
+      expect(basis, 'a draft answers nothing').toBeUndefined()
+    }
+    return change
+  }
+
+  const edit: CaptureEdit = (change, revision, basis, replan) => {
+    expect(out, 'one save at a time').toBeNull()
+    out = {
+      change: checked(change, basis),
+      basis: basis?.basis,
+      revision: revision ?? batch.revision,
+      replan: replan!,
+      reply: reply(),
     }
     return out.reply.promise
   }
+
+  const movedOn = (drafts: readonly object[]) =>
+    ({
+      ...server,
+      revision: String(Number(server.revision) + 1),
+      catalogue_drafts: [...(server.catalogue_drafts ?? []), ...drafts],
+    }) as CaptureSnapshotDto
 
   const view = () => (
     <ExamineView
@@ -226,6 +254,7 @@ async function run(seed: number, steps: number) {
     accept: {
       can: () =>
         out !== null &&
+        out.revision === server.revision &&
         (out.basis === undefined ||
           (asking.fields.length > 0 && out.basis === asking.basis.repeat(64))),
       act: async () => {
@@ -233,11 +262,8 @@ async function run(seed: number, steps: number) {
         out = null
         const drafts =
           change.kind === 'catalogue_draft' && change.op === 'create' ? change.drafts : []
-        batch = {
-          ...batch,
-          revision: String(Number(batch.revision) + 1),
-          catalogue_drafts: [...(batch.catalogue_drafts ?? []), ...drafts],
-        } as CaptureSnapshotDto
+        server = movedOn(drafts)
+        batch = server
         if (!drafts.length) {
           // The identity is set, which answers its question.
           answer = null
@@ -260,6 +286,29 @@ async function run(seed: number, steps: number) {
         const { reply: sent } = out!
         out = null
         await act(async () => sent.resolve(false))
+        refused = true
+      },
+    },
+    'an agent publishes': {
+      can: () => random() < 0.3,
+      act: () => {
+        const known = (server.catalogue_drafts ?? []).length > 0
+        const kind = 'manufacturer' as const
+        const draft = { draft_id: identityId(700), kind, value: { name: 'Kingbright' } }
+        // It may even have drafted the manufacturer the operator is giving.
+        server = movedOn(known || random() < 0.7 ? [] : [draft])
+      },
+    },
+    'plan it again': {
+      can: () => out !== null && out.revision !== server.revision,
+      act: () => {
+        const next = out!.replan(server)!
+        out = {
+          ...out!,
+          change: checked(next.change, next.field_basis),
+          basis: next.field_basis?.basis,
+          revision: server.revision,
+        }
       },
     },
     'change the questions': {
@@ -273,12 +322,20 @@ async function run(seed: number, steps: number) {
     reload: {
       can: () => !guarded && out === null,
       act: () => {
+        batch = server
         reload()
         // An answer nobody changed is only an open form.
         answer = typed('MPN') ? answer : null
       },
     },
-    'discard the ended answer': {
+    'load current values': {
+      can: () => refused && out === null,
+      act: () => {
+        batch = server
+        reload()
+      },
+    },
+    'discard the answer': {
       can: () => canPress('Discard my answer'),
       act: () => {
         fireEvent.click(button('Discard my answer')!)
@@ -290,6 +347,7 @@ async function run(seed: number, steps: number) {
       can: () => out === null && random() < 0.2,
       act: () => {
         act(() => forgetSent(batch.id))
+        batch = server
         reload()
         answer = null
       },
@@ -298,7 +356,10 @@ async function run(seed: number, steps: number) {
 
   try {
     for (let step = 0; step < steps; step += 1) {
-      const name = pick(Object.keys(events).filter((key) => events[key].can()))
+      const able = Object.keys(events).filter((key) => events[key].can())
+      // The steps of a save are likelier, so that most runs finish one.
+      const saving = able.filter((key) => ['send', 'plan it again', 'accept'].includes(key))
+      const name = pick([...able, ...saving, ...saving])
       log.push(name)
       await events[name].act()
       const held = differs() || out !== null
@@ -308,6 +369,7 @@ async function run(seed: number, steps: number) {
         expect(typed('Manufacturer')?.value, 'the maker on screen').toBe(answer!.maker)
       }
       if (!answer) {
+        refused = false
         expect(typed('MPN'), 'no form left over').toBeUndefined()
       }
     }

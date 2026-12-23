@@ -27,7 +27,7 @@ import type {
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import type { Client } from '#/capture/client'
-import type { SettingsPorts } from '#/capture/types'
+import type { Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
@@ -55,6 +55,7 @@ import {
   useReportRefreshing,
   useUpdateHealth,
   BatchCommandsProvider,
+  ReloadContext,
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
@@ -70,6 +71,9 @@ import { SavedValuesNotice } from './SavedValuesNotice'
 
 /** How often saved values are read again while they can't be read. */
 const SAVED_VALUES_RETRY_MS = 5000
+
+/** How often one save is planned again while agents keep changing the batch. */
+const REBASES = 3
 
 const NO_CHANGES: readonly UnsavedChange[] = []
 
@@ -326,6 +330,7 @@ export function Batch({
     change: CaptureEditDto['change'],
     expectedRevision?: string,
     fieldBasis?: CaptureEditDto['field_basis'],
+    replan?: Replan,
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
@@ -336,10 +341,22 @@ export function Batch({
       change,
       ...(fieldBasis ? { field_basis: fieldBasis } : {}),
     }
-    return commit('edit', request, (key) => client.edit(id, request, key))
+    return commit(
+      'edit',
+      request,
+      (sent, key) => client.edit(id, sent, key),
+      replan &&
+        ((latest) => {
+          const planned = replan(latest)
+          return planned && { expected_revision: latest.revision, ...planned }
+        }),
+    )
   }
 
-  /** Answers a quantity or stock-field question as it was shown, on the batch as loaded. */
+  /**
+   * Answers a quantity or stock-field question as it was shown. Its basis says what was answered,
+   * and the server checks it, so the answer holds on whatever revision the batch has reached.
+   */
   async function answerField(
     answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,
   ): Promise<CaptureSnapshotDto | false> {
@@ -347,18 +364,26 @@ export function Batch({
       return false
     }
     const request = { ...answer, expected_capture_revision: batch.revision }
-    return commit('answer', request, (key) => client.answerField(id, request, key))
+    return commit(
+      'answer',
+      request,
+      (sent, key) => client.answerField(id, sent, key),
+      (latest) => ({ ...request, expected_capture_revision: latest.revision }),
+    )
   }
 
   /**
    * Sends one capture command, keeping its exact input and key until it is confirmed or definitely
-   * refused, so an unconfirmed send can only be retried as it was.
+   * refused, so an unconfirmed send can only be retried as it was. `rebase` gives the command for a
+   * batch that moved on, which is sent in its place.
    */
-  async function commit(
+  async function commit<T extends CaptureEditDto | FieldAnswerDto>(
     command: 'edit' | 'answer',
-    request: CaptureEditDto | FieldAnswerDto,
-    send: (key: string) => Promise<CaptureSnapshotDto>,
+    first: T,
+    send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
+    rebase?: (latest: CaptureSnapshotDto) => T | undefined,
   ): Promise<CaptureSnapshotDto | false> {
+    let request = first
     try {
       validate(command === 'edit' ? 'CaptureEdit' : 'FieldAnswer', request)
     } catch {
@@ -382,16 +407,34 @@ export function Batch({
     }
     let reread = false
     editIntent.current ??= { command, request, key: crypto.randomUUID() }
-    const intent = editIntent.current
     editPending.current = true
     setBusy(true)
     setError('')
     setCurrent(null)
     try {
-      const accepted = await send(intent.key)
-      acceptSavedBatch(accepted)
-      editIntent.current = null
-      return accepted
+      for (let rebased = 0; ; rebased += 1) {
+        try {
+          const accepted = await send(request, editIntent.current.key)
+          acceptSavedBatch(accepted)
+          editIntent.current = null
+          return accepted
+        } catch (error) {
+          if (!rebase || captureCommandRefusal(error).kind !== 'conflict') {
+            throw error
+          }
+          // A conflict applied nothing, so the next send is a new command.
+          editIntent.current = null
+          const next = rebased < REBASES ? rebase(await client.read(id)) : undefined
+          if (!next) {
+            setError(
+              'The batch changed while your answer was being saved, so it was not applied. Your answer is kept: check it and save again.',
+            )
+            return false
+          }
+          request = next
+          editIntent.current = { command, request, key: crypto.randomUUID() }
+        }
+      }
     } catch (error) {
       const refusal = captureCommandRefusal(error)
       if (refusal.kind === 'conflict') {
@@ -665,44 +708,46 @@ export function Batch({
     content = null
   } else if (batch && processingSelected && batchRoute?.tab === 'processing') {
     content = (
-      <ProcessingStage
-        key={`${batch.id}:${batch.revision}:${reset}`}
-        batch={batch}
-        client={processing}
-        step={batchRoute.step}
-        questionId={'questionId' in batchRoute ? batchRoute.questionId : undefined}
-        sessionPageJobId={'sessionJobId' in batchRoute ? batchRoute.sessionJobId : undefined}
-        sessionPageAttemptId={
-          'sessionJobId' in batchRoute ? batchRoute.sessionAttemptId : undefined
-        }
-        sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
-        focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
-        attention={attentionForRevision}
-        attentionUnavailable={attentionUnavailable}
-        sharperRequests={sharperRequests}
-        drawerRestore={drawerRestore}
-        answerOutcomes={answerOutcomes}
-        savedStatus={savedStatus}
-        onDirtyChange={reportDirty}
-        retiredLotIds={retired}
-        instructions={{
-          // Undefined until the review projection for this revision is read.
-          text: currentOperatorReview
-            ? (currentOperatorReview.instructions.find((item) => item.group_id === null)?.text ??
-              '')
-            : undefined,
-          unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
-          instruct: settingsPorts.instruct
-            ? async (text, revision, key) => {
-                await settingsPorts.instruct?.(text, revision, key)
-                void instructionDelivery.deliver?.()
-                await reloadSavedValues()
-              }
-            : undefined,
-          delivery: instructionDelivery.delivery,
-          deliver: instructionDelivery.deliver,
-        }}
-      />
+      <ReloadContext.Provider value={reloadSavedValues}>
+        <ProcessingStage
+          key={`${batch.id}:${batch.revision}:${reset}`}
+          batch={batch}
+          client={processing}
+          step={batchRoute.step}
+          questionId={'questionId' in batchRoute ? batchRoute.questionId : undefined}
+          sessionPageJobId={'sessionJobId' in batchRoute ? batchRoute.sessionJobId : undefined}
+          sessionPageAttemptId={
+            'sessionJobId' in batchRoute ? batchRoute.sessionAttemptId : undefined
+          }
+          sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
+          focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
+          attention={attentionForRevision}
+          attentionUnavailable={attentionUnavailable}
+          sharperRequests={sharperRequests}
+          drawerRestore={drawerRestore}
+          answerOutcomes={answerOutcomes}
+          savedStatus={savedStatus}
+          onDirtyChange={reportDirty}
+          retiredLotIds={retired}
+          instructions={{
+            // Undefined until the review projection for this revision is read.
+            text: currentOperatorReview
+              ? (currentOperatorReview.instructions.find((item) => item.group_id === null)?.text ??
+                '')
+              : undefined,
+            unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
+            instruct: settingsPorts.instruct
+              ? async (text, revision, key) => {
+                  await settingsPorts.instruct?.(text, revision, key)
+                  void instructionDelivery.deliver?.()
+                  await reloadSavedValues()
+                }
+              : undefined,
+            delivery: instructionDelivery.delivery,
+            deliver: instructionDelivery.deliver,
+          }}
+        />
+      </ReloadContext.Provider>
     )
   } else if (batch && batchRoute?.tab === 'review' && batchRoute.view === 'records') {
     content = (
