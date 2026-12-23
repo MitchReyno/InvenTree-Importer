@@ -124,6 +124,7 @@ describe('examine-trigger.service', () => {
     assert.strictEqual(published(), 1)
 
     assert.deepEqual(told, versions)
+    assert.deepEqual((await sweep()).notified, [])
   })
 
   test('an archived batch, or one no provider can examine, waits without a word', async (t) => {
@@ -138,7 +139,8 @@ describe('examine-trigger.service', () => {
 
   test('a batch too large for one input is left until it changes', async (t) => {
     const { events, skipped, state, sweep } = world(t)
-    // Stands in for the media lock of a lead being created, which refuses too much evidence
+    // Stands in for the media lock of a lead being created, which refuses too much evidence;
+    // the lead here lets the retry be seen
     state.failure = new CaptureError(422, 'media_input_capacity')
 
     assert.deepEqual((await sweep()).failed, [FAKE_BATCH])

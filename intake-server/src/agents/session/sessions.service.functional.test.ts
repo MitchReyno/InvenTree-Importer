@@ -789,12 +789,21 @@ describe('sessions', () => {
       [
         'claude-api-error',
         { kind: 'invalid_request', result: 'error_during_execution', http_status: 529 },
+        'validation',
       ],
-      ['claude-unlisted-error', { kind: 'unknown', result: null, http_status: null }],
+      ['claude-unlisted-error', { kind: 'unknown', result: null, http_status: null }, 'internal'],
     ],
     codex: [
-      ['codex-context-error', { kind: 'contextWindowExceeded', result: null, http_status: null }],
-      ['codex-http-error', { kind: 'httpConnectionFailed', result: null, http_status: 503 }],
+      [
+        'codex-context-error',
+        { kind: 'contextWindowExceeded', result: null, http_status: null },
+        'resources',
+      ],
+      [
+        'codex-http-error',
+        { kind: 'httpConnectionFailed', result: null, http_status: 503 },
+        'provider_network',
+      ],
     ],
   } as const
 
@@ -815,7 +824,7 @@ describe('sessions', () => {
   })
 
   for (const provider of ['claude', 'codex'] as const) {
-    for (const [mode, expected] of PROVIDER_ERRORS[provider]) {
+    for (const [mode, expected, category] of PROVIDER_ERRORS[provider]) {
       test(
         `${provider}: a failed turn retains the provider's error kind (${mode})`,
         { timeout: 60000 },
@@ -833,6 +842,7 @@ describe('sessions', () => {
             const diagnostic = retained.rows[0].diagnostic
             assert.strictEqual(diagnostic.code, 'agent_turn_failed')
             assert.deepEqual(diagnostic.provider_error, expected)
+            assert.strictEqual(diagnostic.category, category)
             // The provider's own text is never retained.
             assert.strictEqual(JSON.stringify(diagnostic).includes('secret provider text'), false)
           } finally {

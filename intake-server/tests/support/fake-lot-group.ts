@@ -25,7 +25,7 @@ export function fakeLotGroup(
     fallback = [],
     written,
   }: {
-    /** Statements answered only when nothing of the group's own does. */
+    /** Statements answered after the group's own, before its tables. */
     fallback?: readonly Route[]
     written?: Schema['written']
   } = {},

@@ -4,7 +4,7 @@ import { HelpButton } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
 import { FailureLine } from './FailureLine'
 
-/** A failure's cause and when, with its category's advice once, behind a help button. */
+/** A failure's cause and when, with its advice once, behind a help button. */
 export function FailureSummary({
   failure,
   unread = false,
