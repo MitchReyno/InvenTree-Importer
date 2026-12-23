@@ -85,6 +85,7 @@ function isLogic(statement) {
 const LITERALS = new Set([
   ts.SyntaxKind.StringLiteral,
   ts.SyntaxKind.NumericLiteral,
+  ts.SyntaxKind.BigIntLiteral,
   ts.SyntaxKind.TrueKeyword,
   ts.SyntaxKind.FalseKeyword,
   ts.SyntaxKind.NullKeyword,
@@ -136,6 +137,10 @@ function forwards(definition, imported) {
     return false
   }
   const own = new Set(parameters.map(({ name }) => name.text))
+  // A named function expression's name hides an import of the same name.
+  if (ts.isFunctionExpression(definition) && definition.name) {
+    own.add(definition.name.text)
+  }
   const callee = call.expression
   const [target, names] = ts.isPropertyAccessExpression(callee)
     ? [callee.expression, imported.namespaces]
@@ -149,6 +154,16 @@ function forwards(definition, imported) {
       return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
     })
   )
+}
+
+/** Whether a statement only names types: an interface, an alias, or an export of types alone. */
+function declaresTypes(statement) {
+  if (ts.isExportDeclaration(statement)) {
+    const { exportClause, isTypeOnly } = statement
+    const named = exportClause !== undefined && ts.isNamedExports(exportClause)
+    return isTypeOnly || (named && exportClause.elements.every((element) => element.isTypeOnly))
+  }
+  return ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
 }
 
 /** Whether a statement gives a forwarding file nothing of its own to test. */
@@ -169,17 +184,14 @@ function onlyForwards(statement, imported) {
     return (
       (flags & ts.NodeFlags.Const) !== 0 &&
       declarations.every(
-        ({ initializer }) =>
-          initializer && (LITERALS.has(unwrapped(initializer).kind) || isForwarder(initializer)),
+        ({ name, initializer }) =>
+          ts.isIdentifier(name) &&
+          initializer &&
+          (LITERALS.has(unwrapped(initializer).kind) || isForwarder(initializer)),
       )
     )
   }
-  return (
-    ts.isImportDeclaration(statement) ||
-    (ts.isExportDeclaration(statement) && statement.isTypeOnly) ||
-    ts.isInterfaceDeclaration(statement) ||
-    ts.isTypeAliasDeclaration(statement)
-  )
+  return ts.isImportDeclaration(statement) || declaresTypes(statement)
 }
 
 /**
@@ -208,11 +220,10 @@ function exportsOnlyRegisters(text, fileName) {
   const has = (statement, flag) => (ts.getCombinedModifierFlags(statement) & flag) !== 0
   const exporting = parse(text, fileName).statements.filter(
     (statement) =>
-      ts.isExportAssignment(statement) ||
-      (ts.isExportDeclaration(statement) && !statement.isTypeOnly) ||
-      (has(statement, ts.ModifierFlags.Export) &&
-        !ts.isInterfaceDeclaration(statement) &&
-        !ts.isTypeAliasDeclaration(statement)),
+      !declaresTypes(statement) &&
+      (ts.isExportAssignment(statement) ||
+        ts.isExportDeclaration(statement) ||
+        has(statement, ts.ModifierFlags.Export)),
   )
   return (
     exporting.length > 0 &&

@@ -186,6 +186,7 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     "export async function queue(client, id) {\n  await insertOne(client, id, 'queued', 1, null)\n}\n",
     'export const read = (client) => selectAll(client)\nexport const LIMIT = 5\n',
     'export default (id: string) => readOne(id)\n',
+    'export const FIRST = 1n\nexport const read = (id) => first(id, 0n)\nexport { type Row } from "./a.repository.ts"\n',
     'export const read = (id) => first(id)\nexport interface Read {}\nexport type Id = string\nexport type { Row } from "./a.repository.ts"\n',
     'export function f(a: 1): 1\nexport function f(a: 2): 2\nexport function f(a: any) {\n  return g(a)\n}\n',
     'export function read(...args) {\n  return store.read(...args)\n}\n',
@@ -219,6 +220,9 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     'const own = make()\nexport const f = (a) => own(a)\n',
     'export const f = (a) => g(a)\nexport const made = make()\n',
     'export const f = (a) => g(a)\nexport const alias = g\n',
+    'export const f = (a) => g(a)\nexport { type Row, h }\n',
+    'export const f = (a) => g(a)\nconst [made = make()] = ""\n',
+    'export const f = function g(a) {\n  return g(a)\n}\n',
     "export const f = (a) => g(a)\nexport { h } from './h.ts'\n",
   ]) {
     assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)
@@ -999,6 +1003,7 @@ test('a file exports only registers when every export of code declares one', () 
     `${register}export async function register(app) {}\n`,
     `${register}const LIMIT = 5\nexport type A = 1\nexport interface B {}\n`,
     `${register}type A = 1\nexport type { A }\n`,
+    `${register}type A = 1\nexport { type A }\n`,
   ]) {
     assert.equal(exportsOnlyRegisters(text, 'routes.ts'), true, text)
   }
@@ -1011,6 +1016,7 @@ test('a file exports only registers when every export of code declares one', () 
     `${register}export enum Own {}\n`,
     `${register}export class Own {}\n`,
     `${register}${own}export { own }\n`,
+    `${register}${own}type A = 1\nexport { type A, own }\n`,
     `${register}${own}export default own\n`,
     `${register}${own}export default (own)\n`,
     `${register}export default () => 1\n`,
