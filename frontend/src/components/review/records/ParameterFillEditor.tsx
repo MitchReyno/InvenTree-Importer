@@ -7,7 +7,8 @@ import { space } from '#/theme/generated/tokens'
 import { valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
 
@@ -19,6 +20,8 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
+const trimmed = (value: string) => value.trim()
+
 /**
  * One key parameter the existing Part lacks: the operator confirms Research's value or one they
  * type, or clears a confirmed one. Each is the operator's capture edit; a refused save keeps the
@@ -27,28 +30,28 @@ type Props = {
 export function ParameterFillEditor({ batch, fill, save, disabled, report }: Props) {
   const inputId = useId()
   const saved = fill.confirmed?.value ?? ''
-  const [value, setValue, dirty, reset] = useDraft(saved, report)
+  const draft = useFieldDraft(saved, report, { normalize: trimmed })
+  const { value, setValue, dirty, changed, reset } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const text = value.trim()
+  const text = trimmed(value)
   const canConfirm = fill.state !== 'needs_recheck'
   const proposed = fill.proposed
   const fromProposal = proposed !== undefined && text === proposed.value
 
-  async function confirm() {
-    const accepted = await send({
-      kind: 'confirm_fill',
-      lot_id: fill.lot_id,
-      part_pk: fill.part_pk,
-      template_pk: fill.template_pk,
-      value: text,
-      source: fromProposal
-        ? { kind: 'proposal', proposal_id: proposed.proposal_id }
-        : { kind: 'operator' },
-    })
-    if (accepted) {
-      reset()
-    }
-  }
+  const confirm = () =>
+    draft.save((next, base) =>
+      send({
+        kind: 'confirm_fill',
+        lot_id: fill.lot_id,
+        part_pk: fill.part_pk,
+        template_pk: fill.template_pk,
+        value: next,
+        source: fromProposal
+          ? { kind: 'proposal', proposal_id: proposed.proposal_id }
+          : { kind: 'operator' },
+        base: base || null,
+      }),
+    )
 
   async function clear() {
     const accepted = await send({
@@ -58,6 +61,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
       template_pk: fill.template_pk,
       value: null,
       source: { kind: 'operator' },
+      base: saved || null,
     })
     if (accepted) {
       reset()
@@ -102,9 +106,20 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
           )}
         </Small>
       )}
+      {changed && (
+        <FieldChanged
+          label={fill.label}
+          now={saved || 'empty'}
+          disabled={disabled || busy}
+          onKeep={draft.keep}
+          onTake={reset}
+        />
+      )}
       <SaveRow
         label={`Confirm ${fill.label}`}
-        disabled={disabled || !canConfirm || !text || (!dirty && fill.confirmed !== undefined)}
+        disabled={
+          disabled || !canConfirm || !text || changed || (!dirty && fill.confirmed !== undefined)
+        }
         busy={busy}
         problem={problem}
         retry={retry}

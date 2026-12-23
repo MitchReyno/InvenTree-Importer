@@ -9,8 +9,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * history and batch activity reads; level 5 added what a turn was refused for to the failure
  * details read; level 6 added the agent's reason to a record's value and origin, and a removed file's
  * versions to the media snapshot; level 7 added whether a counted batch is archived to the header
- * and attention reads, and whether more batches wait than the header counts; level 8 added whether a
- * question blocks approval to the Processing read, and flagged problems to the attention read.
+ * and attention reads, and whether more batches wait than the header counts; level 8 added the value
+ * a proposed name or description would replace to the records read; level 9 added whether a question
+ * blocks approval to the Processing read, and flagged problems to the attention read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -30,7 +31,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   removed_versions: 6,
   batch_archived: 7,
   waiting_truncated: 7,
-  blocks_approval: 8,
+  blocks_approval: 9,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -50,18 +51,28 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
  * refuses the whole list for one, so the item is taken out of it.
  */
 const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  group: { problem: 8 },
+  group: { problem: 9 },
 }
+
+/**
+ * The read level that added a record edit's `base`, by operation. The field's name is older on other
+ * edits, one of which requires it, so its level goes by the operation holding it.
+ */
+const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
+  ...Object.values(BASE_LEVEL),
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
     Object.values(fields).flatMap((values) => Object.values(values)),
   ),
 )
 
-/** The level a build needs to read a field with this value. */
-function levelOf(key: string, value: unknown) {
+/** The level a build needs to read a field of `holder` with this value. */
+function levelOf(holder: object, key: string, value: unknown) {
+  if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
+    return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0
 
@@ -116,7 +127,7 @@ function within<T>(value: T, level: number): T {
   }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key, item]) => levelOf(key, item) <= level)
+      .filter(([key, item]) => levelOf(value, key, item) <= level)
       .map(([key, item]) => [key, within(item, level)]),
   ) as T
 }

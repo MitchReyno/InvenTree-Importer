@@ -1,6 +1,7 @@
 import { assert, test } from 'vitest'
 import {
   RecordEditError,
+  RecordOperation,
   applyRecordChange,
   pkOf,
   recordScope,
@@ -191,7 +192,7 @@ test('mapping a company changes only that role on every Part using it', () => {
     batch,
     change(
       { kind: 'company', role: 'supplier', pk: '12' },
-      { op: 'map_to_existing', reference: ref(911, 'company') },
+      { op: 'map_to_existing', reference: ref(911, 'company'), base_parts: [partA, partB] },
     ),
   )
   assert.deepEqual([...result.specs.keys()], [partA, partB])
@@ -219,7 +220,7 @@ test('mapping a company to one observed without that role, or not observed, is r
         { ...batch, observations: observations.slice(0, 10) } as CaptureSnapshotDto,
         change(
           { kind: 'company', role: 'supplier', pk: '12' },
-          { op: 'map_to_existing', reference: ref(911, 'company') },
+          { op: 'map_to_existing', reference: ref(911, 'company'), base_parts: [partA, partB] },
         ),
       ),
     'mapping_observation_invalid',
@@ -247,6 +248,7 @@ test('a template maps batch-wide with a category mapping per affected category',
         template: ref(904, 'parameter_template'),
         category_mappings: [ref(906, 'category_parameter'), ref(908, 'category_parameter')],
         exclude_parts: [],
+        base_parts: [partA, partB],
       },
     ),
   )
@@ -275,6 +277,7 @@ test('a template mapping that omits a Part’s category names that Part, unless 
         template: ref(904, 'parameter_template'),
         category_mappings: [ref(906, 'category_parameter')],
         exclude_parts: exclude,
+        base_parts: [partA, partB],
       },
     )
   refused(() => applyRecordChange(batch, omitting([])), 'parameter_category_incompatible', partB)
@@ -294,6 +297,7 @@ test('changing a category needs every parameter mapped or dropped', () => {
           reference: ref(902, 'category'),
           parameter_mappings: [],
           drop_parameters: [],
+          base: ref(901, 'category'),
         }),
       ),
     'parameter_mapping_required',
@@ -308,6 +312,7 @@ test('changing a category needs every parameter mapped or dropped', () => {
         { template_pk: '201', category_mapping: ref(907, 'category_parameter') },
       ],
       drop_parameters: [],
+      base: ref(901, 'category'),
     }),
   )
   assert.strictEqual(pkOf(mapped.specs.get(partA)!.category), '82')
@@ -319,6 +324,8 @@ test('changing a category needs every parameter mapped or dropped', () => {
       reference: ref(902, 'category'),
       parameter_mappings: [],
       drop_parameters: ['201'],
+      base: ref(901, 'category'),
+      base_dropped: specA.parameters,
     }),
   )
   assert.deepEqual(dropped.specs.get(partA)!.parameters, [])
@@ -333,6 +340,7 @@ test('changing a category needs every parameter mapped or dropped', () => {
             { template_pk: '201', category_mapping: ref(905, 'category_parameter') },
           ],
           drop_parameters: [],
+          base: ref(901, 'category'),
         }),
       ),
     'parameter_category_incompatible',
@@ -342,17 +350,20 @@ test('changing a category needs every parameter mapped or dropped', () => {
 
 test('a Part’s name, tags and description change on that Part alone; clearing deletes it', () => {
   const target = { kind: 'part' as const, part_subject_id: partA }
-  const named = applyRecordChange(batch, change(target, { op: 'set_name', value: 'Resistor' }))
+  const named = applyRecordChange(
+    batch,
+    change(target, { op: 'set_name', value: 'Resistor', base: specA.name }),
+  )
   assert.deepEqual(named.partIds, [partA])
   assert.strictEqual(named.specs.get(partA)!.name, 'Resistor')
   const tagged = applyRecordChange(
     batch,
-    change(target, { op: 'set_tags', tags: ['THT', 'Bin 4'] }),
+    change(target, { op: 'set_tags', tags: ['THT', 'Bin 4'], base: specA.tags }),
   )
   assert.deepEqual(tagged.specs.get(partA)!.tags, ['THT', 'Bin 4'])
   const described = applyRecordChange(
     batch,
-    change(target, { op: 'set_description', value: '1/4 W' }),
+    change(target, { op: 'set_description', value: '1/4 W', base: null }),
   )
   assert.strictEqual(described.specs.get(partA)!.description, '1/4 W')
   const withDescription = {
@@ -364,7 +375,7 @@ test('a Part’s name, tags and description change on that Part alone; clearing 
   } as CaptureSnapshotDto
   const cleared = applyRecordChange(
     withDescription,
-    change(target, { op: 'set_description', value: null }),
+    change(target, { op: 'set_description', value: null, base: '1/4 W' }),
   )
   assert.strictEqual('description' in cleared.specs.get(partA)!, false)
   assert.strictEqual(JSON.stringify(cleared.specs.get(partA)), JSON.stringify(specA))
@@ -380,6 +391,7 @@ test('parameters are added, edited and removed on one Part', () => {
         template: ref(903, 'parameter_template'),
         category_mapping: ref(905, 'category_parameter'),
         value: 'Metal film',
+        base: specA.parameters[0],
       },
     ),
   )
@@ -393,6 +405,7 @@ test('parameters are added, edited and removed on one Part', () => {
         template: ref(904, 'parameter_template'),
         category_mapping: ref(906, 'category_parameter'),
         value: 'Axial',
+        base: null,
       },
     ),
   )
@@ -404,9 +417,7 @@ test('parameters are added, edited and removed on one Part', () => {
     batch,
     change(
       { kind: 'parameter', part_subject_id: partA, template_pk: '201' },
-      {
-        op: 'remove_parameter',
-      },
+      { op: 'remove_parameter', base: specA.parameters[0] },
     ),
   )
   assert.deepEqual(removed.specs.get(partA)!.parameters, [])
@@ -430,7 +441,7 @@ test('manufacturer and supplier parts change once on their Part', () => {
     batch,
     change(
       { kind: 'supplier_part', part_subject_id: partA },
-      { op: 'set_sku', company: ref(909, 'company'), sku: 'S-9' },
+      { op: 'set_sku', company: ref(909, 'company'), sku: 'S-9', base: specA.supplier },
     ),
   )
   assert.deepEqual(sku.partIds, [partA])
@@ -440,7 +451,7 @@ test('manufacturer and supplier parts change once on their Part', () => {
     batch,
     change(
       { kind: 'manufacturer_part', part_subject_id: partB },
-      { op: 'set_mpn', company: ref(910, 'company'), mpn: 'CC-0805' },
+      { op: 'set_mpn', company: ref(910, 'company'), mpn: 'CC-0805', base: null },
     ),
   )
   assert.deepEqual(mpn.specs.get(partB)!.manufacturer, {
@@ -512,6 +523,7 @@ test('a template already on a Part is refused as a duplicate, and a parameter ke
             template: ref(904, 'parameter_template'),
             category_mappings: [ref(906, 'category_parameter'), ref(908, 'category_parameter')],
             exclude_parts: [],
+            base_parts: [partA, partB],
           },
         ),
       ),
@@ -534,4 +546,154 @@ test('a template already on a Part is refused as a duplicate, and a parameter ke
       ),
     'record_operation_invalid',
   )
+})
+
+/** Every record edit, made from what `specA` holds, and the same edit made from another value. */
+const EDITS: {
+  name: string
+  target: RecordChangeDto['target']
+  operation: RecordChangeDto['operation']
+  /** The bases it carries, then those of an edit made before someone else saved. */
+  base: object
+  stale: object
+}[] = [
+  {
+    name: 'map_to_existing',
+    target: { kind: 'company', role: 'supplier', pk: '12' },
+    operation: { op: 'map_to_existing', reference: ref(911, 'company') },
+    base: { base_parts: [partA, partB] },
+    stale: { base_parts: [partB] },
+  },
+  {
+    name: 'map_template',
+    target: { kind: 'parameter_template', pk: '201' },
+    operation: {
+      op: 'map_template',
+      template: ref(904, 'parameter_template'),
+      category_mappings: [ref(906, 'category_parameter'), ref(908, 'category_parameter')],
+      exclude_parts: [],
+    },
+    base: { base_parts: [partA, partB] },
+    stale: { base_parts: [partB] },
+  },
+  {
+    name: 'set_category',
+    target: { kind: 'part', part_subject_id: partA },
+    operation: {
+      op: 'set_category',
+      reference: ref(902, 'category'),
+      parameter_mappings: [
+        { template_pk: '201', category_mapping: ref(907, 'category_parameter') },
+      ],
+      drop_parameters: [],
+    },
+    base: { base: ref(901, 'category') },
+    stale: { base: { draft_id: id(950), kind: 'category' } },
+  },
+  {
+    name: 'set_category dropping a parameter',
+    target: { kind: 'part', part_subject_id: partA },
+    operation: {
+      op: 'set_category',
+      reference: ref(902, 'category'),
+      parameter_mappings: [],
+      drop_parameters: ['201'],
+      base: ref(901, 'category'),
+    },
+    base: { base_dropped: specA.parameters },
+    stale: { base_dropped: [{ ...specA.parameters[0], value: 'Metal film' }] },
+  },
+  {
+    name: 'set_name',
+    target: { kind: 'part', part_subject_id: partA },
+    operation: { op: 'set_name', value: 'Resistor' },
+    base: { base: specA.name },
+    stale: { base: 'Another name' },
+  },
+  {
+    name: 'set_tags',
+    target: { kind: 'part', part_subject_id: partA },
+    operation: { op: 'set_tags', tags: ['THT'] },
+    base: { base: specA.tags },
+    stale: { base: [] },
+  },
+  {
+    name: 'set_description',
+    target: { kind: 'part', part_subject_id: partA },
+    operation: { op: 'set_description', value: '1/4 W' },
+    base: { base: null },
+    stale: { base: '1/8 W' },
+  },
+  {
+    name: 'set_parameter',
+    target: { kind: 'parameter', part_subject_id: partA, template_pk: '201' },
+    operation: { op: 'set_parameter', ...specA.parameters[0], value: 'Metal film' },
+    base: { base: specA.parameters[0] },
+    stale: { base: null },
+  },
+  {
+    name: 'remove_parameter',
+    target: { kind: 'parameter', part_subject_id: partA, template_pk: '201' },
+    operation: { op: 'remove_parameter' },
+    base: { base: specA.parameters[0] },
+    stale: { base: { ...specA.parameters[0], value: 'Metal film' } },
+  },
+  {
+    name: 'set_mpn',
+    target: { kind: 'manufacturer_part', part_subject_id: partA },
+    operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'CF-2' },
+    base: { base: specA.manufacturer },
+    stale: { base: null },
+  },
+  {
+    name: 'set_sku',
+    target: { kind: 'supplier_part', part_subject_id: partA },
+    operation: { op: 'set_sku', company: ref(911, 'company'), sku: 'S-9' },
+    base: { base: specA.supplier },
+    stale: { base: null },
+  },
+]
+
+test('every record operation has a case below', () => {
+  const tested = new Set(EDITS.map((edit) => edit.operation.op as string))
+  const known = RecordOperation.anyOf.map((operation) => operation.properties.op.const as string)
+  assert.deepEqual([...tested].sort(), [...known].sort())
+})
+
+test.each(EDITS)(
+  '$name is refused without the value it was made from, or once that value changed',
+  ({ target, operation, base, stale }) => {
+    const made = (from: object) => change(target, { ...operation, ...from } as typeof operation)
+    for (const from of [base, stale]) {
+      validate('CaptureEdit', { expected_revision: '3', change: made(from) })
+    }
+    // Still in the contract without one, so a repeated command reaches its retained answer.
+    validate('CaptureEdit', { expected_revision: '3', change: made({}) })
+    refused(() => applyRecordChange(batch, made({})), 'record_base_missing', partA)
+    refused(() => applyRecordChange(batch, made(stale)), 'record_field_changed', partA)
+    assert.ok(applyRecordChange(batch, made(base)).specs.has(partA))
+  },
+)
+
+test('an edit setting what is already saved replaces nothing, whatever it was made from', () => {
+  const same: [RecordChangeDto['target'], RecordChangeDto['operation']][] = [
+    [
+      { kind: 'part', part_subject_id: partA },
+      { op: 'set_name', value: specA.name, base: 'An earlier name' },
+    ],
+    [
+      { kind: 'parameter', part_subject_id: partA, template_pk: '201' },
+      { op: 'set_parameter', ...specA.parameters[0], base: null },
+    ],
+    [
+      { kind: 'supplier_part', part_subject_id: partA },
+      { op: 'set_sku', ...specA.supplier!, base: null },
+    ],
+  ]
+  for (const [target, operation] of same) {
+    assert.deepEqual(
+      applyRecordChange(batch, change(target, operation)).specs.get(partA),
+      specA as never,
+    )
+  }
 })

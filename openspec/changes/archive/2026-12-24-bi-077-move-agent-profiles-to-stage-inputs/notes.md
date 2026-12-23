@@ -10,7 +10,7 @@ Mitch decided these on 2026-12-22 and 2026-12-23, relayed by the planning sessio
 - **A2. Host Research runs without web; no per-profile stage gating.** Mitch accepted the quality limit: identify-mode Research mostly ends `unresolved` without a printed MPN and maker, and full and gaps Research fills values only from the batch's own PDFs. Design D4.
 - **A3. Host texts are `shared-vm-agent/4`'s minus web and guest-workspace lines, as own rows and digests.** "Go with the recommendations". Design D3, kept in step by a parity test.
 - **Plain provider route: BI-011's PR-F removes it, not this change.** BI-011's plan (draft PR #1148) has it as PR-F after this change's PR-D. BI-078 in #1143 is now only its three guest services (Mitch, 2026-12-23). Design D7.
-- **BI-010's blocker text.** [docs/openspec.md](../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
+- **BI-010's blocker text.** [docs/openspec.md](../../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
 - **Pack parity.** BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows when they change `/4`'s packs once `native-agent/3` exists. Their plans are not edited here (BI-071 is in implementation, #1138). Tasks 2.1, 2.2 and 2.8 cover either order (design "Effect on other changes").
 - **A4. Retire the synthetic bridge (2026-12-23).** Round 2's option B, recommended by the plan. Reason: the `controlled-provider` and `controlled-lifecycle` runner targets already drive the deployed VM path on `/4` without a provider, so moving a synthetic script that no deployment runs to `/7` was not worth an L-sized PR. Losing the VM test of an exception thrown inside the guest is accepted. Design D6.
 - **Codex's own tools, on `main` (2026-12-24).** The "Session tool boundary" delta takes the main spec's new text: Codex's two resource listings are allowed when they name no server, any other of its own tools or requests that Codex reports ends the turn, and admission requires the intake server to report no resources. It covers `native-agent/3` and the VM alike.
@@ -662,9 +662,154 @@ As three rounds found lines of this kind, every mention of the fixtures, the ent
 
 Every test tier passes, the functional and PostgreSQL ones for the first time. The closing-reference check failed: it searches the whole tree for the marker of an issue the PR closes, and three plan texts still spelled out the one for #478. The marker in the code was already gone. The three now say "TODO" in words.
 
+## PR-D: derivation (task 5.0)
+
+### 2026-12-24T01:04:29+11:00: VM runs, relays and fixtures
+
+Read from `smoke.sh`, `check-journals.sh`, the keeper, `runner.Dockerfile`, the fake CLI, `qualification.md` and `credentials.md`. No stop condition applies.
+
+| Run                | Target                 | Relays now                                | After PR-D                           | Containers expected                                                    | Journals                                                                |
+| ------------------ | ---------------------- | ----------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| O1, default mode   | `controlled-provider`  | One plain key relay per provider          | The same two, with tools             | Worker, supervisor and egress per turn; was one plain guest and egress | One in each of `claude-key-peer-sessions` and `codex-key-peer-sessions` |
+| O2, `controlled`   | `controlled-lifecycle` | Two Claude subscription relays with tools | Unchanged                            | Unchanged                                                              | None: it exits before the check                                         |
+| O3, scenario modes | Each mode's own        | Subscription relays with tools            | Unchanged                            | Unchanged                                                              | None                                                                    |
+| L1                 | `personal`             | One plain subscription relay              | One subscription relay with tools    | Worker, supervisor and egress; was one plain guest                     | None                                                                    |
+| L2, L3             | `personal`             | Already with tools, and `pnpm dev`'s      | L2 unchanged; L3's always have tools | Unchanged                                                              | None                                                                    |
+
+- **Journals:** only the supervisor journals a turn (`guest-turn.ts`), so a key tool turn's record is in its `peer` directory. The `worker` directory holds the CLI's own files.
+- **No plain lane is left** in a documented run, so nothing rests on how the fake behaves there.
+- **Baked default:** `toolProfile` changes what the fake reports as built-in tools and config, and its `resume-only` tool call. The O3 modes that run it set `guest-tools` or `toolProfile` already, so the default changes nothing for them.
+- **`browser-seccomp.json`:** installed for every mode now, since every mode has tool workers.
+- **Fixture owners:** `shared-vm.functional` belongs to `smoke.sh` and row L1; `session-worker-main.functional` to the functional tier.
+
+### 2026-12-24T01:04:29+11:00: The refusals alone
+
+The launcher table, the retired switch and `processingConfig` changed first, with nothing else.
+
+- `pnpm typecheck` passes.
+- `pnpm test:tooling` fails eight tests in `dev-settings`, `dev-vm` and `dev-vm-setup`. Each asserts the retired switch or profile. They move to the new table; the test of every switch combination goes, because the table now covers them all.
+- `config.test.ts` and `stage-profile-admission.test.ts` select the retired profiles through the environment. The first now expects a refusal. The second uses a config object, as PR-C did for the bridge.
+- The twelve integration files the search finds pass. One test of 159 timed out while other work loaded the machine, and its file passes alone. The first `pnpm test` stopped at frontend timeouts under the same load; the suites were then run apart, and the results are on the PR.
+- **Departure:** the functional files the search finds were not run here, by Mitch's rule. CI runs them. By reading, only `session-worker-main` and `shared-vm` start a process on a retired profile.
+
+### 2026-12-24T01:15:00+11:00: The cutover (tasks 5.1 to 5.5)
+
+- **RED:** against the old sources, the new and changed launcher tests fail ten times and `config.test.ts` once. All pass with the change. The entry-point tests are functional, so CI runs them.
+- **The refusal's code:** neither entry point printed `unsupported_processing_profile`; both gave their general code. Both now print it, as PR-C did for the route.
+- **Sealing:** `config.test.ts` checks that every selectable profile seals `/7`, in place of the planned integration test. `configuredInputVersion` alone decides it, and the host-stage and VM tests already seal real batches.
+- **Flow tests:** both use `formedLotBatch`, which gained a host profile and a way to start one lot's Research without claiming it. `shared-vm.functional` starts it inside `beforeClaim`, so the worker's own claim forms the session.
+- **The slot test queues its four sessions before the worker starts.** The worker's claim seals no lot while every slot is taken, so a fourth lot started later would wait unclaimed, not queued.
+- **`plan.tools` is gone** from the launcher's VM plan. `vm-setup.cjs` read it to skip the browser policy, and now always checks the policy.
+
+**Callers checked (task 5.5).** Search: `git grep -nE "configuredInputVersion|batchInputVersion|processingConfig\(|resolveProcessing|refuseRetiredSettings|resolveVmSetup"`.
+
+- `processingConfig`: `main.ts` and `session-worker-main.ts` only. Both call it before opening a database.
+- `configuredInputVersion` and `batchInputVersion`: every caller is unchanged. They return `/7` under each selectable profile unless a batch's lead sealed `/6`, which the wipe removes (design D8).
+- `isSessionProfile`: `capability.service.ts` keeps it, so a stored session on a retired profile still decodes.
+- `resolveProcessing`, `refuseRetiredSettings`: `resolveDevelopmentSettings` and, for the refusal, `resolveVmSetup`. So `pnpm dev`, `vm:setup`, `codex:login` and `dev:wipe-batches` all refuse the switch.
+
+**Remaining mentions (task 5.4).** `git grep -nE "native-agent/2|shared-vm-agent/1\b|INTAKE_VM_AGENT_TOOLS"` outside tests, migrations, `/6` contracts and plans finds the refusal itself (`settings.cjs`, `environment.cjs`, `docs/development.md`) and the policy code left for BI-011 (`session-policy.ts`, `session-input.ts`).
+
+**Adversarial pass.**
+
+- **An empty switch** (`INTAKE_VM_AGENT_TOOLS=`) counts as unset, like every retired name.
+- **The shell sets `INTAKE_VM_BUILTIN_TOOLS=0`:** the launcher's value wins, and a test covers it.
+- **An unmanaged VM with a relay started without tools:** it offers a plain lane that no profile asks for, so turns fail with `agent_vm_unavailable`. Every documented relay command carries the flag (round 2 found three that did not).
+- **A lead already sealed `/6`:** its successors still ask for `/6` and are refused. The wipe removes it (design D8).
+- **The flow test passing on the wrong session:** it reads the session through the started job's current attempt, and checks its profile and input version.
+- **The slot test missing the queue:** all four sessions exist before the worker does, so only the worker's slot claim decides which wait.
+- **O1 passing under another sandbox:** the smoke guard's test requires the seccomp file to be installed in the default mode.
+
+### 2026-12-24T01:30:53+11:00: Review round 1 (Opus 5.6, on `df5a204e`)
+
+One blocking finding, two others.
+
+- **Fixed:** `pnpm vm:setup` printed only `retired_development_setting`, without the setting's name. `failureLine` now prints a settings refusal as the other commands do, which also names a malformed `INTAKE_VM_*` value.
+- **Fixed:** `worker.md` still offered the plain VM route.
+- **Open until row O1 runs:** the default smoke's turns now carry tools, so they wait 45 s for a guest, not the 15 s in #1293. O1's result decides whether this PR closes it.
+
+**Impact and adversarial pass.** `failureLine` has two callers. `dev.cjs` handles a settings refusal before it calls it, so its output is unchanged. `settings.cjs` loads no launcher module, so the new import makes no cycle. A refusal never prints a value: `settingsRefusalLines` writes names and hints only.
+
+### 2026-12-24T01:34:42+11:00: Review round 2 (Opus 5.6, on `bee04e40`)
+
+One blocking finding, two others. No code defect.
+
+- **Fixed:** both subscription relay commands in `credentials.md`, and the relay sentence in `dispatch.md`, left out `INTAKE_VM_BUILTIN_TOOLS=1`. A relay started that way fails every turn. The first search looked for retired names, which these commands never mentioned.
+- **Fixed:** the first section of `dispatch.md` selected `/4` without naming `INTAKE_AGENT_PROTECTED_ORIGINS`, which the coordinator needs to start.
+- **Corrected with round 4:** the PR text named round 1's commit and said no round had run.
+
+**Impact and adversarial pass.** Searched every Markdown file, script, compose file and env example outside `openspec/` for `relay.mjs` and the three route flags. Each command that starts a relay now sets the tool flag, or runs under a script that exports it (`smoke.sh`, `live-tools.sh`). `personal-codex.sh` sets a route flag on a management container, not a relay.
+
+### 2026-12-24T01:45:16+11:00: Review round 3 (Opus 5.6, on `75878a87`) and the VM runs
+
+0 blocking, 1 non-blocking. No code defect.
+
+- **Fixed:** both subscription sections of `credentials.md` start a tool relay but did not say to install the browser policy and guest memory first. They also said the long-lived egress service carries inference. Each turn has its own sidecar; that service carries credential checks and model lists.
+
+**VM runs on `bee04e40`'s code**, on a dedicated VM with no provider services. The default mode (O1) passes six times out of six, with the host's load average between 14 and 22. `controlled` (O2) and `greeting-cancel` pass. The guard found a record for every guest that started. The commits since change only Markdown and one comment.
+
+**#1293 is closed by this change.** Every selectable VM profile now runs tool turns, which wait 45 s for a guest. The 15 s wait serves only the plain lane, which only tests use. The original cause was never confirmed. The keeper still allows a tool worker only 15 s to open its socket (`WORKER_SOCKET_WAIT_MS`), so a much slower VM can still fail a launch, with `worker_socket_missing`.
+
+**Impact and adversarial pass.** Read the mounts in `container-specs.mjs`: a tool turn mounts its own egress directory, never the long-lived one. `personal-claude.sh` mounts the long-lived one into the management and catalogue containers. No reader depends on the removed comment.
+
+### 2026-12-24T01:50:40+11:00: Review round 4 (Opus 5.6, on `1f5e1c1b`, the commits since round 3)
+
+0 blocking, 4 non-blocking. No code defect.
+
+- **Fixed:** `credentials.md` named only `codex-state` as holding Codex credentials. Turns read them from `codex-versions`, so a backup could have included them. Older text, corrected here because this change edits the paragraph.
+- **Fixed:** the #1293 entry above now names the keeper's own 15 s wait.
+- **Fixed:** the PR text records the rounds and VM runs.
+- **CI's known-issue check** failed on markers that `main` has since removed, and on two new issues without a Priority. Merged `main` again. The two issues are not from this change.
+
+**Impact and adversarial pass.** Checked each directory against `personal-codex.sh`'s mounts and the version mounts in `container-specs.mjs`.
+
+### 2026-12-24T01:54:54+11:00: Review round 5 (Opus 5.6, on `59663926`, the commits since round 4)
+
+0 blocking, 1 non-blocking. No conflict with BI-011's #1291, which `main` brought in.
+
+- **Fixed:** round 4's correction gave `codex-state` a role it does not have. That pass had read the mounts, not what the service writes there. A sign-in in progress is in `codex-versions`; `codex-state` holds only a home from an older release or a rollback.
+
+**Impact and adversarial pass.** Read `credential-versions.ts` (`reserve`), `credential-process.ts`, `credential-start.ts`, `credential-import.ts` and `credential-rollback.ts` for every write to the three directories.
+
+### 2026-12-24T02:44:38+11:00: CI on `dafe0f20`, and the slot test's directory
+
+Review round 6 (Opus 5.6, on `dafe0f20`) found nothing. CI then failed one functional test, the four-session slot test, and passed the rest.
+
+- **Cause:** the rewritten test released a session through a directory named for its lineage. That is the VM's layout. On the host the worker names it for the attempt's job (`session-runner.service.ts`, `privateDirectory`), so the test waited for a directory that never came. The queue part had already passed: three running, one queued.
+- **Fixed:** the test uses the job, as `host-stage-sessions.functional.test.ts` does. No product change.
+
+**Impact and adversarial pass.** `git grep` for every test that builds a path under `sessions`: the other host tests use the job and the VM tests use the lineage. After `release` the fixture's `hold` mode goes on as `normal`, which the host stage test already runs to the end.
+
+### 2026-12-24T07:35:28+11:00: PR-Z, sync and archive (task 6)
+
+PR-D merged as `de062065` (#1308). The four-session slot test passed on its second CI run, on `ea0d3066`.
+
+- **BI-040 had synced**, so its "Host profile API key" scenario is renamed to `native-agent/3` here, in a new `app-settings` delta (design "Spec ordering").
+- **BI-032 has not synced.** Its delta still holds the scenario "No relay for a route without tools or a subscription", which names a scripted session's VM route. Its owner drops it before syncing; its sync task and notes now say so.
+- **`provider-runtime`'s "No default saved"** and the plain provider route's scenarios still name retired profiles. BI-011 removes them.
+- **Edited by hand after the sync**, as a delta cannot: `processing-coordination`'s Purpose, and the `development-launcher` scenario "Relays without tools", now "Relays always carry tools".
+- **The overlap check** reports no conflict. It warns that other active changes also change `processing-agent-sessions`, `processing-stage-pipeline` and `shared-vm-execution`. This change is complete and they are not, so it syncs first.
+
+**Impact and adversarial pass.** A sync replaces whole requirements, so 13 of the 14 modified ones were compared on `main` now and when this plan merged. The 14th, in `app-settings`, was copied from `main` for this PR. One had changed ("Session tool boundary", #1311), and that change had updated this delta too, so nothing is lost. Links into this folder from five files in four active plans now point at the archive.
+
+### 2026-12-24T07:40:02+11:00: PR-Z review round 1 (Opus 5.6, on `dd242684`)
+
+0 blocking, 4 non-blocking, all in plans and records, all fixed.
+
+- BI-032's sync task and notes, and BI-034's notes, did not say what this change's retirement asks of them. BI-011's design still counted on this change's task 6.4 removing BI-032's scenario.
+- BI-011's README described this change as undelivered.
+- Two counts above were wrong, and `tasks.md` did not list the `app-settings` delta.
+
+**Impact and adversarial pass.** `git grep -n -i "bi-077"` over the active changes, with every match read for a condition this archive settles.
+
+### 2026-12-24T07:42:38+11:00: PR-Z review round 2 (Opus 5.6, on `26028d72`)
+
+0 blocking, 3 non-blocking, all fixed: BI-011's README named one of the two profiles that refuse a `/6` successor, its design still counted three holders of the VM connection wait, and the PR body's link count was out of date.
+
+**Impact and adversarial pass.** Both sentences were checked against `stageOnlyProfile` and the active deltas; nothing else counts those holders.
+
 ## Open items
 
-- **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
 - **#1276** (Medium): an undetermined identity can be published without the lot's observation set. In #1138's code.
 - **#1278** (Medium): `field-outcomes-sequence` fails when its random sequences publish no doubtful identity.
@@ -672,7 +817,5 @@ Every test tier passes, the functional and PostgreSQL ones for the first time. T
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
-- **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
-- **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
-- **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).
+- **Live host run** (task 5.8) was not run. It needs Mitch's authorisation for provider use.
+- **Other changes' plans** (BI-032's delta, BI-034's corpus, BI-011 PR-F) follow the retired bridge (design "Effect on other changes"). Each plan now says so; the edits to their own deltas are their owners'. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.

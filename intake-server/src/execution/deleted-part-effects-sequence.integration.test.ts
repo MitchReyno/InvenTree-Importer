@@ -82,6 +82,8 @@ describe('deleted-part-effects-sequence', () => {
     final: Map<string, string>
     /** Whether an effect was left unknown with its own record outliving the deleted Part. */
     orphan: boolean
+    /** The planned effects that update a record InvenTree already holds. */
+    updates: Set<string>
     /** Which requests are each planned effect's own write, by key. */
     writes: Map<string, (request: Request) => boolean>
     /** Effects that may never be sent again, by key, with the writes each had by then. */
@@ -277,7 +279,10 @@ describe('deleted-part-effects-sequence', () => {
       const action = offered(states, true).find((choice) => choice.key === unknown.operationKey)
       // A `/4` link has recoveries of its own (`linkRecovery`), which its own sequence test covers.
       if (unknown.kind !== 'link_stock_barcode') {
-        // An update interrupted before its result was kept has no record to check (#1157).
+        assert.ok(
+          !world.updates.has(unknown.operationKey) || unknown.remotePks.length === 1,
+          'an unknown update names its record',
+        )
         assert.strictEqual(
           action?.action,
           unknown.remotePks.length === 1 ? 'verify_effect' : undefined,
@@ -342,8 +347,16 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   /** Why a check that InvenTree answered left an effect unknown. */
-  async function assertBlocked(f: PartEffects, state: SupportedState) {
+  async function assertBlocked(f: PartEffects, state: SupportedState, world: World) {
     const own = ownRecord(state)
+    if (state.kind === 'part_image') {
+      // Killed between its commit and its send, it never landed, and only its Part can say so.
+      assert.ok(!world.deleted, 'part_image settles once its Part is gone')
+      const requests = await f.requests()
+      const own = world.writes.get(state.operationKey)!
+      assert.ok(!requests.some(own), 'an image that landed is confirmed')
+      return
+    }
     assert.ok(own, `${state.kind} settles or confirms once InvenTree answers`)
     const kept = await f.fixture.fake.ownRecordExists(own.model, own.pk)
     assert.ok(kept, `${state.kind} settles once its own record is gone`)
@@ -351,8 +364,9 @@ describe('deleted-part-effects-sequence', () => {
 
   /**
    * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
-   * the Part or was edited. Deleting it then settles the effect, so only an unattributed effect can keep the run and its source blocked: an upload or create
-   * whose reply was lost, or any write interrupted before its result was kept (#1157 for updates).
+   * the Part, was edited, or never got an update interrupted before its send. Deleting it then
+   * settles the effect, so only an unattributed effect can keep the run and its source blocked: an
+   * upload or create whose reply was lost, or which was interrupted before its result was kept.
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
     await f.fixture.fake.fault('none')
@@ -378,9 +392,10 @@ describe('deleted-part-effects-sequence', () => {
         (item) => item.operationKey === choice.key,
       )
       if (checked?.certainty === 'unknown') {
-        await assertBlocked(f, checked)
-        log.push('drain: delete_own')
-        await land(f, runId, { kind: 'delete_own' }, world)
+        await assertBlocked(f, checked, world)
+        const gone = checked.kind === 'part_image' ? 'delete_part' : 'delete_own'
+        log.push(`drain: ${gone}`)
+        await land(f, runId, { kind: gone }, world)
       }
     }
     const states = await invariants(f, runId, world)
@@ -423,6 +438,17 @@ describe('deleted-part-effects-sequence', () => {
         misreading: false,
         final: new Map(),
         orphan: false,
+        updates: new Set(
+          effects
+            .filter(({ plan }) =>
+              plan.gapsFills
+                ? plan.gapsFills.some(
+                    (fill) => fill.kind === 'parameter' && fill.expected.row !== null,
+                  )
+                : Boolean(plan.partImages?.length),
+            )
+            .map(({ key }) => key),
+        ),
         writes: new Map(effects.map((effect) => [effect.key, writeOf(effect)])),
         closed: new Map(),
       }

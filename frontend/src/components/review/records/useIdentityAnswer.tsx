@@ -141,7 +141,7 @@ export function useIdentityAnswer({
     let last = false
 
     const plan = (on: CaptureSnapshotDto) => {
-      const planned = identityAnswerEdits(on, lotId, draft, () => crypto.randomUUID())
+      const planned = identityAnswerEdits(on, lotId, draft, () => crypto.randomUUID(), batch)
       if ('problem' in planned) {
         return undefined
       }

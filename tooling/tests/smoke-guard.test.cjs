@@ -17,6 +17,7 @@ case "$*" in
   *"sudo sh -s -- /tmp/bench-pair-"*)
     # Run the real seed script under the scratch root, then stop before database setup.
     shift 8
+    echo "relay tools: $INTAKE_VM_BUILTIN_TOOLS" >> "$FAKE_LOG"
     sh -s -- "$FAKE_PAIR" "$@" && echo seeded >> "$FAKE_LOG"
     exit 23 ;;
   *"docker ps -a --format {{.Names}}"*) printf '%b' "$FAKE_CONTAINERS" ;;
@@ -76,7 +77,7 @@ for (const lifecycle of ['', 'controlled']) {
   })
 }
 
-test('default smoke seeds only inert key versions for both plain relays', async (t) => {
+test('default smoke seeds only inert key versions, and gives both key relays tool workers', async (t) => {
   const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
   const { versionPath } = await import('../deployment/keeper/container-specs.mjs')
   const keeper = new TurnKeeper({})
@@ -84,6 +85,12 @@ test('default smoke seeds only inert key versions for both plain relays', async 
   t.after(() => rm(dir, { recursive: true, force: true }))
   const run = await smoke(t, { INTAKE_TEST_VM_LIFECYCLE: '', FAKE_PAIR: dir })
   assert.ok(run.calls.includes('seeded'), run.stderr)
+  assert.ok(run.calls.includes('relay tools: 1'), run.calls.join('\n'))
+  // Without the file, the keeper would start the worker under another sandbox and still pass.
+  assert.ok(
+    run.calls.some((call) => /install -m 0444 .*\/browser-seccomp\.json$/.test(call)),
+    run.calls.join('\n'),
+  )
   for (const route of ['claude-key', 'codex-key']) {
     const binding = keeper.resolveSelector({ route, selector: 'default', guest_dir: dir })
     assert.equal(binding.credential_missing, false)
@@ -122,8 +129,8 @@ test('the capacity and raw-output fixtures supply the keeper with inert defaults
   }
 })
 
-test('default smoke requires completed journals in each actual plain mount', async (t) => {
-  const { plainTurn } = await import('../deployment/keeper/container-specs.mjs')
+test('default smoke requires completed journals in each actual supervisor mount', async (t) => {
+  const { toolTurn } = await import('../deployment/keeper/container-specs.mjs')
   const dir = await mkdtemp(join(tmpdir(), 'smoke-journals-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const script = await readFile(resolve(SMOKE, '../check-journals.sh'))
@@ -135,15 +142,16 @@ test('default smoke requires completed journals in each actual plain mount', asy
   // guest-turn.ts names a journal by lineage, attempt and turn. journal.ts
   // writes the command digest followed by its terminal outcome.
   async function journal(route, turn, outcome) {
-    const guest = plainTurn({
+    const launch = toolTurn({
       route,
       guestDir: dir,
       turnDir: join(dir, 'turn'),
       runId: '1'.repeat(36),
       image: 'fixture',
+      delivery: 'file',
     })
-    const bind = guest.create.find((arg) => arg.includes(',dst=/home/node/sessions'))
-    const root = bind.split(',')[1].slice('src='.length)
+    const bind = launch.peer.args.find((arg) => arg.endsWith(':/home/node/sessions'))
+    const root = bind.slice(0, -':/home/node/sessions'.length)
     const cwd = join(root, '1'.repeat(36))
     await mkdir(cwd, { recursive: true })
     const file = join(cwd, '2'.repeat(36) + '-' + turn)

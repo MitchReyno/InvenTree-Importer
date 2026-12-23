@@ -248,6 +248,12 @@ describe('ParameterMatrix', () => {
         template: ref('volt', '5', 'parameter_template'),
         category_mapping: ref('cm', '6', 'category_parameter'),
         value: '35 V',
+        // The parameter as this page read it, so a value saved since is refused.
+        base: {
+          template: ref('volt', '5', 'parameter_template'),
+          category_mapping: ref('cm', '6', 'category_parameter'),
+          value: '25 V',
+        },
       },
     })
     expect(within(conflict).getByRole('button', { name: 'Ask Research' })).toBeVisible()

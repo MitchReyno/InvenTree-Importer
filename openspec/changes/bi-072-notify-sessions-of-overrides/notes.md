@@ -881,7 +881,8 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 - **Losing what the operator typed.** A flag with an unsent reason stays shown when it is settled elsewhere, and says that the reason can't be sent.
 - **Settling twice.** An outcome that isn't known retries with the same key. A new attempt can't start until it is settled or discarded.
 - **Found by looking at the screens:** the header said "Nothing needs you" while a problem held a lot. An open problem is now listed in Needs you.
-- **Older builds.** They refuse an item group they don't know, so the server leaves those items out below read level 8.
+- **Read level.** `main` took level 8 for a record edit's `base` while this PR was open, so the blocking mark and problems are level 9.
+- **Older builds.** They refuse an item group they don't know, so the server leaves those items out below read level 9.
 
 ### A later session sees its lineage's open flags
 
@@ -940,7 +941,7 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - **Snapshot:** the flags are read in the transaction that reads Records, Processing and Match. Which lots are approved or excluded comes from the operator review, as for changed lots.
 - **The limit of 200:** cut at the end of one long list, 25 lots with 8 problems each would hide every failure, decision and result. Each group now gives an item in turn until the list is full, and each lot's oldest problem comes before any lot's second.
 - **Questions:** a blocking question was already listed once, as a question. It now comes before one that doesn't block.
-- **Older builds** refuse a group they don't know, and the item can't lose its group, so below level 8 the whole item is left out.
+- **Older builds** refuse a group they don't know, and the item can't lose its group, so below level 9 the whole item is left out.
 - **What doesn't change:** the inbox already counts the lot as blocked. The header chip and its waiting batches are about work under way, which a problem isn't. The tab badges keep their counts.
 
 ### Merged with main

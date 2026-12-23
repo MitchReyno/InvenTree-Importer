@@ -113,6 +113,7 @@ function startupFailureCode(error: unknown) {
     'invalid_secrets_directory',
     'secret_store_in_use',
     'unsupported_synthetic_route',
+    'unsupported_processing_profile',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message

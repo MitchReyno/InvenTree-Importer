@@ -17,7 +17,6 @@ contracts/src/match-outcome.ts unit-test
 contracts/src/match.ts unit-test
 contracts/src/operator-review.ts unit-test
 contracts/src/preparation-tree.ts unit-test
-contracts/src/records-proposed.ts unit-test
 contracts/src/records-stock.ts unit-test
 contracts/src/scalars.ts unit-test
 contracts/src/session-failure-text.ts unit-test
@@ -104,7 +103,6 @@ frontend/src/components/capture/PurchaseOrderPreview.tsx unit-test
 frontend/src/components/capture/QuantityField.tsx unit-test
 frontend/src/components/capture/ReferenceField.tsx unit-test
 frontend/src/components/capture/StockDefaults.tsx unit-test
-frontend/src/components/capture/StockFieldChanged.tsx unit-test
 frontend/src/components/capture/SupplierField.tsx unit-test
 frontend/src/components/capture/fixtures/CaptureSettingsProof.tsx unit-test
 frontend/src/components/changes/AttachmentOutcome.tsx unit-test
@@ -156,7 +154,6 @@ frontend/src/components/operator/ReviewFilters.tsx unit-test
 frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/TableWorkspace.tsx unit-test
 frontend/src/components/operator/fixtures/EvidenceViewerProof.tsx unit-test
-frontend/src/components/operator/observation-names.ts unit-test
 frontend/src/components/processing/ActivitySubject.tsx unit-test
 frontend/src/components/processing/JobEarlierAttempts.tsx unit-test
 frontend/src/components/processing/LotDetails.tsx unit-test
@@ -569,14 +566,11 @@ intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
-intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test
-intake-server/src/processing/examine-evidence.service.ts unit-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
-intake-server/src/processing/jobs/jobs.service.ts unit-test
 intake-server/src/processing/lanes.repository.ts integration-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
 intake-server/src/processing/match/answers.service.ts integration-test
@@ -584,7 +578,6 @@ intake-server/src/processing/match/answers.service.ts unit-test
 intake-server/src/processing/match/attempt-modes.repository.ts integration-test
 intake-server/src/processing/match/held.repository.ts integration-test
 intake-server/src/processing/match/identity-work.repository.ts integration-test
-intake-server/src/processing/match/identity-work.service.ts unit-test
 intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/match.service.ts integration-test
 intake-server/src/processing/match/match.service.ts unit-test
@@ -604,16 +597,10 @@ intake-server/src/processing/processing.service.ts unit-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
 intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/answers.service.ts integration-test
-intake-server/src/processing/questions/answers.service.ts unit-test
 intake-server/src/processing/questions/question-details.repository.ts integration-test
 intake-server/src/processing/read.service.ts unit-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
-intake-server/src/processing/sessions/session-answers.service.ts unit-test
-intake-server/src/processing/sessions/session-attempts.service.ts unit-test
-intake-server/src/processing/sessions/session-history-job.service.ts unit-test
 intake-server/src/processing/sessions/session-replacement.service.ts integration-test
-intake-server/src/processing/sessions/session-replacement.service.ts unit-test
-intake-server/src/processing/stable-identity.service.ts unit-test
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/reader.service.ts unit-test

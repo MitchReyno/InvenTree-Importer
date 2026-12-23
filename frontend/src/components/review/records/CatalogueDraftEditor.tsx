@@ -3,7 +3,7 @@ import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimp
 import { Button, Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
+import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
   NO_DRAFT_EDITS,
@@ -140,7 +140,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
     const conflict = conflicts.find((item) => item.field === field)
     return (
       conflict && (
-        <StockFieldChanged
+        <FieldChanged
           label={FIELD_NAMES[field]}
           now={conflict.now}
           disabled={off}

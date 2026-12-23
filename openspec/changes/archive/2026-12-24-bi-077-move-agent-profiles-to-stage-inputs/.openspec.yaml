@@ -12,7 +12,7 @@ x-planning:
   # synthetic bridge retired with its /4 ask-resume coverage (M); and the
   # cutover with the launcher, entry points, smoke harness, docs and wipe (M).
   size: L
-  decision: Planned
+  decision: Done
   prerequisites: []
   conditions: The host profile keeps `native_unverified` until
     bi-010-assess-native-session-admission confines Codex's extra tools on
@@ -30,3 +30,9 @@ x-planning:
     can start a `/6` session. A host stage profile replaces `native-agent/2`,
     the synthetic route through the VM bridge is retired, and
     `shared-vm-agent/1` is retired.
+  delivery:
+    mergedImplementation: "#1308"
+    acceptance: The last feature PR; the earlier ones are named in notes.md. Every
+      selectable profile seals `/7`, and every way to ask for a retired profile
+      or route is refused. Paired sessions ran on a dedicated VM with controlled
+      providers. No live provider run was made (task 5.8).

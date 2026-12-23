@@ -10,12 +10,12 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** the launcher resolves the profile
 - **THEN** it selects:
 
-| Mock agents | VM    | Profile                                     |
-| ----------- | ----- | ------------------------------------------- |
-| true        | false | `synthetic-session/1` on the host           |
-| true        | true  | Refused (`scripted_vm_agents_unsupported`)  |
-| false       | false | `native-agent/3`                            |
-| false       | true  | `shared-vm-agent/4`                         |
+| Mock agents | VM    | Profile                                    |
+| ----------- | ----- | ------------------------------------------ |
+| true        | false | `synthetic-session/1` on the host          |
+| true        | true  | Refused (`scripted_vm_agents_unsupported`) |
+| false       | false | `native-agent/3`                           |
+| false       | true  | `shared-vm-agent/4`                        |
 
 #### Scenario: Defaults
 

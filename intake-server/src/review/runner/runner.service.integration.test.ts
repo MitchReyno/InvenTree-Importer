@@ -12,6 +12,7 @@ import {
   hostClaimed,
   linkDispatch,
   linkEffect,
+  listedPass,
   readRun,
   recoveryDispatch,
   requestCancel,
@@ -43,6 +44,25 @@ async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   throw new Error(`fewer than ${count} lock waits`)
+}
+
+/** The runner's pool, refusing every connection once a dispatch has been claimed. */
+function losingAfterClaim(fixture: Fixture) {
+  const { pool } = fixture.runner
+  const connect = async () => {
+    const claimed = await fixture.db.pool.query(
+      "SELECT 1 FROM manual_dispatch WHERE state='running'",
+    )
+    if (claimed.rowCount) {
+      throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+    }
+    return pool.connect()
+  }
+  return {
+    pool: new Proxy(pool, {
+      get: (target, name) => (name === 'connect' ? connect : Reflect.get(target, name, target)),
+    }),
+  }
 }
 
 const LINK_CHOICES = ['resend_link', 'settle_without_link'] as const
@@ -598,6 +618,94 @@ describe('runner.service', () => {
         state: 'interrupted',
         safe_code: 'original_run_inspection_required',
       })
+      assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a dispatch whose settlement lost the database is retried, then only inspected', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      const dispatch = await startedDispatch(fixture)
+      // Another writer's host claim refuses the launch, so this apply ends with no child started.
+      const held = await new ExternalGate(fixture.gateRoot).claim()
+      const lost = losingAfterClaim(fixture)
+      try {
+        assert.deepEqual(await attemptDispatch(fixture, dispatch, writer('ok'), lost.pool), {
+          kind: 'waiting',
+          reason: 'database_unavailable',
+        })
+      } finally {
+        await held.releaseAfterReap()
+      }
+      assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'running')
+
+      // The host claim is free now, so an attempt that launched again would send.
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'interrupted',
+        safe_code: 'original_run_inspection_required',
+      })
+      // It asked InvenTree nothing, so the run keeps its source and offers to carry on.
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+      const offered = (await readRun(fixture, dispatch.runId)).supported_effects!.map(
+        ({ recovery_action }) => recovery_action,
+      )
+      assert.include(offered, 'resume_effect')
+      assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('the loop settling cancelled runs leaves a recovery claimed meanwhile its source', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await recoveryDispatch(fixture)
+      const pass = await listedPass(fixture)
+      let held = 0
+      const outcome = await attemptDispatch(
+        fixture,
+        dispatch,
+        writer('ok'),
+        undefined,
+        () => false,
+        {
+          apply: async () => {
+            assert.strictEqual(await pass.finish(), 0)
+            held = await guardHolder(fixture, dispatch.runId)
+            return applyInProcess(fixture, dispatch.runId, {
+              recoveryIds: selectedRecoveries(dispatch),
+            })
+          },
+          release: async () => {},
+        },
+      )
+      assert.strictEqual(held, 1)
+      assert.strictEqual(outcome.kind, 'decided')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: null,
+      })
+      assert.include(await sentSince(fixture, dispatch), 'POST /api/stock/')
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('inspecting a claimed dispatch releases the source its settled run still holds', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await recoveryDispatch(fixture)
+      // Claimed, then its apply ended before it sent anything or released its source.
+      await fixture.db.pool.query("UPDATE manual_dispatch SET state='running' WHERE run_id=$1", [
+        dispatch.runId,
+      ])
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'interrupted')
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
       assert.deepEqual(await sentSince(fixture, dispatch), [])
     } finally {
       await fixture.dispose()
