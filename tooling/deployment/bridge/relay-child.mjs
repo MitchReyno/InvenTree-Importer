@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 /** How long a stopped command gets to exit before it is killed. */
 const STOP_GRACE_MS = 2000
-/** The most of a command's error output kept, and the longest unfinished line. */
+/** The most of a command's error output kept, and the longest line read. */
 const MAX_OUTPUT_CHARS = 4096
 /** The most of it a failed start reports. */
 const MAX_DETAIL_CHARS = 300
@@ -78,24 +78,35 @@ export function failureDetail(output, env = process.env) {
 export async function startFailure(child, closed, { timeoutMs, signal }) {
   const decoder = new StringDecoder('utf8')
   const settled = new AbortController()
-  let output = ''
+  const said = []
+  let saidChars = 0
   let line = ''
+  let overlong = false
   let spawnError = ''
   let read
 
+  // Lines are kept or dropped whole: a cut inside one could leave part of a credential, which the
+  // redaction couldn't match, or make its end read as `ready`.
   const ready = new Promise((resolve) => {
     read = (bytes) => {
-      const text = decoder.write(bytes)
-      output += text
-      if (output.length > MAX_OUTPUT_CHARS) {
-        // Without the cut word, which could be the end of a credential the redaction can't match.
-        output = output.slice(-MAX_OUTPUT_CHARS).replace(/^\S+/, '')
+      const lines = (line + decoder.write(bytes)).split('\n')
+      line = lines.pop()
+      for (const complete of lines) {
+        if (!overlong && complete.length <= MAX_OUTPUT_CHARS) {
+          said.push(complete)
+          saidChars += complete.length + 1
+          if (/^ready\r?$/.test(complete)) {
+            resolve(undefined)
+          }
+        }
+        overlong = false
       }
-      const lines = (line + text).split('\n')
-      // Its start is what is kept, so the end of an overlong line never reads as one of its own.
-      line = lines.pop().slice(0, MAX_OUTPUT_CHARS)
-      if (lines.some((candidate) => /^ready\r?$/.test(candidate))) {
-        resolve(undefined)
+      while (saidChars > MAX_OUTPUT_CHARS) {
+        saidChars -= said.shift().length + 1
+      }
+      if (line.length > MAX_OUTPUT_CHARS) {
+        overlong = true
+        line = ''
       }
     }
   })
@@ -118,6 +129,12 @@ export async function startFailure(child, closed, { timeoutMs, signal }) {
   if (!reason) {
     return undefined
   }
+  // Only an exit ends an unfinished line; until then it could hold half a credential.
+  const last = reason === 'exited' && !overlong ? line : ''
   const exit = child.exitCode ?? child.signalCode ?? undefined
-  return { reason, exit, detail: failureDetail(spawnError || output) }
+  return {
+    reason,
+    exit,
+    detail: failureDetail(spawnError || [...said, last].join('\n')),
+  }
 }

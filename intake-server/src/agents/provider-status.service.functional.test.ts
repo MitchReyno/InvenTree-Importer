@@ -77,7 +77,7 @@ exec sleep 600
       ],
       {
         detached: true,
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
         env: {
           PATH: bin + ':' + process.env.PATH,
           STATUS_SOCKETS: sockets,
@@ -87,6 +87,8 @@ exec sleep 600
       },
     )
     own(killedGroup(child))
+    // Read, or a full pipe would stop the relay.
+    child.stderr.resume()
     return child
   }
 
@@ -439,7 +441,7 @@ exec sleep 600
         )
         assert.ok(server)
         testCleanup(t).after(() => server.close())
-        startRelay(
+        const relayed = startRelay(
           (release) => testCleanup(t).after(release),
           bin,
           sockets,
@@ -448,6 +450,9 @@ exec sleep 600
           'coordinator',
           env,
         )
+
+        let logged = ''
+        relayed.stderr.on('data', (bytes: Buffer) => (logged += bytes.toString()))
 
         const pumps = async () => {
           const names = (await readdir(sockets)).filter((name) =>
@@ -471,6 +476,7 @@ exec sleep 600
         assert.ok(started.length >= 2, `the ${loop} loop retried`)
         await delay(500)
         assert.strictEqual(started.filter(alive).length, 1, 'only the current attempt remains')
+        assert.match(logged, /"relay_peer_start_failed","peer":"coordinator","reason":"timeout"/)
       },
     )
   }

@@ -205,7 +205,8 @@ async function carryStatusOnce(container, socketPath) {
   const { peer, exited } = opened
   // Giving up on the coordinator stops its pump too, so no attempt is left behind.
   const giveUp = new AbortController()
-  const timer = setTimeout(() => giveUp.abort(), PEER_START_MS)
+  // A containerized coordinator's pump has the same limit of its own, which logs why it failed.
+  const timer = coordinator ? undefined : setTimeout(() => giveUp.abort(), PEER_START_MS)
   const abandon = () => giveUp.abort()
   stopping.signal.addEventListener('abort', abandon, { once: true })
   void exited.then(abandon)

@@ -81,11 +81,19 @@ test('a peer that exits before ready fails with its last words', async (t) => {
 test('a peer that never says ready on a line of its own times out', async (t) => {
   const { child, closed } = peer(
     t,
-    says(['already\n', ' ready\n', 'ready to go\n', 'x' + ' '.repeat(5000), 'ready\n']),
+    says([
+      'already\n',
+      ' ready\n',
+      'ready to go\n',
+      'x' + ' '.repeat(5000),
+      'ready\n',
+      'half a li',
+    ]),
   )
   const failure = await startFailure(child, closed, { timeoutMs: 1500 })
   assert.equal(failure.reason, 'timeout')
   assert.equal(failure.exit, undefined)
+  assert.equal(failure.detail, 'already ready ready to go')
 })
 
 test('a peer that cannot be started, or is given up on, says so', async (t) => {
@@ -118,12 +126,20 @@ test('a failure detail is one short line with no credential in it', () => {
   assert.equal(failureDetail('word '.repeat(500), {}).length, 300)
 })
 
-test('a credential cut by the output limit leaves nothing in the detail', async (t) => {
-  process.env.FAKE_RELAY_API_KEY = 'hunter2-hunter2'
+test('output past the limit is dropped by whole lines, so no part of a credential is left', async (t) => {
+  process.env.FAKE_RELAY_API_KEY = 'alpha bravo123'
   t.after(() => delete process.env.FAKE_RELAY_API_KEY)
-  const said = ['hunter2-hunter2' + ' '.repeat(4090), 'gone\n']
+  const long = 'alpha bravo123' + ' '.repeat(4090)
+  const said = [
+    'alpha bravo123\n' + ' '.repeat(4090) + '\n',
+    long,
+    ' x\n',
+    'alpha bra',
+    'vo123 gone\n',
+    long,
+  ]
   const { child, closed } = peer(t, says(said, 'process.exit(1)'))
-  assert.equal((await startFailure(child, closed, { timeoutMs: 10_000 })).detail, 'gone')
+  assert.equal((await startFailure(child, closed, { timeoutMs: 10_000 })).detail, '[redacted] gone')
 })
 
 // A process that holds its parent's output open for a while after the parent has gone.

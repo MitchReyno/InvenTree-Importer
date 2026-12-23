@@ -268,7 +268,7 @@ function readProcessEnvironment(pid) {
     encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' },
   })
-  return result.status === 0 ? result.stdout.trimEnd() : ''
+  return result.status === 0 ? result.stdout.replace(/\n$/, '') : ''
 }
 
 /**
@@ -289,7 +289,8 @@ function relayHomeId(text) {
     return undefined
   }
   const [rest] = candidates
-  const ends = [...rest.matchAll(/\s+[A-Za-z_][A-Za-z0-9_]*=|\s*$/g)].map(({ index }) => index)
+  // Every place the value could end, so its real end is always one of them.
+  const ends = [...rest.matchAll(/(?=\s+[A-Za-z_][A-Za-z0-9_]*=|\s*$)/g)].map(({ index }) => index)
   const paths = ends.map((end) => rest.slice(0, end))
   const ids = new Set(paths.map((path) => directoryId(inHome ? join(path, '.lima') : path)))
   ids.delete(undefined)
