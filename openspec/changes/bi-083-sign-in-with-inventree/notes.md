@@ -56,6 +56,8 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 ## Decisions made during implementation
 
+- **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.
+
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.
 
 - **2026-12-24T03:20+11:00, PR-B:** Mitch accepted PM-5 (continue) and PM-6 (a second button press when signed out of InvenTree).
