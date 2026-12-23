@@ -8,6 +8,8 @@ import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.service.ts'
 import { grantManual } from '#/review/grants.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {
   proposeLot,
@@ -398,6 +400,98 @@ describe('evidence-observations', () => {
         [...snapshot.lots.find((row) => row.id === second.id)!.evidence_observation_ids!].sort(),
         [a.id, b.id].sort(),
       )
+    })
+  })
+
+  test('an observation on a removed photo forms, extends and joins no lot until Undo', async () => {
+    await withLead(async ({ fixture, batchId, writer, photo, write, read }) => {
+      await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+      const other = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Back')
+      const record = async (base: string, version: string) => {
+        const recorded = await write((client) =>
+          recordObservation(client, writer, {
+            base_revision: base,
+            evidence_version_id: version,
+            region: region(0),
+            readings: readings('2N3904'),
+          }),
+        )
+        assert.ok(recorded.ok)
+        return recorded
+      }
+      const gone = await record((await read()).revision, photo.version)
+      const kept = await record(gone.revision, other.version)
+      const lot = await write((client) =>
+        proposeLot(client, writer, {
+          base_revision: kept.revision,
+          label: 'Transistors',
+          observation_ids: [kept.id],
+        }),
+      )
+      assert.ok(lot.ok)
+      const review = async (kind: 'remove' | 'restore') => {
+        const media = await fixture.db.pool.query<{ revision: string }>(
+          'SELECT revision::text FROM media_batch WHERE batch_id=$1',
+          [batchId],
+        )
+        await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+          expected_revision: media.rows[0].revision,
+          change: { kind, evidence_ids: [photo.evidence] },
+        })
+      }
+      const base = { base_revision: lot.revision }
+      const estimated = { estimated_quantity: '50', quantity_basis: 'Printed on the bag.' }
+      const extend = () =>
+        write((client) =>
+          proposeLot(client, writer, {
+            ...base,
+            ...estimated,
+            lot_id: lot.id,
+            observation_ids: [kept.id, gone.id],
+          }),
+        )
+      await review('remove')
+      const before = await read()
+
+      const refused = [
+        await write((client) =>
+          proposeLot(client, writer, {
+            ...base,
+            ...estimated,
+            label: 'More transistors',
+            observation_ids: [gone.id],
+          }),
+        ),
+        await extend(),
+        await write((client) =>
+          regroup(client, writer, {
+            ...base,
+            moves: [{ observation_id: gone.id, to_lot_id: lot.id }],
+          }),
+        ),
+      ]
+
+      const conflict = {
+        kind: 'observation' as const,
+        id: gone.id,
+        reason: 'missing' as const,
+        revision: gone.revision,
+      }
+      for (const result of refused) {
+        assert.deepEqual(result, {
+          ok: false,
+          error: 'stale',
+          revision: lot.revision,
+          conflicts: [conflict],
+        })
+      }
+      assert.deepEqual((await read()).lots, before.lots)
+
+      await review('restore')
+      assert.strictEqual((await extend()).ok, true)
+      const restored = (await read()).lots.find((row) => row.id === lot.id)!
+      assert.strictEqual(restored.estimated_quantity, '50')
+      assert.strictEqual(restored.evidence_observation_ids?.length, 2)
     })
   })
 

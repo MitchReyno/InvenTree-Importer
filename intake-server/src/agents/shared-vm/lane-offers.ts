@@ -1,5 +1,6 @@
 import { clock } from '#/time/clock.ts'
 import type { Socket } from 'node:net'
+import { isEarlierVersion } from './guest-services.ts'
 import type { LaneSelector } from './lane-binding.ts'
 
 /**
@@ -21,8 +22,15 @@ export function laneStart(selector: LaneSelector) {
 /** An offer line is short; anything longer is refused. */
 export const MAX_OFFER_BYTES = 64
 
-/** The offer protocol of a relay from before lanes were started for one version. */
-const LEGACY_OFFER = /^bench-lane\/1 (claude|codex|none) (tools|plain)$/
+/** The offer protocol a current relay writes (`relay.mjs`, `LANE_OFFER`). */
+const LANE_PROTOCOL = 'bench-lane/2'
+
+/** What a current offer says after its protocol: provider, sign-in method and kind of guest. */
+const CURRENT_OFFER =
+  /^(?:(claude|codex) (subscription|api_key) (tools|plain)|(none) none (plain))$/
+
+/** What an earlier relay's offer says after its protocol: its provider and the kind of guest. */
+const EARLIER_OFFER = /^(claude|codex|none) (tools|plain)$/
 
 /**
  * The route key a relay lane's offer names, as `routeKey` in the coordinator spells it, or
@@ -31,19 +39,24 @@ const LEGACY_OFFER = /^bench-lane\/1 (claude|codex|none) (tools|plain)$/
  * tools.
  */
 export function offerRoute(line: string) {
-  const match =
-    /^bench-lane\/2 (?:(claude|codex) (subscription|api_key) (tools|plain)|(none) none (plain))$/.exec(
-      line,
-    )
+  const prefix = `${LANE_PROTOCOL} `
+  if (!line.startsWith(prefix)) {
+    return undefined
+  }
+  const match = CURRENT_OFFER.exec(line.slice(prefix.length))
   if (!match) {
     return undefined
   }
   return `${match[1] ?? 'none'}${match[2] === 'api_key' ? '-key' : ''}:${match[3] ?? match[5]}`
 }
 
-/** The route key an older relay's offer names, so it can be reported outdated; else undefined. */
+/** The route key an earlier relay's offer names, so it can be reported outdated; else undefined. */
 export function outdatedOfferRoute(line: string) {
-  const match = LEGACY_OFFER.exec(line)
+  const [greeted = '', ...rest] = line.split(' ')
+  if (!isEarlierVersion(greeted, LANE_PROTOCOL)) {
+    return undefined
+  }
+  const match = EARLIER_OFFER.exec(rest.join(' '))
   return match ? `${match[1]}:${match[2]}` : undefined
 }
 

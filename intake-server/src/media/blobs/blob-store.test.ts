@@ -112,6 +112,7 @@ describe('blob-store', async () => {
     }
   })
 
+  // TODO(#1207): under heavy load the placement guard sometimes reports a write here.
   test('competing foreign bindings cannot both own the same previously empty root', async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-bind-race-')))
     try {

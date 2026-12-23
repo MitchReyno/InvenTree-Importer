@@ -1015,6 +1015,12 @@ This is the third round to find the same class, and my round 2 search missed it:
    - *Left for PR-C (task 8, the display):* the Lots view's estimate texts (`DecisionPanel`, `LotObservations`) still tell the operator to accept or set the quantity.
 2. **Mapping the lot's Part to an existing one hid an unsaved identity answer.** That was the last early return in the form that skipped the round 5 rule. All three were checked.
 
+### PR-B: fourth merge of `main`
+
+- Seven commits. Main split the session tool handlers into units; ours stay in `handlers.service.ts` and use the moved helpers. No migration clash.
+- `materialize` now takes the subjects present media supports, from main; our stage inputs are unchanged.
+- Main now refuses an estimate from evidence changed since the lead read it. An operator's quantity or field answer is a capture edit, not evidence, so it does not trigger that. The nine database files where the two meet pass.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

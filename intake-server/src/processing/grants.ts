@@ -202,7 +202,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_job,processing_attempt,processing_dependency,processing_lane,processing_message,processing_proposal,
       processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
-      agent_session_inbox_withdrawal,
+      processing_brief_view,agent_session_inbox_withdrawal,
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_match_answer,

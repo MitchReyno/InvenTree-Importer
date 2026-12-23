@@ -21,12 +21,12 @@ import {
   issueSessionCapability,
   revokeSessionCapability,
 } from '#/agents/tools/capability.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import {
   SESSION_IMAGE_BUDGET_BYTES,
-  sessionTools,
   type SessionToolContext,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.service.ts'
+} from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 
 useSystemClock()

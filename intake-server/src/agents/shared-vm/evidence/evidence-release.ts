@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto'
 // Set by the trusted tool-server encoder. Never derive format from result metadata.
 export const evidenceFormatHeader = 'x-intake-evidence-format'
 
+/** The only format this build's tool server sends, and the only one either peer accepts. */
+export const currentEvidenceFormat = 'current'
+
 /** Receipts belong to one authenticated bridge turn and never enter the MCP response. */
 export interface EvidenceRelease {
   /** The fetch's photo view, whose release a citation needs; absent when the reply names none. */
@@ -38,7 +41,7 @@ export class TurnEvidenceReleases {
     ) {
       throw new Error('invalid_evidence_file')
     }
-    if (evidenceFormat !== 'legacy' && evidenceFormat !== 'current') {
+    if (evidenceFormat !== currentEvidenceFormat) {
       throw new Error('invalid_evidence_format')
     }
     const viewSeq = result.structuredContent?.view_seq

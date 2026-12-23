@@ -188,8 +188,7 @@ function hasSupportingEvidence(
   snapshot: CaptureSnapshotDto,
   context: CaptureReviewContext,
   lot: Lot,
-  mediaDigests: ReadonlyMap<string, string>,
-  linkedMediaSubjects: ReadonlySet<string>,
+  mediaSubjects: ReadonlySet<string>,
 ) {
   const evidenceSubjects = new Set([lot.id, ...ancestorLotIds(context, lot.id)])
   if (lot.part_subject_id) {
@@ -199,10 +198,7 @@ function hasSupportingEvidence(
     (note) =>
       note.subject_id !== null && evidenceSubjects.has(note.subject_id) && note.text.trim() !== '',
   )
-  const linked = [...evidenceSubjects].some(
-    (subjectId) => mediaDigests.has(subjectId) || linkedMediaSubjects.has(subjectId),
-  )
-  return noted || linked
+  return noted || [...evidenceSubjects].some((subjectId) => mediaSubjects.has(subjectId))
 }
 
 function currentDisposition(
@@ -339,8 +335,8 @@ export function materialize(
   selectedIds: string[],
   mediaDigests: ReadonlyMap<string, string> = new Map(),
   context: CaptureReviewContext = EMPTY_REVIEW_CONTEXT,
-  /** Subjects with linked media, including retired predecessors; presence only, never sealed. */
-  linkedMediaSubjects: ReadonlySet<string> = new Set(),
+  /** Subjects present media supports, including retired predecessors; never sealed. */
+  mediaSubjects: ReadonlySet<string> = new Set(),
   /** Groups holding each lot's linked evidence; null while media membership is unknown. */
   lotGroups: LotLocationGroups | null = null,
   /** Lots' confirmed images and fills; a lot with neither has no entry. */
@@ -564,7 +560,7 @@ export function materialize(
       notes,
     }
     const lotWarnings: ReviewWarningCode[] = []
-    if (!hasSupportingEvidence(snapshot, context, lot, mediaDigests, linkedMediaSubjects)) {
+    if (!hasSupportingEvidence(snapshot, context, lot, mediaSubjects)) {
       lotWarnings.push('no_supporting_evidence')
     }
     // A lot dismissal binds to the Part's facts, not to the Part's own dismissals.

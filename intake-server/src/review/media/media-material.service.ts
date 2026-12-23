@@ -13,6 +13,7 @@ import { lotAgentOutcomes } from '#/processing/field-questions.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
+import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
 import {
   scopeMediaInputs,
   type MediaInputs,
@@ -209,7 +210,6 @@ export async function materializeWithMedia(
     )
     return base
   }
-  const linkedMediaSubjects = new Set(media.evidence.flatMap((value) => value.linked_subject_ids))
   const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
     mediaEnabled: true,
     lock,
@@ -220,7 +220,7 @@ export async function materializeWithMedia(
     selectedIds,
     digests,
     context,
-    linkedMediaSubjects,
+    mediaSupportedSubjects(media),
     lotLocationGroups(media.evidence),
     stage.inputs,
     stage.specs,
