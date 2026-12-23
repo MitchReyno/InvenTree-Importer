@@ -411,21 +411,24 @@ describe('currentness.service', () => {
       assert.notProperty((await notify(changes.slice(1)))[0], 'part')
     })
 
-    test('leaves long readings to the brief, naming each', async () => {
-      const long = (letter: string) => ({ markings: ['M1'], text: letter.repeat(2048) })
+    test('leaves a long reading to the brief, naming it', async () => {
+      // As much as one reading may hold, in letters of three bytes each
+      const long = (letter: string) => ({
+        markings: Array.from({ length: 32 }, () => letter.repeat(256)),
+        text: letter.repeat(2048),
+      })
       const reading: RevisionChangeDto = {
         kind: 'reading',
         observation_id: PHOTO,
-        reading_from: long('M'),
-        reading_to: long('N'),
+        reading_from: long('電'),
+        reading_to: long('抵'),
       }
-      const readings = Array.from({ length: 8 }, () => reading)
 
-      const [item] = await notify([...readings, change(1)])
+      const [item] = await notify([reading, change(1)])
 
       assert.strictEqual(item!.values_in_brief, true)
       assert.deepEqual(changesIn(item!), [
-        ...readings.map(() => ({ kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' })),
+        { kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' },
         change(1),
       ] as RevisionChangeDto[])
     })

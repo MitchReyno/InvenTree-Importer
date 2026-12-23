@@ -1,0 +1,103 @@
+import type { BatchRecordsDto } from '@invimport/contracts'
+import { assert, describe, expect, test } from 'vitest'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { ProcessingError } from '#/processing/model.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
+import { BATCH } from '#test/support/fake-manual-run.ts'
+import { recordsReader, type RecordsReadOptions } from './reader.service.ts'
+
+useSystemClock()
+
+/** The operator's two lots, read as records; `broken` is what reading Processing throws. */
+function world(options: RecordsReadOptions = {}) {
+  const state = { broken: null as Error | null }
+  const fake = fakeManualBatch({
+    routes: [
+      // `selectAttemptedJobs`, the first thing read of Processing
+      {
+        match: /^select .* from "processing_job" inner join "processing_lot_work"/,
+        reply: () => {
+          if (state.broken) {
+            throw state.broken
+          }
+          return []
+        },
+      },
+      { match: /^RELEASE SAVEPOINT /, reply: () => [] },
+      // `selectAnswerDeliveries`: no session has been told anything
+      { match: "AND i.idempotency_key LIKE 'answer:%'", reply: () => [] },
+      // `selectPausedAmong` and `selectSettings`: nothing is paused or saved
+      { match: /from "agent_(batch_pause|settings)"/, reply: () => [] },
+    ],
+  })
+  const processing = {
+    ...fake.config,
+    profileId: 'shared-vm-agent/4',
+    channelSecret: 'c'.repeat(32),
+  } as unknown as ProcessingConfig
+  const reader = (config: ProcessingConfig | undefined = processing) =>
+    recordsReader(fake.pool, fake.config, config, false, options)
+  return { ...fake, processing, reader, state }
+}
+
+/** The lots a stock item will be made for. */
+const stockLots = ({ records }: BatchRecordsDto) =>
+  records.flatMap(({ lot_ids, type }) => (type === 'stock_item' ? lot_ids : [])).sort()
+
+describe('reader.service', () => {
+  test('each lot is a record, whatever deployment reads it', async () => {
+    const { pool, config, reader } = world()
+
+    for (const read of [reader(), recordsReader(pool, config, undefined, false)]) {
+      assert.deepEqual(stockLots(await read(BATCH)), LOTS)
+    }
+  })
+
+  test('the batch’s attention read has its Processing, stages and Match with it', async () => {
+    const { reader } = world()
+
+    const read = await reader().withProcessing(BATCH)
+
+    assert.strictEqual(read.processing!.pipeline, 'match')
+    assert.deepInclude(read.stageWork, { lots: 2, archived: false })
+    assert.isDefined(read.matchWork)
+    assert.deepEqual(read.fieldQuestions, [])
+  })
+
+  test('Processing that cannot be read leaves the records, but not the attention read', async () => {
+    const { queries, reader, state } = world()
+    state.broken = new ProcessingError('processing_capacity', 409)
+
+    assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
+    assert.isTrue(
+      queries.some(({ text }) => text === 'ROLLBACK TO SAVEPOINT records_processing'),
+      'the snapshot’s other reads go on',
+    )
+    await expect(reader().withProcessing(BATCH)).rejects.toMatchObject({
+      code: 'processing_capacity',
+    })
+
+    state.broken = new Error('connection_lost')
+    await expect(reader()(BATCH)).rejects.toThrow('connection_lost')
+  })
+
+  test('the deployment’s abilities are asked for in the read’s own snapshot', async () => {
+    const seen: string[] = []
+    const asked = (name: string) => async () => {
+      seen.push(name)
+      return true
+    }
+    const { reader } = world({
+      afterCapture: async () => {
+        seen.push('capture')
+      },
+      stageEffects: asked('effects'),
+      catalogueCreation: asked('creation'),
+    })
+
+    await reader()(BATCH)
+
+    assert.deepEqual(seen, ['capture', 'effects', 'creation'])
+  })
+})

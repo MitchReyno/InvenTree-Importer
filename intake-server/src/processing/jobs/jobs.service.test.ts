@@ -160,14 +160,14 @@ describe('jobs.service', () => {
           statusCode: 412,
         })
       }
-      // The lot finished while the rest of its group goes on
-      job(FIRST.job)!.state = 'ready'
+      // As `finishLotWork` leaves a lot whose group goes on
+      job(FIRST.job)!.state = 'superseded'
       Object.assign(find('processing_attempt_lot', { attempt_id, job_id: FIRST.job })[0]!, {
         state: 'finished',
         ended_at: 'now',
       })
       await expect(cancel(FIRST.job)).rejects.toMatchObject({ code: 'attempt_terminal' })
-      assert.deepEqual(states(), ['ready', 'queued', 'queued'])
+      assert.deepEqual(states(), ['superseded', 'queued', 'queued'])
     })
 
     test('a job of no such batch, or in an archived one, is refused', async (t) => {

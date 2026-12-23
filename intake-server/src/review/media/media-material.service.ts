@@ -1,6 +1,7 @@
 import { mediaBatch } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
+  agentStock,
   lotAgentUse,
   lotLocationGroups,
   mediaKindsOf,
@@ -131,12 +132,14 @@ async function lotStageInputs(
       )
     const agent = lotAgentUse(outcomes.get(lotId) ?? [])
     const sources = stockSources(outcomes.get(lotId) ?? [])
+    const stock = agentStock(outcomes.get(lotId) ?? [])
     if (images.length || lotFills.length || agent) {
       inputs.set(lotId, {
         images,
         fills: lotFills,
         ...(agent ? { agent } : {}),
         ...(sources.length ? { sources } : {}),
+        ...(stock ? { stock } : {}),
       })
     }
   }

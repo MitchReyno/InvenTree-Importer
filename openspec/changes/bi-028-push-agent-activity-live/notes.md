@@ -307,4 +307,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Open item: `#1359` (Medium), a draft on a lot's session page disappears from view when a newer session starts. It predates this change.
   - Round 5 (`00994324`): nothing blocking. Its two minor findings, about a refused retry's text in a box that isn't on screen, are in `#1359`.
   - Merging `#1347`, which took read level 8 and client level 5: this change's history fields are read level 9, and client level is 6 because the same chat request now reaches only the session it names. The older-build schema model had never listed these fields; it now does, and both history tests check a level 8 build over HTTP.
-  - Merging `#1350`, which took migration `0091`: this change's migration is `0092`, with its SQL unchanged. The older `#1348` commits call it `0091`.
+  - Merging `#1350` and `#1360`, which took migrations `0091` and `0092`: this change's migration is `0093`, with its SQL unchanged. The older `#1348` commits call it `0091` or `0092`.

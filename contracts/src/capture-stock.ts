@@ -9,12 +9,6 @@ import {
   tagKey,
 } from './capture-primitives.ts'
 
-/**
- * Whether this build adds stock with its stock details. Until it does, Review's stock records and
- * Batch settings say saved details are not applied yet.
- */
-export const STOCK_DETAILS_APPLIED = false
-
 /** InvenTree's StockItem.batch column. */
 export const STOCK_BATCH_MAX_CHARACTERS = 100
 /** InvenTree's StockItem.packaging column; the seal is written into it. */
@@ -342,6 +336,12 @@ function resolve<T>(own: Inheritable<T>, fallback: Selected<T> | undefined): T |
   }
   return null
 }
+
+/** The line that leads the notes of a stock item whose quantity is approximate, as the CLI does. */
+export const APPROXIMATE_NOTE = 'Quantity is approximate.'
+/** The longest notes, with that line and the blank line below it. */
+export const STOCK_ITEM_NOTES_MAX_CHARACTERS =
+  CAPTURE_NOTE_MAX_CHARACTERS + APPROXIMATE_NOTE.length + 2
 
 /** What a lot's stock item would be added with, from its selections and the batch defaults. */
 export interface EffectiveStock {

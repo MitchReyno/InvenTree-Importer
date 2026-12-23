@@ -92,9 +92,11 @@ export * from './lot-fields.ts'
 export * from './value-outcome.ts'
 export {
   agentIssues,
+  agentStock,
   lotAgentUse,
   partAgentValues,
   stockSources,
+  type AgentStock,
   type AgentValueSource,
   type AgentValueUse,
   type LotAgentUse,

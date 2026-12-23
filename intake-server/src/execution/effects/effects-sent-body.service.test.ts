@@ -11,11 +11,13 @@ import type { EffectStep } from './effects-step.ts'
 
 useSystemClock()
 
+const DETAILS = { batch: '9402', status: '50', purchase_price: '1', purchase_price_currency: 'AUD' }
+
 type Sent = { kind: string; body: Record<string, unknown>; partPk?: string }
 
 /** A settled run, and the body one of its creates was journalled with. */
-async function settled(version: 3 | 4 = 3) {
-  const { plan, keys } = newRecordsPlan({ version })
+async function settled(version: 3 | 4 | 5 = 3) {
+  const { plan, keys } = newRecordsPlan({ version, details: DETAILS })
   const run = await effectsRun(plan)
   await run.apply()
   const steps: EffectStep[] = [...plan.effects, ...plan.operations]
@@ -99,6 +101,21 @@ describe('effects-sent-body.service', () => {
     const { keys, rewrite, sent } = await settled(4)
     await rewrite(keys.newStock, ({ kind, body }) => ({ kind, body: { ...body, barcode: 'key' } }))
 
+    await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
+  })
+
+  test('a `/5` line’s details are compared as sealed, with nothing added or left out', async () => {
+    const { keys, rewrite, sent } = await settled(5)
+    assert.deepInclude(await sent(keys.newStock), DETAILS)
+    for (const change of [{ status: '10' }, { batch: 'other' }, { notes: 'added' }, { tags: [] }]) {
+      const restore = await rewrite(keys.newStock, ({ kind, body }) => ({
+        kind,
+        body: { ...body, ...change },
+      }))
+      await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
+      restore()
+    }
+    await rewrite(keys.newStock, ({ kind, body: { batch: _batch, ...body } }) => ({ kind, body }))
     await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
   })
 

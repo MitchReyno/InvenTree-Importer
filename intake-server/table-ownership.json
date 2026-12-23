@@ -268,7 +268,7 @@
       "writes": []
     },
     "inbox_item_reads": {
-      "migration": "0092_named_session_chat.sql",
+      "migration": "0093_named_session_chat.sql",
       "reads": ["agent_session_inbox_handover"],
       "writes": []
     },

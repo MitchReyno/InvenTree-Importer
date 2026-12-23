@@ -1,6 +1,16 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, Digest, Revision, PositivePk, Quantity, CursorSequence, IsoTime } from './scalars.ts'
 import {
+  LOT_STOCK_FIELDS,
+  STOCK_ITEM_NOTES_MAX_CHARACTERS,
+  STOCK_PACKAGING_MAX_CHARACTERS,
+  StockAmount,
+  StockBatch,
+  StockCondition,
+  StockCurrency,
+  StockTags,
+} from './capture-stock.ts'
+import {
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
   SupportedEffectPreview,
@@ -22,6 +32,28 @@ export const ManualIssue = object({
   lot_id: Type.Union([Id, Type.Null()]),
   run_id: Type.Union([Id, Type.Null()]),
 })
+/**
+ * What a `/5` stock item is added with besides Part, quantity and location. A detail the lot
+ * doesn't have is absent; `not_set` names those the operator left undecided.
+ */
+export const ManualStockDetails = object({
+  batch: Type.Optional(StockBatch),
+  packaging: Type.Optional(
+    Type.String({ minLength: 1, maxLength: STOCK_PACKAGING_MAX_CHARACTERS }),
+  ),
+  condition: Type.Optional(StockCondition),
+  /** As written, with the line an approximate quantity adds. */
+  notes: Type.Optional(Type.String({ minLength: 1, maxLength: STOCK_ITEM_NOTES_MAX_CHARACTERS })),
+  price: Type.Optional(object({ amount: StockAmount, currency: StockCurrency })),
+  tags: Type.Optional(StockTags),
+  not_set: Type.Optional(
+    Type.Array(Type.Union(LOT_STOCK_FIELDS.map((field) => Type.Literal(field))), {
+      minItems: 1,
+      maxItems: LOT_STOCK_FIELDS.length,
+      uniqueItems: true,
+    }),
+  ),
+})
 const stockEffect = {
   lot_id: Id,
   lot_label: text,
@@ -33,6 +65,7 @@ const stockEffect = {
   location_operation_key: Type.Optional(Id),
   contribution_key: Id,
   barcode: text,
+  stock_details: Type.Optional(ManualStockDetails),
 }
 export const ManualEffect = Type.Union([
   object({ ...stockEffect, part_id: PositivePk }),
@@ -81,7 +114,9 @@ const capability = Type.Union([
   Type.Literal('owned-fake-effects/2'),
   Type.Literal('owned-fake-effects/3'),
   Type.Literal('owned-fake-effects/4'),
+  Type.Literal('owned-fake-effects/5'),
   Type.Literal('inventree-effects/1'),
+  Type.Literal('inventree-effects/2'),
 ])
 export const ManualPreview = object({
   id: Id,
@@ -255,6 +290,7 @@ export const manualSchemas = {
   ManualScope,
   ManualIssue,
   ManualEffect,
+  ManualStockDetails,
   ManualPreview,
   ManualAttachment,
   ManualPartAttachment,
@@ -273,6 +309,7 @@ export type ManualScopeDto = Static<typeof ManualScope>
 export type ManualRunCommandDto = Static<typeof ManualRunCommand>
 export type ManualRecoveryCommandDto = Static<typeof ManualRecoveryCommand>
 export type ManualIssueDto = Static<typeof ManualIssue>
+export type ManualStockDetailsDto = Static<typeof ManualStockDetails>
 export type ManualEffectDto = Static<typeof ManualEffect>
 export type ManualPreviewDto = Static<typeof ManualPreview>
 export type ManualPreparationResultDto = Static<typeof ManualPreparationResult>

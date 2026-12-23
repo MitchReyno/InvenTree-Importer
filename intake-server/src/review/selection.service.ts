@@ -10,6 +10,7 @@ import {
   historyIssues,
   type ManualConfig,
 } from './authority.service.ts'
+import { stockDetailIssues } from './stock-details.ts'
 import { materializeWithMedia } from './media/media-material.service.ts'
 
 /** Idempotency scope for one manual command on a batch, or on a preparation for approval. */
@@ -75,6 +76,11 @@ export async function checkedSelection(
     )
   }
   const capability = binding?.capability
+  if (binding) {
+    for (const [lotId, stock] of material.stockDetails) {
+      issues.push(...stockDetailIssues(lotId, stock, capability))
+    }
+  }
   const locationRefused =
     Boolean(material.locations.length) && !capabilityAdmits(capability, 'create_location')
   const companyRefused =

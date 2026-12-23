@@ -13,7 +13,7 @@ import {
   targetReads,
 } from '#test/support/fake-manual-batch.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { planCapacityIssue } from './prepare-selection.service.ts'
+import { planCapacityIssue, previewCapacityIssue } from './prepare-selection.service.ts'
 
 useSystemClock()
 
@@ -153,6 +153,40 @@ describe('prepare-selection.service', () => {
       'media_scope_limit',
     )
     assert.strictEqual(code({ note: 'x'.repeat(262_144) }), 'effects_capacity')
+  })
+
+  test('the effect limit is the plan version’s own, and the refusal names it', () => {
+    const over = (version: 4 | 5, effects: number) => {
+      const { plan } = newRecordsPlan({ version, lines: 1 })
+      const [effect] = plan.effects
+      return planCapacityIssue({
+        ...plan,
+        effects: Array.from({ length: effects }, () => effect),
+      } as ExecutablePlan)
+    }
+
+    assert.isNull(over(4, 100))
+    assert.include(over(4, 101)!.message, ' 100 inventory effects')
+    assert.isNull(over(5, 300))
+    assert.include(over(5, 301)!.message, ' 300 inventory effects')
+  })
+
+  test('a preview larger than a preparation keeps is an issue, not a failed write', async () => {
+    const { prepare } = await reviewedBatch()
+    const result = await prepare()
+    assert(result.status === 'prepared')
+    assert.isNull(previewCapacityIssue(result))
+    const [effect] = result.preparation.effects
+    const effects = Array.from({ length: 31 }, () => ({
+      ...effect!,
+      stock_details: { notes: 'x'.repeat(8192) },
+    }))
+
+    const issue = previewCapacityIssue({
+      ...result,
+      preparation: { ...result.preparation, effects },
+    })
+    assert.strictEqual(issue?.code, 'preview_capacity')
   })
 
   test('another operator’s batch cannot be prepared', async () => {

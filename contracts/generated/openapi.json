@@ -19470,6 +19470,9 @@
                   }
                 ]
               },
+              "stock_details": {
+                "type": "boolean"
+              },
               "write_label": {
                 "anyOf": [
                   {
@@ -21218,6 +21221,10 @@
             "type": "string"
           },
           {
+            "const": "stock_tags",
+            "type": "string"
+          },
+          {
             "const": "stock_attachment",
             "type": "string"
           }
@@ -21275,6 +21282,10 @@
           },
           {
             "const": "own_record_missing",
+            "type": "string"
+          },
+          {
+            "const": "tags_conflict",
             "type": "string"
           }
         ]
@@ -21527,6 +21538,10 @@
               {
                 "const": "settle_without_link",
                 "type": "string"
+              },
+              {
+                "const": "resend_tags",
+                "type": "string"
               }
             ]
           },
@@ -21693,6 +21708,9 @@
                 "maxLength": 256,
                 "type": "string"
               },
+              "stock_details": {
+                "$ref": "#/components/schemas/ManualStockDetails"
+              },
               "part_id": {
                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                 "format": "int64",
@@ -21760,6 +21778,9 @@
                 "maxLength": 256,
                 "type": "string"
               },
+              "stock_details": {
+                "$ref": "#/components/schemas/ManualStockDetails"
+              },
               "part_id": {
                 "type": "null"
               },
@@ -21770,6 +21791,119 @@
             }
           }
         ]
+      },
+      "ManualStockDetails": {
+        "additionalProperties": false,
+        "type": "object",
+        "properties": {
+          "batch": {
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+            "type": "string"
+          },
+          "packaging": {
+            "minLength": 1,
+            "maxLength": 50,
+            "type": "string"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "const": "ok",
+                "type": "string"
+              },
+              {
+                "const": "unopened",
+                "type": "string"
+              },
+              {
+                "const": "attention",
+                "type": "string"
+              },
+              {
+                "const": "damaged",
+                "type": "string"
+              },
+              {
+                "const": "quarantined",
+                "type": "string"
+              }
+            ]
+          },
+          "notes": {
+            "minLength": 1,
+            "maxLength": 8218,
+            "type": "string"
+          },
+          "price": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "properties": {
+              "amount": {
+                "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
+                "type": "string"
+              },
+              "currency": {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              }
+            }
+          },
+          "tags": {
+            "maxItems": 32,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "[^\\s]",
+              "type": "string"
+            }
+          },
+          "not_set": {
+            "minItems": 1,
+            "maxItems": 7,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "batch",
+                  "type": "string"
+                },
+                {
+                  "const": "tags",
+                  "type": "string"
+                },
+                {
+                  "const": "packaging",
+                  "type": "string"
+                },
+                {
+                  "const": "condition",
+                  "type": "string"
+                },
+                {
+                  "const": "notes",
+                  "type": "string"
+                },
+                {
+                  "const": "price",
+                  "type": "string"
+                },
+                {
+                  "const": "approximate",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
       },
       "ManualPreview": {
         "additionalProperties": false,
@@ -21851,7 +21985,15 @@
                 "type": "string"
               },
               {
+                "const": "owned-fake-effects/5",
+                "type": "string"
+              },
+              {
                 "const": "inventree-effects/1",
+                "type": "string"
+              },
+              {
+                "const": "inventree-effects/2",
                 "type": "string"
               }
             ]
@@ -21882,7 +22024,7 @@
             "type": "string"
           },
           "supported_effects": {
-            "maxItems": 200,
+            "maxItems": 410,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectPreview"
@@ -22731,7 +22873,15 @@
                 "type": "string"
               },
               {
+                "const": "owned-fake-effects/5",
+                "type": "string"
+              },
+              {
                 "const": "inventree-effects/1",
+                "type": "string"
+              },
+              {
+                "const": "inventree-effects/2",
                 "type": "string"
               }
             ]
@@ -22799,7 +22949,7 @@
             }
           },
           "supported_effects": {
-            "maxItems": 200,
+            "maxItems": 410,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectResult"
@@ -23115,7 +23265,15 @@
                     "type": "string"
                   },
                   {
+                    "const": "owned-fake-effects/5",
+                    "type": "string"
+                  },
+                  {
                     "const": "inventree-effects/1",
+                    "type": "string"
+                  },
+                  {
+                    "const": "inventree-effects/2",
                     "type": "string"
                   }
                 ]
@@ -23381,6 +23539,9 @@
                 "type": "null"
               }
             ]
+          },
+          "stock_details": {
+            "$ref": "#/components/schemas/ManualStockDetails"
           },
           "changes": {
             "maxItems": 50,

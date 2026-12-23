@@ -92,7 +92,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 ### Requirement: Apply stock tags after create
 
-Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no planned tag SHALL offer a resend of the update alone, which `/5` marks resendable because a late commit of the first update sets the same tags.
+Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
 
 #### Scenario: Tags confirmed by read-back
 
@@ -110,7 +110,45 @@ Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags updat
 
 - **GIVEN** a tags update whose response is lost
 - **WHEN** the operator selects `verify_effect`
-- **THEN** a read showing both tags confirms it; a read showing neither offers a resend of the tags update alone, confirmed by a further read; any other set settles as `tags_conflict` with no further write.
+- **THEN** a read showing both tags confirms it; a read showing no tags offers a resend of the tags update alone, confirmed by a further read; any other set settles as `tags_conflict` with no further write.
+
+### Requirement: Stock tags are read before each update
+
+Each update SHALL follow its own read of the item with tags, since an update replaces every tag the item holds. When that read shows tags other than the planned set, or any tag before the first update, the step SHALL settle as `tags_conflict` with nothing sent.
+
+#### Scenario: Tags added by someone else first
+
+- **GIVEN** a confirmed, linked stock item whose tags update has not been sent, and which someone tagged `spares` in InvenTree
+- **WHEN** the tags step applies
+- **THEN** no update is sent, the step settles as `tags_conflict`, and the item keeps `spares`.
+
+### Requirement: Effects on a deleted record under the fifth version
+
+Under `bench-effects-plan/5`, an effect on a deleted record SHALL settle, be withheld or stay confirmed as under `/4`. InvenTree's deleted-record 404 for a stock item SHALL settle an unknown tags update on it as `own_record_missing`. A tags update never sent SHALL be withheld for good, with no conflict.
+
+#### Scenario: Stock item deleted after its tags update was sent
+
+- **GIVEN** a tags update left unknown, whose stock item someone then deletes
+- **WHEN** the operator selects `verify_effect` or `resend_tags`
+- **THEN** the step settles as `own_record_missing`, nothing more is sent, and a later round of the same source is accepted.
+
+#### Scenario: Stock item deleted before its tags update
+
+- **GIVEN** a confirmed, linked stock item whose tags update has not been sent, and which someone deletes
+- **WHEN** the tags step applies
+- **THEN** no update is sent, no conflict is recorded, and the step offers no resume.
+
+#### Scenario: Stock item deleted after its tags were confirmed
+
+- **GIVEN** a confirmed tags step, whose stock item someone then deletes
+- **WHEN** the operator verifies it
+- **THEN** the step stays confirmed and is shown as written to a record since found deleted.
+
+#### Scenario: Stock create with details left unknown
+
+- **GIVEN** a stock create that carried a batch, packaging and price, left unknown with its PK, whose item someone deletes
+- **WHEN** the operator verifies it
+- **THEN** it settles as `own_record_missing`, and its link, tags and photos are never sent.
 
 ### Requirement: Apply catalogue creates
 

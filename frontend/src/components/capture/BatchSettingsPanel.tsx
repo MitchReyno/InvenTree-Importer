@@ -17,7 +17,6 @@ import {
 } from '#/components/ui'
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import {
-  STOCK_DETAILS_APPLIED,
   stockDefaults,
   type CaptureDefaultLocationSettingDto,
   type CaptureReferenceDraftDto,
@@ -51,6 +50,7 @@ import { DefaultLocationField } from './DefaultLocationField'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
 import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
+import { useApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import { supplierClash } from '#/records/catalogue-drafts'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
@@ -126,6 +126,7 @@ export function BatchSettingsPanel({
   const reconciled = useRef(connected)
   const [readAttempt, setReadAttempt] = useState(0)
   const editable = ports !== undefined && connected && !batch.archived && !paused
+  const writesTo = useApprovalTarget()
   const locations = useCatalogue(ports?.catalogue, batch.id, 'location', editable)
   const suppliers = useCatalogue(ports?.catalogue, batch.id, 'supplier', editable)
   const values = watch()
@@ -733,7 +734,8 @@ export function BatchSettingsPanel({
             register={register}
             problem={stockDefaultsProblem(values, batch)}
             conflicts={stockDefaultConflicts(values, batch)}
-            unapplied={!STOCK_DETAILS_APPLIED}
+            // Said only once the server has answered: until then it isn't known.
+            unapplied={writesTo?.stockDetails === false}
             // A retry must resend the exact request, so the base can't move while one is unconfirmed.
             resolving={state.blocked === 'unconfirmed' || state.lanes.settings === 'saving'}
             onText={scheduleText}

@@ -9,6 +9,7 @@ import { insertOutbox } from '#/db/outbox.repository.ts'
 import { sha256 } from '#/digest.ts'
 import { RECOVERY_KIND, DISPATCH_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import { isStepChoice } from '#/execution/effects/step-recovery.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
@@ -199,7 +200,5 @@ function resumableAction(current: ManualRunDto, key: string) {
   const action = current.supported_effects?.find(
     (effect) => effect.operation_key === key,
   )?.recovery_action
-  const selectable =
-    action === 'resume_effect' || action === 'resend_link' || action === 'settle_without_link'
-  return selectable ? action : null
+  return action === 'resume_effect' || isStepChoice(action) ? action : null
 }

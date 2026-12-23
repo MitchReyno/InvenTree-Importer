@@ -10,6 +10,7 @@ import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
   hasFields,
+  missingPk,
   notFoundAnswer,
   optionalText,
   partMissing,
@@ -252,23 +253,28 @@ export async function patchPartImage({ client, pk, body, image }: Turn): Promise
 }
 
 const COMPANY_PARTS = {
-  manufacturer: { path: '/api/company/part/manufacturer/', code: 'mpn', field: 'MPN' },
-  supplier: { path: '/api/company/part/', code: 'sku', field: 'SKU' },
+  manufacturer: {
+    path: '/api/company/part/manufacturer/',
+    model: 'ManufacturerPart',
+    code: 'mpn',
+    field: 'MPN',
+  },
+  supplier: { path: '/api/company/part/', model: 'SupplierPart', code: 'sku', field: 'SKU' },
 } as const
 type CompanyPartFamily = keyof typeof COMPANY_PARTS
 
 export function companyPartDetail(family: CompanyPartFamily) {
   return async ({ client, pk }: Turn): Promise<Answer> => {
     const body = await recordReply(client, COMPANY_PARTS[family].path, pk)
-    // The 404 of a missing manufacturer or supplier part is unrecorded.
-    return body ? { status: 200, body } : unmodelledAnswer(`${family}_part_missing`)
+    return body ? { status: 200, body } : notFoundAnswer(COMPANY_PARTS[family].model)
   }
 }
 
 /**
  * A manufacturer or supplier part names a Part and a company of that role
- * (`queryset=Company.objects.filter(...)`, company/serializers.py). InvenTree's refusals of a
- * repeat, a missing record or another Part's manufacturer part are unrecorded.
+ * (`queryset=Company.objects.filter(...)`, company/serializers.py). Its Part and manufacturer part
+ * are related fields too, so naming a deleted one is refused (`missingPk`). InvenTree's refusals of
+ * a repeat, a missing company or another Part's manufacturer part are unrecorded.
  */
 export function createCompanyPart(family: CompanyPartFamily) {
   const { path, code, field } = COMPANY_PARTS[family]
@@ -283,12 +289,19 @@ export function createCompanyPart(family: CompanyPartFamily) {
     if (!part || !company || link === null || !plainName(body[field])) {
       return unmodelledAnswer(`${family}_part_create_values`)
     }
+    const linked = link ? await recordReply(client, COMPANY_PARTS.manufacturer.path, link) : null
+    const missing = {
+      ...((await partMissing(client, part)) ? { part: [missingPk(part)] } : {}),
+      ...(link && !linked ? { manufacturer_part: [missingPk(link)] } : {}),
+    }
+    if (Object.keys(missing).length > 0) {
+      return { status: 400, body: missing }
+    }
     if (!(await partHeld(client, part)) || !(await companyWithRole(client, company, family))) {
       return unmodelledAnswer(`${family}_part_record_unseeded`)
     }
     // `SupplierPart.clean` (company/models.py): a linked manufacturer part is of the same Part.
-    const linked = link ? await recordReply(client, COMPANY_PARTS.manufacturer.path, link) : null
-    if (link && linked?.part !== Number(part)) {
+    if (linked && linked.part !== Number(part)) {
       return unmodelledAnswer('supplier_part_manufacturer_part')
     }
     const twin = await client.query(
@@ -314,7 +327,8 @@ export async function locationKnown(client: Client, pk: string) {
 }
 
 /**
- * The app's location create. A repeated name under one parent is unrecorded for a location;
+ * The app's location create. `LocationSerializer.parent` (stock/serializers.py) is a related field,
+ * so naming a deleted one is refused (`missingPk`). A repeated name under one parent is unrecorded for a location;
  * InvenTree refuses it for a category (`category_create_duplicate_under_parent.json`), which has
  * the same base model.
  */
@@ -327,7 +341,7 @@ export async function createLocation({ client, body, requestId }: Turn): Promise
     return unmodelledAnswer('location_create_values')
   }
   if (parent && !(await locationKnown(client, parent))) {
-    return unmodelledAnswer('location_parent_missing')
+    return { status: 400, body: { parent: [missingPk(parent)] } }
   }
   const stored = { name, description, parent: parent && Number(parent) }
   const twin = await client.query(
