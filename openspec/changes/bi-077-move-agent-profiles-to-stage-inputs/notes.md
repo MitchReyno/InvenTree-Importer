@@ -719,6 +719,16 @@ The launcher table, the retired switch and `processingConfig` changed first, wit
 - **The slot test missing the queue:** all four sessions exist before the worker does, so only the worker's slot claim decides which wait.
 - **O1 passing under another sandbox:** the smoke guard's test requires the seccomp file to be installed in the default mode.
 
+### 2026-12-24T01:30:53+11:00: Review round 1 (Opus 5.6, on `df5a204e`)
+
+One blocking finding, two others.
+
+- **Fixed:** `pnpm vm:setup` printed only `retired_development_setting`, without the setting's name. `failureLine` now prints a settings refusal as the other commands do, which also names a malformed `INTAKE_VM_*` value.
+- **Fixed:** `worker.md` still offered the plain VM route.
+- **Open until row O1 runs:** the default smoke's turns now carry tools, so they wait 45 s for a guest, not the 15 s in #1293. O1's result decides whether this PR closes it.
+
+**Impact and adversarial pass.** `failureLine` has two callers. `dev.cjs` handles a settings refusal before it calls it, so its output is unchanged. `settings.cjs` loads no launcher module, so the new import makes no cycle. A refusal never prints a value: `settingsRefusalLines` writes names and hints only.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.

@@ -167,7 +167,7 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 
 - [x] 5.5 Impact check for the cutover: every caller of `configuredInputVersion`, `batchInputVersion`, `processingConfig`, `resolveProcessing`, `refuseRetiredSettings` and `resolveVmSetup`, with each match recorded.
 
-- [ ] 5.6 Write the PR body's database section: the incompatible rows (design D8), removing `INTAKE_VM_AGENT_TOOLS` from env files first, and `pnpm dev:wipe-batches` then `pnpm dev:wipe-batches --write --yes` once per development namespace.
+- [x] 5.6 Write the PR body's database section: the incompatible rows (design D8), removing `INTAKE_VM_AGENT_TOOLS` from env files first, and `pnpm dev:wipe-batches` then `pnpm dev:wipe-batches --write --yes` once per development namespace.
 
 - [x] 5.7 Update `bi-010-assess-native-session-admission`'s blocker text (`.openspec.yaml`) to name `native-agent/3` in place of `native-agent/2`, changing nothing else.
 

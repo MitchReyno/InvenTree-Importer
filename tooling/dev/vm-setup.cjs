@@ -14,6 +14,7 @@ const {
   runCommand,
   startVmChildren,
 } = require('./vm.cjs')
+const { resolveVmSetup, settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const {
   VmSetupError,
   awaitCredentialImport,
@@ -564,8 +565,11 @@ async function staleImageWarning({
   return `The runner image ${plan.image} is older than this checkout; run pnpm vm:setup to refresh it.\n`
 }
 
-/** Explains a setup failure in one line, naming what it concerns. */
+/** Explains a setup failure, naming what it concerns: in one line, or one more per setting. */
 function failureLine(error) {
+  if (error instanceof DevelopmentSettingsError) {
+    return settingsRefusalLines(error).join('\n')
+  }
   if (!(error instanceof VmSetupError)) {
     return error?.message ?? String(error)
   }
@@ -599,7 +603,6 @@ async function main() {
   const repository = resolve(__dirname, '../..')
   const env = hostToolEnv()
   const { developmentEnvironment } = require('./environment.cjs')
-  const { resolveVmSetup } = require('./settings.cjs')
   const settings = await developmentEnvironment(repository)
   const { stateDirectory } = await import(
     pathToFileURL(join(repository, 'intake-server/src/dev/pg-identity.ts')).href

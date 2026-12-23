@@ -177,6 +177,7 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
 
 test('the retired VM tool switch is refused from an env file and from the shell, for pnpm dev and pnpm vm:setup', async () => {
   const { resolveDevelopmentSettings, resolveVmSetup } = require('../dev/settings.cjs')
+  const { failureLine } = require('../dev/vm-setup.cjs')
   const root = await directory()
   const refused = (settings) => {
     for (const resolveSettings of [resolveDevelopmentSettings, resolveVmSetup]) {
@@ -185,6 +186,12 @@ test('the retired VM tool switch is refused from an env file and from the shell,
         names: [{ name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' }],
       })
     }
+    assert.throws(
+      () => resolveVmSetup(settings, { stateDirectory: '/state' }),
+      (error) =>
+        failureLine(error) ===
+        'retired_development_setting\n  INTAKE_VM_AGENT_TOOLS: unused; remove it',
+    )
   }
   refused(await developmentEnvironment(root, { INTAKE_VM_AGENT_TOOLS: 'true' }))
   await writeFile(join(root, '.env'), 'INTAKE_VM_AGENT_TOOLS=false\n')
