@@ -190,7 +190,6 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
-  // Kept when the read that follows a refusal names a newer session: it holds the only copy.
   const [refused, setRefused] = useState<Pick<PendingSend, 'text' | 'jobId'> | null>(null)
   const draftKey = chatDraftKey(storeKey, jobId)
   const draft = usePendingMessage(draftKey)
@@ -215,6 +214,9 @@ export function SessionChatPanel({
   ) => {
     if (outcome === 'refused') {
       setRefused(item)
+      // Back in the box ahead of anything typed since, where it outlives this page.
+      const typed = pendingMessage(draftKey).text
+      editPending(draftKey, typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`)
     }
     if (outcome === 'saved') {
       setMessage(CHAT_CONFIRMATION)

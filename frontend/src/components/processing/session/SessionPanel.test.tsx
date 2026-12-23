@@ -633,6 +633,22 @@ test('a send the session refuses says it wasn’t sent', async () => {
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
 
+test('a refused send goes back in the box, ahead of what was typed since', async () => {
+  const refused = deferred<never>()
+  mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => refused.promise,
+  )
+  const box = await screen.findByLabelText('Message Research')
+  send('Check the reel label')
+  await waitFor(() => expect(box).toHaveValue(''))
+  fireEvent.change(box, { target: { value: 'And the back' } })
+  refused.reject(new IntakeRequestError(409, 'session_not_reading'))
+
+  await screen.findByRole('alert')
+  expect(box).toHaveValue('Check the reel label\n\nAnd the back')
+})
+
 test('with every lot of its group held, the drawer says no lot can message the session, and nothing else', async () => {
   const other = 'f6000000-0000-4000-8000-00000000000f'
   const lots = [H.job, other].map((id) => ({

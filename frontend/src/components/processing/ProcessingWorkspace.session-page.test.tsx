@@ -624,8 +624,12 @@ test('a refused message isn’t shown on another session’s page', async () => 
 
   show(H.attempt2)
 
-  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('')
   expect(screen.queryByText(/“Check the reel” wasn’t sent/)).toBeNull()
+
+  // The notice was the page's; the text is still in the first session's box.
+  show(H.attempt)
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('Check the reel')
 })
 
 test('a page a link pinned to an earlier session reads that session and can’t message it', async () => {
