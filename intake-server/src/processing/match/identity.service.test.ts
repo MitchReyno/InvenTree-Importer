@@ -1,0 +1,285 @@
+import type { PoolClient } from 'pg'
+import {
+  validate,
+  type ExamineIdentityV2Dto,
+  type MatchIdentityDto,
+  type MatchKeyDto,
+  type ResearchIdentityV1Dto,
+  type ResearchV1Dto,
+} from '@invimport/contracts'
+import { examineIdentity, testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, expect, test } from 'vitest'
+import { LOT, PROPOSAL } from '#test/support/match-results.ts'
+import {
+  amendedFields,
+  amendmentKind,
+  identifiedLabel,
+  identityKeys,
+  mergeIdentity,
+  pinsOf,
+  searchKeysOf,
+  withAmendment,
+  withNote,
+} from './identity.service.ts'
+import { strongKey } from './keys.ts'
+
+const AMENDMENT = testId('b', 2)
+const NOTED = testId('b', 3)
+const [photo] = examineIdentity().sources
+const sources = [photo!]
+const references = examineIdentity().candidates[0]!.sources
+const relies_on = { fields: ['identity' as const], sources }
+
+/** An amendment as Research may publish it: each identity value has its evidence beside it. */
+function amendment(values: Partial<ResearchIdentityV1Dto> = {}): ResearchIdentityV1Dto {
+  const evidence = { confidence: 'high' as const, sources }
+  const value: ResearchIdentityV1Dto = {
+    schema_version: 'research-identity/1',
+    subject_id: LOT,
+    summary: 'Amended.',
+    sources,
+    relies_on,
+    resolution: 'resolved',
+    ...(values.mpn === undefined ? {} : { mpn_evidence: evidence }),
+    ...(values.manufacturer === undefined ? {} : { manufacturer_evidence: evidence }),
+    ...values,
+  }
+  validate('ResearchIdentityV1', value)
+  return value
+}
+
+const examined = (
+  candidates: Omit<ExamineIdentityV2Dto['candidates'][number], 'confidence' | 'sources'>[],
+  values: Partial<ExamineIdentityV2Dto> = {},
+) =>
+  examineIdentity({
+    subject_id: LOT,
+    candidates: candidates.map((candidate) => ({
+      ...candidate,
+      confidence: 'high',
+      sources: references,
+    })),
+    ...values,
+  })
+
+const proposals = (base: ExamineIdentityV2Dto | undefined, ...values: ResearchIdentityV1Dto[]) => ({
+  ...(base ? { base } : {}),
+  amendments: values.map((value, index) => ({ id: testId('b', index + 2), value })),
+  notes: [],
+})
+
+describe('identity.service', () => {
+  const diode = [
+    { field: 'mpn' as const, value: '1N4148', stage: 'examine' as const, proposal_id: PROPOSAL },
+    {
+      field: 'manufacturer' as const,
+      value: 'Diodes Inc.',
+      stage: 'examine' as const,
+      proposal_id: PROPOSAL,
+    },
+  ]
+
+  test('an amendment refines the part it names more closely, and replaces any other', () => {
+    for (const [values, kind] of [
+      [{ mpn: '1N4148W-7-F' }, 'refinement'],
+      [{ mpn: '1N914' }, 'replacing'],
+      [{ manufacturer: 'Vishay' }, 'replacing'],
+      [{ manufacturer: 'Diodes Incorporated' }, 'refinement'],
+      [{ resolution: 'unresolved' }, 'unresolved'],
+      // Naming another part is a replacement even when unresolved.
+      [{ resolution: 'unresolved', mpn: '1N914' }, 'replacing'],
+    ] as const) {
+      assert.strictEqual(amendmentKind(diode, amendment(values)), kind, JSON.stringify(values))
+    }
+    assert.strictEqual(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
+  })
+
+  test("a maker named only on Examine's candidate counts as the identity's", () => {
+    const base = examined([{ mpn: 'LM358', manufacturer: 'Texas Instruments' }])
+    const fields = mergeIdentity(proposals(base), PROPOSAL)
+
+    assert.strictEqual(
+      amendmentKind(fields, amendment({ mpn: 'LM358', manufacturer: 'STMicroelectronics' })),
+      'replacing',
+    )
+  })
+
+  test("the operator's confirmed values are never overwritten, even by a closer one", () => {
+    const confirmed = diode.map(({ field, value }) => ({
+      field,
+      value,
+      stage: 'operator' as const,
+    }))
+    for (const [values, kind] of [
+      [{ mpn: '1N4148W-7-F' }, 'replacing'],
+      [{ mpn: '1n4148' }, 'refinement'],
+      [{ manufacturer: 'Vishay' }, 'replacing'],
+      [{ resolution: 'unresolved', mpn: '1N4148W-7-F' }, 'replacing'],
+    ] as const) {
+      assert.strictEqual(amendmentKind(confirmed, amendment(values)), kind, JSON.stringify(values))
+    }
+  })
+
+  test('an amendment takes over the fields it names, and aliases add up', () => {
+    const alias = (value: string) => ({
+      value,
+      kind: 'house_number' as const,
+      confidence: 'high' as const,
+      sources,
+    })
+    const base = examined([{ mpn: '1N4148' }], {
+      maker: { name: 'Diodes Inc.', method: 'text', confidence: 'high', sources: references },
+      match_notes: [
+        { kind: 'alias', text: 'Reel', key: { kind: 'house_number', value: 'TK-1' } },
+        { kind: 'negative', text: 'Not this', key: { kind: 'mpn', value: '1N914' } },
+      ],
+    })
+    const merged = mergeIdentity(
+      proposals(
+        base,
+        amendment({ mpn: '1N4148W', aliases: [alias('TK-1'), alias('TK-2')] }),
+        amendment({ mpn: '1N4148W-7-F' }),
+      ),
+      PROPOSAL,
+    )
+
+    assert.deepEqual(
+      merged.map(({ field, value, stage, proposal_id }) => [field, value, stage, proposal_id]),
+      [
+        ['mpn', '1N4148W-7-F', 'research', testId('b', 3)],
+        ['manufacturer', 'Diodes Inc.', 'examine', PROPOSAL],
+        ['alias', 'TK-1', 'examine', PROPOSAL],
+        ['alias', 'TK-2', 'research', AMENDMENT],
+      ],
+    )
+  })
+
+  test("with no Examine identity, the operator's part numbers are the base", () => {
+    const keys: MatchKeyDto[] = [
+      { kind: 'mpn', mpn: 'LM358P', manufacturer: 'Texas Instruments' },
+      { kind: 'sku', sku: '595-LM358P' },
+    ]
+
+    assert.deepEqual(mergeIdentity(proposals(undefined), undefined, keys), [
+      { field: 'mpn', value: 'LM358P', stage: 'operator' },
+      { field: 'manufacturer', value: 'Texas Instruments', stage: 'operator' },
+    ])
+  })
+
+  test('an amendment alone identifies a lot that had no identity before it', () => {
+    const merged = mergeIdentity(
+      proposals(
+        undefined,
+        amendment({
+          mpn: '1N4148W-7-F',
+          manufacturer: 'Diodes Inc.',
+          aliases: [{ value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources }],
+        }),
+      ),
+      undefined,
+    )
+
+    assert.deepEqual(
+      merged.map(({ field, value, stage }) => [field, value, stage]),
+      [
+        ['mpn', '1N4148W-7-F', 'research'],
+        ['manufacturer', 'Diodes Inc.', 'research'],
+        ['alias', 'TK-1N4148', 'research'],
+      ],
+    )
+    assert.strictEqual(identifiedLabel(merged), '1N4148W-7-F diodes (TK-1N4148)')
+    assert.isUndefined(identifiedLabel([]))
+  })
+
+  test('the label names the part, its maker and two of its other numbers', () => {
+    const alias = (value: string) => ({
+      field: 'alias' as const,
+      value,
+      kind: 'house_number' as const,
+      stage: 'examine' as const,
+      proposal_id: PROPOSAL,
+    })
+    const label = (...aliases: string[]) => identifiedLabel([...diode, ...aliases.map(alias)])
+
+    assert.strictEqual(label(), '1N4148 diodes')
+    // The part number again, in another case, adds nothing.
+    assert.strictEqual(label('1n4148', 'TK-1', 'TK-2', 'TK-3'), '1N4148 diodes (TK-1, TK-2)')
+    assert.strictEqual(identifiedLabel(diode.slice(1)), undefined)
+    const long = identifiedLabel([{ ...diode[0]!, value: '😀'.repeat(300) }])
+    assert.lengthOf([...long!], 256)
+  })
+
+  test("two of Examine's candidates are never paired into a key neither had", () => {
+    const split = examined([{ mpn: 'ABC123' }, { manufacturer: 'Beta', description: 'Another' }])
+
+    assert.deepEqual(identityKeys(proposals(split), []).filter(strongKey), [])
+  })
+
+  test('an amendment naming only the maker makes the part number Examine read strong', () => {
+    const base = examined([{ mpn: '1N4148W-7-F' }])
+    const keys = identityKeys(proposals(base, amendment({ manufacturer: 'Diodes Inc.' })), [])
+
+    assert.deepEqual(keys.filter(strongKey), [
+      { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
+    ])
+  })
+
+  test('a revision names what its amendment changed', () => {
+    assert.deepEqual(amendedFields(amendment()), [])
+    assert.deepEqual(
+      amendedFields(
+        amendment({
+          mpn: 'A',
+          manufacturer: 'B',
+          resolution: 'unresolved',
+          cross_references: [{ mpn: 'C', relation: 'similar', confidence: 'high', sources }],
+        }),
+      ),
+      ['mpn', 'manufacturer', 'cross_references', 'resolution'],
+    )
+  })
+
+  test('what a lot is rests on its base and amendments, in the order they were applied, never on a note', () => {
+    const base: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
+    const grown = withNote(withAmendment(withAmendment(base, AMENDMENT), testId('b', 4)), NOTED)
+
+    assert.deepEqual(pinsOf(grown), [PROPOSAL, AMENDMENT, testId('b', 4)])
+    assert.deepEqual(pinsOf(base), [PROPOSAL])
+    assert.deepEqual(pinsOf(withNote({ kind: 'operator', revision: '1' }, NOTED)), [])
+  })
+
+  test("a search is pinned to the identity's own keys, with its notes' keys beside them", async () => {
+    const noted: ResearchV1Dto = {
+      schema_version: 'research/1',
+      subject_id: LOT,
+      summary: 'Noted.',
+      sources,
+      relies_on,
+      match_notes: [{ kind: 'alias', text: 'Same', key: { kind: 'ipn', value: 'RES-1' } }],
+    }
+    const stored = new Map<string, unknown>([
+      [PROPOSAL, examined([{ mpn: 'LM358', manufacturer: 'Texas Instruments' }])],
+      [NOTED, noted],
+    ])
+    const client = fakePool([
+      {
+        match: /processing_proposal/,
+        reply: ([id]) =>
+          stored.has(id as string)
+            ? [{ value_bytes: Buffer.from(JSON.stringify(stored.get(id as string))) }]
+            : [],
+      },
+    ]).pool as unknown as PoolClient
+    const identity: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL, notes: [NOTED] }
+    const core: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'LM358', manufacturer: 'Texas Instruments' }]
+
+    assert.deepEqual(await searchKeysOf(client, identity), {
+      keys: [...core, { kind: 'ipn', ipn: 'RES-1' }],
+      coreKeys: core,
+    })
+    await expect(
+      searchKeysOf(client, { kind: 'examine', proposal_id: testId('b', 9) }),
+    ).rejects.toThrow('match_identity_proposal_missing')
+  })
+})

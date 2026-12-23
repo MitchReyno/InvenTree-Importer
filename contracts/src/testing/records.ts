@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '../agents.ts'
 import { Type } from '@sinclair/typebox'
 import type { CaptureSnapshotDto } from '../capture.ts'
 import { schemas } from '../index.ts'
@@ -74,6 +75,12 @@ export function batchRecords(
   }
   return checked(
     'BatchRecords',
-    projectRecords({ processing: undefined, lotGroups: null, ...input, capture }),
+    projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      processing: undefined,
+      lotGroups: null,
+      ...input,
+      capture,
+    }),
   )
 }

@@ -37,8 +37,7 @@ describe('stage-outputs-asks', () => {
         ).rows[0].count,
       )
 
-    // The lead relies on the crystal's quantity, so a quantity answer tells it the captured value
-    // before and after.
+    // The lead's facts rely on the crystal's quantity.
     const leadNote = citations((await inputOf(fixture, batch.leadAttempt)).manifest).note
     const leadCount = await result(
       session.propose(await running(fixture, batch.leadAttempt), {
@@ -68,9 +67,6 @@ describe('stage-outputs-asks', () => {
       }),
     )
     assert.strictEqual(leadCount.ok, true, JSON.stringify(leadCount))
-    const quantityBefore = (await snapshotOf(fixture, batchId)).lots.find(
-      (lot) => lot.id === research.lot.id,
-    )!.quantity
 
     // Research asks about the crystal's quantity, and the operator answers.
     const question = syntheticQuestion(research.lot.id)
@@ -90,29 +86,9 @@ describe('stage-outputs-asks', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    // The answer, and the quantity its number step set, from what Capture held to what it holds.
-    const toLead = (await revisions(fixture, batch.leadJob)).at(-1)!
-    assert.deepEqual(toLead.changes.slice(0, 2), [
-      {
-        kind: 'answer',
-        question_id: first.id,
-        answer_id: (answered.value as { answer_id: string }).answer_id,
-        steps: [
-          { step_id: 'left', value: { kind: 'number', value: '12', basis: 'counted' } },
-          {
-            step_id: 'packing',
-            value: { kind: 'choice', option_id: 'bag', label: 'Loose in a bag' },
-          },
-        ],
-      },
-      {
-        kind: 'field',
-        subject_id: research.lot.id,
-        field: 'quantity',
-        from: quantityBefore.mode === 'set' ? quantityBefore.value : quantityBefore.mode,
-        to: '12',
-      },
-    ])
+    // The operator's quantity takes precedence over the lead's facts and leaves them current, so the
+    // lead is told nothing.
+    assert.deepEqual(await revisions(fixture, batch.leadJob), [])
     const asked = await questionCount()
 
     // Images asks the same: it gets the answered question and its answer, and nothing is stored.
@@ -133,7 +109,7 @@ describe('stage-outputs-asks', () => {
     )
     assert.strictEqual(await questionCount(), asked)
 
-    // Naming evidence the earlier question didn't cite, or a conflict it didn't name, asks again.
+    // A conflict the earlier question didn't name asks again; evidence alone no longer does.
     const photo = (await inputOf(fixture, images.attemptId)).manifest
     const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
@@ -144,19 +120,20 @@ describe('stage-outputs-asks', () => {
     const newEvidence = [
       { evidence_id: evidence.rows[0].evidence_id, version_id: version.evidence_version_id },
     ]
+    // The operator has given the quantity, so new evidence alone asks it twice.
     const withEvidence = await result(
       session.ask(imager, { ...question, new_evidence: newEvidence }),
     )
-    assert.strictEqual(withEvidence.ok, true)
-    assert.notStrictEqual(withEvidence.id, first.id)
-    assert.strictEqual(withEvidence.existing_question, undefined)
-    const again = await result(session.ask(imager, { ...question, new_evidence: newEvidence }))
-    assert.strictEqual(again.id, withEvidence.id)
+    assert.strictEqual(withEvidence.error, 'validation_failed', JSON.stringify(withEvidence))
+    assert.deepEqual(
+      withEvidence.issues?.map((issue: { rule: string }) => issue.rule),
+      ['asked_twice'],
+    )
     const withConflict = await result(
       session.ask(imager, { ...question, conflict: 'Label count against the reel weight' }),
     )
     assert.strictEqual(withConflict.existing_question, undefined)
-    assert.strictEqual(await questionCount(), asked + 2)
+    assert.strictEqual(await questionCount(), asked + 1)
     // The conflict that let it be asked again is shown to the operator with the question.
     const shownTo = await fixture.db.pool.query<{ spec: { reason: string } }>(
       "SELECT convert_from(spec_bytes,'UTF8')::jsonb AS spec FROM processing_question WHERE id=$1",

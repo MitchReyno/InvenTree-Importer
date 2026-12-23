@@ -21,6 +21,7 @@ describe('fourth-effects-sequence', () => {
     '',
     '',
     'scan_unreadable',
+    'scan_lost',
     'link_lost',
     'link_deferred',
     'link_deferred',

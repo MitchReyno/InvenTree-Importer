@@ -518,10 +518,10 @@ export async function servesOutside(directory: string | undefined) {
 function parseSaved(text: string, savedAt: string) {
   let value: unknown
   try {
-    // TODO(#692): the parser error, which quotes the input, can carry part of an unregistered token.
     value = JSON.parse(text)
-  } catch (error) {
-    throw new SecretStoreError('secret_file_invalid', { cause: error })
+  } catch {
+    // The parser's message quotes the file, whose token isn't registered yet, so it is no cause.
+    throw new SecretStoreError('secret_file_invalid')
   }
   const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
   const { token, origin, target_context_id: targetContextId } = record

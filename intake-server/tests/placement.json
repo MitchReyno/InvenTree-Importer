@@ -36,16 +36,16 @@
     "why": "the seeded sequence publishes facts and identities through the session tools and runs Research turns (agents), removes and restores evidence with editMedia (media), and checks current facts, identities, Match's searches and successors (processing) and the records read's estimate (records) after every step"
   },
   {
+    "file": "tests/processing/field-outcomes-sequence.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records", "review", "capture"],
+    "why": "the seeded sequence publishes identities and facts through the session tools and runs Research turns (agents), answers questions and starts Parts through capture edits (capture), and after every step checks the fresh field model and questions (processing), the records read's uses and issues (records) and Review's material (review)"
+  },
+  {
     "file": "tests/processing/examine-facts.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents", "records"],
     "why": "cases publish a lot's facts and identities through the session tools and assert currentLotFacts, stableIdentityOf, proposalCurrentnessFacts and Match's search generation (processing), the tools' refusals, the Research brief's facts entry and session history's links (agents), and the records read's withdrawn estimate (records)"
-  },
-  {
-    "file": "tests/processing/identity-part-holds.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "agents"],
-    "why": "cases publish Research outputs and answers through the session tools (agents), change Capture, and assert matchGate and the Match identity (processing)"
   },
   {
     "file": "tests/processing/lot-groups-more.functional.test.ts",
@@ -451,6 +451,12 @@
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "most cases publish amendments and assert applyPendingIdentityWork, Match questions and stage ownership; several assert the agents side: runSessionTurn putting a turn back unsent and wakePendingSessions re-queuing a session"
+  },
+  {
+    "file": "tests/processing/match-identity-parts.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "the cases assert which identity parts matchGate, match answers and matchIdentityCurrent require to be current (processing), and what propose refuses or stores for Research and the revisions its session is sent (agents)"
   },
   {
     "file": "tests/processing/match-validation.integration.test.ts",

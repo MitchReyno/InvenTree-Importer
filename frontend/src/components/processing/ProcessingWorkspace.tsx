@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
@@ -89,7 +90,7 @@ import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
-import { openQuestionsByLot } from '#/operator/review-model'
+import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
 import type { CaptureEdit } from '#/capture/types'
@@ -264,6 +265,11 @@ export function ProcessingWorkspace({
     fresh.verifiedRead,
   )
   const snapshot = fresh.data
+  const fieldQuestions = useFieldQuestions(
+    client,
+    batch.id,
+    view === 'examine' && snapshot?.pipeline === 'match',
+  )
   // The batch's own session list: one row per session with its earlier attempts, a page at a time.
   const batchSessions = useSessionList(agents?.sessions ?? NO_SESSIONS, {
     filter: 'all',
@@ -1472,7 +1478,7 @@ export function ProcessingWorkspace({
                               )}
                               media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
                               // A question on a shared Part questions every lot that uses it, as in Review.
-                              questionedLots={new Set(openQuestionsByLot(snapshot, batch).keys())}
+                              questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
                               edit={fenced ? undefined : edit}
                               locked={answerDirty || drafts.isDirty('instructions')}
                               askSharper={askSharper}

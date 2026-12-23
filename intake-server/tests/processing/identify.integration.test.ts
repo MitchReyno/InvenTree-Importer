@@ -6,6 +6,7 @@ import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
+  FieldQuestionsDto,
   CaptureSnapshotDto,
   MatchQuestionDto,
   ProcessingInputV7Dto,
@@ -15,6 +16,7 @@ import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import { identityHoldsStages } from '#/processing/field-questions.service.ts'
 import { validationStanding } from '#/processing/match/validation.service.ts'
 import {
   matchOwningStage,
@@ -22,6 +24,8 @@ import {
   researchOwnedLots,
 } from '#/processing/match/work.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -375,6 +379,118 @@ describe('identify', () => {
       (change) => change.kind === 'match' && change.mode,
     )
     assert.deepEqual(mode?.mode, { stage: 'research', mode: 'full' })
+  })
+
+  test('full mode after an identify-mode search is not held by the MPN Research identified, even Low', async (t) => {
+    const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+    const reader = await fakeReader(t, fixture)
+    const gate = (stage: 'research' | 'images') =>
+      transaction(fixture.api.pool, (client) => matchGate(client, lot.id, stage))
+    const lowValues = async (low_confidence: 'provisional' | 'holding') => {
+      const saved = await readAgentSettings(fixture.api.pool, fixture.config)
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
+        ...singleProvider({
+          expected_revision: saved.revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        }),
+        low_confidence,
+      })
+    }
+    await lowValues('holding')
+    const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    // Identify-mode Research works while nothing is identified.
+    assert.strictEqual((await gate('research')).allowed, true)
+    const source = noteSource(session.input)
+    const published = await propose(
+      fixture,
+      token,
+      amendment(session.input, {
+        resolution: 'resolved',
+        mpn: '1N4148',
+        manufacturer: 'Diodes',
+        mpn_evidence: { confidence: 'low', sources: [source] },
+      }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+    assert.notStrictEqual((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
+    // Research's identity never asks, so even Low under the holding setting it is provisional:
+    // the exemption for identify mode ends without holding the full work that follows.
+    assert.notDeepEqual(await gate('research'), { allowed: false, reason: 'held' })
+    assert.notDeepEqual(await gate('images'), { allowed: false, reason: 'held' })
+    const holds = await transaction(fixture.db.pool, (client) =>
+      identityHoldsStages(client, lot.id),
+    )
+    assert.isFalse(holds)
+  })
+
+  /** An identified lot whose Examine identity, published again, could not determine the MPN and asks. */
+  async function askedForMpn(t: TestContext) {
+    const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
+    const [identity] = await batch.identities(lot.id)
+    const stored = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
+    )
+    const published = await propose(fixture, await running(fixture, batch.leadAttempt), {
+      ...stored.rows[0].value,
+      undetermined: { mpn: { why: 'The label is torn.' } },
+      questions: { mpn: { prompt: 'Which part number is on the bag?', free_text: true } },
+    })
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    await settleMatch(fixture)
+    const mpnAsked = async () => {
+      const read = await fixture.http(`/batches/${batchId}/field-questions`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      return (read.value as FieldQuestionsDto).questions.some(
+        (question) => question.lot_id === lot.id && question.field === 'mpn',
+      )
+    }
+    const held = () => transaction(fixture.db.pool, (client) => identityHoldsStages(client, lot.id))
+    assert.isTrue(await mpnAsked())
+    assert.isTrue(await held())
+    return { batch, fixture, batchId, lot, mpnAsked, held }
+  }
+
+  test('an MPN Research identifies ends Examine’s question about it', async (t) => {
+    const { fixture, lot, mpnAsked, held } = await askedForMpn(t)
+    const session = await research(fixture, lot.id)
+    const published = await propose(
+      fixture,
+      await running(fixture, session.attemptId),
+      amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.isFalse(await mpnAsked())
+    assert.isFalse(await held())
+  })
+
+  test('answering Match’s unresolved question ends Examine’s question about the MPN', async (t) => {
+    const { batch, fixture, batchId, lot, mpnAsked, held } = await askedForMpn(t)
+    const session = await research(fixture, lot.id)
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'question',
+    ])
+    const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+    assert.strictEqual(question.kind, 'unresolved')
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.isFalse(await mpnAsked())
+    assert.isFalse(await held())
   })
 
   test('a replacing amendment opens a conflict question and searches nothing, even with an alias', async (t) => {
@@ -799,18 +915,6 @@ describe('identify', () => {
       await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
       'queued',
     )
-    // The candidate came from Research's note: once that note's proposal is stale, the question
-    // can't be answered from it.
-    const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
-    await fixture.db.pool.query(
-      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
-      [noted.id],
-    )
-    const stale = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
-      expected_question_revision: asked.revision,
-      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
-    })
-    assert.strictEqual((stale.value as { code: string }).code, 'match_waiting')
     // The held lot's Research stops: it can't publish until its mode arrives.
     const refused = await propose(fixture, token, {
       ...amendment(session.input, {}),
@@ -819,6 +923,17 @@ describe('identify', () => {
     })
     assert.strictEqual(refused.ok, false)
     assert.strictEqual(refused.error, 'stale')
+    // The candidate came from Research's note, whose key stands though its proposal goes stale.
+    const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
+    await fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+      [noted.id],
+    )
+    const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   })
 
   test('a match item a newer search or question overtook is acknowledged as obsolete, and the settled one reissued', async (t) => {
@@ -954,84 +1069,6 @@ describe('identify', () => {
       ).rows[0].r,
       '1',
     )
-  })
-
-  test('a corrected count leaves Research’s amendment and match note in the identity, and a corrected reading doesn’t', async (t) => {
-    const { fixture, batchId, lot } = await identifying(t, REEL)
-    const reader = await fakeReader(t, fixture)
-    const session = await research(fixture, lot.id)
-    const token = await running(fixture, session.attemptId)
-    const observationNow = async () => {
-      const now = await snapshot(fixture, batchId)
-      const [id] = now.lots.find((item) => item.id === lot.id)!.evidence_observation_ids!
-      return now.evidence_observations!.find((item) => item.id === id)!
-    }
-    /** The proposal, relying on the lot's observation as well. */
-    const onObservation = async (proposal: ReturnType<typeof amendment>) => {
-      const { id, revision } = await observationNow()
-      const source = { kind: 'evidence_observation', evidence_observation_id: id, revision }
-      const { fields, sources } = proposal.relies_on
-      return { ...proposal, relies_on: { fields, sources: [...sources, source] } }
-    }
-    const correct = async (values: Record<string, unknown>) => {
-      const observation = await observationNow()
-      const edited = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshot(fixture, batchId)).revision,
-        change: {
-          kind: 'observation',
-          observation_id: observation.id,
-          evidence_version_id: observation.evidence_version_id,
-          page: observation.page,
-          region: observation.region,
-          ...values,
-        },
-      })
-      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
-    }
-    const gate = () =>
-      transaction(fixture.writer.pool, (client) => matchGate(client, lot.id, 'images'))
-
-    const amended = await propose(
-      fixture,
-      token,
-      await onObservation(
-        amendment(session.input, {
-          resolution: 'resolved',
-          mpn: '1N4148W-7-F',
-          manufacturer: 'Diodes',
-        }),
-      ),
-    )
-    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
-    // Before the writer merges it: the count supersedes nothing.
-    await correct({ visible_count: 11 })
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
-    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
-    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
-    const noted = await propose(
-      fixture,
-      token,
-      await onObservation({
-        ...amendment(session.input, {}),
-        schema_version: 'research/1',
-        match_notes: [
-          { kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value: '1N914' } },
-        ],
-      } as ReturnType<typeof amendment>),
-    )
-    assert.strictEqual(noted.ok, true, JSON.stringify(noted))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
-    assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
-    assert.strictEqual((await gate()).allowed, true)
-
-    await correct({ visible_count: 12 })
-    assert.deepInclude(await gate(), { allowed: true })
-    await correct({ readings: { markings: ['TK-9999'] } })
-    assert.deepInclude(await gate(), { allowed: false, reason: 'held' })
   })
 
   test('a session that acknowledged its mode and then crashed is woken to continue', async (t) => {

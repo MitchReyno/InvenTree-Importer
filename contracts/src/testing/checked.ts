@@ -91,7 +91,7 @@ export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
     partValidators.set(schema, validate)
   }
   if (!validate(value)) {
-    const fields = copyValidationIssues(schema, validate.errors ?? [])
+    const fields = copyValidationIssues(schema, validate.errors ?? [], value)
       .map((issue) => issue.path || '/')
       .join(', ')
     throw new Error(`${label} refuses the built value: ${fields}`)

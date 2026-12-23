@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
-import { CursorSequence, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
+import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
 import {
   CaptureEvidenceObservation,
@@ -92,8 +92,17 @@ const ExclusionReason = Type.String({
 /** A lot the operator left out of the batch, with why and when. */
 export const LotExclusion = object({ reason: ExclusionReason, at: IsoTime })
 
+/** An edit sent from an identity question: the lot and the question's echoed basis. */
+export const FieldBasis = object({ lot_id: Id, basis: Digest })
+export type FieldBasisDto = Static<typeof FieldBasis>
+
 export const CaptureEdit = object({
   expected_revision: Revision,
+  /**
+   * Sent from an identity question: the edit is refused as `field_question_changed`, applying
+   * nothing, unless the lot's MPN or manufacturer is still asked with this basis.
+   */
+  field_basis: Type.Optional(FieldBasis),
   change: Type.Union([
     object({
       kind: Type.Literal('settings'),

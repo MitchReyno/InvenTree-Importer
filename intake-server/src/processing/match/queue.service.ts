@@ -15,6 +15,7 @@ import { checkJobCapacity, queueJob } from '#/processing/jobs/job-queue.service.
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { pinsOf } from './identity.service.ts'
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
@@ -24,15 +25,6 @@ import { lockStageJob } from './stage-work.repository.ts'
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */
 const ENDED = new Set(['superseded', 'cancelled', 'failed'])
-
-/**
- * The identity proposals a stage starts from: Examine's identity and the amendments merged into
- * it; an operator's identity has only its amendments.
- */
-export function pinsOf(identity: MatchIdentityDto) {
-  const base = identity.kind === 'examine' ? [identity.proposal_id] : []
-  return [...base, ...(identity.amendments ?? [])]
-}
 
 /** The agent settings stage attempts seal; none for profiles that need no provider. */
 export async function stageSettings(client: PoolClient, config: ProcessingConfig) {

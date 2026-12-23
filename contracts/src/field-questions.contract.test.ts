@@ -1,7 +1,8 @@
 import { Value } from '@sinclair/typebox/value'
 import { assert, test } from 'vitest'
 import { AgentDecisionSettings, DEFAULT_DECISION_SETTINGS } from './agents.ts'
-import { FieldBasis, FieldQuestion, FieldQuestionChanged } from './field-questions.ts'
+import { FieldBasis } from './capture.ts'
+import { FieldQuestion, FieldQuestionChanged } from './field-questions.ts'
 
 const id = '00000000-0000-4000-8000-000000000110'
 const question = {

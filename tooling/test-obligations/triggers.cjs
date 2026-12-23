@@ -7,6 +7,7 @@ const { basename } = require('node:path')
 
 const ts = require('typescript')
 
+const { exportsOnlyRegisters } = require('./classify.cjs')
 const { PACKAGES } = require('./inventory.cjs')
 const { resolveImport, runtimeImports } = require('./imports.cjs')
 
@@ -31,6 +32,7 @@ const WORKFLOW_SDK = '@dbos-inc/dbos-sdk'
 const PROCESS_MODULES = ['child_process', 'worker_threads']
 
 const isRouteModule = (file) => /^(?:.+-)?routes\.ts$/.test(basename(file))
+const isRepository = (file) => file.endsWith('.repository.ts')
 
 /**
  * A file's static imports that load at run time: each `specifier` with the `names` it binds as
@@ -100,7 +102,7 @@ function intakeTriggers(file, text, helpers, resolve) {
   const loaded = runtimeImports(text, file).map((specifier) => specifier.replace(/^node:/, ''))
   const imports = (modules) => loaded.some((specifier) => modules.includes(specifier))
   const found = {
-    sql: file.endsWith('.repository.ts') || callsQuery(source) || importsHelper,
+    sql: isRepository(file) || callsQuery(source) || importsHelper,
     route: isRouteModule(file),
     workflow: imports([WORKFLOW_SDK]),
     process: imports(PROCESS_MODULES),
@@ -132,4 +134,19 @@ function triggerReader(root, name, register) {
   return { triggersOf }
 }
 
-module.exports = { OWED, UNMEASURED_TRIGGERS, triggerReader }
+/**
+ * Whether an intake-server file with logic owes no unit test, because its integration test is the
+ * one that can prove it. That is a repository, whose logic is its SQL, and a route module that
+ * exports only `register…` functions, which a unit test may not import.
+ */
+function owesNoUnitTest(name, file, text) {
+  if (name !== 'intake-server') {
+    return false
+  }
+  if (isRepository(file)) {
+    return true
+  }
+  return isRouteModule(file) && exportsOnlyRegisters(text, file)
+}
+
+module.exports = { OWED, UNMEASURED_TRIGGERS, owesNoUnitTest, triggerReader }

@@ -1,5 +1,9 @@
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { evidenceRequest, type EvidenceRequestKind } from './evidence/evidence-request.ts'
+import {
+  evidenceRequest,
+  singleMessage,
+  type EvidenceRequestKind,
+} from './evidence/evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
 import { once } from 'node:events'
@@ -48,10 +52,15 @@ export async function startMcpProxy(
             res.writeHead(403).end()
             return
           }
-          const body = await readBounded(req)
+          const received = await readBounded(req)
           // Check the wire text and decoded JSON before the paired peer sees either.
-          if (guestKey && !safeToolRequest(body, guestKey)) {
+          if (guestKey && !safeToolRequest(received, guestKey)) {
             res.writeHead(403).end()
+            return
+          }
+          const body = singleMessage(received, frameLimit / 2)
+          if (body === undefined) {
+            res.writeHead(400).end()
             return
           }
 
@@ -74,6 +83,7 @@ export async function startMcpProxy(
             // Only a fetched image is released for citation; the other kinds are staged alike.
             const citable = evidence && evidence.kind === 'fetch'
             if (evidence) {
+              // TODO(#1203): the image is written before the reply's release ID is checked.
               staging = stageReply(
                 evidence,
                 reply.body,

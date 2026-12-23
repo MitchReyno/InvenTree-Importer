@@ -34,17 +34,17 @@ The split moves the helper functions it calls. Moving each tool's body into a na
 
 All files live in `agents/tools/`. Each module imports only modules in lower layers. The table gives each module's responsibility, with anchor functions for orientation; it is not a full list.
 
-| Layer | Module | Owns |
-| --- | --- | --- |
-| 0 | `session-tool-context.ts` | Types and constants shared across modules: `SessionToolContext`, `SessionToolOutput`, the delivered-media types and the image limits |
-| 1 | `evidence-scope.service.ts` | What a session may see and whether it is still there (`deliverableVersions`, `refuseRemovedVersions`, `requireLiveMediaLot`, `deliveredPages`) |
-| 2 | `session-envelope.service.ts` | Transaction wrappers and results (`withSession`, `withMediaSession`, `withBriefRead`, `withLeadSession`, `refusalOutput`) |
-| 2 | `session-messages.service.ts` | Retained session messages (`sealSessionEnvelope`, `retainSessionMessage`, `requireRoom`, `requireReplaceable`) |
-| 3 | `image-delivery.service.ts` | Handing images to the session and the per-run budget (`evidenceImageMode`, `fetchEvidenceImage`, `finishEvidenceFetch`, `finishImageTool`) |
-| 4 | `image-stage-tools.service.ts` | `inspect_region`, `match_logo` and `preview_images` (`runImageTool` and the plans) |
-| 4 | `question-tools.service.ts` | `ask`, question replacement and previews |
-| 4 | `publication.service.ts` | Every proposal check and write helper |
-| 5 | `handlers.service.ts` | `sessionTools`: the registry and each tool's orchestration |
+| Layer | Module                         | Owns                                                                                                                                           |
+| ----- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | `session-tool-context.ts`      | Types and constants shared across modules: `SessionToolContext`, `SessionToolOutput`, the delivered-media types and the image limits           |
+| 1     | `evidence-scope.service.ts`    | What a session may see and whether it is still there (`deliverableVersions`, `refuseRemovedVersions`, `requireLiveMediaLot`, `deliveredPages`) |
+| 2     | `session-envelope.service.ts`  | Transaction wrappers and results (`withSession`, `withMediaSession`, `withBriefRead`, `withLeadSession`, `refusalOutput`)                      |
+| 2     | `session-messages.service.ts`  | Retained session messages (`sealSessionEnvelope`, `retainSessionMessage`, `requireRoom`, `requireReplaceable`)                                 |
+| 3     | `image-delivery.service.ts`    | Handing images to the session and the per-run budget (`evidenceImageMode`, `fetchEvidenceImage`, `finishEvidenceFetch`, `finishImageTool`)     |
+| 4     | `image-stage-tools.service.ts` | `inspect_region`, `match_logo` and `preview_images` (`runImageTool` and the plans)                                                             |
+| 4     | `question-tools.service.ts`    | `ask`, question replacement and previews                                                                                                       |
+| 4     | `publication.service.ts`       | Every proposal check and write helper                                                                                                          |
+| 5     | `handlers.service.ts`          | `sessionTools`: the registry and each tool's orchestration                                                                                     |
 
 **Placement rule.** Each declaration goes to the module whose responsibility it serves. A declaration used by more than one module goes to the lowest layer below all of its users; types and constants usually land in layer 0. No module imports a sibling in its own layer, and none imports `handlers.service.ts`. Each PR's first task derives the placement of every declaration it moves from the code (below).
 
@@ -76,7 +76,7 @@ A PR stops and returns to design when the derivation finds a declaration with no
 
 ### Move code verbatim
 
-As in [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/design.md#alternatives-considered), bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved.
+As in [`bi-078-split-session-bridge-by-service`](../archive/2026-12-23-bi-078-split-session-bridge-by-service/design.md#alternatives-considered), bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved.
 
 ### Rejected alternatives
 

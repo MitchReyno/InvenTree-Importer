@@ -73,6 +73,46 @@ describe('settings', () => {
     }
   })
 
+  test('the decision settings read as their defaults, save with the page and a stale save changes neither', async () => {
+    const fixture = await processingFixture()
+    try {
+      const unsaved = await readAgentSettings(fixture.api.pool, fixture.config)
+      assert.strictEqual(unsaved.low_confidence, 'provisional')
+      assert.deepEqual(unsaved.important_fields, ['quantity'])
+
+      await save(fixture, {
+        ...update('0'),
+        low_confidence: 'holding',
+        important_fields: ['condition', 'quantity'],
+      })
+      const saved = await readAgentSettings(fixture.api.pool, fixture.config)
+      assert.strictEqual(saved.low_confidence, 'holding')
+      assert.deepEqual(saved.important_fields, ['condition', 'quantity'])
+
+      await expect(
+        save(fixture, { ...update('0'), low_confidence: 'provisional', important_fields: [] }),
+      ).rejects.toMatchObject({ message: 'revision_conflict' })
+      await expect(
+        save(fixture, {
+          ...update('1'),
+          important_fields: ['mpn'] as unknown as AgentSettingsUpdateDto['important_fields'],
+        }),
+      ).rejects.toMatchObject({ message: 'invalid_contract' })
+      const kept = await readAgentSettings(fixture.api.pool, fixture.config)
+      assert.strictEqual(kept.revision, '1')
+      assert.strictEqual(kept.low_confidence, 'holding')
+      assert.deepEqual(kept.important_fields, ['condition', 'quantity'])
+
+      await save(fixture, { ...update('1'), important_fields: [] })
+      assert.deepEqual(
+        (await readAgentSettings(fixture.api.pool, fixture.config)).important_fields,
+        [],
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test('a resend of an applied save returns its receipt without applying, also after another tab saved', async () => {
     const fixture = await processingFixture()
     try {

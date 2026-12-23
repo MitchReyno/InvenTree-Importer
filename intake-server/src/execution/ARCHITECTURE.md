@@ -118,7 +118,33 @@ It also keeps a claim location to one target (`claim_root_bound_to_another_targe
 The activation of a designated deployment names `targetClass: "designated"`, which `ExternalGate.check` requires.
 
 The runner binds a designated profile to its deployment's designation at start (`bindDesignatedProfile`): origin, target, context and capability must match it, and only then does the profile gain the origin the transport writes to.
-Before claiming each dispatch, `executeManualDispatch` reads `GET /api/user/me/` with the write token and refuses a user other than the designated writer (`writer_identity_changed`) or an unreadable reply, including one that echoes the token (`writer_identity_unreadable`), leaving the dispatch queued.
+
+### The runner's writer check, cancellation and stop
+
+Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
+A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
+The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
+The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
+
+The workflow (`durableDispatch` in `review/runner/dispatch-wait.ts`) runs each attempt as a recorded DBOS step and waits with `DBOS.sleep`, from 2 s doubling to 1 min, so a restart resumes the wait and replays the attempts already made. It logs the first wait and the resumption once each (`manual_dispatch_waiting`, `manual_dispatch_resumed`).
+
+Cancellation doesn't wait for the queue or the writer. A dispatch is revoked once a cancellation is newer than its selection (`selectionRevoked` in `cancellation.service.ts`): any cancellation for a start, a version other than the one each recovery selection recorded for a recovery.
+The runner's loop settles every revoked, unclaimed dispatch each pass (`settleRevokedDispatches`), even while a waiting dispatch holds the queue's only worker, and an attempt checks the same rule before it claims, whatever the writer check said.
+
+A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is sent, and the source is released with apply's own role through `settleRun`, which releases it only where the journal is safely settled. Until then the run shows `stopping`, with no writer reason, also when the revoked dispatch is a check on a run that needs checking; once it settles, the check is offered again.
+
+An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
+Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
+A check may always run. A barcode link's `resend_link` or `settle_without_link` may run while `linkRecovery` still offers it. Anything else may not run while a result is unknown or once the run is complete.
+Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
+
+The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim.
+Every path that takes two of these locks takes them in this order: the dispatch-decision lock, the target, the source guard, the capture and batch, the run row, the dispatch row, then the stream head; the runner releases the source of a dispatch that will never run, in apply's own transaction, before it locks the dispatch row.
+
+Permanent refusals (`apply_runner_profile_refused`, `manual_dispatch_authority_missing`, `manual_dispatch_binding_mismatch`, `verification_only_runner_not_switched`) still fail the workflow, and a dispatch already claimed is only inspected, whatever the check says.
+The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dispatch holds back the ones behind it, which need the same writer; cancelled ones are settled by the loop instead.
+
+An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
 
 Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
@@ -128,13 +154,14 @@ It is held by an owned-disposable target like the earlier owned-fake capabilitie
 
 A recorded run against a real server is the only evidence for a real-server claim. The `/4` fake proves only the behaviour it models.
 
-**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
+**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
 
 - a new Part (`create_part` with a name, description and existing category) and stock for it;
 - stock for an existing Part;
 - each stock line's pre-scan, create, item read, barcode link and read-back, with a later scan of the key naming the item;
 - a stock photo (`stock_attachment`), a new Part's image, and a gaps fill on an existing Part: its image and its datasheet (`part_image`, `datasheet_fill`). Each was confirmed by downloading the file through the media proxy and matching the approved digest;
 - the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
+- the runner holding another user's token at dispatch (`writer_identity_changed`), and the local stack's `inventree-server` stopped at dispatch (`writer_identity_unreadable`). Each run waited with nothing sent and its round said why; once the designated writer's token was back, or the server healthy again, it started by itself, across runner restarts, and completed with one stock item carrying one key.
 
 **Not yet qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `tests/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
 
@@ -146,7 +173,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a key already taken; recorded: the link refused for a key another item holds;
 - `link_item_missing`, `attachment_parent_missing` and `part_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not a deleted parameter's;
 - an upload over the 10 MiB limit; recorded: the refusal;
-- the writer identity check refusing a changed user; `tests/execution/designation.functional.test.ts` covers it with an identity stub, and the writer's and reader's `user/me` replies and a 401 for an unknown token are recorded;
+- the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
 - `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
 - any server other than the local stack, including the upload deadline over a slower link.
 

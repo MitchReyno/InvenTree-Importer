@@ -147,6 +147,8 @@ export function updateSettings(
     newBatchInstructions: string
     partDescriptionStyle: string
     autoTagsDefault: boolean
+    lowConfidence: 'provisional' | 'holding'
+    importantFields: ('quantity' | 'packaging' | 'date_code' | 'condition')[]
     webPublicPages: boolean
     webPreferDatasheets: boolean
   },

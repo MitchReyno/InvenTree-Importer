@@ -69,12 +69,20 @@ Rejected: a new field marking Part attachments; the destination already says it.
 
 ### D5. Outdated VM image guards: rule, not list
 
-PR-C folds the lane offer's `bench-lane/1` constant into the family rule PR-A added (`guest-services.ts`). The rule must still return the offer's route, which the coordinator logs as outdated.
+PR-C folds the lane offer's `bench-lane/1` constant into the family rule PR-A added (`guest-services.ts`). The rule still returns the offer's route, which the coordinator logs as outdated.
 
 PR-C also stops accepting the `legacy` evidence format. The format is a header set on each evidence reply by the session tool server (`agents/tools/server.ts`, always `current`), which is built with the coordinator; the coordinator passes it to release preparation and guest staging.
- The greeting check tests release support, not the format, so `legacy` is accepted today when a sender sets it; it has no producer in this build. PR-C keeps the header, with `current` as its only accepted value.
+The greeting check tests release support, not the format, so before PR-C a sender could still set `legacy`, though nothing in this build does. PR-C keeps the header, with `current` as its only accepted value.
 
-The outdated reports stay (`noteOutdatedLane`, `runner_lane_outdated`): the main `shared-vm-execution` spec and BI-040's delta require them.
+The outdated reports stay. What asks for each:
+
+| Case | Asked for by |
+| ---- | ------------ |
+| A status connection that greets with an earlier version | Main `shared-vm-execution` spec, "Guest image from before the status protocol" |
+| A guest that connects without an offer (`runner_lane_unbound`) | BI-040's `shared-vm-execution` delta, "Older guest image". The main spec still admits it until BI-040 syncs |
+| A guest that greets without the lane it was started for (`runner_lane_outdated`) | The same scenario of BI-040's delta |
+| An earlier relay's plaintext `bench-lane/1` offer | BI-040's design, the "Lane offers" row of its protocol table |
+| Logging the route once (`noteOutdatedLane`) | No spec; kept so an operator can see why turns wait |
 
 ### D6. What each migration refuses, and the wipe
 

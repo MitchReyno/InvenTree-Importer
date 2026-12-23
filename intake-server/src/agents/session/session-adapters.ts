@@ -115,6 +115,7 @@ export function deliveryLoop(
 
 // Reject reflected guest credentials before storing admission or sending start metadata.
 function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
+  // TODO(#1270): a subscription turn's own token is not checked, here or in `startMcpProxy`.
   const key = host.guestKey?.key
   if (key && !safeGuestOutput([id, model], key)) {
     throw new NativeSessionError('agent_protocol_invalid')
@@ -717,6 +718,7 @@ function requireAppItem(
     tools.includes(item.tool)
   if (!appCall) {
     // TODO(#1199): the failure doesn't record which item type was refused.
+    // TODO(#1237): Codex's own empty resource listings (server `codex`) end the turn here too.
     throw new NativeSessionError('agent_tool_refused')
   }
 }

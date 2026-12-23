@@ -62,8 +62,11 @@ async function published(output: ReturnType<ReturnType<typeof tools>['propose']>
 
 async function publishFacts(batch: Batch, value = '500') {
   const now = await lotNow(batch)
+  const lead = await running(batch.fixture, batch.leadAttempt)
+  // A count is refused until the lead has read what changed.
+  await result(tools(batch).read_batch(lead, {}))
   return published(
-    tools(batch).propose(await running(batch.fixture, batch.leadAttempt), {
+    tools(batch).propose(lead, {
       proposal: {
         schema_version: 'examine-facts/1',
         subject_id: now.lot.id,

@@ -91,9 +91,9 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Spec obligations: the three PR-C deltas.
 - RED: a paired-bridge test that a `legacy` preview is refused with no grant, and a guest staging test that a `legacy` envelope is refused before exposure; both pass a `legacy` reply today.
 
-- [ ] 3.1 Derive.
-- [ ] 3.2 RED tests; rewrite the delivery tests that used `legacy` onto `current`.
-- [ ] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
+- [x] 3.1 Derive.
+- [x] 3.2 RED tests; rewrite the delivery tests that used `legacy` onto `current`.
+- [x] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
 - [ ] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
 
 ## 4. Credential import, rollback and settings rollback columns
@@ -137,7 +137,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
 - Invariants: D6's PR-G row.
 - Traps: design "Known traps", PR-G.
-- Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
+- Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412, #1043 and #1165 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
 - Wipe: batches, the two profile rows.
 
 - [ ] 7.1 Derive.
@@ -184,7 +184,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 ## 11. Effects cutover and activation
 
 - PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: batches and the cutover tables.
-- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays.
+- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes \#1250, whose cause goes with the switch.
 - Invariants and traps: design D8.
 - Spec obligations: writes the "Apply single physical writer" delta; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 

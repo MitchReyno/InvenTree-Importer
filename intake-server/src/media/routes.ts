@@ -3,7 +3,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
-import { Id, Revision, schemas, validInt64, type MediaEditDto } from '@invimport/contracts'
+import {
+  ASKING_FIELDS,
+  Id,
+  Revision,
+  schemas,
+  validInt64,
+  type MediaEditDto,
+} from '@invimport/contracts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
@@ -262,6 +269,42 @@ export function registerMediaRoutes(
           .header(
             'content-disposition',
             `inline; filename="${figure.questionId}-${figure.index}-${size as string}.webp"`,
+          )
+        return reply.send(rendered.bytes)
+      },
+    )
+    scope.get(
+      '/api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size',
+      async (request, reply) => {
+        const values = request.params as Record<string, unknown>
+        const batchId = identifier(values.batchId)
+        const index = typeof values.index === 'string' ? values.index : ''
+        const field = typeof values.field === 'string' ? values.field : ''
+        const size = values.size
+        if (
+          !/^[1-5]$/.test(index) ||
+          !(ASKING_FIELDS as readonly string[]).includes(field) ||
+          (size !== 'view' && size !== 'thumb')
+        ) {
+          fail('not_found', 404)
+        }
+        const figure = { proposalId: identifier(values.proposalId), field, index: Number(index) }
+        // Authorized on every request, under the batch's capture scope.
+        const rendered = await content.proposalFigure(batchId, figure, size as 'view' | 'thumb')
+        const etag = `"${createHash('sha256').update(rendered.bytes).digest('hex')}"`
+        reply
+          .header('content-security-policy', "default-src 'none'; sandbox")
+          .header('cross-origin-resource-policy', 'same-origin')
+          .header('cache-control', 'private, no-cache')
+          .header('etag', etag)
+        if (matchesEntityTag(request.headers['if-none-match'], etag)) {
+          return reply.code(304).send()
+        }
+        reply
+          .header('content-type', rendered.mediaType)
+          .header(
+            'content-disposition',
+            `inline; filename="${figure.proposalId}-${field}-${figure.index}-${size as string}.webp"`,
           )
         return reply.send(rendered.bytes)
       },

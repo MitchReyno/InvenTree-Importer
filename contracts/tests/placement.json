@@ -4,5 +4,11 @@
     "reason": "outside-src",
     "subject": "contracts/scripts/generate.cjs",
     "why": "the cases call clientPolicies from the generator script and read the generated OpenAPI document"
+  },
+  {
+    "file": "tests/generate/schema-references.contract.test.ts",
+    "reason": "outside-src",
+    "subject": "contracts/scripts/schema-references.cjs",
+    "why": "the cases call componentSchemas from the generator's script and read the generated OpenAPI document"
   }
 ]

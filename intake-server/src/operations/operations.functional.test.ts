@@ -4,6 +4,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { manualFixture } from '#test/support/manual.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { ownedPgTools } from '#test/support/pg-tools.ts'
@@ -12,6 +13,7 @@ import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
 import { MAX_ARCHIVE_BLOBS } from '#/operations/archive-model.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { PACKAGED_DATABASE } from '#/operations/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { requireDisabledGate } from '#/operations/quiescence.ts'
 import { registerReadiness } from '#/operations/readiness.ts'
@@ -197,6 +199,23 @@ describe('operations', () => {
           ),
         ).rejects.toThrow(/operational_database_mismatch/)
         await backupArchive(fixture.db.pool, config, ownedPgTools)
+        // The packaged database may be backed up, never restored over.
+        const packagedUrl = `postgresql://admin:p@127.0.0.1/${PACKAGED_DATABASE}`
+        const packaged = fakePool([
+          { match: 'current_database()', reply: () => [{ name: PACKAGED_DATABASE }] },
+        ])
+        await expect(
+          restoreArchive(
+            packaged.pool,
+            {
+              ...config,
+              databaseUrl: packagedUrl,
+              schedulerDatabaseUrl: packagedUrl,
+              blobRoot: join(root, 'packaged-root'),
+            },
+            ownedPgTools,
+          ),
+        ).rejects.toThrow(/fresh_restore_database_required/)
         const activationPath = join(fixture.gateRoot, 'activation.json')
         const activation = await readFile(activationPath, 'utf8')
         await writeFile(

@@ -21,7 +21,7 @@ const ReadyOptions = Type.Object(
 
 /**
  * The `changed` frame announcing the window that ends at `read`'s cursor. The server sends no
- * progress yet, so no window's status is covered (`intake-server/src/live/routes.ts`).
+ * progress yet, so no window's status is covered (`intake-server/src/live/pass-frames.ts`).
  */
 export function liveChanged(read: StreamRead, topics: readonly LiveTopicDto[]): LiveFrameDto {
   checkedPart('StreamRead', StreamReadInput, read)

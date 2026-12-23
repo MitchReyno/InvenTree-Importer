@@ -46,7 +46,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Every TypeScript source file with logic ships with a colocated unit test. Check [what counts](docs/test-obligations.md#what-a-change-ships) before classifying declarations, renaming files or splitting logic.
+Every TypeScript source file with logic of its own ships with a colocated unit test, except an intake-server `*.repository.ts` file or a route module that only registers routes, which their integration tests cover. Check [what counts](docs/test-obligations.md#what-a-change-ships) before classifying declarations, renaming files or splitting logic.
 Run `pnpm test:obligations`. Only its `--update` option may add eligible gaps for moved code. Remove stale gaps. Writing ten or more code lines in a file with an integration or functional gap requires filling it.
 
 **The comparison commit.** Gap and written-line checks compare the tree with one commit. Locally it is the merge base with `origin/main`.
@@ -65,7 +65,7 @@ Some code cannot be shown to work by a unit test, because what it depends on is 
 | Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
 | Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
 
-A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests.
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests. A file that only forwards, an intake-server `*.repository.ts` file and a route module that exports only `register…` functions owe no unit test, and still owe what their triggers ask for.
 
 Cover the real boundary. Use a matching test beside the source or register a test that reaches it, following the [obligation rules](docs/test-obligations.md#where-an-integration-or-functional-test-is-required).
 

@@ -150,7 +150,7 @@ This change also reads `bi-048-match-with-examine`'s `operator_only` and `bi-049
 
 ## Verification strategy
 
-- **Fast tests:** `match-rules` for the provisional conditions (a)–(c), including a level `unresolved` (a name-only maker, or competing part numbers) refusing eligibility.
+- **Fast tests:** `processing/match` unit tests for the provisional conditions (a)–(c), including a level `unresolved` (a name-only maker, or competing part numbers) refusing eligibility.
 - **PG tests:**
   - a provisional answer that rebinds the lot to the decided Part, settling it and applying its modes in one transaction, run as the agent writer role provisioned by `grantAgentWriter` (production-equivalent roles, not the test superuser);
   - the provisional answer's transaction asserted to **commit** as that role, with its answer, provisional and outcome rows read back afterwards, not only its statements succeeding, since the pairing check runs at commit;

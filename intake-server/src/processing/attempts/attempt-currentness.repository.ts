@@ -9,6 +9,15 @@ import {
   processingProposalStale,
 } from '#/processing/schema.ts'
 
+/**
+ * Processing-only fragment: the fields the proposal aliased `p` relies on, for supersession and
+ * the provisional check. A facts record's quantity yields to the operator's count, so it is left
+ * out of a facts record's fields.
+ */
+export const RELIED_FIELDS = `(CASE
+  WHEN convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'
+  THEN (p.relies_on->'fields') - 'quantity' ELSE p.relies_on->'fields' END)`
+
 export function selectAttemptStage(client: PoolClient, originAttemptId: string) {
   return client.query<{ stage: 'examine' | 'research' | 'images' }>(
     `SELECT j.stage FROM public.processing_attempt a
@@ -22,6 +31,8 @@ export function selectProposalsOnFields(
   inputBatchId: string,
   inputSubjectId: string | null,
   inputFields: readonly ('quantity' | 'research' | 'images' | 'markings' | 'identity')[],
+  /** Counts a facts record as relying on the quantity, for an answer that set none. */
+  { factsQuantity = false }: { factsQuantity?: boolean } = {},
 ) {
   return client.query<{ id: string; lineage: string }>(
     `WITH direct AS (
@@ -31,7 +42,7 @@ export function selectProposalsOnFields(
        WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
          AND COALESCE(j.subject_id,
                (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
-         AND (p.relies_on->'fields') ?| $3::text[]
+         AND ${factsQuantity ? "(p.relies_on->'fields')" : RELIED_FIELDS} ?| $3::text[]
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ), downstream AS (
        SELECT p.id, j.id AS lineage FROM public.processing_proposal p
@@ -184,7 +195,7 @@ export function selectProposalsOnObservations(
   inputBatchId: string,
   inputObservationId: string,
   inputAlsoAlters: readonly string[],
-  /** Leaves out what makes up the lot's identity, for a correction that doesn't bear on it. */
+  /** Leaves out Examine's identity and Research's amendments, for a count or same-item mark. */
   identityStands: boolean,
 ) {
   return client.query<{ id: string; lineage: string }>(
@@ -205,14 +216,10 @@ export function selectProposalsOnObservations(
                        CROSS JOIN LATERAL jsonb_each(b.members) kept
                        CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
                        WHERE b.proposal_id=p.id AND member->>'id' = altered.id))
+       -- Neither Examine's identity nor Research's amendment can rely on the quantity.
        AND NOT ($3::boolean AND (
          EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
-         -- The lot's identity is Examine's with Research's amendments and match notes, and Match
-         -- holds the lot while any of them is stale.
-         OR convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research-identity/1'
-         OR EXISTS (SELECT 1 FROM public.processing_match lot
-                    WHERE lot.lot_id=j.subject_id
-                      AND convert_from(lot.identity_bytes,'UTF8')::jsonb->'notes' ? p.id::text)))
+         OR convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research-identity/1'))
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ORDER BY p.id`,
     [inputBatchId, [inputObservationId, ...inputAlsoAlters], identityStands],

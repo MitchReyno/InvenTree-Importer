@@ -1,9 +1,11 @@
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
+import {
+  currentEvidenceFormat,
+  evidenceFormatHeader,
+} from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Pool } from 'pg'
-import type { DeliveredMedia } from './handlers.service.ts'
 import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import {
   NodeStreamableHTTPServerTransport,
@@ -17,7 +19,8 @@ import {
   resolveSessionCapability,
   type SessionPrincipal,
 } from './capability.service.ts'
-import { sessionTools, type SessionToolOutput } from './handlers.service.ts'
+import { sessionTools } from './handlers.service.ts'
+import type { DeliveredMedia, SessionToolOutput } from './session-tool-context.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
 import type { SessionImageOperations } from './image-tools.service.ts'
 import { log } from '#/events/log.ts'
@@ -129,7 +132,7 @@ const STAGE_TOOLS = {
   propose: {
     schema: 'SessionStageProposeArgs',
     description:
-      'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources; Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. Research may add {"kind":"web_page","url":...} to top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources. A refused kind or field is named in the result; correct it and retry.',
+      'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources. Write each entry there whole, from your current brief: {"kind":"observation_set","lot_id":...,"version":<observation_set_version>}, {"kind":"evidence_observation","evidence_observation_id":...,"revision":...}, {"kind":"media_version","evidence_id":...,"version_id":...,"sha256":...}, {"kind":"note","note_id":...,"text_sha256":...}, {"kind":"inbox_item","inbox_item_id":...} for an answer or message in your inbox, or {"kind":"proposal","proposal_id":...} for an earlier one of yours or, in Research, the identity in your brief. An Examine output cites its own lot’s observation_set and observations. No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all. An Examine value names one by kind and ID alone, but never an observation_set or proposal. Top-level sources needs at least one entry: a delivered photo or note, written the same way, or for Research a web page. In examine-identity/2 a marking is {observation_id, text: [one string per printed line]}, a candidate names its mpn, manufacturer, type or description, and the maker has a name and method; in examine-facts/1 a field is {value, confidence, sources}, with a basis for quantity, or {determined: false, why}. Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. Research may list {"kind":"web_page","url":...} in top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources. A refused kind or field is named in the result; correct it and retry.',
   },
   ask: {
     schema: 'SessionStageAskArgs',
@@ -307,7 +310,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
         .end('{"error":"capability_refused"}')
       return undefined
     }
-    res.setHeader(evidenceFormatHeader, 'current')
+    res.setHeader(evidenceFormatHeader, currentEvidenceFormat)
     const server = new McpServer({ name: 'intake', version: '1' })
     // Lot-forming tools exist only for the batch's Examine lead session, and the brief, guide and
     // vocabulary reads only for stage sessions; handlers check again.

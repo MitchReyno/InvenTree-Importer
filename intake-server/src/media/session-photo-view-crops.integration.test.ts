@@ -13,7 +13,8 @@ import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import type { SessionToolContext } from '#/agents/tools/session-tool-context.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
 
 useSystemClock()

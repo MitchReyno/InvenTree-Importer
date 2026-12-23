@@ -2,13 +2,32 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate } from '@invimport/contracts'
-import { sealed, unseal } from '#/processing/model.ts'
+import { processingSubjectScope, sealed, unseal } from '#/processing/model.ts'
+import { manualInputFixture } from '#test/support/processing-input.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 
 useSystemClock()
 
 describe('processing-model', () => {
+  test('lot media closure includes exactly the lot and its linked Part', () => {
+    const capture = manualInputFixture()
+    const linkedPartId = randomUUID()
+    const unrelatedPartId = randomUUID()
+    capture.parts = [linkedPartId, unrelatedPartId].map((id) => ({
+      id,
+      label: 'Part',
+      revision: '1',
+      choice: { mode: 'unset' as const },
+    }))
+    capture.lots[0].part_subject_id = linkedPartId
+    assert.deepEqual(
+      processingSubjectScope(capture, capture.lots[0].id),
+      [capture.lots[0].id, linkedPartId].sort(),
+    )
+    assert.deepEqual(processingSubjectScope(capture, linkedPartId), [linkedPartId])
+  })
+
   test('processing contracts reject extra authority, numeric quantities and native permission handles', () => {
     const base = {
       schema_version: 'bench-intake-answer/2',

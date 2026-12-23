@@ -10,7 +10,7 @@ const { classOf } = require('./classify.cjs')
 const { importGraph, namesPath, stringLiterals } = require('./imports.cjs')
 const { PACKAGES, inventory, packageOf, sourceTree } = require('./inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = require('./levels.cjs')
-const { OWED, triggerReader } = require('./triggers.cjs')
+const { OWED, owesNoUnitTest, triggerReader } = require('./triggers.cjs')
 
 // The kinds of test a file can owe, with the words for each in a message.
 const KINDS = ['unit-test', 'integration-test', 'functional-test']
@@ -222,7 +222,8 @@ function packageObligations(root, name, register) {
       continue
     }
     const kinds = new Set(found.map((trigger) => OWED[trigger]))
-    if (classOf(text, `${directory}/${file}`) === 'logic') {
+    const logic = classOf(text, `${directory}/${file}`) === 'logic'
+    if (logic && !owesNoUnitTest(name, file, text)) {
       kinds.add('unit-test')
       logicFiles += 1
     }
@@ -259,7 +260,7 @@ function packageObligations(root, name, register) {
 }
 
 /**
- * Every logic file of a package: its package-relative `file`, the `tests` beside it, whether one
+ * Every file of a package that owes a unit test: its package-relative `file`, the `tests` beside it, whether one
  * of them is a unit test that reaches it (`met`), and `why` not otherwise.
  */
 function unitObligations(root, name) {

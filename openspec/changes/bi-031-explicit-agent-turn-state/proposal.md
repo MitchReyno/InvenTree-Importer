@@ -54,6 +54,7 @@ Included:
 - One settlement-path classification and one retention decision in the session runner, covering failure diagnostics and BI-029's raw-output records.
 - The refused-write fix in `AgentChild`, as an option only the Claude session adapter turns on, with its spec delta.
 - Relay capacity, admission and two cancellation scenarios in the opt-in smoke suite on a real paired VM, a hard deadline for the smoke script, and a manual memory measurement procedure.
+- The turn's claim and slot wait, and the worker's first configuration block, each moved unchanged into its own module with unit tests, so a claim or a configuration error can be tested without driving a turn or starting the worker (task 9, approved by Mitch on 2026-12-23).
 - Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README and `.openspec.yaml`.
 
 Not included:
@@ -95,6 +96,7 @@ None.
 - **Intake server:** `agents/child/child.ts` and a new lifecycle module; `session/session-adapters.ts` (Claude adapter, refused write only); `session/synthetic-lead/synthetic-lead.ts` and a new checkpoint module; `session/session-runner.ts` and a new settlement module. Tests in `intake-server/tests/<kind>/local/` and `intake-server/tests/<kind>/pg/`.
 - **Deployment tooling:** `tooling/deployment/tests/dispatch/smoke.sh`, the controlled fixtures `tests/fixtures/vm-lifecycle-worker.mjs` and `session-agent.cjs`, new process tests gated on the smoke environment, and the deployment README.
 - **BI-029 order:** BI-029 PR-A must merge before the `AgentChild` refactor, and BI-029 PR-B before the settlement refactor. The characterization tests, the synthetic lead and the smoke scenarios do not wait for it. The [design](design.md#bi-029-first-for-the-two-slices-it-touches) explains why.
+- **Task 9:** moves code from `session/session-runner.service.ts` to `session/turn/turn-claim.service.ts` and from `session/session-worker-main.ts` to `session/worker-config.ts`. It waits for PR-E and for the host profile and bridge retirement PRs of [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/), which change the same code.
 - **Coordinated work:** BI-028 (`bi-028-push-agent-activity-live`) changes publication hints in `session-runner.ts`, and BI-022 PR-G2 the claim; the settlement refactor keeps publication order and touches the claim only at the retired-profile retention call. Fixes for the lead's open known issues will change `synthetic-lead.ts`; whichever lands second rebases.
 
 ## Open decisions and assumptions

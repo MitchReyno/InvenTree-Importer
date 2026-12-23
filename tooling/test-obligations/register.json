@@ -77,6 +77,21 @@
       "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/tools/image-delivery.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/session-photo-views.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/tools/session-envelope.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/session-tools.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/live/routes.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/live/live.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
@@ -378,7 +393,8 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
-        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts"
+        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts",
+        "intake-server/tests/processing/field-outcomes-sequence.integration.test.ts"
       ],
       "ui": []
     },

@@ -4,9 +4,9 @@
 
 - Change name: `bi-072-notify-sessions-of-overrides` (appears in every delivering branch and commit/PR subject).
 - Linked items: [BI-072 — Notify sessions of overrides](.openspec.yaml).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `approval-preparation` and `review-workspace`.
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-match`, `approval-preparation` and `review-workspace`.
 - Reuse decision: no package. One derived rule, `valueNotices`, over BI-071's field model; today's inbox, delivery, wake and staleness carry the rest. Delivery reuses steering, `read_inbox` and resume; responses reuse `ask` and Review's blocking issues.
-- Mitch decided NS-1 to NS-8 on 2026-12-21 ([notes.md](notes.md#decisions)). Notices use today's delivery (design D11); the live check decides whether task 13 is needed.
+- Mitch decided NS-1 to NS-8 on 2026-12-21 ([notes.md](notes.md#decisions)). Mitch decided NS-9 on 2026-12-23; NS-10 is open. Notices use today's delivery (design D11); the live check decides whether task 13 is needed.
 
 ## Completion and commit ordering
 
@@ -14,35 +14,39 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                            | Outcome                                                                                             | Prerequisites            |
-| ---- | ------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------ |
-| 1    | Contract                        | `override` and `value` changes, the `values` brief entry, `valueInForce` and `valueRef`; and `flag` | BI-071 PR-A merged       |
-| 2    | Server and migration            | Only a reading or region change makes the identity stale                                            | None                     |
-| 3    | Server and migration            | Blocking questions and flags, and the approval issues                                               | 1; BI-071 PR-B merged    |
-| 4    | Frontend, migration and cutover | Review shows and resolves flags; packs teach responses                                              | 3; BI-071 PR-C merged    |
-| 5    | Server behaviour                | `valueNotices` tells the session that gave a value                                                  | 1, 3; BI-071 PR-B merged |
-| 6    | Server behaviour                | Override and value notices wait for a quiet period before waking                                    | 5                        |
-| 7    | Migration and cutover           | Examine's pack teaches overrides                                                                    | 5                        |
-| 8    | Test                            | Seeded sequence test of overrides and waking                                                        | 5, 6, 7                  |
-| 9    | Server and frontend             | Research relies on values; changed values stale its outputs and tell it                             | 8                        |
-| 10   | Migration and cutover           | Research's pack teaches values                                                                      | 9                        |
-| 11   | Test                            | The sequence test covers value reliance                                                             | 9, 10                    |
-| 12   | Manual check                    | One batch on the real VM agents, with the two steering checks                                       | 11                       |
-| 13   | Server behaviour (conditional)  | A steered item is acknowledged only once the agent could see it, if the check shows a loss          | 12                       |
-| 14   | Sync and archive                | Specs synced and change archived                                                                    | Every other PR merged    |
+| Task | Type                            | Outcome                                                                                             | Prerequisites              |
+| ---- | ------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------- |
+| 1    | Contract                        | `override` and `value` changes, the `values` brief entry, `valueInForce` and `valueRef`; and `flag` | BI-071 PR-A merged         |
+| 2    | Server and migration            | Only a reading or region change makes the identity stale                                            | 15                         |
+| 3    | Server and migration            | Blocking questions and flags, and the approval issues                                               | 1; BI-071 PR-B merged      |
+| 4    | Frontend, migration and cutover | Review shows and resolves flags; packs teach responses                                              | 3; BI-071 PR-C merged      |
+| 5    | Server behaviour                | `valueNotices` tells the session that gave a value                                                  | 1, 3; BI-071 PR-B merged   |
+| 6    | Server behaviour                | Override and value notices wait for a quiet period before waking                                    | 5                          |
+| 7    | Migration and cutover           | Examine's pack teaches overrides                                                                    | 5                          |
+| 8    | Test                            | Seeded sequence test of overrides and waking                                                        | 5, 6, 7                    |
+| 9    | Server and frontend             | Research relies on values; changed values stale its outputs and tell it                             | 8                          |
+| 10   | Migration and cutover           | Research's pack teaches values                                                                      | 9                          |
+| 11   | Test                            | The sequence test covers value reliance                                                             | 9, 10                      |
+| 12   | Manual check                    | One batch on the real VM agents, with the two steering checks                                       | 11                         |
+| 13   | Server behaviour (conditional)  | A steered item is acknowledged only once the agent could see it, if the check shows a loss          | 12                         |
+| 14   | Sync and archive                | Specs synced and change archived                                                                    | Every other PR merged      |
+| 15   | Server behaviour                | A stale Research note no longer holds its lot in Match; an amendment can’t rely on the quantity     | None; merges before task 2 |
+| 16   | Server behaviour                | A session's new `research/1` replaces its own earlier match note                                    | 15; NS-10 decided          |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                                   | Task/checklist coverage | Why this boundary is sensible                                                                                           | Prerequisites and merge order                                                                                                                                                                                                                                                    | Base, branch and subject                                                                                                                                                                     | Verification and merge gates                                                                                                                           |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PR-A   | The contract additions, which nothing consumes yet                                                                                          | 1                       | Optional fields and new kinds land alone without changing behaviour                                                     | BI-071 PR-A merged                                                                                                                                                                                                                                                               | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-contracts`; subject `feat(bi-072-notify-sessions-of-overrides): add notices and flags to the contracts`                        | `pnpm contracts:check`, `pnpm typecheck`, review, CI green                                                                                             |
-| PR-B   | Count and same-item corrections leave the identity and the lot's sessions; reading and region corrections still stale it                    | 2                       | Independent of the notices, and removes most of the blunt release on its own; its own cutover                           | None; may merge before BI-071                                                                                                                                                                                                                                                    | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-identity-readings`; subject `fix(bi-072-notify-sessions-of-overrides): stale an identity only when a reading or region changes` | `pnpm test`, the named integration files locally, the full PostgreSQL and process tiers in CI, review, CI green                                        |
+| PR-B   | Count and same-item corrections leave the identity and the lot's sessions; reading and region corrections still stale it                    | 2                       | Independent of the notices, and removes most of the blunt release on its own; its own cutover                           | PR-H merged; may merge before BI-071                                                                                                                                                                                                                                             | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-identity-readings`; subject `fix(bi-072-notify-sessions-of-overrides): stale an identity only when a reading or region changes` | `pnpm test`, the named integration files locally, the full PostgreSQL and process tiers in CI, review, CI green                                        |
 | PR-C   | Blocking questions and flags, Review's display, approval's issues, and every pack's response paragraph                                      | 3, 4                    | The responses the notices will invite must exist before any notice names them                                           | PR-A merged; BI-071 PR-B merged (the issues sit beside `field_unanswered` and `value_unconfirmed`, approval's stale-preparation refusal is BI-071 D9's, and BI-071 PR-B also replaces Examine's pack rows); BI-071 PR-C merged (the question and hold lines the flag rows reuse) | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-responses`; subject `feat(bi-072-notify-sessions-of-overrides): let sessions block approval with questions and flags`          | `pnpm test`, `pnpm test:frontend`, `pnpm build`, the named files locally, the full tiers in CI, review, CI green                                       |
 | PR-D   | The session that gave a value is told when the operator replaces it, after a quiet period when idle; Examine's pack; the sequence test      | 5, 6, 7, 8              | The first audience the brief names, whole: the rule, its callers, its wake rule, its instructions and its sequence test | PR-C merged; BI-071 PR-B merged                                                                                                                                                                                                                                                  | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-originator`; subject `feat(bi-072-notify-sessions-of-overrides): tell the session that gave an overridden value`               | `pnpm test`, the named integration and functional files locally, the sequence test at `TEST_PROFILE=deep`, full tiers in CI, review, CI green          |
 | PR-E   | Research names the values it used; a changed value stales those outputs and tells the session; Research's pack                              | 9, 10, 11               | The second audience, whole, on top of PR-D's rule                                                                       | PR-D merged                                                                                                                                                                                                                                                                      | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-reliance`; subject `feat(bi-072-notify-sessions-of-overrides): rely on lot values and tell their users`                        | `pnpm test`, `pnpm test:frontend`, `pnpm build`, the named files locally, the sequence test at `TEST_PROFILE=deep`, full tiers in CI, review, CI green |
 | PR-F   | The live VM check, with the two steering checks, and any pack wording fix it calls for                                                      | 12                      | Needs a real VM run and Mitch's go-ahead; must not hold PR-E                                                            | PR-E merged                                                                                                                                                                                                                                                                      | Base `main`; branch `docs/bi-072-notify-sessions-of-overrides-vm-check`; subject `docs(bi-072-notify-sessions-of-overrides): record the live VM check`                                       | Evidence on the PR, review, CI green                                                                                                                   |
 | PR-G   | Settlement keeps accepted-but-unseen steered items pending, if PR-F shows they are lost; otherwise only the record that no change is needed | 13                      | Its scope is decided by PR-F's evidence; small and separate so the check is not held by a fix                           | PR-F merged                                                                                                                                                                                                                                                                      | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-steered-ack`; subject `fix(bi-072-notify-sessions-of-overrides): acknowledge a steered item only once seen`                     | `pnpm test`, the named files locally, the sequence test at `TEST_PROFILE=deep`, full tiers in CI, review, CI green                                     |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup.                   | 14                      | Closes the change once all delivered work has merged                                                                    | Every other bundle merged                                                                                                                                                                                                                                                        | Base `main`; branch `docs/bi-072-notify-sessions-of-overrides-archive`; subject `docs(bi-072-notify-sessions-of-overrides): sync specs and archive`                                          | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                            |
+| PR-H   | A stale Research note no longer holds its lot in Match, and an amendment can’t rely on the quantity                                         | 15                      | Fixes a hold `main` has today, and PR-B rests on its rule for what must be current                                      | None; merges before PR-B                                                                                                                                                                                                                                                         | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-match-hold`; subject `fix(bi-072-notify-sessions-of-overrides): keep a lot moving when a match note goes stale`                 |                                                                                                                                                        |
+| PR-I   | A session's new `research/1` replaces its own earlier match note                                                                            | 16                      | Waits for a decision that PR-H doesn't need                                                                             | PR-H merged; NS-10 decided                                                                                                                                                                                                                                                       | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-republished-notes`; subject `feat(bi-072-notify-sessions-of-overrides): replace a republished match note`                      | The sequence at deep, the full tiers in CI, review, CI green                                                                                           |
 
 ## 1. The contract additions
 
@@ -76,13 +80,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a count or same-item correction leaves the identity current and the lot in its groups; a reading or region correction still stales it and releases the lot, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/); the lead is told to publish facts, not the identity, for the first kind.
 
-- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
+- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed, and otherwise leaves out Examine's identities and Research's amendments; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
 
-- Prerequisites: None.
+- Prerequisites: task 15 (PR-H) merged.
 
-- Acceptance: "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
+- Acceptance: "A corrected count reaches the facts, not the identity"; "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
 
-- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale. They fail because today every correction stales the identity.
+- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`match-identity-parts.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
 
 - Verification: the new cases and `intake-server/tests/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
 
@@ -389,6 +393,58 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 14.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
+
+## 15. A stale Research output doesn't hold its lot in Match
+
+- PR delivery: PR-H, merged before PR-B. It is numbered last so that no earlier task moves.
+
+- Outcome: a quantity edit or answer no longer stops a lot whose Research output joined its Match identity. The output still goes stale and its session is told.
+
+- Scope and approach: design D13. `identityPartsCurrent` (`intake-server/src/processing/match/modes.service.ts`) replaces the three separate checks in `gate.service.ts`, `answers.service.ts` and `validation.service.ts`; `propose` refuses `quantity` in an amendment's `relies_on.fields` (`agents/tools/handlers.service.ts`).
+
+- Prerequisites: None.
+
+- Acceptance: "A stale match note leaves the lot in Match", "What a lot is doesn't rely on its quantity" and "A stale amendment holds the lot" in the `processing-match` delta.
+
+- TDD approach: RED integration cases in `intake-server/tests/processing/match-identity-parts.integration.test.ts`: a noted `research/1` naming the quantity, then a quantity edit, an answered quantity question, and an edit while the match question its key found is open; an amendment naming the quantity. They fail because Match holds the lot and the amendment is taken. A stale amendment still holding is the control.
+
+- Verification: that file, `identify.integration.test.ts` and the Match, stage output and records files that read the gate, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-rework`.
+
+- Risks and decisions: NS-9, decided. Republishing is task 16.
+
+- [x] 15.1 List every reader that treats a stale identity part as blocking, SQL included, and say for each whether the rule applies (notes.md).
+
+- [x] 15.2 RED: add the cases above and run them failing for the intended reason.
+
+- [x] 15.3 GREEN: the one helper, its three readers and the amendment's refusal.
+
+- [x] 15.4 Correct `revalidate-stale-lots-in-session` where its identity check would include notes.
+
+- [x] 15.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
+
+## 16. Republishing replaces a session's own match note
+
+- PR delivery: PR-I, after PR-H. It is numbered last so that no earlier task moves.
+
+- Outcome: a session's new `research/1` takes the place of its own earlier note in the lot's Match identity, so old search keys don't pile up.
+
+- Scope and approach: design D13, "Open: republishing", once NS-10 is decided. `withNote` and the writer loop (`intake-server/src/processing/match/identity.service.ts`, `identity-work.service.ts`), searching again only when the resulting keys differ.
+
+- Prerequisites: PR-H merged; NS-10 decided by Mitch.
+
+- Acceptance: a `processing-match` requirement written with the decision.
+
+- TDD approach: RED integration cases for keys replaced, dropped and unchanged (no search), two sessions' notes, and a decision already made on a candidate only the dropped key found; republishing added to a seeded sequence test.
+
+- Verification: the named files, the sequence at `TEST_PROFILE=deep`, `pnpm test`, `pnpm test:obligations`, the full tiers in CI.
+
+- Risks and decisions: NS-10 is open. Until this ships, notes add up to the limit of 32, as on `main` before this change.
+
+- [ ] 16.1 Record NS-10's decision in the design, and write its requirement.
+
+- [ ] 16.2 RED, then GREEN: the cases above.
+
+- [ ] 16.3 Verify the gates and the impact analysis before commit.
 
 ## Delivery evidence and lifecycle follow-up
 

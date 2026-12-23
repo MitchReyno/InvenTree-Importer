@@ -16,7 +16,8 @@ import {
   issueSessionCapability,
   revokeSessionCapability,
 } from '#/agents/tools/capability.service.ts'
-import { sessionTools, SESSION_IMAGE_BUDGET_BYTES } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { SESSION_IMAGE_BUDGET_BYTES } from '#/agents/tools/session-tool-context.ts'
 
 useSystemClock()
 

@@ -487,7 +487,11 @@ describe('stage-briefs', () => {
       (await batch.successors(led.id)).map((row) => row.attempt_id),
       before.map((row) => row.attempt_id),
     )
-    // Start fresh on a stopped successor reads as refused, without a provider settings read.
+    // Start fresh on a stopped successor reads as refused for the configuration, not the settings.
+    // The LED's MPN is Low, so Match's gate reads whether Low values hold before that check.
+    await fixture.db.pool.query(
+      `GRANT SELECT ON agent_settings,agent_provider_settings TO ${fixture.api.name}`,
+    )
     const research = before.find((row) => row.stage === 'research')!
     await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
       research.attempt_id,

@@ -4,7 +4,7 @@
 
 Every family of contract, plan, protocol and recipe versions in Bench Intake keeps the versions a newer one replaced, so that rows and peers from before the change stay readable.
 The cost lands on every later change: a Processing edit carries a `/6` branch beside its `/7` one, the execution plan decoder carries four effects versions, the session-input contracts inline the `/5` and `/6` proposal kinds (`ProcessingInputV7` had under 5% of its size limit left before BI-071), and fixtures default to plans nothing produces.
-Four known issues stay reachable only through `/6` ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)).
+Five known issues stay reachable only through `/6` ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043), [#1165](https://github.com/MitchReyno/InvenTree-Importer/issues/1165)).
 
 Mitch decided on 2026-12-21 that no backward compatibility or safe cutover is needed and the development databases may be wiped. The outcome:
 
@@ -22,12 +22,12 @@ The work is split into independent pull requests, each landable alone, because m
 - Related changes and pull requests:
   - Delivered and merged (`b6864d47`): PR-A, [#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144) (`refactor/bi-011-outdated-guest-rule`), one outdated-version rule per guest protocol family in `intake-server/src/agents/shared-vm/guest-services.ts`.
   - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077, plan merged in [#1146](https://github.com/MitchReyno/InvenTree-Importer/pull/1146) as `a309cd6a`) moves every profile to `/7` and wipes the development batches in its PR-D. The `/6` removal (PR-E, PR-F, PR-G) follows it. BI-077 retires the synthetic bridge (its design D6); removing the remaining plain lanes and their VM test support is PR-F here.
-  - [`bi-042-write-to-real-inventree`](../bi-042-write-to-real-inventree/) (BI-042) PR-E ([#1145](https://github.com/MitchReyno/InvenTree-Importer/pull/1145)) has merged (`301678e3`): it provisions the `pnpm dev` mock on effects plan `/4` in a fresh namespace. BI-042's delta still keeps the `/2`→`/3` switch scenarios, so the effects removal (PR-K, PR-L) follows its PR-Z; its notes estimate the cutover and activation removal that PR-K does.
+  - [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/) (BI-042) PR-E ([#1145](https://github.com/MitchReyno/InvenTree-Importer/pull/1145)) has merged (`301678e3`): it provisions the `pnpm dev` mock on effects plan `/4` in a fresh namespace. BI-042's delta still keeps the `/2`→`/3` switch scenarios, so the effects removal (PR-K, PR-L) follows its PR-Z; its notes estimate the cutover and activation removal that PR-K does.
   - [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/) holds deltas on "Apply supported capability scope" and "Target effect capability gating" that still list `/1`–`/3`; Mitch decided its rework drops them and PR-L does not wait for it to sync (design D8).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) draft [#1138](https://github.com/MitchReyno/InvenTree-Importer/pull/1138) edits `capture.service.ts`, `contracts/src/capture.ts` and the agent settings service. PR-D and PR-I follow it.
-  - [`bi-040-save-agent-settings-together`](../bi-040-save-agent-settings-together/) still needs the VM credential import and rollback (its task 11.1) and its `app-settings` delta requires the read-level negotiation for `read_underway` (task 19.5, done; scenario "A tab left open across the update"). [`bi-032-name-agent-failure-causes`](../bi-032-name-agent-failure-causes/) requires the negotiation for `continuation`. PR-D and PR-O follow them.
+  - [`bi-040-save-agent-settings-together`](../archive/2026-12-23-bi-040-save-agent-settings-together/) still needs the VM credential import and rollback (its task 11.1) and its `app-settings` delta requires the read-level negotiation for `read_underway` (task 19.5, done; scenario "A tab left open across the update"). [`bi-032-name-agent-failure-causes`](../bi-032-name-agent-failure-causes/) requires the negotiation for `continuation`. PR-D and PR-O follow them.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) no longer needs its PR-E once `/6` is gone; its delta still holds `/6` requirements (design, "Deferred spec deltas").
-  - [#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143), merged as `b36dfb30`, planned BI-078 to BI-081 ([`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/) and its siblings). BI-078 covers only the three guest services and waits for nothing beyond PR-A; BI-079's later bundles wait for PR-G; BI-080 was cancelled into BI-031 task 9, which rebases on PR-G or the reverse; BI-081 keeps the old-link redirect this plan keeps (design, "Effect on other changes").
+  - [#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143), merged as `b36dfb30`, planned BI-078 to BI-081 ([`bi-078-split-session-bridge-by-service`](../archive/2026-12-23-bi-078-split-session-bridge-by-service/) and its siblings). BI-078 covers only the three guest services and waits for nothing beyond PR-A; BI-079's later bundles wait for PR-G; BI-080 was cancelled into BI-031 task 9, which rebases on PR-G or the reverse; BI-081 keeps the old-link redirect this plan keeps (design, "Effect on other changes").
 
 ## Current behavior and evidence
 
@@ -47,30 +47,30 @@ Checked on `main` at `894db3ed` and the named branches on 2026-12-22. Paths are 
 
 In scope, by pull request (the [design](design.md) gives each one's removals, prerequisites and wipe):
 
-| PR   | Removes                                                                                                                                         | Can start                                      |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| PR-A | Per-version guest greeting lists (delivered, #1144)                                                                                             | Done                                           |
-| PR-B | Dead tables, CHECK values, the lane reads and `lane_occupied`, test-only versions, the `batches` fallback, wording for unreachable states       | Now                                            |
-| PR-C | The `legacy` evidence format and the `bench-lane/1` offer constant | Now (#1144 merged) |
-| PR-D | VM credential import and rollback, and the agent settings rollback columns | After BI-040 task 11.1 and #1138 merge |
-| PR-E | Frontend reads of `/6` work (the Inventory step, its drawer, the Locations ask box, the header's Inventory row, `/5`–`/6` proposal display) and `inventory` in the Start request | After BI-077 PR-D |
-| PR-F | Every plain lane (BI-077 retires the synthetic bridge) and its VM test support | After BI-077 PR-D |
-| PR-G | `bench-intake-input/6`, proposals `/1`, `/5`, `/6`, `native-agent/2`, `shared-vm-agent/1`, the test-only `bridge` route and every Processing and agents `/6` branch | After PR-E and PR-F |
-| PR-H | The review and media-input version forks                                                                                                        | Now                                            |
-| PR-I | Capture snapshot fields omitted to keep earlier bytes                                                                                           | After #1138 merges                             |
-| PR-J | The pre-intent `settings` and `defaults` change kinds, if every field they write has another writer; the batch context row stays (Q8) | After PR-I |
-| PR-K | Effects cutover, switch, run retirement and activation, and the pre-0065 retained-deployment readers; claim grants made unconditional | After BI-042 PR-Z |
-| PR-L | Effects plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1` and their paths; fixtures moved to `/4`; one deployment per target | After PR-K |
-| PR-M | `documentary-crop/1` | Now |
-| PR-O | Read-level negotiation, the frontend's older-server fallbacks and the Inventory model selection | After BI-032 and BI-040 sync and BI-077 PR-D |
-| PR-Z | Deferred spec deltas, sync and archive                                                                                                          | Last                                           |
+| PR   | Removes                                                                                                                                                                            | Can start                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| PR-A | Per-version guest greeting lists (delivered, #1144)                                                                                                                                | Done                                         |
+| PR-B | Dead tables, CHECK values, the lane reads and `lane_occupied`, test-only versions, the `batches` fallback, wording for unreachable states                                          | Now                                          |
+| PR-C | The `legacy` evidence format and the `bench-lane/1` offer constant                                                                                                                 | Now (#1144 merged)                           |
+| PR-D | VM credential import and rollback, and the agent settings rollback columns                                                                                                         | After BI-040 task 11.1 and #1138 merge       |
+| PR-E | Frontend reads of `/6` work (the Inventory step, its drawer, the Locations ask box, the header's Inventory row, `/5`–`/6` proposal display) and `inventory` in the Start request   | After BI-077 PR-D                            |
+| PR-F | Every plain lane (BI-077 retires the synthetic bridge) and its VM test support                                                                                                     | After BI-077 PR-D                            |
+| PR-G | `bench-intake-input/6`, proposals `/1`, `/5`, `/6`, `native-agent/2`, `shared-vm-agent/1`, the test-only `bridge` route and every Processing and agents `/6` branch                | After PR-E and PR-F                          |
+| PR-H | The review and media-input version forks                                                                                                                                           | Now                                          |
+| PR-I | Capture snapshot fields omitted to keep earlier bytes                                                                                                                              | After #1138 merges                           |
+| PR-J | The pre-intent `settings` and `defaults` change kinds, if every field they write has another writer; the batch context row stays (Q8)                                              | After PR-I                                   |
+| PR-K | Effects cutover, switch, run retirement and activation, and the pre-0065 retained-deployment readers; claim grants made unconditional                                              | After BI-042 PR-Z                            |
+| PR-L | Effects plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1` and their paths; fixtures moved to `/4`; one deployment per target | After PR-K                                   |
+| PR-M | `documentary-crop/1`                                                                                                                                                               | Now                                          |
+| PR-O | Read-level negotiation, the frontend's older-server fallbacks and the Inventory model selection                                                                                    | After BI-032 and BI-040 sync and BI-077 PR-D |
+| PR-Z | Deferred spec deltas, sync and archive                                                                                                                                             | Last                                         |
 
 Non-goals, each with its reason:
 
 - **Old-link redirects** (`legacyRedirect`, `legacySubject`): four `batch-navigation` requirements and a `capture-batch-settings` scenario require them. Mitch confirmed on 2026-12-22 that they stay (Q4).
 - **Retired development setting names** (`RETIRED_SETTINGS`, `tooling/dev/settings.cjs`): "Switch values and retired names" requires the refusal, and BI-077 adds `INTAKE_VM_AGENT_TOOLS` to it. It is current behaviour, not a legacy path.
 - **Older-browser checks:** the WebGL fallback is required by `ui-design-system`; the `typeof ResizeObserver`, `WebSocket` and `sessionStorage` checks serve jsdom and server rendering, not old browsers.
-- **The outdated-guest reports themselves:** the main spec and BI-040's delta require that a guest or relay from before a protocol is reported outdated. PR-A and PR-C keep the reports and remove only per-version lists; the greeting-without-lane refusal (`runner_lane_outdated`) stays for the same reason.
+- **The outdated-guest reports themselves:** PR-A and PR-C keep them and remove only per-version lists. Design D5 says what asks for each.
 - **"Legacy conversation compatibility"** in processing-agent-sessions: it applies to any conversation from before the current admission policy, not to one retired version.
 - **`update_required`:** it fences an open tab from a newer server.
 - **The `legacy` server mode in the frontend feature tests** (`frontend/src/test/app-feature.tsx`) and the history handling it exercises: Mitch kept them on 2026-12-22 (Q3). PR-O leaves them untouched (design D9).
@@ -86,11 +86,11 @@ No provider call, live inference, inventory write or deployment is authorised by
 
 This is deletion inside the existing stack. No external package does any part of it, and none is added.
 
-| Option and relevant version                                             | Goal fit and strengths                                                                     | Limitations, risks and total adoption cost                                                                       | Primary evidence and date checked                                                                 | Unknowns / proof of fit                                                     |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Remove each family in its own PR, after the change it waits for (chosen) | Each PR reviews one family; parts that can start now are not held behind BI-042 or BI-077 | Many small migrations and several wipes; deferred spec deltas to track                                           | The brief; BI-077 and BI-042 plans; `tooling/dev/wipe-batches.cjs`, 2026-12-22                    | Each PR re-runs its search at its start                                     |
-| One sweep PR after every prerequisite lands                             | One wipe, one review                                                                       | Waits for BI-042, BI-077, BI-040, BI-032 and BI-071; an XL diff across four packages; conflicts with every refactor | The prerequisites' PR maps                                                                         | —                                                                           |
-| Keep the old versions behind a compatibility layer                       | No wipe                                                                                    | Contradicts Mitch's 2026-12-21 decision and AGENTS.md "Database contents"                                        | AGENTS.md                                                                                         | —                                                                           |
+| Option and relevant version                                              | Goal fit and strengths                                                                    | Limitations, risks and total adoption cost                                                                          | Primary evidence and date checked                                              | Unknowns / proof of fit                 |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------- |
+| Remove each family in its own PR, after the change it waits for (chosen) | Each PR reviews one family; parts that can start now are not held behind BI-042 or BI-077 | Many small migrations and several wipes; deferred spec deltas to track                                              | The brief; BI-077 and BI-042 plans; `tooling/dev/wipe-batches.cjs`, 2026-12-22 | Each PR re-runs its search at its start |
+| One sweep PR after every prerequisite lands                              | One wipe, one review                                                                      | Waits for BI-042, BI-077, BI-040, BI-032 and BI-071; an XL diff across four packages; conflicts with every refactor | The prerequisites' PR maps                                                     | —                                       |
+| Keep the old versions behind a compatibility layer                       | No wipe                                                                                   | Contradicts Mitch's 2026-12-21 decision and AGENTS.md "Database contents"                                           | AGENTS.md                                                                      | —                                       |
 
 ## Capabilities
 
@@ -121,11 +121,14 @@ Requirements another active change's delta holds are listed in the design with t
 ## Impact and dependencies
 
 - **Applications:** `intake-server`, `contracts` (regenerated), `frontend`, `media-decoder`, `tooling/dev` and `tooling/deployment`. No backend (Python) change.
+
 - **State:** new migrations drop nine tables (five in PR-B, four in PR-K), four columns (the lane's `attempt_id` in PR-B and three agent settings rollback columns in PR-D) and one trigger function, narrow three CHECK constraints (stage and profile in PR-B and again in PR-G, capability in PR-L), replace `0065`'s four partial unique indexes with two (PR-L), delete retired `processing_profile` and `executor_deployment` rows and strip one `agent_settings` key; the design's state table lists each.
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
+
 - **Data:** PR-G, PR-H, PR-I and PR-K to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
-- **Known issues:** PR-G is the planned fix for #386, #411, #412 and #1043 and rechecks #393, #394, #410 and #506.
+
+- **Known issues:** PR-G is the planned fix for #386, #411, #412, #1043 and #1165 and rechecks #393, #394, #410 and #506.
 
 ## Open decisions and assumptions
 
