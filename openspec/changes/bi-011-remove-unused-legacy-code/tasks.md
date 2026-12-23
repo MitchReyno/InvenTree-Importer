@@ -159,7 +159,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [x] 8.1 Derive, including the presence search on every field D2 makes required.
 - [x] 8.2 RED tests.
 - [x] 8.3 Remove the forks and the older manifest schemas; regenerate contracts and confirm `openapi.json` is unchanged; rewrite pinning and mixed tests.
-- [ ] 8.4 Update docs; run the common gates and the files the derivation names.
+- [x] 8.4 Update docs; run the common gates and the files the derivation names.
 
 ## 9. Capture snapshot fields
 
@@ -211,13 +211,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Invariants: every schema that embeds the recipe unions narrows with it.
 - Write level: **moves** (design D9, derived by trial on 2026-12-23). The narrowing reaches `MediaEdit` and `MediaSnapshot` on `POST /api/v1/batches/{batchId}/media/commands` and `MediaReceipt` on `POST /api/v1/batches/{batchId}/media/originals`. Bump `CLIENT_LEVEL` in `contracts/src/client-level.ts`; its readers and tests (`client-policy.ts`, `intake-server/src/api/client-level.ts`, `intake-server/tests/support/client-level.ts`, `frontend/src/test/fake-intake.ts`, `contracts/src/client*.integration.test.ts`, `intake-server/src/api/server.integration.test.ts`) use it symbolically. Append a ledger entry if BI-034's `contracts/tests/fixtures/client-write-levels.json` has landed. The PR body names the bump.
 - Traps: design "Known traps", PR-M (270000 millidegrees; refusal at the decoder protocol).
-- Spec obligations: none; `capture-media` does not name the recipe.
+- Spec obligations: `capture-media` "Media full-resolution crop source" describes the recipe's quarter-turn sizing without naming it (delta written).
 - RED: `MediaRecipe` and `MediaDerivedRecipe` reject `documentary-crop/1`, and the decoder protocol rejects it as input; both accept it today. Tests that need a quarter-turn crop move to a rotated region with the same content, size and orientation.
 - Starting points for the derivation: trial removal of `LegacyMediaRecipe` with every package's typecheck; every schema that embeds `MediaRecipe` or `MediaDerivedRecipe`; the `derive` command, media projection and worker, the decoder runner and protocol.
 
-- [ ] 13.1 Derive, including every enclosing schema and the decoder's input validation.
-- [ ] 13.2 RED tests.
-- [ ] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
+- [x] 13.1 Derive, including every enclosing schema and the decoder's input validation.
+- [x] 13.2 RED tests.
+- [x] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
 - [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection

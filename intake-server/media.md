@@ -49,8 +49,8 @@ memory/CPU/PID/tmpfs/time bounds, no network and no host mounts. The program it 
 `@invimport/media-decoder` workspace package (`media-decoder/`); this server keeps the runner,
 output parser and worker, and imports only the decoder's protocol. No decoder or inventory
 apply starts from web import. Source/derived hashes, normalized coordinates and immutable
-recipe versions are retained. The original quarter-turn recipe remains unchanged; an
-additive rotated-region recipe extracts a rotating selection while the source remains fixed.
+recipe versions are retained. A crop drawn in Capture is a rotated region: the selection turns
+while the source remains fixed.
 
 Workers reserve a decoder slot before claiming a command. A full dispatcher leaves new work unclaimed. If a dispatcher explicitly refuses an already claimed decode as busy before execution, the worker records a deferral under migration `0041` and the version stays queued.
 The claim takes the oldest command that is unclaimed or deferred; taking a deferred one deletes its deferral under the command's row lock, and a worker that finds the deferral already gone takes nothing.

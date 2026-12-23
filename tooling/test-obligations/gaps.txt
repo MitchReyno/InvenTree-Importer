@@ -1054,7 +1054,6 @@ intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts unit-test
 intake-server/src/time/install.ts unit-test
 intake-server/src/workers/delivery.service.ts unit-test
-media-decoder/src/decoder-protocol.ts unit-test
 media-decoder/src/light.ts unit-test
 media-decoder/src/rotated-region.ts unit-test
 media-decoder/src/rounding.ts unit-test
