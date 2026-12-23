@@ -13504,7 +13504,7 @@
                         "maxLength": 2048
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -13520,6 +13520,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -15525,7 +15533,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -15542,11 +15550,24 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
               },
               "alternatives": {
                 "minItems": 1,
@@ -15582,7 +15603,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -15598,6 +15619,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -15715,7 +15744,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -15732,11 +15761,24 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
               },
               "used": {
                 "anyOf": [
@@ -16197,7 +16239,7 @@
             ]
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -16214,11 +16256,24 @@
               {
                 "const": "distributor_page",
                 "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
+                "type": "string"
               }
             ]
           },
           "sources": {
             "$ref": "#/components/schemas/RecordSources"
+          },
+          "stated_reason": {
+            "minLength": 1,
+            "maxLength": 2048,
+            "type": "string"
           },
           "manufacturer": {
             "additionalProperties": false,
@@ -16267,7 +16322,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -16284,11 +16339,24 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
               },
               "used": {
                 "anyOf": [
@@ -17379,7 +17447,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -17396,11 +17464,24 @@
                       {
                         "const": "distributor_page",
                         "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
                       }
                     ]
                   },
                   "sources": {
                     "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
                   },
                   "used": {
                     "anyOf": [
@@ -17526,7 +17607,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -17543,11 +17624,24 @@
                       {
                         "const": "distributor_page",
                         "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
                       }
                     ]
                   },
                   "sources": {
                     "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
                   },
                   "used": {
                     "anyOf": [
@@ -17787,7 +17881,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -17804,11 +17898,24 @@
                         {
                           "const": "distributor_page",
                           "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
+                          "type": "string"
                         }
                       ]
                     },
                     "sources": {
                       "$ref": "#/components/schemas/RecordSources"
+                    },
+                    "stated_reason": {
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "type": "string"
                     }
                   }
                 },
@@ -19209,6 +19316,10 @@
                 "paused": {
                   "type": "boolean"
                 },
+                "batch_archived": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "lots": {
                   "minimum": 0,
                   "maximum": 100000,
@@ -19490,6 +19601,10 @@
               "type": "string"
             }
           },
+          "waiting_truncated": {
+            "const": true,
+            "type": "boolean"
+          },
           "work_truncated": {
             "type": "boolean"
           },
@@ -19732,6 +19847,10 @@
                 "type": "integer"
               },
               "paused": {
+                "type": "boolean"
+              },
+              "batch_archived": {
+                "const": true,
                 "type": "boolean"
               },
               "match": {
@@ -24979,7 +25098,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -24995,6 +25114,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -25077,7 +25204,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -25093,6 +25220,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -25230,7 +25365,7 @@
                   ]
                 },
                 "source_kind": {
-                  "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                  "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                   "anyOf": [
                     {
                       "const": "label",
@@ -25246,6 +25381,14 @@
                     },
                     {
                       "const": "distributor_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet",
                       "type": "string"
                     }
                   ]
@@ -25295,7 +25438,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -25311,6 +25454,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -25544,7 +25695,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25560,6 +25711,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25642,7 +25801,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25658,6 +25817,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25698,7 +25865,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -25714,6 +25881,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -25810,7 +25985,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25826,6 +26001,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25908,7 +26091,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25924,6 +26107,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25996,7 +26187,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -26012,6 +26203,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -26066,7 +26265,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -26082,6 +26281,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -32873,7 +33080,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -32889,6 +33096,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -33026,7 +33241,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -33042,6 +33257,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -33146,7 +33369,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -33162,6 +33385,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -33266,7 +33497,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -33282,6 +33513,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -33387,7 +33626,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -33403,6 +33642,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -33507,7 +33754,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -33523,6 +33770,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -33669,7 +33924,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -33685,6 +33940,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -33822,7 +34085,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -33838,6 +34101,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -33933,7 +34204,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -33949,6 +34220,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -34053,7 +34332,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -34069,6 +34348,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -34174,7 +34461,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -34190,6 +34477,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -34294,7 +34589,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -34310,6 +34605,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -34499,7 +34802,7 @@
                   ]
                 },
                 "source_kind": {
-                  "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                  "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                   "anyOf": [
                     {
                       "const": "label",
@@ -34515,6 +34818,14 @@
                     },
                     {
                       "const": "distributor_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet",
                       "type": "string"
                     }
                   ]
@@ -34619,7 +34930,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -34635,6 +34946,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -39405,6 +39724,57 @@
                   "minimum": 0,
                   "maximum": 199,
                   "type": "integer"
+                },
+                "removed_versions": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "kind",
+                      "media_type"
+                    ],
+                    "properties": {
+                      "id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "const": "original",
+                            "type": "string"
+                          },
+                          {
+                            "const": "derived",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "media_type": {
+                        "anyOf": [
+                          {
+                            "const": "image/jpeg",
+                            "type": "string"
+                          },
+                          {
+                            "const": "image/png",
+                            "type": "string"
+                          },
+                          {
+                            "const": "application/pdf",
+                            "type": "string"
+                          },
+                          {
+                            "const": "application/octet-stream",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -57402,7 +57772,7 @@
             "maxLength": 2048
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -57418,6 +57788,14 @@
               },
               {
                 "const": "distributor_page",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
                 "type": "string"
               }
             ]
@@ -57464,7 +57842,7 @@
             "maxLength": 2048
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -57480,6 +57858,14 @@
               },
               {
                 "const": "distributor_page",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
                 "type": "string"
               }
             ]

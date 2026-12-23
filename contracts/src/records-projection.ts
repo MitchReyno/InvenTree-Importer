@@ -1662,6 +1662,7 @@ export function projectRecords({
             // It fills the field, so it is no longer proposed with its level and sources beside it.
             ...(estimate?.confidence ? { confidence: estimate.confidence } : {}),
             ...(estimate?.sources ? { sources: estimate.sources } : {}),
+            ...(estimate?.stated_reason ? { stated_reason: estimate.stated_reason } : {}),
           }
         : ESTIMATE
     const undetermined = typedEstimate.kind === 'withdrawn' ? typedEstimate.undetermined : undefined

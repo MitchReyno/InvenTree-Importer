@@ -1,4 +1,4 @@
-import type { MediaEvidenceDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, MediaRemovedEvidenceDto } from '@invimport/contracts'
 
 export interface MediaIdentityLabels {
   evidence: ReadonlyMap<string, string>
@@ -50,7 +50,7 @@ export function mediaIdentityLabels(evidence: readonly MediaEvidenceDto[]): Medi
 
 /**
  * Labels for normal viewing: a file's name and the version's kind. Files sharing a name are
- * numbered; identifiers stay in the viewer's Details.
+ * numbered; identifiers stay in the viewer's Details. Deleted files and their versions are named too.
  */
 export function mediaDisplayLabels(
   evidence: readonly MediaEvidenceDto[],
@@ -58,7 +58,11 @@ export function mediaDisplayLabels(
 ): MediaIdentityLabels {
   const evidenceLabels = evidenceDisplayNames(evidence, removed)
   const versionLabels = new Map<string, string>()
-  for (const item of evidence) {
+  const files = [
+    ...evidence,
+    ...removed.map((item) => ({ ...item, versions: item.removed_versions ?? [] })),
+  ]
+  for (const item of files) {
     const name = evidenceLabels.get(item.id) ?? item.label
     let crops = 0
     for (const version of item.versions) {
@@ -76,7 +80,7 @@ export function mediaDisplayLabels(
 type NamedFile = Pick<MediaEvidenceDto, 'id' | 'label'>
 
 /** A deleted file, which keeps its place among the batch's files in upload order. */
-type DeletedFile = NamedFile & { position: number }
+type DeletedFile = NamedFile & Pick<MediaRemovedEvidenceDto, 'position' | 'removed_versions'>
 
 /**
  * Every file in upload order: each deleted file at its position, the present files filling the

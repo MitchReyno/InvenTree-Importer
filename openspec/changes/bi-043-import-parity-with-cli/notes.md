@@ -672,6 +672,8 @@ PR #1330 settles an unknown write whose own record InvenTree has deleted, re-rea
 
 **Migration.** Main has `0089` (#1330) and `0090` (#1334), so this change's is `0091`. Compared with the latest version of each on main, its conflict check adds `tags_conflict` to `0089`'s list, and its capability, kind and recovery checks add only `/5`'s values. Nothing on main since `0069` changes the two functions or the trigger it rebuilds.
 
+**Main's later commits** (#1334, #1340, #1333, #1344) merged without conflicts in a second merge. They change the header, provenance and Match, not the executor. In the header contract and the record reader, their fields sit beside this change's `stock_details`.
+
 **Version checks and kind lists.** #1330 compares no plan version. Its lists by kind are `OWN_MODELS`, which now has `stock_tags`; `READ_MODELS`, which already had the read with tags; `CREATED_MODELS` and `alsoNamed`, which need nothing; and `inspectionTarget` in the frontend, which now has `stock_tags`.
 
 **The `/5` fake** has its own location, company and company part handlers, so #1330's changes to the `/4` fake didn't reach it. A deleted location that no test seeded still read as existing. It now answers each missing record's 404 and refuses a create that names a missing Part, manufacturer part or location, as `/4`'s does. A location's parent is one more related field (`LocationSerializer.parent`, stock/serializers.py). A location moved to a deleted one's parent keeps that PK as a number.

@@ -4,7 +4,8 @@ export type BatchTab = 'capture' | 'processing' | 'review' | 'changes'
 export type ProcessingStep = 'overview' | 'examine' | 'research' | 'images' | 'inventory' | 'match'
 
 export type BatchRoute =
-  | { tab: 'capture'; photoId?: string }
+  /** A version is one of the photo's, which its viewer opens at. */
+  | { tab: 'capture'; photoId?: string; versionId?: string }
   | { tab: 'processing'; step: ProcessingStep; questionId?: string }
   | { tab: 'processing'; step: ProcessingStep; sessionJobId: string; sessionAttemptId?: string }
   | { tab: 'review'; view: 'lots'; lotId?: string }
@@ -157,7 +158,11 @@ export function parseBatchRoute(hash: string): ParsedBatchRoute {
       return {
         kind: 'route',
         batchId,
-        route: first ? { tab: 'capture', photoId: first } : { tab: 'capture' },
+        route: {
+          tab: 'capture',
+          ...(first ? { photoId: first } : {}),
+          ...(second ? { versionId: second } : {}),
+        },
         query,
       }
     default:
@@ -168,7 +173,7 @@ export function parseBatchRoute(hash: string): ParsedBatchRoute {
 function routeSegments(route: BatchRoute): (string | undefined)[] {
   switch (route.tab) {
     case 'capture':
-      return ['capture', route.photoId]
+      return ['capture', route.photoId, route.photoId && route.versionId]
     case 'processing':
       if ('sessionJobId' in route) {
         return [

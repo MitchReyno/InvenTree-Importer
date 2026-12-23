@@ -97,7 +97,7 @@ export function recordsReader(
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
         // Which cited versions are photos; without media every version counts as a document.
-        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot.evidence) } : {}),
+        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
         ...(match ? { match } : {}),
         partImages: media
           ? media.images.flatMap((selection) =>
@@ -131,6 +131,7 @@ export function recordsReader(
       const stageWork = processing
         ? {
             lots: live.size,
+            archived: snapshot.archived,
             steps: countStageWork(jobs, live, fieldQuestions.length),
           }
         : undefined

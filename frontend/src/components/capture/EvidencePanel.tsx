@@ -27,6 +27,8 @@ type Props = {
   afterActions?: ReactNode
   /** A photo the address names, whose viewer opens on arrival. */
   photoId?: string
+  /** The version of it the viewer opens at. */
+  versionId?: string
 }
 
 /** Evidence actions, groups and batch notes; it no longer depends on a selected subject. */
@@ -39,6 +41,7 @@ export function EvidencePanel({
   notesSlot,
   afterActions,
   photoId,
+  versionId,
 }: Props) {
   const { edit, reload } = useBatchCommands()
   const { media } = useApiClients()
@@ -115,6 +118,7 @@ export function EvidencePanel({
           headingId="evidence"
           afterActions={afterActions}
           photoId={photoId}
+          versionId={versionId}
         />
       )}
       {!media && (

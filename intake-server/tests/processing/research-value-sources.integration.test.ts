@@ -101,6 +101,54 @@ describe('research-value-sources', () => {
     assert.deepEqual(description.sources?.entries, [{ kind: 'web_page', url: DATASHEET.url }])
   })
 
+  test('a value’s source kind must be one its own sources can be, and is refused otherwise', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture } = batch
+    const session = tools(batch)
+    const research = await stageJob(batch, '16 mhz crystal', 'research')
+    const { manifest } = await inputOf(fixture, research.attemptId)
+    const { note } = citations(manifest)
+    const researcher = await running(fixture, research.attemptId)
+    const named = (source_kind: string, source: object) =>
+      result(
+        session.propose(researcher, {
+          proposal: researchOutput(research.lot.id, manifest, {
+            sources: [note, DATASHEET],
+            name: { text: 'HC49-16M', sources: [source], confidence: 'high', source_kind },
+          }),
+        }),
+      )
+
+    for (const refused of [
+      await named('label', DATASHEET),
+      await named('manufacturer_page', note),
+      await named('datasheet', note),
+    ]) {
+      assert.strictEqual(refused.error, 'validation_failed', JSON.stringify(refused))
+      assert.deepEqual(
+        (refused.issues ?? []).map((issue) => issue.path),
+        ['/proposal/name/source_kind'],
+      )
+    }
+
+    const accepted = await named('manufacturer_page', DATASHEET)
+    assert.strictEqual(accepted.ok, true, JSON.stringify(accepted))
+    const records = await recordsReader(
+      fixture.api.pool,
+      {
+        actorId: fixture.config.actorId,
+        targetId: fixture.config.targetId,
+        targetContextId: fixture.config.targetContextId,
+      },
+      fixture.config,
+      false,
+    )(batch.batchId)
+    const part = records.records.find((record) => record.key === `part:proposed:${research.lot.id}`)
+    const name = part?.proposed_values?.find((value) => value.field === 'name')
+    assert.strictEqual(name?.source_kind, 'manufacturer_page')
+    assert.deepEqual(name?.sources?.entries, [{ kind: 'web_page', url: DATASHEET.url }])
+  })
+
   test('an identity amendment’s alias may cite a listed web page, and not an unlisted one', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture } = batch

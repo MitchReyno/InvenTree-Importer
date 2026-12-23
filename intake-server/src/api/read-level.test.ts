@@ -11,22 +11,31 @@ function read() {
     continuation: { state: 'open' },
     read_underway: false,
     refused_tool: { event: 'item' },
+    batch_archived: true,
+    waiting_truncated: true,
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
       { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
     ],
+    removed: [{ id: 'file', removed_versions: [] }],
+    origin: { confidence: 'high', stated_reason: 'Printed on the lid.' },
   }
 }
 
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('5'), value), value)
+    assert.strictEqual(forReadLevel(at('7'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { refused_tool: _added, ...four } = read()
+    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = read()
+    assert.deepEqual(forReadLevel(at('6'), read()) as unknown, six)
+    const five = { ...six, removed: [{ id: 'file' }], origin: { confidence: 'high' } }
+    assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
+    const { refused_tool: _added, ...four } = five
+    const { removed, origin } = five
     assert.deepEqual(forReadLevel(at('4'), read()) as unknown, four)
     assert.deepEqual(forReadLevel(at('3'), read()) as unknown, { ...four, details: {} })
     assert.deepEqual(forReadLevel(at('2'), read()) as unknown, {
@@ -34,17 +43,50 @@ describe('read-level', () => {
       details: {},
       continuation: { state: 'open' },
       sessions: read().sessions,
+      removed,
+      origin,
     })
     assert.deepEqual(forReadLevel(at('1'), read()) as unknown, {
       id: 'batch',
       details: {},
       continuation: { state: 'open' },
       sessions: [{ id: 'one', continuation: null }, { id: 'two' }],
+      removed,
+      origin,
     })
     assert.deepEqual(forReadLevel(at('0'), read()) as unknown, {
       id: 'batch',
       details: {},
       sessions: [{ id: 'one' }, { id: 'two' }],
+      removed,
+      origin,
+    })
+  })
+
+  test('a value an older level doesn’t know takes its field out, and only there', () => {
+    const value = {
+      jobs: [
+        { id: 'a', blocked_code: 'retained_evidence_required' },
+        { id: 'b', blocked_code: 'unsupported_processing_input' },
+        { id: 'c', blocked_code: 'media_not_ready' },
+        { id: 'd', blocked_code: null },
+      ],
+      values: [
+        { source_kind: 'manufacturer_page' },
+        { source_kind: 'datasheet' },
+        { source_kind: 'distributor_page' },
+        { kind: 'datasheet' },
+      ],
+    }
+    assert.deepEqual(forReadLevel(at('6'), value), value)
+    assert.deepEqual(forReadLevel(at('5'), value) as unknown, {
+      jobs: [
+        { id: 'a' },
+        { id: 'b' },
+        { id: 'c', blocked_code: 'media_not_ready' },
+        { id: 'd', blocked_code: null },
+      ],
+      values: [{}, {}, { source_kind: 'distributor_page' }, { kind: 'datasheet' }],
     })
   })
 
@@ -63,5 +105,9 @@ describe('read-level', () => {
     assert.isNull(forReadLevel(at('0'), null))
     assert.strictEqual(forReadLevel(at('0'), 'text'), 'text')
     assert.deepEqual(forReadLevel(at('0'), [1, null, 'a']), [1, null, 'a'])
+
+    // A date serialises itself, so it must not be rebuilt from its entries.
+    const dated = { at: new Date(0) }
+    assert.strictEqual(forReadLevel(at('0'), dated).at, dated.at)
   })
 })
