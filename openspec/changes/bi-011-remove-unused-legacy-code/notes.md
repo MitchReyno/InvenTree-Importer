@@ -487,27 +487,24 @@ Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench
 - **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
 - **Core flows: `agent-turn`, `agent-web-tools`.** For lanes, `agent-turn`'s registered `concurrent-relay-turns.functional.test.ts` runs a real relay and coordinator. For evidence, `agent-web-tools`' registered `stage-profile-vm.functional.test.ts` already fetches a photo through the real tool server, coordinator and guest, and refuses one whose staging fails. The refused label is proved in `shared-vm-policy.functional.test.ts`.
 - **Pre-review pass.** Tried `legacy`, unknown, empty and missing labels at both ends; a current reply with no digest, page sizes only, another image's digest or another type; and earlier, current, later, zero and padded lane versions, and an unknown provider. Reintroduced each of six defects, and a unit test failed for each. Nothing further found.
-- **Round 1 (GPT-6.3 Astra, `9fa3e7da`): 3 blocking, 4 minor, all fixed here.**
-  - A JSON-RPC batch passed the guest proxy without any evidence check, so its image reached the agent unlabelled (it earned no citation). This predates the change. The proxy now refuses a batch before forwarding it.
-  - The guest checked only the digest and type, though the spec refuses malformed rendition metadata. It now checks the delivered image against its contract schema, extracted unchanged from `SessionToolResult`.
-  - The paired test gave two views one number, and its fixture left out required fields. The failed-write test never reached the write. The flow evidence named an unregistered test. Task 13.4's late tick belongs to the sync-and-archive PR, so it is undone.
-- **Impact check on the round 1 fixes.** `startMcpProxy` has one production caller, `native-turn.ts`, for every guest. `isSessionDeliveredImage` has one reader; both fetch paths build `delivered` in `fetchEvidenceImage`, with a scale of at most 1 and PNG or JPEG only. The preview and tool-image staging have their own listed-image check and don't use this field. The generated contracts are unchanged.
-- **Round 2 (GPT-6.3 Astra, `0d1291a0`): 1 blocking, 1 minor, both fixed here.**
-  - A request with a byte order mark was the same class as the batch: the guest couldn't read it, but the tool server's parser could, so its image skipped the checks. Both came from the guest and the server each parsing the provider's text. The proxy now parses it once and forwards that one message written out again, so they can't disagree. A batch or unreadable text gets a 400, or on an API-key turn a 403 when the earlier key check can't read it either.
-  - The staging unit fixture lacked real identifiers and the inbox count.
-- **Impact check on the round 2 fixes.** The proxy is the only way a provider's text reaches the coordinator's tool request, and every later reader in it uses the parsed message. The guest key check still reads the original text first. `evidenceRequest` skips calls to tools that return no image, `ask` without a preview, and any image tool call with no string or number id or a wrong `jsonrpc`. The tool server refuses those malformed calls or treats them as notifications, so none returns an image (nine shapes tried against the installed MCP server).
-- **Round 3 (GPT-6.3 Astra, `d33978c2`): 1 blocking, 3 minor, all fixed here.** The round 2 impact note above misstated the refusal status and what `evidenceRequest` skips. Writing a message out again turned a number out of range into null, so the proxy now reads every turn's request with `strictJson`, as API-key turns already did. The fetch fixtures in the evidence staging, release and paired tests now match the contract, and the paired test reports a failed set-up at once instead of waiting for its time limit.
-- **Round 4 (GPT-6.3 Astra, `d3088b01`): 2 blocking, 4 minor, all fixed here; 2 out of scope, filed.** No production problem.
-  - The round 3 note claimed every fetch fixture matched the contract. Three more files had made-up identifiers and one lacked `delivered`; all are corrected. D5, the proposal and an earlier note credited the wrong spec for the outdated lane rules.
-  - The paired test now asserts a refusal's body is empty, one test name and one comment claimed too much, and the flow evidence omitted `agent-turn`.
-  - Filed, both older than this change: #1202 (the main spec still promises original photos) and #1203 (the guest writes an image before checking its release ID).
-- **Impact check on the round 3 and 4 fixes.** `singleMessage` has one caller, the proxy, and `strictJson` runs with the byte limit `safeToolRequest` already used, so both sign-in types accept the same requests. Round 4 changed no runtime code; the identifiers were searched for in every shared VM test.
-- **Round 5 (GPT-6.3 Astra, `599b94ba`): 2 blocking, 2 minor, all fixed here.** No production problem.
-  - The round 4 correction still conflated a guest refusal with a relay offer refusal. As this was the second round on the same claim, D5 now holds it once, one row per case with its source, and the proposal and the notes point there.
-  - This file's introduction gave a stale status; it now points at `tasks.md`. A sweep of every PR-C statement also corrected D5, which still described `legacy` as accepted, and the contract line above.
-  - The refusal tests now run in both delivery modes, and the impact check above was missing.
-- **Found while running the gates:** an unrelated unit test, the BlobStore binding race, failed once on the test placement guard under heavy load. Filed as #1207.
-- **Not verified:** the pinned Claude Code and Codex clients weren't observed on the wire. Current MCP has no batching, and a client that sent a batch would now get a 400.
+
+### PR-C review findings that changed the work
+
+Counts and outcomes per round are on the PR.
+
+- **Requests the guest couldn't read (rounds 1 to 3).** The proxy passed on the provider's raw text, so a batch or a byte order mark was unreadable to `evidenceRequest` but not to the tool server, and its image skipped every check. The proxy now forwards only the message `singleMessage` parsed with `strictJson`. This predates the change.
+- **Rendition metadata (round 1).** Staging now checks `delivered` against its contract schema, as the delta asks.
+- **Scale of zero (round 6).** That check would have refused a source so long that its scale rounded to zero; `deliveredScale` keeps it positive.
+- **Records (rounds 3 to 6).** What asks for each outdated-lane refusal is stated once, in design D5.
+- **Filed, all older than this change:** #1202, #1203 and #1207.
+- **Not verified:** what the pinned Claude Code and Codex clients send on the wire.
+
+### PR-C impact checks
+
+- **Request path.** `startMcpProxy` has one production caller, `native-turn.ts`. `singleMessage` has one caller, the proxy. API-key turns still run `safeToolRequest` on the original text first.
+- **Delivered image.** `isSessionDeliveredImage` has one production reader, `stageEvidence`. `deliveredScale` has one caller, `boundedImage`, whose scale is read by `fetchEvidenceImage` and one image tool reply. Both accept the new minimum.
+- **Unread shapes.** Nine malformed evidence calls were sent to the installed MCP server; none that `evidenceRequest` skips returned an image.
+- **Fixtures.** The shared VM tests were searched for made-up evidence identifiers and missing `delivered`.
 
 ## Open items
 

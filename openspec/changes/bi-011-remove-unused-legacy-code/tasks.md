@@ -94,7 +94,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [x] 3.1 Derive.
 - [x] 3.2 RED tests; rewrite the delivery tests that used `legacy` onto `current`.
 - [x] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
-- [x] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
+- [ ] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
 
 ## 4. Credential import, rollback and settings rollback columns
 

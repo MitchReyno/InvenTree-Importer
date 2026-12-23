@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import {
   requireReleasedView,
@@ -6,11 +7,13 @@ import {
 } from './evidence-release.ts'
 
 describe('evidence-release', () => {
+  const image = Buffer.from('an image')
+
   function fetchBody(id: number, structured: Record<string, unknown>) {
     return JSON.stringify({
       id,
       result: {
-        content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }],
+        content: [{ type: 'image', mimeType: 'image/png', data: image.toString('base64') }],
         structuredContent: {
           ok: true,
           pending_inbox: 0,
@@ -19,6 +22,14 @@ describe('evidence-release', () => {
             evidence_id: '11111111-1111-4111-8111-111111111111',
             version_id: '22222222-2222-4222-8222-222222222222',
             sha256: '0'.repeat(64),
+          },
+          delivered: {
+            page: 1,
+            width: 1,
+            height: 1,
+            scale: 1,
+            media_type: 'image/png',
+            sha256: createHash('sha256').update(image).digest('hex'),
           },
           ...structured,
         },
