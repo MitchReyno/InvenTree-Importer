@@ -84,7 +84,7 @@ describe('attachment-apply.service', () => {
     })
     assert.deepEqual(sent(), [`GET ${READ_ITEM}`, `POST ${UPLOAD}`, `GET ${DOWNLOAD}`])
     const { receipt, bytes } = server.attachments.get('8101')!
-    assert.strictEqual(bytes, PHOTO_BYTES.toString())
+    assert.isTrue(bytes.equals(PHOTO_BYTES))
     assert.deepInclude(receipt, { artifact: ARTIFACT, stock: ITEM, sha256: sha256Hex(PHOTO_BYTES) })
   })
 

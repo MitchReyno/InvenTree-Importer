@@ -2,6 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { cancelRun, snapshot } from '#/execution/authority.service.ts'
 import { attachmentOperations } from '#/execution/media-plan.ts'
+import { PHOTO_BYTES } from '#test/support/executor-run.ts'
 import {
   fakeExecutor,
   journalCreate,
@@ -129,15 +130,23 @@ describe('attachment-journal.service', () => {
   })
 
   test('only an upload has an effect, and a matching download confirms it', async () => {
-    const { authorize, context, tables, upload } = journal()
+    const { authorize, context, recover, tables, upload } = journal()
     const read = await authorize('get_stock')
     await checkpointAttachment(context, read!.id, 'get_stock', { ...LOST, certainty: 'none' })
     assert.lengthOf(tables.executor_attachment_effect!, 0)
 
     journalUpload(tables, UPLOAD)
+    const file = await authorize('download_attachment', await recover())
+    await checkpointAttachment(context, file!.id, 'download_attachment', {
+      outcome: 'response',
+      status: 200,
+      bytes: PHOTO_BYTES,
+      certainty: 'none',
+      remotePk: null,
+    })
     await recordAttachmentVerification(
       context,
-      read!.id,
+      file!.id,
       UPLOAD,
       'matches',
       '8101',

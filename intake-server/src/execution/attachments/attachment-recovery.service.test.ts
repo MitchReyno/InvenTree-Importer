@@ -1,8 +1,8 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
-import { STAGE_EFFECTS_BUILD } from '#/execution/effects/effects-plan.ts'
 import {
   fakeExecutor,
+  fenceTarget,
   journalCreate,
   journalUpload,
   MEDIA_PLAN,
@@ -71,23 +71,9 @@ describe('attachment-recovery.service', () => {
   })
 
   test('after the target is switched, a file may be looked for but not sent', async () => {
-    const switchTarget = ({ tables, plan }: ReturnType<typeof run>) => {
-      const id = testId('6', 1)
-      const deployment_id = testId('b', 6)
-      tables.executor_effects_cutover!.push({
-        id,
-        target_id: plan.targetId,
-        deployment_id,
-        build: STAGE_EFFECTS_BUILD,
-      })
-      tables.executor_effects_switch!.push({
-        cutover_id: id,
-        switched_at: '2026-01-01T00:00:00.000Z',
-      })
-    }
     const [unsent, unknown] = [run(), run({ certainty: 'unknown' })]
-    switchTarget(unsent)
-    switchTarget(unknown)
+    fenceTarget(unsent.tables, { switched: true })
+    fenceTarget(unknown.tables, { switched: true })
 
     await expect(unsent.recover()).rejects.toThrow('earlier_build_fenced')
     await unknown.recover()

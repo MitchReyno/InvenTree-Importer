@@ -3,9 +3,10 @@ import type { TestHooks } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { executorRun, ownedProfile } from '#test/support/executor-run.ts'
+import { executorRun, ownedProfile, PHOTO_BYTES } from '#test/support/executor-run.ts'
 import {
   fakeExecutor,
+  fenceTarget,
   journalCreate,
   journalUpload,
   MEDIA_PLAN,
@@ -14,7 +15,6 @@ import {
 } from '#test/support/fake-executor.ts'
 import { selectAttachmentRecovery } from './attachments/attachment-recovery.service.ts'
 import { selectRecovery } from './authority.service.ts'
-import { STAGE_EFFECTS_BUILD } from './effects/effects-plan.ts'
 import {
   readOnlyTransport,
   verificationOnlySelection,
@@ -23,7 +23,6 @@ import {
 
 useSystemClock()
 
-const CUTOVER = testId('6', 1)
 const ARTIFACT = testId('e', 1)
 
 /** A media run whose upload got no answer, on a target switched to its stage deployment. */
@@ -44,21 +43,10 @@ async function earlier(t: TestHooks, { switched = true, stored = true } = {}) {
         byte_size: byteSize,
         media_type: mediaType,
       },
-      bytes: 'photo',
+      bytes: PHOTO_BYTES,
     })
   }
-  tables.executor_effects_cutover!.push({
-    id: CUTOVER,
-    target_id: plan.targetId,
-    deployment_id: testId('b', 6),
-    build: STAGE_EFFECTS_BUILD,
-  })
-  if (switched) {
-    tables.executor_effects_switch!.push({
-      cutover_id: CUTOVER,
-      switched_at: '2026-01-01T00:00:00.000Z',
-    })
-  }
+  fenceTarget(tables, { switched })
   const look = await selectAttachmentRecovery(client, RUN.runId, ARTIFACT, RUN.actorId)
   const verify = (ids = [look], changes: Partial<Parameters<typeof verifyEarlierRun>[0]> = {}) =>
     verifyEarlierRun(

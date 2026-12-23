@@ -5,7 +5,14 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, expect, test } from 'vitest'
-import { fakeExecutor, journalCreate, ORIGIN, STOCK_PLAN } from '#test/support/fake-executor.ts'
+import {
+  fakeExecutor,
+  fenceTarget,
+  journalCreate,
+  ORIGIN,
+  STAGE_DEPLOYMENT,
+  STOCK_PLAN,
+} from '#test/support/fake-executor.ts'
 import { bindEarlierClaimLocation } from './cutover-bind.service.ts'
 
 const LINE = testId('c', 1)
@@ -25,13 +32,7 @@ const activation = {
 /** A retained deployment whose run sent one create, and its gate, `changed` as given. */
 async function retained(
   t: TestHooks,
-  {
-    changed = {},
-    create = {},
-    witnessed = true,
-    claimRoot = null as string | null,
-    isRetained = true,
-  } = {},
+  { changed = {}, create = {}, witnessed = true, claimRoot = null as string | null } = {},
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bind-gate-')))
   testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
@@ -39,15 +40,8 @@ async function retained(
   await writeFile(join(root, 'activation.json'), canonical({ ...activation, ...changed }), {
     mode: 0o600,
   })
-  const db = fakeExecutor({
-    claimRoot,
-    retained: isRetained ? [STOCK_PLAN.deploymentId] : [testId('b', 6)],
-  })
+  const db = fakeExecutor({ claimRoot, retained: [STOCK_PLAN.deploymentId] })
   const { tables } = db
-  if (!isRetained) {
-    // Another deployment of the target is the retained one.
-    tables.executor_deployment!.push({ ...tables.executor_deployment![0], id: testId('b', 6) })
-  }
   journalCreate(tables, LINE, { id: CREATE, ...create })
   if (witnessed) {
     const digest = (value: unknown) => (value as Buffer).toString('hex')
@@ -59,9 +53,9 @@ async function retained(
     })
     await writeFile(join(root, 'witnesses', `${CREATE}.json`), witness, { mode: 0o600 })
   }
-  const bind = (earlierWriterExited?: boolean) =>
+  const bind = (earlierWriterExited?: boolean, deploymentId = STOCK_PLAN.deploymentId) =>
     bindEarlierClaimLocation(db.pool, {
-      runner: { deploymentId: STOCK_PLAN.deploymentId, gateRoot: root },
+      runner: { deploymentId, gateRoot: root },
       ...(earlierWriterExited === undefined ? {} : { earlierWriterExited }),
     })
   return { ...db, root, bind }
@@ -119,8 +113,11 @@ describe('cutover-bind.service', () => {
   })
 
   test('while a target has a retained deployment, only that one names its gate', async (t) => {
-    const { bind } = await retained(t, { isRetained: false })
+    const { bind, tables } = await retained(t)
+    fenceTarget(tables)
 
-    await expect(bind(true)).rejects.toThrow('earlier_runner_configuration_mismatch')
+    await expect(bind(true, STAGE_DEPLOYMENT)).rejects.toThrow(
+      'earlier_runner_configuration_mismatch',
+    )
   })
 })

@@ -37,6 +37,11 @@ describe('fake-tables', () => {
     const red = db.select({ id: bags.id }).from(bags).where(eq(bags.label, 'red'))
     assert.deepEqual(ids(await select().where(inArray(lots.bag, red))), [1])
     assert.deepEqual(ids(await select().where(notInArray(lots.id, red))), [2, 10])
+    // Nothing is known to be out of a list that holds a null.
+    const held = db.select({ bag: lots.bag }).from(lots)
+    assert.deepEqual(await select().where(notInArray(lots.id, held)), [])
+    assert.deepEqual(ids(await select().orderBy(asc(lots.bag))), [1, 10, 2])
+    assert.deepEqual(ids(await select().orderBy(desc(lots.bag))), [2, 10, 1])
   })
 
   test('a left join keeps what an inner join drops', async () => {
@@ -96,6 +101,8 @@ describe('fake-tables', () => {
 
     await expect(db.insert(lots).values(again)).rejects.toThrow()
     await db.insert(lots).values(again).onConflictDoNothing()
+    const twice = { id: 4, label: 'e' }
+    await expect(db.insert(lots).values([twice, twice])).rejects.toThrow()
     assert.lengthOf(tables.lot!, 3)
   })
 

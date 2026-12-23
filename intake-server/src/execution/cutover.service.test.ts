@@ -6,17 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, expect, test } from 'vitest'
 import {
+  CUTOVER,
   fakeExecutor,
+  fenceTarget,
   journalCreate,
   MEDIA_PLAN,
   RUN,
   type FakeExecutor,
 } from '#test/support/fake-executor.ts'
 import { CutoverBlockedError, switchEffectsDeployment } from './cutover.service.ts'
-import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from './effects/effects-plan.ts'
 
-const CUTOVER = testId('6', 1)
-const STAGE = testId('b', 6)
 type Creates = Parameters<typeof journalCreate>[2][]
 
 /** A gate holding an activation, as a switch must see it. */
@@ -32,22 +31,8 @@ async function gate(t: TestHooks) {
 async function fenced(t: TestHooks, creates: Creates = [], state: FakeExecutor = {}) {
   const claimRoot = state.claimRoot === undefined ? await gate(t) : state.claimRoot
   const db = fakeExecutor({ ...state, claimRoot })
-  const { plan, tables } = db
-  tables.executor_deployment!.push({
-    ...tables.executor_deployment![0],
-    id: STAGE,
-    epoch: testId('b', 7),
-    build: STAGE_EFFECTS_BUILD,
-    capability: STAGE_EFFECTS_CAPABILITY,
-  })
-  tables.executor_effects_cutover!.push({
-    id: CUTOVER,
-    target_id: plan.targetId,
-    deployment_id: STAGE,
-    build: STAGE_EFFECTS_BUILD,
-    actor_id: RUN.actorId,
-    fenced_at: '2026-01-01T00:00:00.000Z',
-  })
+  const { tables } = db
+  fenceTarget(tables)
   creates.forEach((create, index) => {
     journalCreate(tables, testId('c', index + 1), create)
   })

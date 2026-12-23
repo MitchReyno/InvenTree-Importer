@@ -4,6 +4,7 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/digest.ts'
 import { attachmentOperations, encodeExecutablePlan } from '#/execution/media-plan.ts'
+import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan, MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
   CAPABILITY,
@@ -186,6 +187,11 @@ const PRIMARY_KEYS = {
   outbox: ['command_id'],
 }
 
+/** The files an approval's own plan names, each of which its approval pinned. */
+function evidenceOf(approval: Row | undefined): MediaPlanEvidence[] {
+  return approval ? (JSON.parse(String(approval.plan_bytes)).evidence ?? []) : []
+}
+
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
 function creates(
   tables: Tables,
@@ -299,12 +305,23 @@ export function fakeExecutor({
     ...(approved ? approvedRows(plan) : {}),
     ...added,
   }
-  const evidence = 'evidence' in plan ? plan.evidence : []
   const find = (table: string, column: string, wanted: unknown) =>
     tables[table]!.filter((row) => row[column] === wanted)
   const deploymentsOf = (targetId: unknown) => find('executor_deployment', 'target_id', targetId)
 
   const raw: Route[] = [
+    // `updateDeliveryAcked`: only a delivery with no conflict.
+    {
+      match: /^update "outbox" set .*"acked_at" = now\(\).*"conflict_code" is null/,
+      reply: ([commandId]) => {
+        const waiting = find('outbox', 'command_id', commandId).filter((row) => !row.conflict_code)
+        for (const row of waiting) {
+          row.delivery_attempts = Number(row.delivery_attempts) + 1
+          row.acked_at = '2026-01-01T00:02:00.000Z'
+        }
+        return waiting
+      },
+    },
     // `selectDeploymentBinding`
     {
       match: 'SELECT d.*, t.current_context_id,t.profile',
@@ -395,8 +412,8 @@ export function fakeExecutor({
     // `selectApprovalPinVersions`: the pins its approval wrote for the plan's evidence.
     {
       match: 'FROM public.media_approval_pin p JOIN public.media_version v',
-      reply: () =>
-        evidence.map((version) => ({
+      reply: ([approvalId]) =>
+        evidenceOf(find('executor_approval', 'id', approvalId)[0]).map((version) => ({
           id: version.versionId,
           evidence_id: version.evidenceId,
           kind: version.kind,
@@ -537,5 +554,82 @@ export function journalUpload(
     artifact_key,
     certainty,
     remote_pk: remotePk,
+  })
+}
+
+export const CUTOVER = testId('6', 1)
+export const STAGE_DEPLOYMENT = testId('b', 6)
+
+/** Fences the run's target for a stage deployment beside its own, and `switched`, switches it. */
+export function fenceTarget(tables: Tables, { switched = false } = {}) {
+  const [earlier] = tables.executor_deployment!
+  tables.executor_deployment!.push({
+    ...earlier,
+    id: STAGE_DEPLOYMENT,
+    epoch: testId('b', 7),
+    build: STAGE_EFFECTS_BUILD,
+    capability: STAGE_EFFECTS_CAPABILITY,
+  })
+  tables.executor_effects_cutover!.push({
+    id: CUTOVER,
+    target_id: earlier!.target_id,
+    deployment_id: STAGE_DEPLOYMENT,
+    build: STAGE_EFFECTS_BUILD,
+    actor_id: RUN.actorId,
+    fenced_at: '2026-01-01T00:00:00.000Z',
+  })
+  if (switched) {
+    const switched_at = '2026-01-01T00:01:00.000Z'
+    tables.executor_effects_switch!.push({ cutover_id: CUTOVER, switched_at })
+  }
+}
+
+/** One download of the photo, as a check of the upload `createId` journals it. */
+export function journalCheck(
+  tables: Tables,
+  createId: string,
+  attempt: number,
+  verification: Row = {},
+) {
+  const { artifact_key } = tables.executor_attachment![0]!
+  const { blobDigest } = MEDIA_PLAN.attachments[0]!
+  const intent_id = testId('5', attempt)
+  const created_at = `2026-01-01T00:01:0${attempt}.000Z`
+  const request = Buffer.from(canonical({ kind: 'download_attachment', pk: '8101' }))
+  const matches = (verification.outcome ?? 'matches') === 'matches'
+  const reply = Buffer.from(matches ? 'photo' : '{}')
+  tables.executor_attachment_intent!.push({
+    id: intent_id,
+    run_id: RUN.runId,
+    artifact_key,
+    attempt,
+    recovery_id: null,
+    kind: 'download_attachment',
+    request_bytes: request,
+    request_digest: sha256(request),
+    created_at,
+  })
+  tables.executor_attachment_result!.push({
+    intent_id,
+    outcome: 'response',
+    status: matches ? 200 : 404,
+    response_bytes: reply,
+    response_digest: sha256(reply),
+    response_size: BigInt(reply.length),
+    remote_pk: null,
+  })
+  tables.executor_attachment_verification!.push({
+    id: testId('4', attempt),
+    intent_id,
+    create_intent_id: createId,
+    run_id: RUN.runId,
+    artifact_key,
+    outcome: 'matches',
+    remote_pk: '8101',
+    verified_digest: matches ? Buffer.from(blobDigest, 'hex') : null,
+    observed_stock_pk: matches ? '7101' : null,
+    observed_artifact_key: matches ? artifact_key : null,
+    created_at,
+    ...verification,
   })
 }

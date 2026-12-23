@@ -7,6 +7,7 @@ export interface StockRequest {
   method: string
   url: string
   body: string
+  bytes: Buffer
   headers: IncomingHttpHeaders
 }
 /** A reply: a buffer as it is, anything else as JSON. */
@@ -27,33 +28,43 @@ export async function fakeStockServer(
 ) {
   const requests: StockRequest[] = []
   const items = new Map<string, object>()
-  const attachments = new Map<string, { receipt: Record<string, unknown>; bytes: string }>()
+  const attachments = new Map<string, { receipt: Record<string, unknown>; bytes: Buffer }>()
 
-  const attachment = ({ method, url, body, headers }: StockRequest): StockAnswer => {
-    if (method === 'POST') {
+  const attachment = ({ method, url, bytes: sent, headers }: StockRequest): StockAnswer => {
+    if (method === 'POST' && url === '/api/stock/attachment/') {
+      const same =
+        headers['x-bench-sha256'] === sha256Hex(sent) &&
+        headers['x-bench-byte-size'] === String(sent.length)
+      if (!same) {
+        return { status: 400, body: {} }
+      }
+      // The fixture's table refers to its stock items, so an unknown one fails the request.
+      if (!items.has(String(headers['x-bench-stock']))) {
+        return { status: 500, body: {} }
+      }
       const pk = String(8101 + attachments.size)
       const receipt = {
         capability: 'owned-fake-media/1',
         pk,
         artifact: headers['x-bench-artifact'],
         stock: headers['x-bench-stock'],
-        sha256: sha256Hex(body),
-        byte_size: String(body.length),
+        sha256: sha256Hex(sent),
+        byte_size: String(sent.length),
         media_type: headers['x-bench-media-type'],
       }
-      attachments.set(pk, { receipt, bytes: body })
+      attachments.set(pk, { receipt, bytes: sent })
       return { status: 201, body: receipt }
     }
-    const [, , named, download] =
-      /^\/api\/stock\/attachment\/(artifact\/)?([^/]+)\/(download\/)?$/.exec(url) ?? []
+    const [, artifact] = /^\/api\/stock\/attachment\/artifact\/([a-f0-9-]+)\/$/.exec(url) ?? []
+    const [, pk, download] = /^\/api\/stock\/attachment\/([1-9]\d*)\/(download\/)?$/.exec(url) ?? []
     const found = [...attachments.values()].filter(({ receipt }) =>
-      [receipt.pk, receipt.artifact].includes(named),
+      artifact ? receipt.artifact === artifact : method === 'GET' && receipt.pk === pk,
     )
     if (found.length !== 1) {
       return { status: found.length ? 409 : 404, body: {} }
     }
     const { receipt, bytes } = found[0]!
-    const frame = Buffer.from(`${JSON.stringify(receipt)}\n${bytes}`)
+    const frame = Buffer.concat([Buffer.from(`${JSON.stringify(receipt)}\n`), bytes])
     return { status: 200, body: download ? frame : receipt }
   }
 
@@ -75,10 +86,12 @@ export async function fakeStockServer(
     const chunks: Buffer[] = []
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
     incoming.on('end', () => {
+      const bytes = Buffer.concat(chunks)
       const request = {
         method: incoming.method!,
         url: incoming.url!,
-        body: Buffer.concat(chunks).toString(),
+        body: bytes.toString(),
+        bytes,
         headers: incoming.headers,
       }
       requests.push(request)
@@ -89,7 +102,9 @@ export async function fakeStockServer(
         response.destroy()
         return
       }
-      response.writeHead(reply.status, { 'content-type': 'application/json' })
+      const file = Buffer.isBuffer(reply.body)
+      const type = file ? 'application/octet-stream' : 'application/json'
+      response.writeHead(reply.status, { 'content-type': type })
       response.end(Buffer.isBuffer(reply.body) ? reply.body : JSON.stringify(reply.body))
     })
   })

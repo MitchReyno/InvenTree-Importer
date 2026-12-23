@@ -44,6 +44,15 @@ function compare(left: unknown, right: unknown) {
   return String(a) < String(b) ? -1 : 1
 }
 
+/** PostgreSQL's order: a null sorts as the highest value. */
+function ordered(left: unknown, right: unknown) {
+  const [a, b] = [left ?? null, right ?? null]
+  if (a === null || b === null) {
+    return Number(a === null) - Number(b === null)
+  }
+  return compare(a, b)
+}
+
 /** What the migrations give a table that its rows here do not show. */
 export interface Schema {
   /** The primary key's columns, where that is not `id`. */
@@ -217,9 +226,10 @@ class Statement {
       this.need(')')
       return (scope, values) => {
         const found = left(scope, values) ?? null
-        const listed = items.some((item) => compare(found, item(scope, values)) === 0)
-        // SQL's null is in no list and out of none.
-        return found !== null && listed !== negated
+        const list = items.map((item) => item(scope, values) ?? null)
+        const listed = list.some((item) => item !== null && compare(found, item) === 0)
+        // SQL's null is in no list and out of none, and nothing is out of a list holding one.
+        return found !== null && listed !== negated && !(negated && list.includes(null))
       }
     }
     const operator = ['=', '<>', '<', '>', '<=', '>='].find((sign) => this.take(sign))
@@ -325,7 +335,7 @@ class Statement {
       })
       const order = (a: Scope, b: Scope) =>
         keys
-          .map(({ read, sign }) => sign * compare(read(a, this.values), read(b, this.values)))
+          .map(({ read, sign }) => sign * ordered(read(a, this.values), read(b, this.values)))
           .find((result) => result !== 0) ?? 0
       scopes = [...scopes].sort(order)
     }
@@ -367,8 +377,9 @@ class Statement {
     })
     const ignored = this.take('on', 'conflict', 'do', 'nothing')
     const rows = this.rows(table)
-    const kept = added.filter((row) => {
-      const taken = rows.some((held) => this.sameKey(table, held, row))
+    const kept = added.filter((row, index) => {
+      const earlier = [...rows, ...added.slice(0, index)]
+      const taken = earlier.some((held) => this.sameKey(table, held, row))
       if (taken && !ignored) {
         throw new Error(`duplicate key value violates unique constraint: ${table}`)
       }
