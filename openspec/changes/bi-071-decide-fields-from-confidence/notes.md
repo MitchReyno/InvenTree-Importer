@@ -1203,7 +1203,7 @@ Seen in the demo and fixed: "Confirm it on the lot’s Part" also showed beside 
 
 **Impact check of the fixes**
 
-- **What still remounts the list of fields:** opening another record or discarding, which the unsaved-changes guard covers, and Processing's reload after a save, which `refused-answers.ts` covers.
+- **What still remounts the list of fields:** opening another record or discarding, which the unsaved-changes guard covers, and Processing's reload after a save, which `sent-answers.ts` covers.
 - **Readers of `picks`:** `askedBy`, for where to ask, and `outcomeOf`, which no longer goes through it for identity.
 - **`FieldQuestion`,** checked for the same cause: a quantity a newer record no longer gives moved to a second list of rows, which would have dropped a typed answer. Examine's rows are now one list keyed by field, as Records' already were.
 
@@ -1217,7 +1217,7 @@ One finding, blocking and fixed. A typed identity answer was kept but could not 
 - **Its row:** listed while its field is in the record, asked or kept, in Records and Examine (rounds 2 and 5).
 - **Its group in Examine:** as above.
 - **Its lot in Examine:** listed while it has observations or a record. A lot loses both only by being retired or regrouped away, which ends the question. Examine lists five lots at first, which round 7 found and is fixed below.
-- **The page:** leaving it is guarded as unsaved, and Processing's reload after a save is covered by `refused-answers.ts`.
+- **The page:** leaving it is guarded as unsaved, and Processing's reload after a save is covered by `sent-answers.ts`.
 
 ### PR-C: review round 7 (GPT-6.2 Sol, `911dd6c30`)
 
@@ -1226,6 +1226,27 @@ One finding, blocking and fixed. After a refused second save, Processing's reloa
 I listed the lot's gate in round 6 but missed its limit. The other limits on the way were then searched for (`slice(`, "Show more", `LOTS_SHOWN`): Records lists every record, and nothing else in Examine cuts the lots or their fields.
 
 Eight new files also lacked a unit test beside them, which CI's obligations check caught. Their tests were at the screens that use them. Each now has its own.
+
+### PR-C: review round 8 (GPT-6.2 Sol, `b72e663cb`), and a redesign
+
+One finding, blocking and fixed. Retrying a refused answer on a lot past the first five took it out of the store first, so the lot left the screen with the retry still out, and a second refusal lost the answer.
+
+This was the seventh round to find a way to lose an identity answer, so the cases were not patched one at a time any more. **The rule they share:** an answer lasts until it is saved or discarded, whatever is on screen. **The cause:** two owners. The form held the answer and the store took it over on a refusal, with a copy each way, so each gap between the two was a case.
+
+**The answer now has one holder at a time.** `useIdentityAnswer` holds it until Confirm. From then until it is saved or discarded `sent-answers.ts` does, retries and later edits included, and whichever form is mounted shows it from there.
+
+| Field       | Meaning                                | Set by                              | Cleared by         | Read by                                               |
+| ----------- | -------------------------------------- | ----------------------------------- | ------------------ | ----------------------------------------------------- |
+| `answering` | The question as the operator opened it | Opening; "I’ve checked my answer"   | Saved or discarded | The form's starting values, and the basis sent        |
+| `edits`     | What they gave over those values       | Each change; Confirm fixes them all | Saved or discarded | The form, the plan of edits, and the navigation guard |
+| `makerSet`  | They gave a manufacturer themselves    | Typing or choosing one              | Saved or discarded | Choosing an MPN, which otherwise brings its own       |
+| `sending`   | A save of it is out                    | Confirm                             | A refusal          | The form, which is locked, and the guard              |
+
+**Invariant:** while an answer has edits or is being sent, its form is on screen with those values and leaving the page is guarded.
+
+**Discards:** the form's own Discard, the batch's, loading a restored batch, and Records' "Discard changes". The last did not clear the store, so a refused answer came straight back. No round had found that; it is fixed for the lots of the record on screen.
+
+**A seeded sequence test** (`identity-answer.sequence.test.tsx`, 30 seeds of 40 events in CI) checks the invariant through Examine itself, on the last of seven lots: opening, editing, sending, accepted and refused saves on either side of the reload, changed and closed questions, reloads and discards. Six earlier defects were put back one at a time and each failed it within five seeds: the lot not listed, a refusal dropping the answer, the group gone, the form gone with its questions, a send left unguarded, and edits after a refusal kept in the form.
 
 ## Open items
 

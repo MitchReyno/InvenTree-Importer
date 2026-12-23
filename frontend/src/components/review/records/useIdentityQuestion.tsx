@@ -2,7 +2,6 @@ import { useEffect, useId, useState } from 'react'
 import type { AskingField, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { QuestionLine } from '#/components/operator/QuestionLine'
 import type { Asked } from '#/records/field-rows'
-import { forgetRefused, refusedKey, useRefusedAnswer } from '#/records/refused-answers'
 import type { Save } from './draft'
 import { useIdentityAnswer } from './useIdentityAnswer'
 
@@ -47,8 +46,6 @@ export function useIdentityQuestion({
   // The line that opened the form: the form stays under it until it closes.
   const [opened, setOpened] = useState<IdentityField>()
   const panel = useId()
-  const key = refusedKey(batch.id, lotId)
-  const refused = useRefusedAnswer(key) !== undefined
 
   const askedOn = (field: IdentityField) => asked.find((item) => item.field === field)
 
@@ -65,9 +62,8 @@ export function useIdentityQuestion({
     report,
     onAnswered: () => setOpened(undefined),
   })
-  const { unsaved } = answer
-  // Whatever holds an answer not yet saved keeps its rows and form, open, asked or not.
-  const held = unsaved || refused
+  // While an answer is held, its rows and form stay, open, asked or not.
+  const { unsaved, held } = answer
   const expanded = opened !== undefined || held
   const under =
     opened && (askedOn(opened) || held) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
@@ -81,8 +77,12 @@ export function useIdentityQuestion({
   }, [held, onKept])
 
   function toggle(field: IdentityField) {
-    setOpened(expanded ? undefined : field)
-    forgetRefused(key)
+    // A refused answer changed back to the agent's values holds nothing to keep.
+    if (held) {
+      answer.close()
+    } else {
+      setOpened(expanded ? undefined : field)
+    }
   }
 
   function line(field: IdentityField) {

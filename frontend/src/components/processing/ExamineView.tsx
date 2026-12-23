@@ -30,7 +30,7 @@ import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
 import type { Save } from '#/components/review/records/draft'
-import { useRefusedLots } from '#/records/refused-answers'
+import { useSentLots } from '#/records/sent-answers'
 import { LotFields } from './LotFields'
 import { ReadingMark } from '#/components/operator/ReadingMark'
 import type { CaptureEdit } from '#/capture/types'
@@ -141,7 +141,7 @@ export function ExamineView({
 }) {
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
   const [allLots, setAllLots] = useState(false)
-  const refusedLots = useRefusedLots(batch.id)
+  const sentLots = useSentLots(batch.id)
   const known = knownSources(batch)
   const mediaKinds = mediaKindsOf(media?.evidence ?? [])
   const [editing, setEditing] = useState<string | null>(null)
@@ -198,9 +198,9 @@ export function ExamineView({
     (lot) =>
       !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examinedLots.has(lot.id)),
   )
-  // A refused answer reopens in its lot, so that lot shows wherever it comes in the list.
+  // A sent answer may be refused and reopen, so its lot shows wherever it comes in the list.
   const shownLots = formed.filter(
-    (lot, index) => allLots || index < LOTS_SHOWN || refusedLots.has(lot.id),
+    (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
   if (!observations.length && !formed.length) {

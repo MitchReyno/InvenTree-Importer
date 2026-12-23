@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AskingField, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import type { Asked } from '#/records/field-rows'
-import { forgetRefused } from '#/records/refused-answers'
+import { forgetSent } from '#/records/sent-answers'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { pickOption } from '#/test/picker'
 import { render } from '#/test/render'
@@ -132,7 +132,7 @@ async function answerToSecondSave(reloads: boolean, meanwhile: Asking) {
 }
 
 describe('useIdentityQuestion', () => {
-  afterEach(() => forgetRefused(''))
+  afterEach(() => forgetSent(''))
 
   const cases = [true, false].flatMap((reloads) =>
     Object.keys(MEANWHILE).map((meanwhile) => ({ reloads, meanwhile })),

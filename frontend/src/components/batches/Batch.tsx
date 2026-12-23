@@ -35,7 +35,7 @@ import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
 import type { ManualClient, ManualStage } from '#/manual/types'
 import { clearPending } from '#/processing/pending-messages'
-import { forgetRefused } from '#/records/refused-answers'
+import { forgetSent } from '#/records/sent-answers'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
 import {
@@ -552,7 +552,7 @@ export function Batch({
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
       clearPending(`${id}:ask:`)
-      forgetRefused(id)
+      forgetSent(id)
       setDiscarded((count) => count + 1)
     }
   }

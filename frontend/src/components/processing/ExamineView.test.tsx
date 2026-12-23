@@ -1,4 +1,4 @@
-import { forgetRefused, keepRefused, refusedKey } from '#/records/refused-answers'
+import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
@@ -723,9 +723,11 @@ it('shows a lot whose answer was refused, though it comes after the lots listed'
     })),
     evidence_observations: ids.map((id) => observation(`o-${id}`, 'v1', `Mark ${id}`, id)),
   } as unknown as CaptureSnapshotDto
-  keepRefused(refusedKey(many.id, 'g'), {
+  keepSent(sentKey(many.id, 'g'), {
     answering: { basis: 'a'.repeat(64) },
-    draft: { mpn: 'LM337T', manufacturer: 'New maker', name: 'Regulator', categoryId: '' },
+    edits: { mpn: 'LM337T', manufacturer: 'New maker', name: 'Regulator' },
+    makerSet: true,
+    sending: false,
   })
   const dirty: boolean[] = []
   render(
@@ -743,7 +745,7 @@ it('shows a lot whose answer was refused, though it comes after the lots listed'
   // The answer is open again there, so leaving the page is guarded.
   expect(formed.getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('New maker')
   expect(dirty.at(-1)).toBe(true)
-  act(() => forgetRefused(''))
+  act(() => forgetSent(''))
 })
 
 it('releases the guard when Examine unmounts with an unsaved reading', async () => {

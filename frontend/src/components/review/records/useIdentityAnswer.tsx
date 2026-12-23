@@ -1,19 +1,21 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
 import {
-  forgetRefused,
-  keepRefused,
-  refusedKey,
-  useRefusedAnswer,
-  type RefusedAnswer,
-} from '#/records/refused-answers'
+  forgetSent,
+  keepSent,
+  refuseSent,
+  sentKey,
+  useSentAnswer,
+  type OpenAnswer,
+} from '#/records/sent-answers'
 import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { useReportDirty } from '#/navigation/useReportDirty'
+import { SaveRow, useRecordSave, type Save } from './draft'
 import { FieldQuestionFigures } from './FieldQuestionFigures'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
 import { QuestionOption } from './QuestionOption'
@@ -32,8 +34,8 @@ type Props = {
   onAnswered: () => void
 }
 
-/** What an open form answers and starts from, as the operator saw it when they opened it. */
-type Answering = RefusedAnswer['answering']
+type Edits = Extract<ReturnType<typeof identityAnswerEdits>, { edits: unknown }>['edits']
+type Draft = Required<OpenAnswer['edits']>
 
 /** Each option with the value it stands for: its label may be shortened or read "Keep …". */
 function choicesOf(question: FieldQuestionDto | undefined) {
@@ -48,7 +50,8 @@ function choicesOf(question: FieldQuestionDto | undefined) {
 /**
  * Answers a lot's MPN and manufacturer together, as Review's identity edit does (design D6): a
  * candidate or Answer opens the edit prefilled, and nothing changes until it is confirmed. The
- * answer is held here, not in the form, so the form can move to another row without losing it.
+ * answer has one holder at a time: this hook until it is sent, then `sent-answers` until it is
+ * saved or discarded, so neither a moved form nor a reload of Processing loses it.
  */
 export function useIdentityAnswer({
   batch,
@@ -59,70 +62,96 @@ export function useIdentityAnswer({
   disabled,
   report,
   onAnswered,
-}: Props): { unsaved: boolean; form: ReactNode } {
+}: Props): { unsaved: boolean; held: boolean; form: ReactNode; close: () => void } {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
   const question = mpnQuestion ?? makerQuestion
-  const current: Answering | null = question
+  const current: OpenAnswer['answering'] | null = question
     ? { basis: question.basis, identity: question.identity, categoryId: proposedCategoryId }
     : null
   const lot = batch.lots.find((item) => item.id === lotId)
   const kind = identityAnswerKind(batch, lotId)
+  const key = sentKey(batch.id, lotId)
+  const sent = useSentAnswer(key)
+  const [unsent, setUnsent] = useState<OpenAnswer | null>(null)
+  const answer = sent ?? unsent
+  const open = answer !== null
   // The question the open form answers. A live refresh can replace or close it, and the server
   // must check the answer against the one the operator saw.
-  const [answering, setAnswering] = useState<Answering | null>(null)
-  const open = answering !== null
+  const answering = answer?.answering ?? current
   // The lot's Part may since be an existing one, whose identity is not answered here.
   const answerable = current !== null && kind !== undefined
-  const changed = open && current !== null && answering.basis !== current.basis
-  const { identity, categoryId: startCategory } = answering ?? current ?? {}
-
-  const start = () => setAnswering((held) => held ?? current)
+  const changed = open && current !== null && answer.answering.basis !== current.basis
 
   const categories = categoryChoices(batch)
+  const prefilled: Draft = {
+    mpn: answering?.identity?.mpn ?? '',
+    manufacturer: answering?.identity?.manufacturer ?? '',
+    name: lot?.label ?? '',
+    categoryId:
+      categories.find((category) => category.value === answering?.categoryId)?.value ?? '',
+  }
   // Until the operator changes it, the form holds the agent's values, asked about or not.
-  const [draft, setDraft, dirty, reset] = useDraft(
-    {
-      mpn: identity?.mpn ?? '',
-      manufacturer: identity?.manufacturer ?? '',
-      name: lot?.label ?? '',
-      categoryId: categories.find((category) => category.value === startCategory)?.value ?? '',
-    },
-    report,
+  const draft: Draft = { ...prefilled, ...answer?.edits }
+  const edited = (Object.keys(draft) as (keyof Draft)[]).some(
+    (name) => draft[name] !== prefilled[name],
   )
+  // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
+  const unsaved = edited || sent?.sending === true
+  const held = unsaved || sent !== undefined
+  useEffect(() => report(unsaved), [unsaved, report])
+  useReportDirty(unsaved, report)
 
-  const edit = (values: Partial<typeof draft>) => setDraft({ ...draft, ...values })
-
-  // An MPN brings its own manufacturer until the operator gives one.
-  const [makerSet, setMakerSet] = useState(false)
-
-  const key = refusedKey(batch.id, lotId)
-  const refused = useRefusedAnswer(key)
-  const adopt = useEffectEvent((answer: RefusedAnswer) => {
-    setAnswering(answer.answering)
-    setMakerSet(true)
-    setDraft(answer.draft)
-  })
-  useEffect(() => {
-    if (refused) {
-      adopt(refused)
+  /** Opens the answer if it isn't yet, and changes what is given of it. */
+  const change = (next: Partial<OpenAnswer> = {}) => {
+    if (!answering) {
+      return
     }
-  }, [refused])
+    const { edits, ...rest } = next
+    const changedTo = {
+      answering,
+      makerSet: answer?.makerSet ?? false,
+      ...rest,
+      edits: { ...answer?.edits, ...edits },
+    }
+    if (sent) {
+      keepSent(key, { ...sent, ...changedTo })
+    } else {
+      setUnsent(changedTo)
+    }
+  }
+
+  const edit = (edits: OpenAnswer['edits']) => change({ edits })
 
   const close = () => {
-    forgetRefused(key)
-    reset()
-    setMakerSet(false)
-    setAnswering(null)
+    forgetSent(key)
+    setUnsent(null)
     onAnswered()
   }
 
   const [problem, setProblem] = useState('')
   const { send, problem: saveProblem, busy, retry } = useRecordSave(batch, save)
-  const off = disabled || busy
+  const sending = busy || sent?.sending === true
+  const off = disabled || sending
+
+  /** Sends the answer, in one edit or two, and says whether it was saved. */
+  const sendAnswer = async ([first, then]: Edits, basis: string) => {
+    const answers = { lot_id: lotId, basis }
+    if (!then) {
+      return Boolean(await send(first, answers))
+    }
+    // The start is planned again on the batch that holds the new manufacturer. Until then nothing
+    // is answered, so a start that can't be sent leaves the answer open.
+    const drafted = await send(first)
+    if (typeof drafted !== 'object') {
+      return false
+    }
+    const next = identityAnswerEdits(drafted, lotId, draft, () => crypto.randomUUID())
+    return 'edits' in next && Boolean(await send(next.edits[0], answers, drafted.revision))
+  }
 
   const confirm = async () => {
-    if (!answering || !answerable || changed) {
+    if (!answer || !answerable || changed) {
       return
     }
     const planned = identityAnswerEdits(batch, lotId, draft, () => crypto.randomUUID())
@@ -131,43 +160,29 @@ export function useIdentityAnswer({
       return
     }
     setProblem('')
-    // This form holds the answer from here; an earlier refusal must not replace what was edited.
-    forgetRefused(key)
-    const answers = { lot_id: lotId, basis: answering.basis }
-    const [first, then] = planned.edits
-    const saved = await (then ? send(first) : send(first, answers))
-    if (!then) {
+    keepSent(key, { ...answer, edits: draft, sending: true })
+    setUnsent(null)
+    let saved = false
+    try {
+      saved = await sendAnswer(planned.edits, answer.answering.basis)
+    } finally {
       if (saved) {
         close()
+      } else {
+        refuseSent(key)
       }
-      return
-    }
-    // The start is planned again on the batch that holds the new manufacturer. Until then nothing
-    // is answered, so a start that can't be sent leaves the form as it is.
-    if (typeof saved !== 'object') {
-      return
-    }
-    const next = identityAnswerEdits(saved, lotId, draft, () => crypto.randomUUID())
-    if ('edits' in next && (await send(next.edits[0], answers, saved.revision))) {
-      close()
-    } else {
-      keepRefused(key, { answering, draft })
     }
   }
 
-  // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
-  const unsaved = open && dirty
-
-  const held = unsaved || refused !== undefined
   if (!current && !held) {
-    return { unsaved, form: null }
+    return { unsaved, held, form: null, close }
   }
 
   if (!kind && !held) {
     const elsewhere = (
       <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
     )
-    return { unsaved, form: elsewhere }
+    return { unsaved, held, form: elsewhere, close }
   }
 
   const form = (
@@ -193,9 +208,8 @@ export function useIdentityAnswer({
           onChoose={() => {
             edit({
               mpn: option.value,
-              ...(makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
+              ...(answer?.makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
             })
-            start()
           }}
         />
       ))}
@@ -204,15 +218,11 @@ export function useIdentityAnswer({
           key={`maker:${option.id}`}
           option={option}
           disabled={off}
-          onChoose={() => {
-            setMakerSet(true)
-            edit({ manufacturer: option.value })
-            start()
-          }}
+          onChoose={() => change({ makerSet: true, edits: { manufacturer: option.value } })}
         />
       ))}
       {!open && (
-        <Button disabled={off} onClick={start}>
+        <Button disabled={off} onClick={() => change()}>
           {choicesOf(mpnQuestion).length || choicesOf(makerQuestion).length
             ? 'Something else'
             : 'Check and answer'}
@@ -235,10 +245,9 @@ export function useIdentityAnswer({
               value={draft.manufacturer}
               maxLength={256}
               disabled={off}
-              onChange={(event) => {
-                setMakerSet(true)
-                edit({ manufacturer: event.target.value })
-              }}
+              onChange={(event) =>
+                change({ makerSet: true, edits: { manufacturer: event.target.value } })
+              }
             />
           </Label>
           {kind !== 'set_mpn' && (
@@ -270,18 +279,18 @@ export function useIdentityAnswer({
               : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
             A manufacturer not in InvenTree is added as a new one.
           </Small>
-          {!answerable && !busy && <QuestionEnded disabled={off} onDiscard={close} />}
+          {!answerable && !sending && <QuestionEnded disabled={off} onDiscard={close} />}
           {changed && (
             // The operator checked the values shown, so those stay; only the question moves on.
             <QuestionChanged
               disabled={off}
-              onCheck={() => setAnswering({ ...answering, basis: current.basis })}
+              onCheck={() => change({ answering: { ...answer.answering, basis: current.basis } })}
             />
           )}
           <SaveRow
             label="Confirm identity"
             disabled={off || !answerable || changed}
-            busy={busy}
+            busy={sending}
             problem={problem || saveProblem}
             retry={retry}
             onSave={() => void confirm()}
@@ -290,7 +299,7 @@ export function useIdentityAnswer({
       )}
     </Form>
   )
-  return { unsaved, form }
+  return { unsaved, held, form, close }
 }
 
 const Form = styled.div`

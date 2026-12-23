@@ -47,7 +47,7 @@ import {
   subscribeUnsavedDrafts,
 } from './lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages } from './processing/pending-messages'
-import { forgetRefused } from '#/records/refused-answers'
+import { forgetSent } from '#/records/sent-answers'
 import {
   clearPendingSends,
   hasAnyPendingSend,
@@ -335,7 +335,7 @@ export default function App() {
       onDirtyChange(false)
       clearUnsavedDrafts()
       clearPending('')
-      forgetRefused('')
+      forgetSent('')
       clearPendingSends()
       adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
     }
