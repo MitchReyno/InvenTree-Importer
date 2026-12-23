@@ -759,24 +759,16 @@ const SETTLED = ['ready', 'confirmed', 'finished', 'cancelled', 'superseded', 's
 
 /** A batch's Processing jobs read as one entry; each import run is its own. */
 export function jobGroup(item: WorkItem) {
-  return item.kind === 'processing' ? `processing:${item.batch_id}` : `import:${item.id}`
+  return item.kind === 'processing' ? processingGroup(item.batch_id) : `import:${item.id}`
 }
 
-/**
- * Other entries still under way, apart from the one the indicator names. A batch in `heldBatches`
- * has a session holding a slot, so its Processing is under way even with every job settled.
- */
-export function otherOpenJobs(
-  work: WorkItem[],
-  named: WorkItem | undefined,
-  heldBatches: readonly string[] = [],
-) {
-  const open = [
-    ...work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup),
-    ...heldBatches.map((batch) => `processing:${batch}`),
-  ]
-  const others = new Set(open.filter((group) => !named || group !== jobGroup(named)))
-  return others.size
+export function processingGroup(batchId: string) {
+  return `processing:${batchId}`
+}
+
+/** The entries with a listed job still under way. */
+export function openGroups(work: WorkItem[]) {
+  return work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */

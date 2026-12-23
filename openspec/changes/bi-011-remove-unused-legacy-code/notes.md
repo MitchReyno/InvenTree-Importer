@@ -553,13 +553,14 @@ Counts and outcomes per round are on the PR.
 
 - **Wipe at `0086` (round 1).** The lane was first added to the kept tables, which blocked the very wipe `0087` can ask for. A test now plans at both schemas.
 - **Dispatch limit (round 1).** Each lot of a group returned its shared command, so a pass could send fewer than ten. The delta already promised the ten oldest. Older than this change.
-- **"+N more" (round 1).** It now counts another batch whose session holds a slot with every job settled, as the panel lists it, unless the headline is that slot. Older than this change.
+- **"+N more" (rounds 1 to 3).** It left out a slot held by another batch, then one held behind the batch's own import, and hid the badge when the headline had no bars. These were one class, so one rule replaces the cases: every open entry, less those the headline and bars show. A seeded test checks it. Older than this change.
 - **Truncated work list (round 1).** The delta repeated a main spec rule from before the header counted steps. It now separates counted and uncounted batches, in both requirements that say it; the code is unchanged.
 - **Fixtures (round 2).** The first test for a slot the headline names drew no badge, so it passed with the fault restored. It now shows other work beside it. The shell fixture was a state the server can't produce; it is now a cancelled lead whose session still runs.
 - **Upgrade steps (round 2).** They now name the agent writer role too.
 - **Rows with no session (round 2).** The Agents row test for one is gone, since the read joins the session. The contract and screen still allow for it: [#1296](https://github.com/MitchReyno/InvenTree-Importer/issues/1296).
 - **Before round 2.** Searched every reader of `processing_lane`, `lockLane` callers, `otherOpenJobs` callers and lot-group attempts. Tried a slot held by another batch with no job, with a job, and as the headline itself, which counted twice until fixed; a grouped attempt against the limit; both schemas for the wipe; and a retained runner role, which now loses its lane grants.
 - **Before round 3.** Put the slot double count back to see its test fail; read the row order in `session-list.repository.ts` against the guide; checked that each rewritten fixture is a state its cited read can return. Only tests, documents and one comment changed.
+- **Before round 4.** Listed what the chip can lead with (own bars, own import, another batch's job, a session alone, a held slot, nothing) against each kind of open entry. Dropped held slots, then the badge's own condition, and saw the tests fail each time.
 
 ## Open items
 

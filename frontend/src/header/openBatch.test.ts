@@ -2,7 +2,7 @@ import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/
 import { describe, expect, it } from 'vitest'
 import type { WorkState } from '#/components/ui'
 import { openBatchView, otherOpenWork } from './openBatch'
-import { mostPressing, otherOpenJobs, workState, type BatchCounts } from './workSegments'
+import { mostPressing, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -292,6 +292,62 @@ function attentionRead(counts: BatchCounts): BatchAttentionDto {
   } as unknown as BatchAttentionDto
 }
 
+/** Adds other batches' queued jobs and held slots, then checks every open entry counts just once. */
+function expectOtherWork(
+  rng: Random,
+  header: HeaderWorkDto,
+  view: ReturnType<typeof openBatchView>,
+  context: string,
+) {
+  const template = header.active_sessions[0]
+  const queued = [1, 2, 3].filter(() => rng.chance(0.3))
+  const holding = template ? [1, 2, 3].filter(() => rng.chance(0.3)) : []
+  const data: HeaderWorkDto = {
+    ...header,
+    work: [
+      ...header.work,
+      ...queued.map(
+        (n) =>
+          ({
+            kind: 'processing',
+            id: uuid('6', n),
+            attempt_id: uuid('5', n),
+            batch_id: uuid('7', n),
+            stage: 'images',
+            state: 'queued',
+          }) as Work,
+      ),
+    ],
+    active_sessions: [
+      ...header.active_sessions,
+      ...holding.map((n) => ({ ...template, batch_id: uuid('7', n), state: 'cancelled' as const })),
+    ],
+  }
+  const imports = data.work.filter(
+    (item) => item.kind === 'import' && item.state !== 'settled_complete',
+  )
+  const ownOpen =
+    view.listed ||
+    data.active_sessions.some((session) => session.batch_id === batch && session.occupies_lane)
+  const open = imports.length + (ownOpen ? 1 : 0) + new Set([...queued, ...holding]).size
+  const chip = { data, batchId: batch, view }
+
+  // The batch's own bars stand for its Processing; an import's stand for that import alone.
+  const about = { ...view.summary, heldSlot: undefined, batchId: batch }
+  const bars = { ...chip, summary: about, named: undefined, ownShown: true }
+  expect(otherOpenWork(bars), context).toBe(open - (ownOpen ? 1 : 0))
+  if (imports.length) {
+    const led = { ...chip, summary: about, named: imports[0], ownShown: false }
+    expect(otherOpenWork(led), context).toBe(open - 1)
+  }
+  // A held slot as the headline stands for one entry, the batch's own first.
+  if (data.active_sessions.some((session) => session.occupies_lane)) {
+    const lane = { headline: 'Agent lane in use', idle: false, heldSlot: true as const }
+    const slot = { ...chip, summary: lane, named: undefined, ownShown: false }
+    expect(otherOpenWork(slot), context).toBe(open - 1)
+  }
+}
+
 describe('openBatchView over two reads in either order', () => {
   it('derives the pill, spinner, headline state and idle from the one set of counts it shows', () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
@@ -326,20 +382,7 @@ describe('openBatchView over two reads in either order', () => {
       expect(view.pill, context).toBe(activeRows.length ? mostPressing(activeRows) : undefined)
       expect(view.listed, context).toBe(activeRows.length > 0)
       expect(view.spinning, context).toBe(fresh && rows.includes('working'))
-      // Other work counts the open batch's Processing only when its counted rows are active.
-      const importsOpen = otherOpenJobs(
-        header.work.filter((item) => item.kind === 'import'),
-        undefined,
-      )
-      expect(otherOpenWork(view, header.work, batch, undefined), context).toBe(
-        importsOpen + (view.listed ? 1 : 0),
-      )
-      // Named or shown, the open batch's Processing isn't other work.
-      const named = header.work.find((item) => item.kind === 'processing')
-      if (named) {
-        expect(otherOpenWork(view, header.work, batch, named), context).toBe(importsOpen)
-      }
-      expect(otherOpenWork(view, header.work, batch, undefined, true), context).toBe(importsOpen)
+      expectOtherWork(rng, header, view, context)
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])

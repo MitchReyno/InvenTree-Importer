@@ -3,9 +3,10 @@ import type { WorkState } from '#/components/ui'
 import {
   batchStepCounts,
   jobGroup,
-  otherOpenJobs,
+  openGroups,
   hasActiveRow,
   mostPressing,
+  processingGroup,
   processingSegments,
   type BatchCounts,
   type StageStep,
@@ -74,30 +75,57 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
   }
 }
 
-/**
- * Work under way apart from the job the chip names: the header's imports and other batches, and the
- * open batch's Processing only when its counted rows are active, whatever the header still lists.
- */
-export function otherOpenWork(
-  view: Pick<OpenBatchView, 'counts' | 'listed'>,
-  work: WorkItem[],
-  batchId: string | undefined,
-  named: WorkItem | undefined,
-  /** The chip shows the open batch's counted bars with no job of its own listed. */
-  ownShown = false,
-  /** Batches other than the one shown with a session holding a slot. */
-  heldBatches: readonly string[] = [],
-) {
-  if (!batchId || !view.counts) {
-    return otherOpenJobs(work, named, heldBatches)
-  }
-  const own = `processing:${batchId}`
-  const others = otherOpenJobs(
-    work.filter((item) => jobGroup(item) !== own),
-    named,
-    heldBatches,
-  )
-  const ownNamed = ownShown || (!!named && jobGroup(named) === own)
+type ChipWork = {
+  data: HeaderWorkDto
+  summary: WorkSummary
+  /** The batch the chip describes: the open one, else the headline's, with its counts if any. */
+  batchId: string | undefined
+  view: Pick<OpenBatchView, 'counts' | 'listed'>
+  /** The job whose bars the chip draws. */
+  named: WorkItem | undefined
+  /** The chip draws the batch's counted bars with no job of its own listed. */
+  ownShown: boolean
+}
 
-  return others + (view.listed && !ownNamed ? 1 : 0)
+/**
+ * How many other entries are under way: every open one, less those the headline and bars show.
+ * An entry is open while a listed job is, or a session holds a slot; a counted batch's Processing
+ * goes by its counted rows instead of its listed jobs.
+ */
+export function otherOpenWork(chip: ChipWork) {
+  const { data, batchId, view, named } = chip
+  const own = batchId && processingGroup(batchId)
+  const listed = openGroups(data.work)
+  const counted = view.counts ? listed.filter((group) => group !== own) : listed
+  const held = data.active_sessions
+    .filter((session) => session.occupies_lane)
+    .map((session) => processingGroup(session.batch_id))
+
+  const others = new Set([...counted, ...held])
+  if (own && view.counts && view.listed) {
+    others.add(own)
+  }
+
+  const shown = [
+    named && jobGroup(named),
+    chip.ownShown ? own : undefined,
+    headlineGroup(chip, held),
+  ]
+  for (const group of shown) {
+    if (group) {
+      others.delete(group)
+    }
+  }
+  return others.size
+}
+
+/** The entry the headline alone stands for: a held slot, or Processing with no job to draw. */
+function headlineGroup({ summary, named, batchId }: ChipWork, held: string[]) {
+  if (summary.heldSlot) {
+    return held.find((group) => batchId && group === processingGroup(batchId)) ?? held[0]
+  }
+  if (named || !summary.batchId || summary.subject === 'import') {
+    return undefined
+  }
+  return processingGroup(summary.batchId)
 }

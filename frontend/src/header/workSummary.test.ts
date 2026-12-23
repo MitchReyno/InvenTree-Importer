@@ -134,7 +134,7 @@ describe('workSummary inside a batch', () => {
     const summary = workSummary({
       ...inBatch,
       data: read({
-        active_sessions: [session('research', { state: 'cancelled', session_state: 'cancelled' })],
+        active_sessions: [session('research', { state: 'cancelled' })],
       }),
     })
 
@@ -372,7 +372,7 @@ describe('workSummary inside a batch', () => {
         data: read({
           active_sessions: [
             session('research'),
-            session('research', { current: false, session_state: 'cancelled', state: 'cancelled' }),
+            session('research', { current: false, state: 'cancelled' }),
           ],
         }),
         counts: counted(match({}), { research: { ...step, jobs: 2, running: 1, ready: 1 } }),

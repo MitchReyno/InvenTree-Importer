@@ -24,7 +24,7 @@ const batch: CaptureSnapshotDto = {
   parts: [],
   notes: [],
   observations: [],
-  cursor: { stream_id: '30000000-0000-4000-8000-000000000003', sequence: '0' },
+  cursor: { stream_id: '30000000-0000-4000-8000-000000000003', sequence: '4' },
 }
 /** The Examine lead, cancelled while its session still runs in its slot. */
 const held = {
@@ -41,13 +41,15 @@ const snapshot: ProcessingSnapshotDto = {
       id: held.job_id,
       subject_id: null,
       stage: 'examine',
-      revision: '2',
+      revision: '3',
       state: 'cancelled',
       attempt_id: held.attempt_id,
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'fixture_only',
+      can_cancel: false,
       session_state: 'running',
+      earlier_sessions: 0,
       proposals: [],
       questions: [],
     },

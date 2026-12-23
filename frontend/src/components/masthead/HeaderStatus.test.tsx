@@ -1810,79 +1810,123 @@ test('at phone width a read that is not current names its state, with no cached 
   expect(trigger).not.toHaveTextContent('3')
 })
 
-/** Another batch's cancelled attempt, whose session runs on in its slot until it settles. */
-function heldElsewhere() {
+const noJobs = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+
+/** The open batch's counts, which the server sends with every read of a batch. */
+function countedSteps(research: Partial<typeof noJobs>) {
+  return {
+    batch_id: batchId,
+    paused: false,
+    lots: 1,
+    steps: {
+      examine: noJobs,
+      research: { ...noJobs, ...research },
+      images: noJobs,
+      inventory: noJobs,
+    },
+  }
+}
+
+const secondBatch = 'c0000000-0000-4000-8000-00000000000c'
+const thirdBatch = 'd0000000-0000-4000-8000-00000000000d'
+
+/** A batch's cancelled attempt, whose session runs on in its slot until it settles. */
+function cancelledHolding(batch: string) {
   const [running] = processingWork().active_sessions
   return {
     ...running,
-    batch_id: 'c0000000-0000-4000-8000-00000000000c',
+    batch_id: batch,
     attempt_id: 'c1000000-0000-4000-8000-00000000000c',
     job_id: 'c2000000-0000-4000-8000-00000000000c',
     state: 'cancelled' as const,
   }
 }
 
-test('another batch’s cancelled session still holding its slot counts in +N, once with its other work', async () => {
+const ownResearch = job('research', 'running', 5)
+const ownSession = {
+  ...processingWork().active_sessions[0],
+  attempt_id: ownResearch.kind === 'processing' ? ownResearch.attempt_id : '',
+  job_id: ownResearch.id,
+}
+const importing = { ...partialImport, state: 'running' as const, steps_complete: false }
+
+test.each<{
+  name: string
+  open?: string
+  read: Partial<HeaderWorkDto>
+  headline: string
+  more: number
+}>([
+  {
+    name: 'another batch’s cancelled session holding a slot, with no job of its own',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [countedSteps({ jobs: 1, running: 1 })],
+      active_sessions: [ownSession, cancelledHolding(secondBatch)],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'that batch once, when it has queued work too',
+    open: batchId,
+    read: {
+      work: [ownResearch, { ...job('images', 'queued', 6), batch_id: secondBatch }],
+      batch_steps: [countedSteps({ jobs: 1, running: 1 })],
+      active_sessions: [ownSession, cancelledHolding(secondBatch)],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'only the third batch, when the headline is the held slot itself',
+    open: batchId,
+    read: {
+      work: [job('research', 'queued', 5), { ...job('images', 'queued', 6), batch_id: thirdBatch }],
+      batch_steps: [countedSteps({ jobs: 1, queued: 1 })],
+      active_sessions: [cancelledHolding(secondBatch)],
+    },
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'the open batch’s own held slot, when its import leads',
+    open: batchId,
+    read: {
+      work: [importing],
+      batch_steps: [countedSteps({ jobs: 1 })],
+      active_sessions: [cancelledHolding(batchId)],
+    },
+    headline: 'Import working',
+    more: 1,
+  },
+  {
+    name: 'another batch’s queue away from a batch, when the headline has only a session',
+    read: {
+      work: [{ ...job('images', 'queued', 6), batch_id: thirdBatch }],
+      active_sessions: [cancelledHolding(secondBatch)],
+    },
+    headline: '1 agent working',
+    more: 1,
+  },
+])('+N counts $name', async ({ open, read, headline, more }) => {
   const api = client()
-  const elsewhere = heldElsewhere()
-  const data: HeaderWorkDto = {
-    ...work(),
-    work: [job('research', 'running', 5)],
-    active_sessions: [processingWork().active_sessions[0], elsewhere],
-  }
-  vi.mocked(api.work).mockResolvedValue(data)
-  const view = render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
-  view.unmount()
-
-  vi.mocked(api.work).mockResolvedValue({
-    ...data,
-    work: [...data.work, { ...job('images', 'queued', 6), batch_id: elsewhere.batch_id }],
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const again = await screen.findByRole('button', { name: 'Workflow activity' })
-  await waitFor(() => expect(again).toHaveAccessibleDescription(/1 more job/))
-})
-
-test('a held slot the headline already names is not counted again beside other work', async () => {
-  const api = client()
-  const none = {
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    questions: 0,
-    failed: 0,
-    ready_lots: 0,
-  }
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      job('research', 'queued', 5),
-      { ...job('images', 'queued', 6), batch_id: 'd0000000-0000-4000-8000-00000000000d' },
-    ],
-    batch_steps: [
-      {
-        batch_id: batchId,
-        paused: false,
-        lots: 1,
-        steps: {
-          examine: none,
-          research: { ...none, jobs: 1, queued: 1 },
-          images: none,
-          inventory: none,
-        },
-      },
-    ],
-    active_sessions: [heldElsewhere()],
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
+  vi.mocked(api.work).mockResolvedValue({ ...work(), ...read })
+  render(<HeaderStatus client={api} batchId={open} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
 
-  await waitFor(() => expect(trigger).toHaveTextContent('Agent lane in use'))
-  expect(trigger).toHaveAccessibleDescription(/1 more job/)
+  await waitFor(() => expect(trigger).toHaveTextContent(headline))
+  expect(trigger).toHaveAccessibleDescription(new RegExp(`\\b${more} more job`))
 })
 
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {
