@@ -3,12 +3,14 @@ import { acknowledgedMatchInboxItems, pendingMatchInboxItems } from '#/agents/re
 import {
   validate,
   type MatchBindingDto,
+  type MatchIdentityDto,
   type MatchOutcomeDto,
   type SealedMatchDto,
   type StageModeDto,
 } from '@invimport/contracts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+import { pinsOf } from './identity.service.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -298,15 +300,26 @@ export async function restartIdentity(
     return { pins: [...sealedPins], identityRevision: undefined }
   }
   const identity = decodeIdentity(row)
-  const merged = [
-    ...(identity.kind === 'examine' ? [identity.proposal_id] : []),
-    ...(identity.amendments ?? []),
-  ]
+  const merged = pinsOf(identity)
   const wanted = new Set(merged)
   if (!sealedPins.every((id) => wanted.has(id))) {
     return { pins: [...sealedPins], identityRevision: undefined }
   }
   return { pins: merged, identityRevision: row.identityRevision.toString() }
+}
+
+/**
+ * Whether the parts of a lot's identity that say what the lot is are current: Examine's base and
+ * the amendments, or the amendments alone where the caller checks the base itself. The one rule
+ * for what stops a lot's work. A noted research/1 is never asked: it may go stale, but the search
+ * keys it gave stand until `notesCurrent` ends them.
+ */
+export async function identityPartsCurrent(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  { base = true }: { base?: boolean } = {},
+) {
+  return pinnedIdentityCurrent(client, base ? pinsOf(identity) : (identity.amendments ?? []))
 }
 
 /**

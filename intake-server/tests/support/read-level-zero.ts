@@ -8,6 +8,7 @@ type Read =
   | 'HeaderWork'
   | 'BatchAttention'
   | 'ProcessingActivity'
+  | 'BatchActivity'
 
 /**
  * The fields each read level added. Checked against `origin/main`'s generated OpenAPI when each
@@ -20,6 +21,10 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   parked: 2,
   resume_unavailable: 2,
   archived_batch: 2,
+  authorship: 4,
+  cited_observations: 4,
+  revision_source: 4,
+  change_kinds: 4,
 }
 
 /** The schemas a build at `level` validates these reads with: today's, without later fields. */

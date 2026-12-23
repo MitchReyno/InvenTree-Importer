@@ -257,8 +257,11 @@ export function selectObservationsWithLot(client: PoolClient, batchId: string, i
     visible_count: number | null
     status: 'active' | 'suggested'
     lot_id: string | null
+    origin: 'agent' | 'operator'
+    operator_edited: boolean
   }>(
     `SELECT o.id, o.evidence_version_id, o.page, o.region, o.readings, o.visible_count, o.status,
+            o.origin, o.operator_edited,
             (SELECT m.lot_id FROM public.capture_lot_evidence_observation m
               WHERE m.evidence_observation_id=o.id AND m.status='active'
               ORDER BY m.lot_id LIMIT 1) AS lot_id

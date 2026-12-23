@@ -12,11 +12,9 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { identitySources } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.service.ts'
-import { identityWorkPending } from './modes.service.ts'
+import { identityPartsCurrent, identityWorkPending } from './modes.service.ts'
 import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
 import { decodeQuestionContent } from './stored-question.ts'
 import { contributionHitOf, remoteCandidates } from './search.service.ts'
@@ -79,13 +77,13 @@ export interface ValidationRefusal {
 }
 
 /**
- * Whether the proposals the lot's Match identity rests on (Examine's base, Research's amendments
- * and noted proposals) are still current: none stale, and none resting on evidence Capture has
+ * Whether the proposals that say what the lot is (Examine's base and Research's amendments, not
+ * its noted proposals) are still current: none stale, and none resting on evidence Capture has
  * moved on from, by the rule the stage claim uses. An operator's identity rests on none. Match's
  * pins can still read as the lot's when they aren't, until Examine publishes again. A read only.
  */
 export async function matchIdentityCurrent(client: PoolClient, row: MatchRow) {
-  return pinnedIdentityCurrent(client, identitySources(decodeIdentity(row)))
+  return identityPartsCurrent(client, decodeIdentity(row))
 }
 
 /** Why a lot's resolved target disagrees with its outcome, as the operator can put it right. */

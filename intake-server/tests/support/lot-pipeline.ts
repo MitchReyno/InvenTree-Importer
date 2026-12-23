@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, StageProfileId } from '@invimport/contracts'
 import { takeFormedTemplate } from './formed-batch-template.ts'
 import { processingFixture, type FormedBatchSource } from './processing.ts'
 import { seedPhoto } from './sessions.ts'
@@ -18,11 +18,16 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
+import {
+  runSessionTurn,
+  syntheticSessionDriver,
+  type SessionDriver,
+} from '#/agents/session/session-runner.service.ts'
 import sharp from 'sharp'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
+import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
@@ -59,6 +64,7 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
  * identified first, as PR-C's tests expect of a batch that needs no identification.
  */
 export async function settleClear(fixture: Fixture) {
+  // TODO(#1171): Match settles a request without a searchable key as `local_only`, not a remote search.
   const looked = driftMemory(systemClock)
   for (;;) {
     const scan = await requestDriftedSearches(fixture.api.pool, fixture.config, looked)
@@ -133,11 +139,11 @@ interface FormedBatchOptions {
   identify?: boolean
   /** The photo's note, which scripts what the synthetic sessions find. */
   note?: string
-  profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
+  profileId?: StageProfileId
   /** Runs after the batch is created and before its lead seals, such as to observe records. */
   beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
   /** Runs after the lead seals its identities and before Match queues successors. */
-  beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
+  beforeMatch?: (fixture: Fixture, batchId: string, store?: BlobStore) => Promise<void>
   /** Each stage's lots per session; one by default. */
   lotsPerSession?: { research: number; images: number }
   /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
@@ -192,7 +198,7 @@ function sealedSource(fixture: Fixture, databaseName: string): FormedBatchSource
 /**
  * A batch whose lead session has formed lots, with the tool server and runner wired up. With
  * `stageInputs`, the test-only switch is on from the start, so the lead and its successors seal
- * `/7`. A `shared-vm-agent/4` batch runs its sessions with the synthetic driver. With `images`,
+ * `/7`. A provider profile's batch runs its sessions with the synthetic driver. With `images`,
  * the photo has real bytes in a blob store the tool server reads, so a fetch gives the session
  * its image.
  *
@@ -334,6 +340,7 @@ async function openSealedBatch(
     config: fixture.config,
     store: undefined,
     statusIntervalMs: 0,
+    evidenceDelivery: deliveryOf(profileId),
     clock: systemClock,
   }
   server = await startSessionToolServer(serverOptions)
@@ -400,8 +407,17 @@ function sessionDeps(
     config: fixture.config,
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
     toolUrl,
-    drivers: { [profileId]: syntheticSessionDriver },
+    drivers: { [profileId]: hostAgentProfile(profileId) ? hostStandIn : syntheticSessionDriver },
   }
+}
+
+/** The scripted driver in a host CLI's place: the tool server alone releases its photos. */
+const hostStandIn: SessionDriver = (turn, context) =>
+  syntheticSessionDriver(turn, { ...context, releaseView: undefined })
+
+/** Host images travel inline, as `src/agents/session/session-worker-main.ts` sets without a VM. */
+function deliveryOf(profileId: string) {
+  return hostAgentProfile(profileId) ? ('inline' as const) : undefined
 }
 
 async function runLead(fixture: Fixture, options: FormedBatchOptions) {
@@ -431,6 +447,7 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
       config: fixture.config,
       store,
       statusIntervalMs: 0,
+      evidenceDelivery: deliveryOf(profileId),
       clock: systemClock,
     }
     server = await startSessionToolServer(serverOptions)
@@ -470,7 +487,7 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
     }
     // Under `/7` the lead's identities request Match searches, which the API settles.
     if (stageInputs) {
-      await options.beforeMatch?.(fixture, batchId)
+      await options.beforeMatch?.(fixture, batchId, store)
       if (identify) {
         await settleMatch(fixture)
       } else {

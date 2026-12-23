@@ -67,6 +67,7 @@ export * from './records.ts'
 export * from './records-projection.ts'
 export { stockFactConfirm, type StockFact } from './records-stock.ts'
 export {
+  citedEntry,
   mediaKindsOf,
   recordSources,
   referencedEntries,

@@ -40,6 +40,7 @@ import { processingApplication } from '#/processing/queue.ts'
 import {
   sessionCommandQueue,
   sessionHandlerVersion,
+  hostAgentProfile,
   vmAgentProfile,
 } from '#/processing/sessions/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
@@ -434,7 +435,7 @@ async function main() {
             statusBridge.providerStatus(budgetMs, alone, workDeadline)
         : async () => {
             const status = await statusNotConfigured()
-            if (config.profileId === 'native-agent/2') {
+            if (hostAgentProfile(config.profileId)) {
               status.hostKeys = {
                 claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
                 codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
