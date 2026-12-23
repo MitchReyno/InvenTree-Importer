@@ -29,14 +29,14 @@ The `/6` removal is three PRs so each stays reviewable and each compiles. PR-E c
 
 For the byte-keeping forks, each document keeps its newest version identifier and writes every field whose absence only kept older bytes unchanged, as an empty array, `null` or `false` as its schema allows:
 
-| Document | Kept version | Always written |
-| -------- | ------------ | -------------- |
-| Lot review facts | `manual-lot-review/3` | `captureContext` (`[]`), `stageInputs`, `mediaDigest`, `supplierDraft`, `locationSource` (`null` when absent) |
-| Part review facts | `manual-part-review/2` | `captureContext` (`[]`), `mediaDigest` (`null`) |
-| Review subject | `manual-subject-review/3` | Always wrapped, with empty `dispositions` and `predecessorLotIds`. The fact digest dismissals key on keeps its meaning |
-| Selection | `manual-selection/3` | `records` (`{ locations: [], companies: [] }` when empty) |
-| Media input manifest | `media-inputs/3` | `context`, with empty `groups` and `evidenceNotes` when nothing is relevant |
-| Capture snapshot (PR-I) | Unversioned fields | The fields omitted "so legacy bytes are unchanged", except those below |
+| Document                | Kept version              | Always written                                                                                                         |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Lot review facts        | `manual-lot-review/3`     | `captureContext` (`[]`), `stageInputs`, `mediaDigest`, `supplierDraft`, `locationSource` (`null` when absent)          |
+| Part review facts       | `manual-part-review/2`    | `captureContext` (`[]`), `mediaDigest` (`null`)                                                                        |
+| Review subject          | `manual-subject-review/3` | Always wrapped, with empty `dispositions` and `predecessorLotIds`. The fact digest dismissals key on keeps its meaning |
+| Selection               | `manual-selection/3`      | `records` (`{ locations: [], companies: [] }` when empty)                                                              |
+| Media input manifest    | `media-inputs/3`          | `context`, with empty `groups` and `evidenceNotes` when nothing is relevant                                            |
+| Capture snapshot (PR-I) | Unversioned fields        | The fields omitted "so legacy bytes are unchanged", except those below                                                 |
 
 Absence that means something stays. Known cases, each a trap a derivation by literal search would miss:
 
@@ -76,13 +76,13 @@ The greeting check tests release support, not the format, so before PR-C a sende
 
 The outdated reports stay. What asks for each:
 
-| Case | Asked for by |
-| ---- | ------------ |
-| A status connection that greets with an earlier version | Main `shared-vm-execution` spec, "Guest image from before the status protocol" |
-| A guest that connects without an offer (`runner_lane_unbound`) | BI-040's `shared-vm-execution` delta, "Older guest image". The main spec still admits it until BI-040 syncs |
-| A guest that greets without the lane it was started for (`runner_lane_outdated`) | The same scenario of BI-040's delta |
-| An earlier relay's plaintext `bench-lane/1` offer | BI-040's design, the "Lane offers" row of its protocol table |
-| Logging the route once (`noteOutdatedLane`) | No spec; kept so an operator can see why turns wait |
+| Case                                                                             | Asked for by                                                                                                |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A status connection that greets with an earlier version                          | Main `shared-vm-execution` spec, "Guest image from before the status protocol"                              |
+| A guest that connects without an offer (`runner_lane_unbound`)                   | BI-040's `shared-vm-execution` delta, "Older guest image". The main spec still admits it until BI-040 syncs |
+| A guest that greets without the lane it was started for (`runner_lane_outdated`) | The same scenario of BI-040's delta                                                                         |
+| An earlier relay's plaintext `bench-lane/1` offer                                | BI-040's design, the "Lane offers" row of its protocol table                                                |
+| Logging the route once (`noteOutdatedLane`)                                      | No spec; kept so an operator can see why turns wait                                                         |
 
 ### D6. What each migration refuses, and the wipe
 
@@ -90,15 +90,15 @@ The outdated reports stay. What asks for each:
 
 The wipe is a manual prerequisite. A migration refuses only what a foreign key references, what a narrowed CHECK checks, and what an explicit check in that migration tests. Nothing guarantees that a reader rejects an older row it finds later: some readers accept older shapes (`usesLocationDraft` unwraps an unwrapped subject, and matching stored digests pass `runs.service.ts`'s checks), and some Capture state is rebuilt, not rejected.
 
-| PR | The migration refuses | It does not catch | Acceptance |
-| -- | --------------------- | ----------------- | ---------- |
-| PR-B | An attempt bound to a deleted profile (FK); a job with stage `reading` or `identifying` (CHECK) | Nothing else: the dropped tables have no writer | Delete the retired profile rows, then narrow both CHECKs, so the new constraints validate |
-| PR-D | Nothing | — | No wipe |
-| PR-G | An attempt bound to `native-agent/2` or `shared-vm-agent/1` (FK); an `inventory` job (CHECK) | A `/6` input or `/5`/`/6` proposal under a kept profile, and a proposal with no `schema_version`, which readers default to `/1` | An explicit check that decodes `processing_input.manifest_bytes` and `processing_proposal.value_bytes` (`convert_from(…, 'UTF8')::jsonb`) and raises, naming the wipe, on a removed input version, a removed proposal version or a missing `schema_version` |
-| PR-H, PR-I, PR-M | Nothing: documents and recipes are opaque bytes | Every older row | Wipe, named in the PR body |
-| PR-K | Nothing: it drops cutover tables, not deployments | — | Drop order only (D8) |
-| PR-L | A deleted deployment still referenced by an approval or a prepare command (FK; a prepare command can exist before its preparation) | Nothing else: after the `bench-effects/3` rows go, the remaining deployments already satisfy one per target and origin | FK refusals tested; shared bindings kept (D8) |
-| PR-O | Nothing: it strips one key from `agent_settings` | — | No wipe |
+| PR               | The migration refuses                                                                                                              | It does not catch                                                                                                               | Acceptance                                                                                                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-B             | An attempt bound to a deleted profile (FK); a job with stage `reading` or `identifying` (CHECK)                                    | Nothing else: the dropped tables have no writer                                                                                 | Delete the retired profile rows, then narrow both CHECKs, so the new constraints validate                                                                                                                                                                   |
+| PR-D             | Nothing                                                                                                                            | —                                                                                                                               | No wipe                                                                                                                                                                                                                                                     |
+| PR-G             | An attempt bound to `native-agent/2` or `shared-vm-agent/1` (FK); an `inventory` job (CHECK)                                       | A `/6` input or `/5`/`/6` proposal under a kept profile, and a proposal with no `schema_version`, which readers default to `/1` | An explicit check that decodes `processing_input.manifest_bytes` and `processing_proposal.value_bytes` (`convert_from(…, 'UTF8')::jsonb`) and raises, naming the wipe, on a removed input version, a removed proposal version or a missing `schema_version` |
+| PR-H, PR-I, PR-M | Nothing: documents and recipes are opaque bytes                                                                                    | Every older row                                                                                                                 | Wipe, named in the PR body                                                                                                                                                                                                                                  |
+| PR-K             | Nothing: it drops cutover tables, not deployments                                                                                  | —                                                                                                                               | Drop order only (D8)                                                                                                                                                                                                                                        |
+| PR-L             | A deleted deployment still referenced by an approval or a prepare command (FK; a prepare command can exist before its preparation) | Nothing else: after the `bench-effects/3` rows go, the remaining deployments already satisfy one per target and origin          | FK refusals tested; shared bindings kept (D8)                                                                                                                                                                                                               |
+| PR-O             | Nothing: it strips one key from `agent_settings`                                                                                   | —                                                                                                                               | No wipe                                                                                                                                                                                                                                                     |
 
 A PR that deletes configuration rows lifts that table's immutability trigger only for that statement inside the migration. The remedy for a refusal is in the PR body and `docs/development.md`: stop `pnpm dev`, run the wipe, start again.
 
@@ -177,7 +177,7 @@ Traps a derivation would not surface on its own, by PR:
 - **PR-G.**
   - Proposal values are `processing_proposal.value_bytes` (`bytea`); SQL must decode them. A missing `schema_version` is a removed case (D6).
   - The failing Start test is `['research', 'inventory']` answered with 400 `invalid_request` and no jobs, not an Inventory-only request, which `/7` already refuses with 422.
-  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) go with `/6`; `processingFixture` and `manualFixture` move to `/7`.
+  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) and `tests/fixtures/web-bridge.ts` go with `/6`; `processingFixture` and `manualFixture` move to `/7`.
 - **PR-H.**
   - Digest pins (`review/model.vectors.test.ts`) need new expected values computed independently of `materialize`, for example from hand-built canonical bytes. Keep the dismissal, lineage and preparation cases.
   - Operator review assumes the review digest equals the fact digest for an unwrapped subject. Always wrapping breaks that; use the fact digest where the fact digest is meant.
@@ -208,37 +208,37 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 
 ### Deltas in this change
 
-| Capability and requirement | Operation | PR | Why |
-| -------------------------- | --------- | -- | --- |
-| `header-workflow-status` "An idle summary needs proof" | MODIFIED | PR-B | The aggregate lane flag goes; only slots in the batch's target context count |
-| `processing-lot-forming` "One Examine lead session per batch" | MODIFIED | PR-B | The saved-default condition applies to provider profiles only |
-| `review-records` "Steering routed to the proposing step" | MODIFIED | PR-B | "When agent sessions don't exist" is unreachable |
-| `review-workspace` "Review map" | MODIFIED | PR-B | Same |
-| `processing-coordination` "Processing durable command dispatch" | MODIFIED | PR-B | Delivery has no predecessor check once `processing_dependency` goes |
-| `processing-agent-sessions` "Configurable VM evidence delivery" | MODIFIED | PR-C | The `legacy` format is refused |
-| `shared-vm-execution` "Tool workers negotiate evidence release confirmation", "Guest-staged evidence matches the delivered image" | MODIFIED | PR-C | Same |
-| `shared-vm-execution` "Status reads never change the guest" ("Older image after an upgrade") | MODIFIED | PR-D | An older store is neither imported nor rebuilt |
-| `header-workflow-status` "Stage rows in workflow details" | MODIFIED | PR-E | No Inventory row |
-| `review-records` "Locations view" | MODIFIED | PR-E | No Inventory ask box |
-| `processing-workspace` "Inventory step page", "Inventory session drawer" | REMOVED | PR-E | Only `/6` batches had the step |
-| `batch-navigation` "Second tab row" | MODIFIED | PR-E | Processing's tabs end with Match |
-| `capture-media` "Media full-resolution crop source" | MODIFIED | PR-M | A documentary crop has the output size its recipe states; the quarter-turn swap was `documentary-crop/1`'s |
-| `processing-workspace` "Processing overview", "The brief on the session page" | MODIFIED | PR-E | No Inventory state; every session has a brief |
-| `processing-stage-pipeline` "Structured catalogue proposals" | REMOVED | PR-G | `native-agent/2` proposal shape |
-| `processing-stage-pipeline` "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately", "Evidence removal and restore notices" | MODIFIED | PR-G | Earlier input and Inventory wording go; PR-G checks the `/7` consumer wording first |
-| `processing-agent-sessions` "Stage sessions get only live groups' instructions" | MODIFIED | PR-G | The `/6` branch goes |
-| `processing-agent-sessions` "Typed stage outputs" | MODIFIED | PR-G | Earlier profiles no longer publish their proposal versions |
-| `processing-coordination` "Processing start command" | MODIFIED | PR-G | Earlier-input start and Inventory go |
-| `processing-match` "Approval checks the latest search", "Validation searches are preparation reads" | MODIFIED | PR-G | No configuration or batch from before `/7` |
-| `approval-preparation` "Confirmed images and gap fills become effects" | MODIFIED | PR-G | The retained `/6` lot cannot exist |
+| Capability and requirement                                                                                                                                                | Operation | PR   | Why                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---- | ---------------------------------------------------------------------------------------------------------- |
+| `header-workflow-status` "An idle summary needs proof"                                                                                                                    | MODIFIED  | PR-B | The aggregate lane flag goes; only slots in the batch's target context count                               |
+| `processing-lot-forming` "One Examine lead session per batch"                                                                                                             | MODIFIED  | PR-B | The saved-default condition applies to provider profiles only                                              |
+| `review-records` "Steering routed to the proposing step"                                                                                                                  | MODIFIED  | PR-B | "When agent sessions don't exist" is unreachable                                                           |
+| `review-workspace` "Review map"                                                                                                                                           | MODIFIED  | PR-B | Same                                                                                                       |
+| `processing-coordination` "Processing durable command dispatch"                                                                                                           | MODIFIED  | PR-B | Delivery has no predecessor check once `processing_dependency` goes                                        |
+| `processing-agent-sessions` "Configurable VM evidence delivery"                                                                                                           | MODIFIED  | PR-C | The `legacy` format is refused                                                                             |
+| `shared-vm-execution` "Tool workers negotiate evidence release confirmation", "Guest-staged evidence matches the delivered image"                                         | MODIFIED  | PR-C | Same                                                                                                       |
+| `shared-vm-execution` "Status reads never change the guest" ("Older image after an upgrade")                                                                              | MODIFIED  | PR-D | An older store is neither imported nor rebuilt                                                             |
+| `header-workflow-status` "Stage rows in workflow details"                                                                                                                 | MODIFIED  | PR-E | No Inventory row                                                                                           |
+| `review-records` "Locations view"                                                                                                                                         | MODIFIED  | PR-E | No Inventory ask box                                                                                       |
+| `processing-workspace` "Inventory step page", "Inventory session drawer"                                                                                                  | REMOVED   | PR-E | Only `/6` batches had the step                                                                             |
+| `batch-navigation` "Second tab row"                                                                                                                                       | MODIFIED  | PR-E | Processing's tabs end with Match                                                                           |
+| `capture-media` "Media full-resolution crop source"                                                                                                                       | MODIFIED  | PR-M | A documentary crop has the output size its recipe states; the quarter-turn swap was `documentary-crop/1`'s |
+| `processing-workspace` "Processing overview", "The brief on the session page"                                                                                             | MODIFIED  | PR-E | No Inventory state; every session has a brief                                                              |
+| `processing-stage-pipeline` "Structured catalogue proposals"                                                                                                              | REMOVED   | PR-G | `native-agent/2` proposal shape                                                                            |
+| `processing-stage-pipeline` "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately", "Evidence removal and restore notices" | MODIFIED  | PR-G | Earlier input and Inventory wording go; PR-G checks the `/7` consumer wording first                        |
+| `processing-agent-sessions` "Stage sessions get only live groups' instructions"                                                                                           | MODIFIED  | PR-G | The `/6` branch goes                                                                                       |
+| `processing-agent-sessions` "Typed stage outputs"                                                                                                                         | MODIFIED  | PR-G | Earlier profiles no longer publish their proposal versions                                                 |
+| `processing-coordination` "Processing start command"                                                                                                                      | MODIFIED  | PR-G | Earlier-input start and Inventory go                                                                       |
+| `processing-match` "Approval checks the latest search", "Validation searches are preparation reads"                                                                       | MODIFIED  | PR-G | No configuration or batch from before `/7`                                                                 |
+| `approval-preparation` "Confirmed images and gap fills become effects"                                                                                                    | MODIFIED  | PR-G | The retained `/6` lot cannot exist                                                                         |
 
 ### Deltas a waiting PR writes at its start
 
-| Requirement | PR | Why |
-| ----------- | -- | --- |
-| `apply-execution` "Apply single physical writer" ("Read-only verification beside the writer") | PR-K | Depends on whether the read-only entry outlives the switch (D8) |
-| `app-settings` "Agent settings section" (Inventory among the steps) | PR-O | Held by BI-040; PR-O waits for its sync |
-| `processing-agent-sessions` "The server works out how each session continues" ("or Inventory") | PR-O | Held by BI-032; PR-O waits for its sync |
+| Requirement                                                                                    | PR   | Why                                                             |
+| ---------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------- |
+| `apply-execution` "Apply single physical writer" ("Read-only verification beside the writer")  | PR-K | Depends on whether the read-only entry outlives the switch (D8) |
+| `app-settings` "Agent settings section" (Inventory among the steps)                            | PR-O | Held by BI-040; PR-O waits for its sync                         |
+| `processing-agent-sessions` "The server works out how each session continues" ("or Inventory") | PR-O | Held by BI-032; PR-O waits for its sync                         |
 
 ### Deferred spec deltas
 
@@ -257,32 +257,32 @@ The table names what to check, not the wording: the holders' text can still chan
 
 The traps found in these rows are under "Known traps", "Spec traps".
 
-| Requirement | Holders known on 2026-12-23 | Removed family | Removed by |
-| ----------- | --------------------------- | -------------- | ---------- |
-| `processing-stage-pipeline` "Examine stage and parallel successors" | BI-077 | `/6` input | PR-G |
-| `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
-| `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
-| `development-launcher` "Processing switches select the profile" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
-| `processing-coordination` Purpose (not a requirement) | BI-077 (its task 6.3) | `native-agent/2`, `shared-vm-agent/1` | PR-G |
-| `processing-coordination` "Processing job and attempt identity" | `revalidate-stale-lots-in-session` | `/6` input | PR-G |
-| `processing-stage-pipeline` "Selective rework from answers and edits" | `revalidate-stale-lots-in-session` | `/6` input | PR-G |
-| `review-records` "Agent values fill records by their outcome" | BI-071 | `/6` proposals | PR-G |
-| `approval-preparation` "Doubtful values block approval" | BI-071 | `/6` input | PR-G |
-| `processing-lot-forming` "Agent-attributed lot writes stay within draft authority" | BI-071 | `/6` input | PR-G |
-| `provider-runtime` "Provider default sealed at queue time" | BI-040 | `native-agent/2` | PR-G |
-| `app-settings` "Credential changes held until the page saves" | BI-040; BI-077 (its task 6.3 renames the profile if BI-040 has synced first, otherwise BI-040's archive does) | `native-agent/2` | PR-G |
-| `processing-agent-sessions` "VM turns carry their raw output", "Provider credentials never enter raw output" | BI-029 | Plain lanes | PR-F |
-| `processing-agent-sessions` "Outcome reports reach the agent through the host response" | BI-034 | Plain lanes | PR-F |
-| `processing-agent-sessions` "A turn without a free VM connection goes back to the queue" | BI-032, BI-034; BI-077 (its task 6.4, if BI-032 syncs first) | Plain lanes | PR-F |
-| `processing-agent-sessions` "A `/6` proposal with a superseded source is stored stale" | BI-034 | `/6` input | PR-G |
-| `shared-vm-execution` "Guests advertise a cumulative manifest revision" and the rest of BI-034's delta | BI-034 | `/6` input, plain lanes | PR-F, PR-G |
-| `shared-vm-execution` "API keys kept in the guest" | BI-040 | Plain lanes | PR-F |
-| `apply-execution` "Apply supported capability scope"; `inventory-target-protection` "Target effect capability gating" | BI-042, BI-043 | Effects `/1`–`/3` | PR-K, PR-L (BI-043: accepted lag) |
-| `changes-commit` "Added"; `approval-preparation` "Parameter fills create or update" | BI-042 | Effects before `/4` | PR-L |
-| `processing-agent-sessions` "Resume idle sessions for pending input" | BI-072 | The drain fence | PR-B |
-| `processing-agent-sessions` "Every surface renders the session's continuation" | BI-032 | Read levels | PR-O |
-| `app-settings` "Model list read again by hand" | BI-040 | Read levels | PR-O |
-| `live-updates` "Live client reconciliation and polling fallback" | BI-028 | The aggregate lane flag | PR-B |
+| Requirement                                                                                                                     | Holders known on 2026-12-23                                                                                   | Removed family                        | Removed by                        |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------- |
+| `processing-stage-pipeline` "Examine stage and parallel successors"                                                             | BI-077                                                                                                        | `/6` input                            | PR-G                              |
+| `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools" | BI-077                                                                                                        | `native-agent/2`, `shared-vm-agent/1` | PR-G                              |
+| `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools"                          | BI-077                                                                                                        | `native-agent/2`, `shared-vm-agent/1` | PR-G                              |
+| `development-launcher` "Processing switches select the profile"                                                                 | BI-077                                                                                                        | `native-agent/2`, `shared-vm-agent/1` | PR-G                              |
+| `processing-coordination` Purpose (not a requirement)                                                                           | BI-077 (its task 6.3)                                                                                         | `native-agent/2`, `shared-vm-agent/1` | PR-G                              |
+| `processing-coordination` "Processing job and attempt identity"                                                                 | `revalidate-stale-lots-in-session`                                                                            | `/6` input                            | PR-G                              |
+| `processing-stage-pipeline` "Selective rework from answers and edits"                                                           | `revalidate-stale-lots-in-session`                                                                            | `/6` input                            | PR-G                              |
+| `review-records` "Agent values fill records by their outcome"                                                                   | BI-071                                                                                                        | `/6` proposals                        | PR-G                              |
+| `approval-preparation` "Doubtful values block approval"                                                                         | BI-071                                                                                                        | `/6` input                            | PR-G                              |
+| `processing-lot-forming` "Agent-attributed lot writes stay within draft authority"                                              | BI-071                                                                                                        | `/6` input                            | PR-G                              |
+| `provider-runtime` "Provider default sealed at queue time"                                                                      | BI-040                                                                                                        | `native-agent/2`                      | PR-G                              |
+| `app-settings` "Credential changes held until the page saves"                                                                   | BI-040; BI-077 (its task 6.3 renames the profile if BI-040 has synced first, otherwise BI-040's archive does) | `native-agent/2`                      | PR-G                              |
+| `processing-agent-sessions` "VM turns carry their raw output", "Provider credentials never enter raw output"                    | BI-029                                                                                                        | Plain lanes                           | PR-F                              |
+| `processing-agent-sessions` "Outcome reports reach the agent through the host response"                                         | BI-034                                                                                                        | Plain lanes                           | PR-F                              |
+| `processing-agent-sessions` "A turn without a free VM connection goes back to the queue"                                        | BI-032, BI-034; BI-077 (its task 6.4, if BI-032 syncs first)                                                  | Plain lanes                           | PR-F                              |
+| `processing-agent-sessions` "A `/6` proposal with a superseded source is stored stale"                                          | BI-034                                                                                                        | `/6` input                            | PR-G                              |
+| `shared-vm-execution` "Guests advertise a cumulative manifest revision" and the rest of BI-034's delta                          | BI-034                                                                                                        | `/6` input, plain lanes               | PR-F, PR-G                        |
+| `shared-vm-execution` "API keys kept in the guest"                                                                              | BI-040                                                                                                        | Plain lanes                           | PR-F                              |
+| `apply-execution` "Apply supported capability scope"; `inventory-target-protection` "Target effect capability gating"           | BI-042, BI-043                                                                                                | Effects `/1`–`/3`                     | PR-K, PR-L (BI-043: accepted lag) |
+| `changes-commit` "Added"; `approval-preparation` "Parameter fills create or update"                                             | BI-042                                                                                                        | Effects before `/4`                   | PR-L                              |
+| `processing-agent-sessions` "Resume idle sessions for pending input"                                                            | BI-072                                                                                                        | The drain fence                       | PR-B                              |
+| `processing-agent-sessions` "Every surface renders the session's continuation"                                                  | BI-032                                                                                                        | Read levels                           | PR-O                              |
+| `app-settings` "Model list read again by hand"                                                                                  | BI-040                                                                                                        | Read levels                           | PR-O                              |
+| `live-updates` "Live client reconciliation and polling fallback"                                                                | BI-028                                                                                                        | The aggregate lane flag               | PR-B                              |
 
 ### Unaffected hits
 
@@ -305,25 +305,25 @@ The traps found in these rows are under "Known traps", "Spec traps".
 
 Persisted state this change alters, after the owning PR has merged:
 
-| Field or object | Meaning | Set by | Cleared by | Invariant after | PR |
-| --------------- | ------- | ------ | ---------- | --------------- | -- |
-| `processing_dependency`, `research_receipt`, `require_processing_dependency_order()` | Retired pipeline ordering and receipts | Nothing | Migration | Absent | PR-B |
-| `agent_vm_drain_fence`, `agent_session_parked`, `agent_session_drain_turn` | The one-time `/3`→`/4` drain | Nothing | Migration | Absent; not in `KEPT_TABLES` | PR-B |
-| `processing_lane` row | The actor's start, cancel and Start fresh lock | Processing, insert only | Never | Locked with `UPDATE(actor_id)` granted and updates refused by trigger | PR-B |
-| `processing_lane.attempt_id`, `lane_occupied` | An attempt holding the actor lane (never written) | Nothing | Migration | Absent; `occupies_lane` comes from `agent_slot` only, within the target context | PR-B |
-| `processing_job.stage` CHECK | Allowed stages | — | — | PR-B: no `reading`, `identifying`. PR-G: no `inventory` | PR-B, PR-G |
-| `processing_profile` rows and pair CHECK | Profiles an attempt can bind | Migrations | PR-B: the six fixture and earlier profiles. PR-G: `native-agent/2`, `shared-vm-agent/1` (neither has stage instructions) | Only selectable profiles | PR-B, PR-G |
-| `processing_input.manifest_bytes` | Sealed session input | Processing | Wipe | `bench-intake-input/7` only | PR-G |
-| `processing_proposal.value_bytes` `schema_version` | Proposal kind | Stage outputs | Wipe | Always present; no `/1` default, no `/5` or `/6` | PR-G |
-| Review fact and subject bytes, their digests | Review subject facts | Review (D2) | Wipe | One version per document; byte-keeping absence written; meaningful absence kept | PR-H, PR-I |
-| Selection bytes | Preparation selection | Review (D2) | Wipe | `manual-selection/3` only | PR-H |
-| Media input manifest bytes | Media input | Media (D2) | Wipe | `media-inputs/3` only; Part attachments refused by destination | PR-H |
-| Batch-level `capture_context` | The batch context the settings save last changed | Settings save | Wipe | Unchanged (Q8) | — |
-| `agent_settings` rollback columns | Selection for a build before independent providers | Nothing | Migration | Absent | PR-D |
-| `agent_settings.stage_selections` `inventory` key | A model chosen for the Inventory step | Nothing after PR-O | PR-O's migration | Absent; other selections unchanged | PR-O |
-| Cutover tables (`executor_effects_cutover`, `executor_effects_switch`, `executor_run_retirement`, `executor_retained_deployment`) | The `/2`→`/3` switch | Nothing | PR-K's migration, dependents first | Absent; claim grants unconditional | PR-K |
-| `executor_deployment` rows, capability CHECK, `0065` partial indexes | Deployments | Designation, dev provisioning | PR-L deletes `/1`–`/3` capability rows | `/4` and later; one per target and origin; claims and origin bindings untouched | PR-L |
-| Derived recipe bytes | Derived image recipes | Media, decoder | Wipe | No `documentary-crop/1`; operator crops stay `documentary-rotated-region/1` | PR-M |
+| Field or object                                                                                                                   | Meaning                                            | Set by                        | Cleared by                                                                                                               | Invariant after                                                                 | PR         |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ---------- |
+| `processing_dependency`, `research_receipt`, `require_processing_dependency_order()`                                              | Retired pipeline ordering and receipts             | Nothing                       | Migration                                                                                                                | Absent                                                                          | PR-B       |
+| `agent_vm_drain_fence`, `agent_session_parked`, `agent_session_drain_turn`                                                        | The one-time `/3`→`/4` drain                       | Nothing                       | Migration                                                                                                                | Absent; not in `KEPT_TABLES`                                                    | PR-B       |
+| `processing_lane` row                                                                                                             | The actor's start, cancel and Start fresh lock     | Processing, insert only       | Never                                                                                                                    | Locked with `UPDATE(actor_id)` granted and updates refused by trigger           | PR-B       |
+| `processing_lane.attempt_id`, `lane_occupied`                                                                                     | An attempt holding the actor lane (never written)  | Nothing                       | Migration                                                                                                                | Absent; `occupies_lane` comes from `agent_slot` only, within the target context | PR-B       |
+| `processing_job.stage` CHECK                                                                                                      | Allowed stages                                     | —                             | —                                                                                                                        | PR-B: no `reading`, `identifying`. PR-G: no `inventory`                         | PR-B, PR-G |
+| `processing_profile` rows and pair CHECK                                                                                          | Profiles an attempt can bind                       | Migrations                    | PR-B: the six fixture and earlier profiles. PR-G: `native-agent/2`, `shared-vm-agent/1` (neither has stage instructions) | Only selectable profiles                                                        | PR-B, PR-G |
+| `processing_input.manifest_bytes`                                                                                                 | Sealed session input                               | Processing                    | Wipe                                                                                                                     | `bench-intake-input/7` only                                                     | PR-G       |
+| `processing_proposal.value_bytes` `schema_version`                                                                                | Proposal kind                                      | Stage outputs                 | Wipe                                                                                                                     | Always present; no `/1` default, no `/5` or `/6`                                | PR-G       |
+| Review fact and subject bytes, their digests                                                                                      | Review subject facts                               | Review (D2)                   | Wipe                                                                                                                     | One version per document; byte-keeping absence written; meaningful absence kept | PR-H, PR-I |
+| Selection bytes                                                                                                                   | Preparation selection                              | Review (D2)                   | Wipe                                                                                                                     | `manual-selection/3` only                                                       | PR-H       |
+| Media input manifest bytes                                                                                                        | Media input                                        | Media (D2)                    | Wipe                                                                                                                     | `media-inputs/3` only; Part attachments refused by destination                  | PR-H       |
+| Batch-level `capture_context`                                                                                                     | The batch context the settings save last changed   | Settings save                 | Wipe                                                                                                                     | Unchanged (Q8)                                                                  | —          |
+| `agent_settings` rollback columns                                                                                                 | Selection for a build before independent providers | Nothing                       | Migration                                                                                                                | Absent                                                                          | PR-D       |
+| `agent_settings.stage_selections` `inventory` key                                                                                 | A model chosen for the Inventory step              | Nothing after PR-O            | PR-O's migration                                                                                                         | Absent; other selections unchanged                                              | PR-O       |
+| Cutover tables (`executor_effects_cutover`, `executor_effects_switch`, `executor_run_retirement`, `executor_retained_deployment`) | The `/2`→`/3` switch                               | Nothing                       | PR-K's migration, dependents first                                                                                       | Absent; claim grants unconditional                                              | PR-K       |
+| `executor_deployment` rows, capability CHECK, `0065` partial indexes                                                              | Deployments                                        | Designation, dev provisioning | PR-L deletes `/1`–`/3` capability rows                                                                                   | `/4` and later; one per target and origin; claims and origin bindings untouched | PR-L       |
+| Derived recipe bytes                                                                                                              | Derived image recipes                              | Media, decoder                | Wipe                                                                                                                     | No `documentary-crop/1`; operator crops stay `documentary-rotated-region/1`     | PR-M       |
 
 Authority and effects: no PR adds a write. Deleting retired deployment rows removes local records of owned-fake targets only and never undoes a remote write; no designated `inventree-effects/` deployment is touched. The schema compatibility gate still refuses startup on a migration mismatch.
 
@@ -331,19 +331,19 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 
 "Batches" means `pnpm dev:wipe-batches --write --yes`. Configuration stays unless named.
 
-| PR | Rows removed | Why |
-| -- | ------------ | --- |
-| PR-B | Batches if an attempt references a retired profile or a job has a removed stage; the retired profile rows; the drain fence | FK and CHECK refuse otherwise |
-| PR-C | None; rebuild a guest image older than release confirmation (`pnpm vm:setup`) | No persisted state |
-| PR-D | The settings rollback columns; guest credential stores from before versioned stores, after which the operator signs in again | Older stores are not imported |
-| PR-E, PR-F | None beyond BI-077's wipe | Reads and routes only |
-| PR-G | Batches; the two profile rows | D6's explicit check |
-| PR-H, PR-I | Batches | Digests change |
-| PR-J | None | No persisted change |
-| PR-K | Batches; the cutover tables | Tables dropped |
-| PR-L | Batches; deployments with `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`–`/3` or build `bench-effects/1`–`/3` (claims and origin bindings stay); the `pnpm dev` mock namespace that names `owned-fake-media/1` | Capability CHECK; `dev/state.ts` refuses the old profile |
-| PR-M | Batches | Derived versions may hold the removed recipe |
-| PR-O | None; the migration strips the `inventory` selection | One configuration key |
+| PR         | Rows removed                                                                                                                                                                                                                       | Why                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| PR-B       | Batches if an attempt references a retired profile or a job has a removed stage; the retired profile rows; the drain fence                                                                                                         | FK and CHECK refuse otherwise                            |
+| PR-C       | None; rebuild a guest image older than release confirmation (`pnpm vm:setup`)                                                                                                                                                      | No persisted state                                       |
+| PR-D       | The settings rollback columns; guest credential stores from before versioned stores, after which the operator signs in again                                                                                                       | Older stores are not imported                            |
+| PR-E, PR-F | None beyond BI-077's wipe                                                                                                                                                                                                          | Reads and routes only                                    |
+| PR-G       | Batches; the two profile rows                                                                                                                                                                                                      | D6's explicit check                                      |
+| PR-H, PR-I | Batches                                                                                                                                                                                                                            | Digests change                                           |
+| PR-J       | None                                                                                                                                                                                                                               | No persisted change                                      |
+| PR-K       | Batches; the cutover tables                                                                                                                                                                                                        | Tables dropped                                           |
+| PR-L       | Batches; deployments with `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`–`/3` or build `bench-effects/1`–`/3` (claims and origin bindings stay); the `pnpm dev` mock namespace that names `owned-fake-media/1` | Capability CHECK; `dev/state.ts` refuses the old profile |
+| PR-M       | Batches                                                                                                                                                                                                                            | Derived versions may hold the removed recipe             |
+| PR-O       | None; the migration strips the `inventory` selection                                                                                                                                                                               | One configuration key                                    |
 
 ## Effect on other changes
 

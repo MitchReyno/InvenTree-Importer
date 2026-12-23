@@ -647,6 +647,12 @@ It also noted that qualification row O3 has never listed `raw-output`, which has
 - `test-infrastructure.md` lists the VM smoke tests that skip without their mode. It lacked `ask-resume`, and `raw-output-vm` from before this change.
 - D6 described the fallback for the process fixture without saying it was taken.
 
+### 2026-12-24T00:06:23+11:00: PR-C review round 7 (Claude Opus 5.6 subagent, on `f9329e4a`)
+
+0 blocking, 1 non-blocking, fixed. The design's state table left `tests/fixtures/web-bridge.ts` out of what sets the `bridge` value.
+
+As three rounds found lines of this kind, every mention of the fixtures, the entry module and the test-only value was searched in this change and in BI-011's plan. Two more lists of what BI-011 removes lacked the entry module, one in each design. Both name it now.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
