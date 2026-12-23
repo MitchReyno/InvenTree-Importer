@@ -265,7 +265,7 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 Under `bench-effects-plan/4`, an unknown link SHALL offer one recovery whenever its run has no queued or running request:
 
-- `verify_effect`, unless the latest read-back found no owner and came after the latest link and after any item read that stopped a resend;
+- `verify_effect`, unless the latest recorded read-back found no owner and came after the latest link and after any item read that stopped a resend. An unreadable reply is recorded and doesn't count as finding no owner; a lost reply isn't recorded, so the earlier read-back stands;
 - then `resend_link`, while its one resend is unused, no item read has stopped it, its stock line is confirmed and nothing else is unknown. The resend's own item read can still stop it;
 - otherwise `settle_without_link`.
 

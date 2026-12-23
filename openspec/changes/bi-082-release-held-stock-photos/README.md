@@ -4,7 +4,7 @@ Let an operator release a stock photo that the executor held because its lot was
 
 ## Intended outcome
 
-Under BI-042's D4, a `stock_attachment` waits for its stock line and link to pass any inspection. While the latest inspection is `missing_or_changed` or `unavailable`, `dependencyReady` (`intake-server/src/execution/effects/effects-state.service.ts`) holds the photo, and only a later inspection that matches releases it. A lot someone used keeps verifying as changed, so the photo is never sent and the line settles `settled_incomplete`. The stock item and its key are still right.
+Under BI-042's D4, a `stock_attachment` waits for its stock line and link to pass any inspection. While the latest inspection is `missing_or_changed` or `unavailable`, `dependencyMet` (`intake-server/src/execution/effects/state-rules.ts`) holds the photo, and only a later inspection that matches releases it. A lot someone used keeps verifying as changed, so the photo is never sent and the line settles `settled_incomplete`. The stock item and its key are still right.
 
 With this change, the operator confirms the stock item is the right one and releases the photo, which apply then sends once. Today the only remedy is attaching the photo by hand in InvenTree.
 

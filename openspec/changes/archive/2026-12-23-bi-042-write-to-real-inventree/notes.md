@@ -1589,3 +1589,17 @@ GPT-6.3 Astra found six blocking points, all fixed. Four are text beside a corre
 - **Checked against the code.** `attemptManualDispatch` runs the writer check before `retainDispatch` claims. `linkRecovery` compares the latest receipt only. `ReadyToAdd` prepares on a tick only when a preview exists. `asciiTagKey` folds only wholly ASCII names. `recordUsable` reads the latest verification.
 - **Siblings.** Every line with "any request", "any HTTP request", "sends nothing", "nothing sent" or "no request" in the four apply and target specs and in BI-043's and BI-011's deltas. The rest are about one effect, the transport, the designation command or the launcher, or are covered by the rule in point 1. `git grep -i "nothing releases"`: only the two corrected places.
 - **Tried.** The block comparison (28 requirements, none different), strict validation of BI-011, BI-043 and BI-049, and the overlap check. No finding.
+
+### Review round 4 (archive, reviewed `a6d325d2..4323232a`), 2026-12-23
+
+GPT-6.3 Astra found three blocking points, all fixed.
+
+1. **A lost settle reply keeps the settle on offer.** The requirement now speaks of the latest recorded read-back, and says what an unreadable and a lost reply each do.
+2. **`linkRecovery`'s comment was still too loose.** It repeated the rule for the third time in different words. It no longer does: the code states the rule, and `effects.md` and the requirement give it in full.
+3. **BI-082 named `dependencyReady`, which is now `dependencyMet` in `state-rules.ts`.**
+
+### Coordinator's pre-review pass (archive, round 4 fixes), 2026-12-23
+
+- **Checked against the code.** `readBack` returns before any assessment when a scan has no reply, and records `unavailable` for an unreadable one; `noOwnerAfter` compares the recorded receipt with the latest link and with the item read that stopped a resend.
+- **Siblings.** Every file and code name that BI-082 and `effects.md` cite was looked up in the source. None is missing.
+- **Tried.** A settle whose scan is lost, unreadable, unowned, or names this or another item, read through the requirement and then through `linkRecovery`: they agree.
