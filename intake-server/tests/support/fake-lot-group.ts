@@ -1,6 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { FAKE_BATCH, FAKE_BINDING, FAKE_STREAM } from './fake-media-batch.ts'
+import { inboxRoutes, noticeRow } from './fake-inbox.ts'
 import { fakeTables, type Row, type Schema, type Tables } from './fake-tables.ts'
 
 export const BATCH = FAKE_BATCH
@@ -224,49 +225,24 @@ export function fakeLotGroup(
       match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
       reply: () => [{ ...OWNER, input_version: 'bench-intake-input/7' }],
     },
-    // The inbox append: `selectLineageBatchId`, `selectLineageBatch`, its locks,
-    // `selectLineageLive` and `insertRawInboxItem`
-    {
-      match: 'SELECT batch_id FROM public.agent_session_lineage WHERE id=$1',
-      reply: () => [{ batch_id: BATCH }],
-    },
-    { match: /^SELECT 1 FROM public\.\S+( l)? WHERE (l\.)?id=\$1.*FOR UPDATE$/, reply: () => [] },
-    {
-      match: 'SELECT b.id AS batch_id, b.stream_id',
-      reply: () => [
-        { batch_id: BATCH, stream_id: FAKE_STREAM, ...OWNER, archived: batch().archived },
-      ],
-    },
-    {
-      match: 'SELECT 1 FROM public.agent_session s WHERE s.session_lineage_id=$1',
-      reply: ([id]) => [
-        ...find('agent_session', { session_lineage_id: id }),
-        ...find('processing_job', { id }).filter(
+    ...inboxRoutes({
+      batch: () => ({
+        batch_id: BATCH,
+        stream_id: FAKE_STREAM,
+        ...OWNER,
+        archived: batch().archived,
+      }),
+      live: (id) =>
+        find('agent_session', { session_lineage_id: id }).length > 0 ||
+        find('processing_job', { id }).some(
           (row) =>
             row.state === 'unclaimed' ||
             find('processing_attempt_lot', { job_id: id }).some(
               (member) => groupOf(member.attempt_id).length > 0,
             ),
         ),
-      ],
-    },
-    {
-      match: /INSERT INTO (public\.)?agent_session_inbox/,
-      reply: ([id, lineage, seq, kind, payload, key]) => {
-        const value = typeof payload === 'string' ? (JSON.parse(payload) as unknown) : payload
-        tables.agent_session_inbox!.push({
-          id,
-          session_lineage_id: lineage,
-          seq,
-          kind,
-          payload: value,
-          idempotency_key: key,
-          actor_id: null,
-          created_at: '2026-01-01 00:00:00+00',
-        })
-        return []
-      },
-    },
+      append: (notice) => tables.agent_session_inbox!.push(noticeRow(notice)),
+    }),
   ]
   const held = (job: unknown) => {
     const current = find('processing_job', { id: job })[0]?.current_attempt_id
@@ -287,7 +263,10 @@ export function fakeLotGroup(
       processing_lane: ['actor_id'],
       agent_session: ['attempt_id'],
       processing_match_search: ['lot_id', 'generation'],
+      processing_identity_work: ['proposal_id'],
+      processing_identity_work_settlement: ['proposal_id'],
       outbox: ['command_id'],
+      idempotency_record: ['actor_id', 'action', 'resource_key', 'key'],
       ui_event: ['stream_id', 'sequence'],
     },
   })

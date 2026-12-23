@@ -1,6 +1,7 @@
-import type { MatchOutcomeDto } from '@invimport/contracts'
+import type { MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
+import type { Route } from '@invimport/test-kit/fake-pool'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   claimLotGroups,
@@ -10,7 +11,8 @@ import {
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
-import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
+import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
+import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
 import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
 import {
@@ -19,34 +21,41 @@ import {
   fakeMediaBatch,
   type FakeMediaBatch,
 } from './fake-media-batch.ts'
+import type { Tables } from './fake-tables.ts'
 
 /** An identity the operator gave, which pins no proposal. */
 const IDENTITY = { kind: 'operator', revision: '4' }
 
-/** The lot's first search, which found nothing in the inventory. */
-function searchRow(lot: string, identity: object = IDENTITY) {
+const decodeIdentityBytes = (bytes: unknown) => JSON.parse(String(bytes)) as { kind: string }
+
+/** The columns a search's result is kept in. */
+function found(result: MatchResult) {
+  const result_bytes = Buffer.from(canonicalRecord(result))
+  return { result_bytes, result_digest: sha256(result_bytes) }
+}
+
+/** A lot's search, its first unless told otherwise, which found nothing in the inventory. */
+function searchRow(lot: string, identity: { kind: string } = IDENTITY, generation = '1') {
   const request = Buffer.from(
     canonicalRecord({
       schema_version: 'bench-intake-match-request/1',
       batch_id: BATCH,
       lot_id: lot,
-      generation: '1',
+      generation,
       keys: matchResult().keys,
       identity,
-      reason: identity === IDENTITY ? 'operator' : 'examine',
+      reason: identity.kind,
     }),
   )
-  const result = Buffer.from(canonicalRecord(matchResult({ lot_id: lot, generation: '1' })))
   return {
     lot_id: lot,
-    generation: '1',
+    generation,
     batch_id: BATCH,
     request_bytes: request,
     request_digest: sha256(request),
     requested_at: '2026-01-01 00:00:00+00',
     settlement: 'settled',
-    result_bytes: result,
-    result_digest: sha256(result),
+    ...found(matchResult({ lot_id: lot, generation })),
     settled_at: '2026-01-01 00:00:00+00',
     attempts: 1,
     keys_digest: KEYS,
@@ -58,16 +67,23 @@ function searchRow(lot: string, identity: object = IDENTITY) {
 export function fakeLotClaim({
   cap = 5,
   batch = {},
+  tables = {},
+  routes = [],
 }: {
   /** Lots per session, for either stage. */
   cap?: number
   /** What the lots' batch holds, where it is not a photo for each. */
   batch?: FakeMediaBatch
+  /** Rows, and statements answered first, that a test needs besides. */
+  tables?: Tables
+  routes?: readonly Route[]
 } = {}) {
   const state = {
     /** Another pass holds the batch stage's claim. */
     taken: false,
     provider: true,
+    /** The step instructions saved now, by step. */
+    instructions: {} as Record<string, string>,
     /** A lot joined the queue within the quiet period. */
     recent: false,
     /** How long each lot has waited, by its job. */
@@ -108,11 +124,15 @@ export function fakeLotClaim({
       ui_stream: [{ id: FAKE_STREAM, head: '7' }],
       ui_event: [],
       media_command_pin: [],
+      idempotency_record: [],
+      processing_lane: [],
+      ...tables,
       processing_match_outcome: LOTS.map(({ lot }) =>
         outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),
       ),
     },
     routes: [
+      ...routes,
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',
@@ -172,6 +192,21 @@ export function fakeLotClaim({
             }
           }),
       },
+      // `upsertMatchSearching`, for a lot Match knows
+      {
+        match: 'INSERT INTO public.processing_match\n',
+        reply: ([lot_id, , identity, revision]) => {
+          const row = work.find('processing_match', { lot_id })[0]!
+          const generation = String(Number(row.search_generation) + 1)
+          Object.assign(row, {
+            search_generation: generation,
+            identity_bytes: identity,
+            identity_revision: revision,
+            binding: work.rebound.get(lot_id) ?? row.binding,
+          })
+          return [{ generation }]
+        },
+      },
       // `selectKeysDigest`
       {
         match: 'SELECT keys_digest FROM public.processing_match_search',
@@ -210,7 +245,7 @@ export function fakeLotClaim({
             cap,
             state.provider ? 'claude' : null,
             {},
-            {},
+            state.instructions,
             '',
             '',
             false,
@@ -301,7 +336,8 @@ export function fakeLotClaim({
   for (const row of work.tables.processing_match!) {
     const part = batch.lotParts?.[String(row.lot_id)]
     if (part) {
-      row.binding = { ...UNBOUND, part_subject_id: part }
+      // The media batch's lots are all the operator's
+      row.binding = { ...UNBOUND, operator: true, part_subject_id: part }
     }
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
   }
@@ -343,37 +379,56 @@ export function fakeLotClaim({
         }),
       )
   /**
-   * The lot was searched again, for its `identity_revision` and keys now, as `requestSearch` and
-   * its settlement move it; the outcome stays the last one until `conclude`.
+   * The lot was searched again, for its identity and keys now, but InvenTree could not be read:
+   * the last outcome stays, with both stages waiting, until `conclude`.
    */
   const searchAgain = (lot_id: string, change: { identity_revision?: string; keys?: Buffer }) => {
     const [row] = work.find('processing_match', { lot_id })
-    const searches = work.find('processing_match_search', { lot_id })
-    const generation = String(searches.length + 1)
+    const generation = String(work.find('processing_match_search', { lot_id }).length + 1)
+    // The operator's identity takes the capture revision it was given at
+    const identity = change.identity_revision ? { ...IDENTITY, revision: '5' } : IDENTITY
     work.tables.processing_match_search!.push({
-      ...searches.at(-1)!,
-      generation,
+      ...searchRow(lot_id, identity, generation),
+      ...found(matchResult({ lot_id, generation, searched: 'unavailable' })),
+      settlement: 'unavailable',
       keys_digest: change.keys ?? KEYS,
     })
     Object.assign(row!, {
       search_generation: generation,
       settled_generation: generation,
+      state: 'unavailable',
+      waits: ['research', 'images'],
+      identity_bytes: Buffer.from(canonicalRecord(identity)),
       identity_revision: change.identity_revision ?? row!.identity_revision,
     })
   }
-  /** The lot's latest search led to this outcome, its next one. */
-  const conclude = (outcome: MatchOutcomeDto, target_part_pk: string | null = null) => {
-    const [row] = work.find('processing_match', { lot_id: outcome.lot_id })
-    const generation = row!.settled_generation
-    const [search] = work.find('processing_match_search', { lot_id: outcome.lot_id, generation })
+  /** The lot was searched once more, for the same thing, and that led to this outcome, its next. */
+  const conclude = (outcome: MatchOutcomeDto, part?: MatchPartCandidateDto) => {
+    const { lot_id } = outcome
+    const [row] = work.find('processing_match', { lot_id })
+    const last = work.find('processing_match_search', { lot_id }).at(-1)!
+    const generation = String(Number(last.generation) + 1)
+    const candidates = part ? [part] : []
+    const search = {
+      ...searchRow(lot_id, decodeIdentityBytes(row!.identity_bytes), generation),
+      ...found(matchResult({ lot_id, generation, candidates, verdict: part ? 'exact' : 'none' })),
+      keys_digest: last.keys_digest,
+    }
+    work.tables.processing_match_search!.push(search)
     work.tables.processing_match_outcome!.push({
       ...outcomeRow(outcome),
       generation,
       identity_revision: row!.identity_revision,
-      keys_digest: search!.keys_digest,
-      target_part_pk,
+      keys_digest: search.keys_digest,
+      target_part_pk: part?.part.pk ?? null,
     })
-    row!.outcome_revision = outcome.revision
+    Object.assign(row!, {
+      search_generation: generation,
+      settled_generation: generation,
+      outcome_revision: outcome.revision,
+      state: outcomeState(outcome),
+      waits: outcomeWaits(outcome),
+    })
   }
   /** Examine, not the operator, said what the lot is, in this proposal. */
   const examine = (lot: string, proposal_id: string) => {
