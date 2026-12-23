@@ -1,4 +1,4 @@
-import type { MatchOutcomeDto } from '@invimport/contracts'
+import type { MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -11,7 +11,8 @@ import {
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
-import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
+import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
+import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
 import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
 import {
@@ -25,30 +26,34 @@ import type { Tables } from './fake-tables.ts'
 /** An identity the operator gave, which pins no proposal. */
 const IDENTITY = { kind: 'operator', revision: '4' }
 
-/** The lot's first search, which found nothing in the inventory. */
-function searchRow(lot: string, identity: object = IDENTITY) {
+/** The columns a search's result is kept in. */
+function found(result: MatchResult) {
+  const result_bytes = Buffer.from(canonicalRecord(result))
+  return { result_bytes, result_digest: sha256(result_bytes) }
+}
+
+/** A lot's search, its first unless told otherwise, which found nothing in the inventory. */
+function searchRow(lot: string, identity: { kind: string } = IDENTITY, generation = '1') {
   const request = Buffer.from(
     canonicalRecord({
       schema_version: 'bench-intake-match-request/1',
       batch_id: BATCH,
       lot_id: lot,
-      generation: '1',
+      generation,
       keys: matchResult().keys,
       identity,
-      reason: identity === IDENTITY ? 'operator' : 'examine',
+      reason: identity.kind,
     }),
   )
-  const result = Buffer.from(canonicalRecord(matchResult({ lot_id: lot, generation: '1' })))
   return {
     lot_id: lot,
-    generation: '1',
+    generation,
     batch_id: BATCH,
     request_bytes: request,
     request_digest: sha256(request),
     requested_at: '2026-01-01 00:00:00+00',
     settlement: 'settled',
-    result_bytes: result,
-    result_digest: sha256(result),
+    ...found(matchResult({ lot_id: lot, generation })),
     settled_at: '2026-01-01 00:00:00+00',
     attempts: 1,
     keys_digest: KEYS,
@@ -310,7 +315,8 @@ export function fakeLotClaim({
   for (const row of work.tables.processing_match!) {
     const part = batch.lotParts?.[String(row.lot_id)]
     if (part) {
-      row.binding = { ...UNBOUND, part_subject_id: part }
+      // The media batch's lots are all the operator's
+      row.binding = { ...UNBOUND, operator: true, part_subject_id: part }
     }
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
   }
@@ -352,37 +358,52 @@ export function fakeLotClaim({
         }),
       )
   /**
-   * The lot was searched again, for its `identity_revision` and keys now, as `requestSearch` and
-   * its settlement move it; the outcome stays the last one until `conclude`.
+   * The lot was searched again, for its identity and keys now, but InvenTree could not be read:
+   * the last outcome stays, with both stages waiting, until `conclude`.
    */
   const searchAgain = (lot_id: string, change: { identity_revision?: string; keys?: Buffer }) => {
     const [row] = work.find('processing_match', { lot_id })
-    const searches = work.find('processing_match_search', { lot_id })
-    const generation = String(searches.length + 1)
+    const generation = String(work.find('processing_match_search', { lot_id }).length + 1)
+    // The operator's identity takes the capture revision it was given at
+    const identity = change.identity_revision ? { ...IDENTITY, revision: '5' } : IDENTITY
     work.tables.processing_match_search!.push({
-      ...searches.at(-1)!,
-      generation,
+      ...searchRow(lot_id, identity, generation),
+      ...found(matchResult({ lot_id, generation, searched: 'unavailable' })),
+      settlement: 'unavailable',
       keys_digest: change.keys ?? KEYS,
     })
     Object.assign(row!, {
       search_generation: generation,
       settled_generation: generation,
+      state: 'unavailable',
+      waits: ['research', 'images'],
+      identity_bytes: Buffer.from(canonicalRecord(identity)),
       identity_revision: change.identity_revision ?? row!.identity_revision,
     })
   }
-  /** The lot's latest search led to this outcome, its next one. */
-  const conclude = (outcome: MatchOutcomeDto, target_part_pk: string | null = null) => {
-    const [row] = work.find('processing_match', { lot_id: outcome.lot_id })
-    const generation = row!.settled_generation
-    const [search] = work.find('processing_match_search', { lot_id: outcome.lot_id, generation })
+  /** The lot's latest search was read after all, and led to this outcome, its next one. */
+  const conclude = (outcome: MatchOutcomeDto, part?: MatchPartCandidateDto) => {
+    const { lot_id } = outcome
+    const [row] = work.find('processing_match', { lot_id })
+    const generation = String(row!.settled_generation)
+    const [search] = work.find('processing_match_search', { lot_id, generation })
+    const candidates = part ? [part] : []
+    Object.assign(search!, {
+      ...found(matchResult({ lot_id, generation, candidates, verdict: part ? 'exact' : 'none' })),
+      settlement: 'settled',
+    })
     work.tables.processing_match_outcome!.push({
       ...outcomeRow(outcome),
       generation,
       identity_revision: row!.identity_revision,
       keys_digest: search!.keys_digest,
-      target_part_pk,
+      target_part_pk: part?.part.pk ?? null,
     })
-    row!.outcome_revision = outcome.revision
+    Object.assign(row!, {
+      outcome_revision: outcome.revision,
+      state: outcomeState(outcome),
+      waits: outcomeWaits(outcome),
+    })
   }
   /** Examine, not the operator, said what the lot is, in this proposal. */
   const examine = (lot: string, proposal_id: string) => {
