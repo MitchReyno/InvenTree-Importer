@@ -4,6 +4,7 @@ import { lotLocationGroups, type CaptureSnapshotDto } from '@invimport/contracts
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
+import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
 import {
   scopeMediaInputs,
   type MediaInputs,
@@ -162,13 +163,12 @@ export async function materializeWithMedia(
     )
     return base
   }
-  const linkedMediaSubjects = new Set(media.evidence.flatMap((value) => value.linked_subject_ids))
   const material = materialize(
     snapshot,
     selectedIds,
     digests,
     context,
-    linkedMediaSubjects,
+    mediaSupportedSubjects(media),
     lotLocationGroups(media.evidence),
     await lotStageInputs(client, snapshot.id, selectedIds, true),
   )
