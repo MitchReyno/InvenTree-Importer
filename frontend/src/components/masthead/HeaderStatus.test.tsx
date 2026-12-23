@@ -1874,6 +1874,11 @@ function twoWorking(sessionOrder: string[]): Partial<HeaderWorkDto> {
   }
 }
 
+/** A batch paused by Pause all before anything started on its lot. */
+function pausedEmpty(batch: string) {
+  return { ...countedSteps({}), batch_id: batch, paused: true }
+}
+
 const importing = { ...partialImport, state: 'running' as const, steps_complete: false }
 
 test.each<{
@@ -1979,6 +1984,19 @@ test.each<{
     },
     headline: 'Research working',
     more: 1,
+  },
+  {
+    name: 'no paused batch without work, beside an idle open one',
+    open: batchId,
+    read: { batch_steps: [countedSteps({}), pausedEmpty(secondBatch), pausedEmpty(thirdBatch)] },
+    headline: 'no agents working',
+    more: 0,
+  },
+  {
+    name: 'no paused batch without work, away from a batch',
+    read: { batch_steps: [pausedEmpty(secondBatch), pausedEmpty(thirdBatch)] },
+    headline: 'Agent activity',
+    more: 0,
   },
 ])('+N counts $name', async ({ open, read, headline, more }) => {
   const api = client()

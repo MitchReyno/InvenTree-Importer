@@ -75,6 +75,8 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
   }
 }
 
+type CountedBatch = NonNullable<HeaderWorkDto['batch_steps']>[number]
+
 type ChipWork = {
   data: HeaderWorkDto
   summary: WorkSummary
@@ -89,20 +91,23 @@ type ChipWork = {
 
 /**
  * How many other entries are under way: every open one, less those the headline and bars show.
- * An entry is open while a listed job is, or a session holds a slot; the Processing of a batch
- * the read counts goes by its counted rows instead of its listed jobs.
+ * An entry is open while a listed job is, its batch's counts have work, or a session holds a slot.
+ * The open batch's Processing goes by its counted rows alone, as its bars do.
  */
 export function otherOpenWork(chip: ChipWork) {
-  const { data } = chip
-  const counted = countedGroups(chip)
+  const { data, batchId, view } = chip
+  const own = batchId && view.counts ? processingGroup(batchId) : undefined
+  const counted = (data.batch_steps ?? [])
+    .filter((entry) => hasWorkUnderWay(entry))
+    .map((entry) => processingGroup(entry.batch_id))
   const held = data.active_sessions
     .filter((session) => session.occupies_lane)
     .map((session) => processingGroup(session.batch_id))
 
   const others = new Set([
-    ...openGroups(data.work).filter((group) => !counted.has(group)),
-    ...[...counted].filter(([, active]) => active).map(([group]) => group),
+    ...[...openGroups(data.work), ...counted].filter((group) => group !== own),
     ...held,
+    ...(own && view.listed ? [own] : []),
   ])
   for (const group of shownGroups(chip, held)) {
     others.delete(group)
@@ -110,19 +115,18 @@ export function otherOpenWork(chip: ChipWork) {
   return others.size
 }
 
-/** Each counted batch's Processing entry, and whether its rows have work to show. */
-function countedGroups({ data, batchId, view }: ChipWork) {
-  const counted = new Map(
-    (data.batch_steps ?? []).map(({ batch_id: id }) => {
-      const counts = batchStepCounts(data, id, undefined)!
-      return [processingGroup(id), hasActiveRow(processingSegments([], counts, counts.paused))]
-    }),
+/**
+ * Whether a batch's counts have work running or waiting. A pause is not work, and neither are lots
+ * no one has started, which its Match counts as unsettled.
+ */
+function hasWorkUnderWay({ steps, match_work: match }: CountedBatch) {
+  const jobs = Object.values(steps).some(
+    (step) => step.running + step.waiting + step.queued + step.questions > 0,
   )
-  // The open batch's own counts may come from a newer read.
-  if (batchId && view.counts) {
-    counted.set(processingGroup(batchId), view.listed)
-  }
-  return counted
+  const searches = match
+    ? [match.examine, match.research].some((own) => own.searching + own.unavailable > 0)
+    : false
+  return jobs || searches || (match?.open_questions ?? 0) > 0
 }
 
 /** The entries the chip already shows: the one its bars draw, and the one its headline is about. */

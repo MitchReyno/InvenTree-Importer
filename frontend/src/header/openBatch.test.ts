@@ -325,6 +325,30 @@ function expectOtherWork(
     ],
   }
 
+  // Other batches the read counts: some paused, some untouched, some with work not listed.
+  const neighbours = [4, 5, 6].map((n) => ({
+    id: uuid('7', n),
+    paused: rng.chance(0.6),
+    work: rng.pick(['none', 'queued', 'searching'] as const),
+  }))
+  const { steps, match } = countsOf({ lead: 'ready', lots: [], paused: false, archived: false })
+  data.batch_steps = [
+    ...header.batch_steps!,
+    ...neighbours.map(({ id, paused, work }) => ({
+      batch_id: id,
+      paused,
+      lots: 2,
+      steps:
+        work === 'queued'
+          ? { ...steps, research: { ...steps.research, jobs: 1, queued: 1 } }
+          : steps,
+      match_work: {
+        ...match!,
+        examine: { ...match!.examine, unsettled: 2, searching: work === 'searching' ? 1 : 0 },
+      },
+    })),
+  ]
+
   const isOpen = (item: Work) => item.state !== 'settled_complete'
 
   const holders = data.active_sessions
@@ -337,6 +361,7 @@ function expectOtherWork(
   const open = new Set([
     ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
     ...holders,
+    ...neighbours.filter(({ work }) => work !== 'none').map(({ id }) => id),
     ...(view.listed ? [batch] : []),
   ])
 

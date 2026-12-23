@@ -41683,7 +41683,7 @@
                   ]
                 },
                 "earlier_attempts": {
-                  "maxItems": 29,
+                  "maxItems": 28,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
