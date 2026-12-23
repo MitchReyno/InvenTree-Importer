@@ -967,7 +967,7 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 
 **Written lines.** Measured as the #632 notes describe (`pnpm coverage frontend intake-server`, then `node tooling/test-obligations/written-lines.cjs --coverage coverage`). Before: 83 of 105 (79.0%). The run's reported state and wait reason moved out of `manualRunSnapshot` into `review/run-state.ts` (`reportedRunState`, `dispatchWaiting`), with a unit test of each case, and a component control covers a round being added beside a queued check. After: 100 of 118 (84.7%). Still run only by database tests: `selectionRevoked` (`cancellation.service.ts`), `revokedDispatch` in `runs.service.ts`, and `exitOnceStopped`'s default `process.exit`; `runner.service.ts` and `run-commands.service.ts` have SQL triggers, so the rule leaves them out.
 
-### Coordinator's third pre-review pass (`b08676d1`), 2026-12-23T16:00+11:00
+### Coordinator's third pre-review pass (`b08676d1`), 2026-12-23T14:41+11:00
 
 **Checked:**
 - Every path's lock order against the documented one.
@@ -978,11 +978,11 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 
 **Found:** Cancel was offered on a running check, which opened a UI path to #1159 on a check that is read-only, short and shows no sign of stopping when cancelled. Fixed: Cancel is offered on a check only while its dispatch is queued. A running check keeps "Checking results in InvenTree" and "Checking now", without the button. The component test was changed first and failed on the previous UI. D9, the #1159 risk, the spec scenario and the round 2 notes above now say so.
 
-### Merge of `origin/main` (`a968b202`: #1155, #1158, #1162), 2026-12-23T15:20+11:00
+### Merge of `origin/main` (`a968b202`: #1155, #1158, #1162), 2026-12-23T15:18+11:00
 
 One conflict: `runs.service.ts`'s imports. This branch added `selectionRevoked`, and #1155 added `usesLocationDraft`; both were kept. Nothing on the branch, tests and fixtures included, uses what #1155 and #1158 removed or renamed. The search: every exported name and every identifier of six or more characters that their diff removes from `intake-server`, `contracts/src`, `media-decoder`, `frontend` and `test-kit` and that no longer appears on `main`, matched against this branch's own diff. There were 63 such identifiers, including `LegacyMediaRecipe`, and none appears. Comparing the branch's diff before and after the merge, every added and removed line is the same.
 
-### Review round 3 (#1152 fix, reviewed `5eb42f8b..fc6d97e7`), 2026-12-23T15:40+11:00
+### Review round 3 (#1152 fix, reviewed `5eb42f8b..fc6d97e7`), 2026-12-23T15:18+11:00
 
 The review model changed for this round: reviews still run through Codex, and the owner changed its model from GPT-6.2 Sol to GPT-6.3 Astra. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
 
@@ -1003,7 +1003,7 @@ The review model changed for this round: reviews still run through Codex, and th
 - The test query changes only what counts as a second waiter.
 - Docs: design D9, the spec's check scenario plus a new scenario for a request under way, and the Risks now say "request". `ARCHITECTURE.md` speaks only of a revoked check being offered again, which is still true.
 
-### Coordinator's pre-review pass (`8b0a6ac2`), 2026-12-23T16:30+11:00
+### Coordinator's pre-review pass (`8b0a6ac2`), 2026-12-23T15:29+11:00
 
 The coordinator read three things:
 - For every run state: the round's heading, the strip, the waiting banner and whether Cancel is offered.
@@ -1019,6 +1019,62 @@ The pass found one thing: round 3's entry said the owner chose GPT-6.3 Astra in 
   - `tests/execution/supported-effects.functional.test.ts` was stopped mid-run on the merge, so it has no local result.
   - `src/review/manual-runner.functional.test.ts` was not run.
   - `src/review/runner/runner.service.functional.test.ts` and `src/review/runner/dispatch-wait.dbos.functional.test.ts` ran on the merge `a27806f7` (6/6 and 4/4), before the rule arrived. Neither ran on `8b0a6ac2`.
+
+### Review round 4 (#1152 fix, reviewed `8b0a6ac2`), 2026-12-23T15:45+11:00
+
+Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings, all in Changes › Added and its tests. This is the second round to find untrue wording, so the class is now fixed by one rule rather than case by case.
+
+**Rule (design D9):** the page says a result isn't known. It never says something is being checked, because an unknown result doesn't mean a check is under way. Naming how a result can be checked is fine.
+
+**1. Affirmative claims (fixed).** Four places said a check was under way whatever the run was doing:
+- the strip's "N being checked" pill, now "N uncertain";
+- a stock line under a plan before `/4`, now "Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.";
+- a matched `/4` stock line, now "Packet D’s result isn’t known yet. It is never created again.";
+- a Part line, now "Its result isn’t known yet; it is never created again."
+
+`checking()` is renamed `uncertain()`, and `beingChecked` is renamed `uncertainCount`. Their comments and the comments above `Added` and `RoundOutcome` follow.
+
+**2. Whole-page test (added first, seen failing).** For each active snapshot, the rendered page, strip included, has no `/being checked|Checking|Check queued/i`; "needs checking" and "writer check" are allowed. The snapshots are a queued check, a check waiting for the writer, a queued resend, a running check, an apply with a reply outstanding, and a cancelled request. All six failed on `8b0a6ac2`.
+
+**3. Real snapshots (fixed).** The shared fixture is replaced by `SNAPSHOTS`, built as `review/runs.service.ts` reports a `/4` run, with the server code cited beside the builder:
+- The journal holds one unknown effect at most (`execution/authority.service.ts` `snapshot`, `execution/effects/link-recovery.ts`), and stock operations derive from the `create_stock` effects.
+- A check has one unknown stock create with its PK.
+- A resend has a confirmed stock create and its dependent unknown link, which names the item.
+- An outstanding Part create has its stock create unsent, with no PK.
+- While the dispatch is active, no effect offers a recovery (`review/supported-effect-result.ts`).
+
+**4. Types (fixed).** The effect helper takes `SupportedEffectResultDto['kind']` and returns `SupportedEffectResultDto`, with no cast.
+
+**5. Docs.** The `changes-commit` delta's requirement and its three scenarios now say the result isn't known yet. The main spec's "being checked by its import reference" (`openspec/specs/changes-commit/spec.md:62`) is left for the archive. The notes' timestamps for the third pass, the merge, round 3 and the round 3 pass were corrected to their commit times.
+
+**Searches.**
+
+`git grep -niE "being checked|beingChecked"` over the repository, archive excluded:
+
+| Match | Applied? |
+| --- | --- |
+| `frontend/src/components/changes/Added.tsx:71`, `:113` | Yes |
+| `frontend/src/components/changes/RoundOutcome.tsx:66`, `:69`, `:164`, `:259`, `:262` | Yes |
+| `frontend/src/components/changes/Added.test.tsx:232`, `:505`, `:512`, `:531`, `:571`, `:601`, `:645`, `:693` | Yes |
+| `frontend/src/ManualWorkflow.test.tsx:263` | Yes |
+| `openspec/changes/bi-042-write-to-real-inventree/specs/changes-commit/spec.md:25`, `:36`, `:48`, `:54` | Yes |
+| `openspec/specs/changes-commit/spec.md:62` | No: main spec, left for the archive |
+| `frontend/src/components/agents/useCredentialCheck.ts:75` | No: a credential check that is under way |
+| `intake-server/src/agents/worker.md:97` | No: a token being checked by the credential process |
+| `docs/InvenTree API.yaml:38695` | No: InvenTree's own API text |
+
+`git grep -niE "checking|check queued"` in `frontend/src`:
+- In `components/changes`, the matches are "Needs checking" and "needs checking" (`RoundOutcome.tsx:74`, `:87`, `:107`, `:114`–`115`, `:193`, `:203`; `Added.test.tsx:359`, `:545`, `:876`), which the rule allows, and the test's own patterns.
+- `RoundOutcome.tsx:97` says "The runner keeps checking and starts the request once the check passes". That is the writer check, which the runner does repeat, so it is not applied.
+- The other 49 files are credential, connection and agent-status checks that are under way, or agents' own status text. None concerns a result in Added, so none is applied.
+- No functional, feature or fixture file holds an Added expectation with this wording.
+
+**Impact check:**
+- `uncertain()` is read by the strip's count (`Added.tsx`), `needsAttention`, `heldByRefusal` and the warning for a cancelled request (`RoundOutcome.tsx`). Its counting is unchanged, so only the words differ.
+- The renamed strip pill is asserted only in `Added.test.tsx`.
+- The Part line text is also asserted in `ManualWorkflow.test.tsx`, and it was updated there.
+- Server code is unchanged.
+- Out of scope, noted for review: "Stock may have been created" still shows on an apply whose Part create is outstanding and on a resend whose stock is confirmed. The warning follows `recovery_required`, not the unknown effect's kind.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 

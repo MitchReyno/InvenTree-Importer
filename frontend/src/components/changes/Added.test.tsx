@@ -6,6 +6,7 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   ManualWorkspaceDto,
+  SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
 import type { ApprovalTarget } from '#/header/approval-target'
@@ -228,9 +229,7 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
     )
-    expect(round).toHaveTextContent(
-      'Packet D’s result is being checked. It is never created again.',
-    )
+    expect(round).toHaveTextContent('Packet D’s result isn’t known yet. It is never created again.')
     expect(round).toHaveTextContent('each line below says how its result is checked')
     expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
@@ -321,42 +320,140 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  // A request on a round that needs checking, as `review/runs.service.ts` reports it: the journal
-  // still needs checking while the request's dispatch is queued or running. The request may be a
-  // check, a barcode resend or settle, or an ordinary apply whose create reply is outstanding.
-  const pending = (n: number, value: Partial<ManualRunDto>) =>
-    run(n, {
-      state: 'recovery_required',
+  const effect = (
+    kind: SupportedEffectResultDto['kind'],
+    operationKey: string,
+    fields: Partial<SupportedEffectResultDto>,
+  ): SupportedEffectResultDto => ({
+    operation_key: operationKey,
+    part_subject_id: partSubject,
+    kind,
+    label: kind,
+    dependencies: [],
+    inputs: {},
+    certainty: 'none',
+    remote_pks: [],
+    verification: null,
+    recovery_action: null,
+    ...fields,
+  })
+
+  const partKey = id(810)
+  const linkKey = id(811)
+
+  const stockLine = (certainty: 'none' | 'confirmed' | 'unknown', pk: string | null) => ({
+    ...operation(lotD, certainty, pk),
+    part_label: 'RES-0144 10k resistor',
+    location_label: 'Drawer 3',
+  })
+
+  const part = (certainty: 'confirmed' | 'unknown', pks: string[]) => ({
+    label: 'RES-0144 10k resistor',
+    operation_key: partKey,
+    part_subject_id: partSubject,
+    spec_sha256: 'a'.repeat(64),
+    certainty,
+    remote_pks: pks,
+    usable: certainty === 'confirmed',
+    verification: null,
+  })
+
+  /**
+   * What a `/4` run on a designated server needs checking for, as `review/runs.service.ts` reports
+   * it while a request's dispatch is queued or running. A check, a resend and an apply look alike:
+   * - an unknown effect makes the run `recovery_required`, and the journal holds one at most
+   *   (`execution/authority.service.ts` `snapshot`; `execution/effects/link-recovery.ts`);
+   * - the stock operations derive from the `create_stock` effects (`snapshot`);
+   * - a link names its confirmed line's item (`runs.service.ts` `lineItem`);
+   * - while the dispatch is active, no effect offers a recovery (`review/supported-effect-result.ts`).
+   */
+  const SNAPSHOTS = {
+    // A check of a stock create whose reply was lost after InvenTree named the item.
+    check: {
       effect_certainty: 'unknown',
+      attributed_stock_ids: ['7104'],
+      operations: [stockLine('unknown', '7104')],
+      part_outputs: [part('confirmed', ['77'])],
+      supported_effects: [
+        effect('create_stock', lotD, {
+          part_subject_id: lotD,
+          certainty: 'unknown',
+          remote_pks: ['7104'],
+        }),
+        effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
+      ],
+    },
+    // A barcode resend: the stock create is confirmed and its dependent link is unknown.
+    resend: {
+      effect_certainty: 'confirmed',
+      confirmed_stock_ids: ['7104'],
+      attributed_stock_ids: ['7104'],
+      operations: [stockLine('confirmed', '7104')],
+      part_outputs: [part('confirmed', ['77'])],
+      supported_effects: [
+        effect('create_stock', lotD, {
+          part_subject_id: lotD,
+          certainty: 'confirmed',
+          remote_pks: ['7104'],
+        }),
+        effect('link_stock_barcode', linkKey, {
+          dependencies: [lotD],
+          certainty: 'unknown',
+          remote_pks: ['7104'],
+          stock_item: '7104',
+        }),
+      ],
+    },
+    // An ordinary apply whose Part create was sent and whose reply has not come back: its stock
+    // create waits on the Part, unsent, with no PK.
+    partCreate: {
+      effect_certainty: 'none',
+      operations: [stockLine('none', null)],
+      part_outputs: [part('unknown', [])],
+      supported_effects: [
+        effect('create_part', partKey, { certainty: 'unknown' }),
+        effect('create_stock', lotD, { part_subject_id: lotD, dependencies: [partKey] }),
+        effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
+      ],
+    },
+  } satisfies Record<string, Partial<ManualRunDto>>
+
+  const pending = (n: number, request: keyof typeof SNAPSHOTS, value: Partial<ManualRunDto>) =>
+    run(n, {
+      capability: 'inventree-effects/1',
+      state: 'recovery_required',
       dispatch_state: 'queued',
-      operations: [operation(lotD, 'unknown', '7104')],
+      ...SNAPSHOTS[request],
       ...value,
     })
-
-  const effect = (
-    kind: string,
-    fields: Partial<NonNullable<ManualRunDto['supported_effects']>[number]>,
-  ) =>
-    ({
-      operation_key: id(810),
-      part_subject_id: lotD,
-      kind,
-      label: kind,
-      dependencies: [],
-      inputs: {},
-      certainty: 'unknown',
-      remote_pks: [],
-      verification: null,
-      recovery_action: null,
-      ...fields,
-    }) as NonNullable<ManualRunDto['supported_effects']>[number]
 
   const UNKNOWN_WARNING = 'Stock may have been created'
   /** Wording that would claim the request only reads. */
   const CHECK_WORDING = /Check queued|Checking/
 
+  it.each([
+    ['a queued check', pending(7, 'check', {})],
+    [
+      'a check waiting for the writer',
+      pending(7, 'check', { dispatch_waiting: 'writer_identity_changed' }),
+    ],
+    ['a queued resend', pending(7, 'resend', {})],
+    ['a running check', pending(7, 'check', { dispatch_state: 'running' })],
+    ['an apply with a reply outstanding', pending(7, 'partCreate', { dispatch_state: 'running' })],
+    [
+      'a cancelled request',
+      pending(7, 'check', { state: 'stopping', cancellation_requested: true }),
+    ],
+  ])('the whole page never says %s is being checked', (_, snapshot) => {
+    const { container } = setup([snapshot], [], WORKSHOP)
+    expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
+    // Saying a result needs checking, or naming the writer check, is true; a check under way isn't.
+    const text = (container.textContent ?? '').replace(/needs checking|writer check/gi, '')
+    expect(text).not.toMatch(/being checked|Checking|Check queued/i)
+  })
+
   it('a request waiting for the writer says so, keeps its warning and can be cancelled', async () => {
-    const waiting = pending(7, { dispatch_waiting: 'writer_identity_changed' })
+    const waiting = pending(7, 'check', { dispatch_waiting: 'writer_identity_changed' })
     const { command } = setup([waiting], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Request queued, waiting for the writer check')
@@ -374,10 +471,10 @@ describe('Added', () => {
   })
 
   it.each([
-    ['a check', effect('create_part', {})],
-    ['a barcode resend', effect('link_stock_barcode', { remote_pks: ['7104'] })],
-  ])('%s queued for the runner is a queued request and can be cancelled', (_, queued) => {
-    setup([pending(7, { supported_effects: [queued] })], [], WORKSHOP)
+    ['a check', 'check'],
+    ['a barcode resend', 'resend'],
+  ] as const)('%s queued for the runner is a queued request and can be cancelled', (_, request) => {
+    setup([pending(7, request, {})], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Request queued for the supervised runner')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -389,26 +486,36 @@ describe('Added', () => {
   })
 
   it.each([
-    ['a running check', effect('create_part', { remote_pks: ['8101'] })],
-    // An ordinary apply whose Part create was sent and whose reply has not come back yet.
-    ['an apply with a create reply outstanding', effect('create_part', {})],
-  ])('%s says the runner is working on the round, and offers no cancellation', (_, running) => {
-    setup([pending(7, { dispatch_state: 'running', supported_effects: [running] })], [], WORKSHOP)
-    const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Round 7 · The runner is working on this round')
-    expect(round).toHaveTextContent(UNKNOWN_WARNING)
-    expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
-    expect(round).not.toHaveTextContent(CHECK_WORDING)
-    // Once the runner has claimed it, a cancellation is not known to stop it.
-    expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
-    const strip = screen.getByRole('region', { name: 'Outcome' })
-    expect(strip).toHaveTextContent('Working in InvenTree')
-    expect(strip).not.toHaveTextContent('Adding now')
+    ['a running check', 'check'],
+    ['an apply with a create reply outstanding', 'partCreate'],
+  ] as const)(
+    '%s says the runner is working on the round, and offers no cancellation',
+    (_, request) => {
+      setup([pending(7, request, { dispatch_state: 'running' })], [], WORKSHOP)
+      const round = screen.getByRole('region', { name: 'Round 7' })
+      expect(round).toHaveTextContent('Round 7 · The runner is working on this round')
+      expect(round).toHaveTextContent(UNKNOWN_WARNING)
+      expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
+      expect(round).not.toHaveTextContent(CHECK_WORDING)
+      // Once the runner has claimed it, a cancellation is not known to stop it.
+      expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
+      const strip = screen.getByRole('region', { name: 'Outcome' })
+      expect(strip).toHaveTextContent('Working in InvenTree')
+      expect(strip).not.toHaveTextContent('Adding now')
+    },
+  )
+
+  it('an apply with a Part create outstanding says the Part’s result isn’t known yet', () => {
+    setup([pending(7, 'partCreate', { dispatch_state: 'running' })], [], WORKSHOP)
+    expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
+      'Its result isn’t known yet; it is never created again.',
+    )
+    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('1 uncertain')
   })
 
   it('a cancelled request shows it stopping and keeps its warning', () => {
     // A queued request a newer cancellation revoked, which the server reports as stopping.
-    setup([pending(7, { state: 'stopping', cancellation_requested: true })], [], WORKSHOP)
+    setup([pending(7, 'check', { state: 'stopping', cancellation_requested: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -420,16 +527,18 @@ describe('Added', () => {
   it('control: a check settled after its cancellation is offered again, and nothing is cancellable', () => {
     setup(
       [
-        pending(7, {
+        pending(7, 'check', {
           dispatch_state: 'finished',
           cancellation_requested: true,
           supported_effects: [
-            effect('create_stock', {
-              operation_key: lotD,
+            effect('create_stock', lotD, {
+              part_subject_id: lotD,
               label: 'Create stock',
+              certainty: 'unknown',
               remote_pks: ['7104'],
               recovery_action: 'verify_effect',
             }),
+            effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
           ],
         }),
       ],
@@ -452,7 +561,7 @@ describe('Added', () => {
     setup(
       [
         run(6, { state: 'running', dispatch_state: 'running', effect_certainty: 'none' }),
-        pending(7, {}),
+        pending(7, 'check', {}),
       ],
       [],
       WORKSHOP,
@@ -502,14 +611,14 @@ describe('Added', () => {
     setup([confirmed, uncertain])
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('1 stock item added')
-    expect(strip).toHaveTextContent('1 being checked')
+    expect(strip).toHaveTextContent('1 uncertain')
     expect(strip).toHaveTextContent('1 refused by InvenTree')
     expect(within(strip).getByText('Test InvenTree')).toBeVisible()
 
     const tone = (text: string) => within(strip).getByText(text).closest('[data-tone]')
 
     expect(tone('1 stock item added')).toHaveAttribute('data-tone', 'ok')
-    expect(tone('1 being checked')).toHaveAttribute('data-tone', 'warn')
+    expect(tone('1 uncertain')).toHaveAttribute('data-tone', 'warn')
     expect(tone('1 refused by InvenTree')).toHaveAttribute('data-tone', 'bad')
   })
 
@@ -528,7 +637,9 @@ describe('Added', () => {
   it('checks an uncertain stock item by its import reference and never offers to create it again', () => {
     const { command, rerender } = setup([uncertain])
     const round = screen.getByRole('region', { name: 'Round 2' })
-    expect(round).toHaveTextContent('Packet B is being checked by its import reference')
+    expect(round).toHaveTextContent(
+      'Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.',
+    )
     expect(within(round).queryByRole('button', { name: /Packet B/ })).not.toBeInTheDocument()
     expect(command).not.toHaveBeenCalled()
 
@@ -568,7 +679,7 @@ describe('Added', () => {
     )
   })
 
-  it('a round held only by a refusal says so, and a refused stock item is not being checked', () => {
+  it('a round held only by a refusal says so, and a refused stock item is not uncertain', () => {
     const held = run(4, {
       state: 'recovery_required',
       effect_certainty: 'unknown',
@@ -598,7 +709,7 @@ describe('Added', () => {
       within(round).getByRole('link', { name: 'See in Review: Create stock' }),
     ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotC}`)
     const strip = screen.getByRole('region', { name: 'Outcome' })
-    expect(strip).toHaveTextContent('0 being checked')
+    expect(strip).toHaveTextContent('0 uncertain')
     expect(strip).toHaveTextContent('1 refused by InvenTree')
     expect(screen.getByRole('list', { name: 'Activity' })).toHaveTextContent(
       'Round 4 approved: InvenTree refused a value',
@@ -642,7 +753,7 @@ describe('Added', () => {
     setup([held])
     const round = screen.getByRole('region', { name: 'Round 5' })
     expect(round).toHaveTextContent('InvenTree refused this Part, so it was not created.')
-    expect(round).not.toHaveTextContent('Being checked')
+    expect(round).not.toHaveTextContent('isn’t known yet')
     expect(
       within(round).getByRole('link', { name: 'See in Review: Create one shared Part' }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
@@ -690,7 +801,7 @@ describe('Added', () => {
     expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
     expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
     expect(round).not.toHaveTextContent('is ready')
-    expect(round).not.toHaveTextContent('Being checked')
+    expect(round).not.toHaveTextContent('isn’t known yet')
     expect(round).not.toHaveTextContent('Not added yet')
     expect(within(round).queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument()
   })

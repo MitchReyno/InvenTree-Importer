@@ -63,10 +63,10 @@ function lostCreate(operation: StockLine, writesTo: ApprovalTarget | undefined) 
 /** What a stock line whose create may have landed says. */
 function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
   if (checksByImportReference(run)) {
-    return `${operation.lot_label} is being checked by its import reference. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. It is never created again.`
   }
   if (operation.remote_pk) {
-    return `${operation.lot_label}’s result is being checked. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet. It is never created again.`
   }
   return lostCreate(operation, writesTo)
 }
@@ -161,8 +161,8 @@ const stockPartDeleted = (run: ManualRunDto, operationKey: string) =>
     (effect) => effect.operation_key === operationKey && effect.target_deleted === true,
   )
 
-/** Uncertain results still being checked, leaving out refusals and stock creates counted twice. */
-export function checking(run: ManualRunDto) {
+/** Results not known yet, leaving out refusals and stock creates counted twice. */
+export function uncertain(run: ManualRunDto) {
   return (
     run.operations.filter(
       (value) => value.certainty === 'unknown' && !refusedStock(run, value.operation_key),
@@ -177,7 +177,7 @@ export function checking(run: ManualRunDto) {
 /** Unfinished work the operator can act on: checks, refusals, stops, resumes and repairs. */
 export function needsAttention(run: ManualRunDto) {
   return (
-    checking(run) > 0 ||
+    uncertain(run) > 0 ||
     refused(run).length > 0 ||
     run.state === 'recovery_required' ||
     run.state === 'settled_incomplete' ||
@@ -192,7 +192,7 @@ export function needsAttention(run: ManualRunDto) {
 
 /** A round that needs checking only because InvenTree refused something. */
 const heldByRefusal = (run: ManualRunDto) =>
-  run.state === 'recovery_required' && refused(run).length > 0 && checking(run) === 0
+  run.state === 'recovery_required' && refused(run).length > 0 && uncertain(run) === 0
 
 export function roundSummary(run: ManualRunDto) {
   const added = run.confirmed_stock_ids.length
@@ -256,10 +256,10 @@ function partStatus(
   ) {
     return 'Will be created once this round is queued'
   }
-  return 'Being checked; it is never created again'
+  return 'Its result isn’t known yet; it is never created again.'
 }
 
-/** One approval round: what it added, what is being checked, and its own recovery actions. */
+/** One approval round: what it added, what isn't known yet, and its own recovery actions. */
 export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
   // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
   const cancellable =
@@ -268,7 +268,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
   // A cancelled check stops before its journal is settled; what it left unknown still applies.
   const warned =
     run.state === 'recovery_required' ||
-    (run.state === 'stopping' && run.dispatch_state === 'queued' && checking(run) > 0)
+    (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
   /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */

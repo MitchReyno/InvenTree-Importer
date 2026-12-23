@@ -23,7 +23,7 @@ import { color, space } from '#/theme/generated/tokens'
 import {
   activeRequest,
   activeRun,
-  checking,
+  uncertain,
   needsAttention,
   refused,
   roundSummary,
@@ -68,7 +68,7 @@ function roundsActivity(runs: ManualRunDto[]) {
   return active.length ? 'Queued' : null
 }
 
-/** Changes › Added: what each approval added, what is still being checked, and what was refused. */
+/** Changes › Added: what each approval added, what isn't known yet, and what was refused. */
 export function Added({
   batch,
   workspace,
@@ -82,7 +82,7 @@ export function Added({
   const runs = workspace.runs
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
-  const beingChecked = runs.reduce((total, run) => total + checking(run), 0)
+  const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
   const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
   // Lots neither added by a round nor waiting in a prepared selection.
   const placed = new Set([
@@ -110,7 +110,7 @@ export function Added({
       <Strip role="region" aria-label="Outcome">
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
-        <Pill tone={beingChecked ? 'warn' : 'neutral'}>{beingChecked} being checked</Pill>
+        <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
         <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
         {activity && <span>{activity}</span>}
       </Strip>

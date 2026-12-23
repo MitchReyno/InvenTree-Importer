@@ -260,7 +260,7 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Being checked; it is never created again')).toBeVisible()
+  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
   expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
