@@ -1115,3 +1115,20 @@ The storage requirement and design here said a store or sweep that fails or is c
 Left open: #1264 (Low), the startup logging check can accept an answer handled after its deadline. Marked at the check.
 
 Review rounds 3 to 6 of that change also found older statements in the design's trailer and storage sections that the code had since outgrown. They are corrected against the code.
+
+## The final Claude token read is removed (2026-12-24, #720)
+
+Mitch approved removing the second read of the Claude token at finalization. The turn keeper mounts only the turn's own token version, and a version never changes, so the read could return only the value the CLI's environment had already given the recorder.
+
+The credentials requirement, its scenarios, the design and the proposal now say that the token the turn started with is redacted by value and one saved during the turn by the `sk-ant-` pattern. The scenario for a store that can't be read at the end is gone. Tasks 1.2, 2.2 and 4 still describe the read as it was built.
+
+Limit: a part of a saved token printed without its `sk-ant-` prefix matches no pattern. The read never covered that either.
+
+**Pre-review impact check.** Readers of the removed names (`claudeTokenDirectory`, `readStore`, `storeReadMs`, `knownForms`, `redactValues` and the reader module) were searched by name and none are left. `nativeTurn` is the only place that sets `guestClaudeToken`, and both launches mount one version. Removing the environment registration, then the patterns, made the new tests fail each time. An unregistered token was tried in each printed form, cut early at each length, across both cuts and in seeded turns, and none was kept.
+
+**Round 1** (Claude Opus 5.6, 5b6c005e) found no path where the read could return another token. Fixed after it:
+
+- The two tool-launch capture tests did not ask the fake CLI to list its built-in tools, so the turn would have been refused before any redaction.
+- `diagnostics.md` still described the final read.
+- The archived bi-058 change still held the issue's TODO markers in its text, which the closing check counts as open.
+- This section had no pre-review check.
