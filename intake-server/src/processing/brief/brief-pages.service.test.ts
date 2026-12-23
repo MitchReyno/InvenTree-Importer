@@ -55,7 +55,9 @@ describe('brief-pages.service', () => {
   })
 
   test('openingBrief fits leading inline entries within budget and reports where the remainder starts', () => {
-    const entries = Array.from({ length: 6 }, (_, i) => instruction(i + 1, 'v'.repeat(12_000)))
+    // 4,000 three-byte UTF-8 code points stay under the 8,192-character instruction limit while
+    // producing ~12 KB entries so six entries span multiple 32 KiB pages.
+    const entries = Array.from({ length: 6 }, (_, i) => instruction(i + 1, '€'.repeat(4_000)))
     const brief = sampleBrief(entries)
     const pages = briefPages(brief)
     assert.ok(pages.length >= 3)

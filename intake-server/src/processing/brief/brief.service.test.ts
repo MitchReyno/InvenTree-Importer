@@ -1,6 +1,7 @@
 import { assert, describe, expect, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { captureSnapshot, examineFacts, examineIdentity } from '@invimport/contracts/testing'
 import {
   answerEntry,
   projectBrief,
@@ -31,115 +32,116 @@ describe('brief.service', () => {
     actor: '00000000-0000-4000-8000-0000000000aa',
   }
 
-  const baseSnapshot = (): CaptureSnapshotDto => ({
-    id: IDS.batch,
-    source_id: IDS.batch,
-    title: 'Bench tray',
-    revision: '5',
-    archived: false,
-    updated_at: '2026-01-01T00:00:00.000Z',
-    actor_id: IDS.actor,
-    target_context_id: IDS.ctx,
-    cursor: { stream_id: IDS.batch, sequence: '1' },
-    defaults: {
-      location: { mode: 'unset' },
-      quantity: { mode: 'unset' },
-    },
-    notes: [
-      {
-        id: IDS.note1,
-        subject_id: IDS.lotA,
-        text: 'Check package code',
-        actor_id: IDS.actor,
-        producer: 'human',
-        created_at: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-    parts: [
-      {
-        id: IDS.partA,
-        label: '10k 0603',
-        revision: '1',
-        choice: { mode: 'unset' },
-      },
-    ],
-    lots: [
-      {
-        id: IDS.lotA,
-        label: 'Packet A',
-        revision: '2',
-        contribution_key: IDS.lotA,
-        operator_edited: true,
-        part_subject_id: IDS.partA,
-        quantity: { mode: 'set', value: '10' },
-        location: { mode: 'inherit' },
-        reexamine: true,
-        evidence_observation_ids: [IDS.obsA],
-      },
-      {
-        id: IDS.lotB,
-        label: 'Packet B',
-        revision: '1',
-        contribution_key: IDS.lotB,
-        origin: 'agent',
-        part_subject_id: null,
+  const baseSnapshot = (): CaptureSnapshotDto =>
+    captureSnapshot({
+      id: IDS.batch,
+      source_id: IDS.batch,
+      title: 'Bench tray',
+      revision: '5',
+      archived: false,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      actor_id: IDS.actor,
+      target_context_id: IDS.ctx,
+      cursor: { stream_id: IDS.batch, sequence: '1' },
+      defaults: {
+        location: { mode: 'unset' },
         quantity: { mode: 'unset' },
-        location: { mode: 'inherit' },
-        evidence_observation_ids: [IDS.obsB],
       },
-    ],
-    observations: [],
-    evidence_observations: [
-      {
-        id: IDS.obsA,
-        evidence_version_id: IDS.ver1,
-        page: 1,
-        region: {
-          kind: 'pixels',
-          x: 0,
-          y: 0,
-          width: 100,
-          height: 100,
-          source_width: 400,
-          source_height: 300,
+      notes: [
+        {
+          id: IDS.note1,
+          subject_id: IDS.lotA,
+          text: 'Check package code',
+          actor_id: IDS.actor,
+          producer: 'human',
+          created_at: '2026-01-01T00:00:00.000Z',
         },
-        readings: { markings: ['103'] },
-        visible_count: null,
-        supersedes_observation_id: null,
-        origin: 'agent',
-        agent_session_id: null,
-        operator_edited: false,
-        lot_id: IDS.lotA,
-        suggested_lot_ids: [],
-        status: 'active',
-        revision: '1',
-      },
-      {
-        id: IDS.obsB,
-        evidence_version_id: IDS.ver1,
-        page: 1,
-        region: {
-          kind: 'pixels',
-          x: 100,
-          y: 0,
-          width: 100,
-          height: 100,
-          source_width: 400,
-          source_height: 300,
+      ],
+      parts: [
+        {
+          id: IDS.partA,
+          label: '10k 0603',
+          revision: '1',
+          choice: { mode: 'unset' },
         },
-        readings: { markings: ['472'] },
-        visible_count: null,
-        supersedes_observation_id: null,
-        origin: 'agent',
-        agent_session_id: null,
-        operator_edited: false,
-        lot_id: IDS.lotB,
-        suggested_lot_ids: [],
-        status: 'active',
-        revision: '1',
-      },
-    ],
-  })
+      ],
+      lots: [
+        {
+          id: IDS.lotA,
+          label: 'Packet A',
+          revision: '2',
+          contribution_key: IDS.lotA,
+          operator_edited: true,
+          part_subject_id: IDS.partA,
+          quantity: { mode: 'set', value: '10' },
+          location: { mode: 'inherit' },
+          reexamine: true,
+          evidence_observation_ids: [IDS.obsA],
+        },
+        {
+          id: IDS.lotB,
+          label: 'Packet B',
+          revision: '1',
+          contribution_key: IDS.lotB,
+          origin: 'agent',
+          part_subject_id: null,
+          quantity: { mode: 'unset' },
+          location: { mode: 'inherit' },
+          evidence_observation_ids: [IDS.obsB],
+        },
+      ],
+      observations: [],
+      evidence_observations: [
+        {
+          id: IDS.obsA,
+          evidence_version_id: IDS.ver1,
+          page: 1,
+          region: {
+            kind: 'pixels',
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            source_width: 400,
+            source_height: 300,
+          },
+          readings: { markings: ['103'] },
+          visible_count: null,
+          supersedes_observation_id: null,
+          origin: 'agent',
+          agent_session_id: null,
+          operator_edited: false,
+          lot_id: IDS.lotA,
+          suggested_lot_ids: [],
+          status: 'active',
+          revision: '1',
+        },
+        {
+          id: IDS.obsB,
+          evidence_version_id: IDS.ver1,
+          page: 1,
+          region: {
+            kind: 'pixels',
+            x: 100,
+            y: 0,
+            width: 100,
+            height: 100,
+            source_width: 400,
+            source_height: 300,
+          },
+          readings: { markings: ['472'] },
+          visible_count: null,
+          supersedes_observation_id: null,
+          origin: 'agent',
+          agent_session_id: null,
+          operator_edited: false,
+          lot_id: IDS.lotB,
+          suggested_lot_ids: [],
+          status: 'active',
+          revision: '1',
+        },
+      ],
+    })
 
   const emptyFacts = (): BriefFacts => ({
     instructions: [{ id: IDS.inst1, groupId: null, text: 'Prefer datasheets' }],
@@ -278,48 +280,20 @@ describe('brief.service', () => {
         observed_at: '2026-01-01T00:00:00.000Z',
       },
     ]
-    const mediaSource = {
-      kind: 'media_version' as const,
-      evidence_id: IDS.ev1,
-      version_id: IDS.ver1,
-      sha256: 'a'.repeat(64),
-    }
-    const obsSource = { kind: 'evidence_observation' as const, evidence_observation_id: IDS.obsA }
+    const identityProposal = examineIdentity({ subject_id: IDS.lotA })
+    const factsProposal = examineFacts({ subject_id: IDS.lotA })
     const facts = emptyFacts()
     facts.identities = [
       {
         proposalId: identityProposalId,
         stale: false,
-        proposal: {
-          schema_version: 'examine-identity/2',
-          subject_id: IDS.lotA,
-          summary: '10k 0603 resistor marked 103',
-          sources: [mediaSource],
-          relies_on: { fields: ['identity'], sources: [{ ...obsSource, revision: '1' }] },
-          markings: [{ observation_id: IDS.obsA, text: ['103'] }],
-          candidates: [
-            {
-              mpn: 'RC0603FR-0710KL',
-              type: 'resistor',
-              confidence: 'high',
-              reason: 'Marked 103 on 0603 body.',
-              sources: [obsSource],
-            },
-          ],
-        },
+        proposal: identityProposal,
       },
     ]
     facts.facts = {
       proposalId: factsProposalId,
       stale: true,
-      proposal: {
-        schema_version: 'examine-facts/1',
-        subject_id: IDS.lotA,
-        summary: 'The lot as counted.',
-        sources: [mediaSource],
-        relies_on: { fields: ['quantity'], sources: [{ ...obsSource, revision: '1' }] },
-        quantity: { value: '10', basis: 'Counted.', confidence: 'high', sources: [obsSource] },
-      },
+      proposal: factsProposal,
     }
 
     const brief = projectBrief(
@@ -337,27 +311,33 @@ describe('brief.service', () => {
     assert.strictEqual(vocabSection?.count, 1)
 
     const identityEntries = brief.entries.filter((e) => e.kind === 'identity' || e.kind === 'facts')
-    assert.deepEqual(
-      identityEntries.map((e) => ({
-        kind: e.kind,
-        proposal_id: e.proposal_id,
-        stale: e.stale,
-      })),
-      [
-        { kind: 'identity', proposal_id: identityProposalId, stale: false },
-        { kind: 'facts', proposal_id: factsProposalId, stale: true },
-      ],
-    )
+    assert.deepEqual(identityEntries, [
+      {
+        kind: 'identity',
+        proposal_id: identityProposalId,
+        stale: false,
+        proposal: identityProposal,
+      },
+      {
+        kind: 'facts',
+        proposal_id: factsProposalId,
+        stale: true,
+        proposal: factsProposal,
+      },
+    ])
     const vocabEntries = brief.entries.filter((e) => e.kind === 'vocabulary')
-    assert.deepEqual(
-      vocabEntries.map((e) => ({
-        kind: e.kind,
-        model: e.reference.model,
-        pk: e.reference.pk,
-        label: e.label,
-      })),
-      [{ kind: 'vocabulary', model: 'category', pk: '81', label: 'Resistors' }],
-    )
+    assert.deepEqual(vocabEntries, [
+      {
+        kind: 'vocabulary',
+        reference: {
+          observation_id: obsCatId,
+          target_context_id: IDS.ctx,
+          model: 'category',
+          pk: '81',
+        },
+        label: 'Resistors',
+      },
+    ])
   })
 
   test('refuses a missing lot scope with subject_not_found', () => {

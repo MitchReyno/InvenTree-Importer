@@ -239,3 +239,12 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Finding 3 (blocking) — Task 2.5 checked off before CI/Deep/case-ledger evidence (`tasks.md:134`):**
   - **Fix:** Unchecked `2.5` in `tasks.md` so CI/Deep/speed comparison outcomes are not pre-checked.
 - **Pre-round-2 impact check:** Only the two new unit test files, `tasks.md`, and `notes.md` changed; no production or split test files touched. Verified `brief-pages.service.test.ts`, `brief.service.test.ts`, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 2 — Codex (`gpt-6.2-sol`) on `1be040d9a` (2026-12-23T22:10+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 0`.
+- **Finding 1 (blocking) — Tight-budget test used 12,000-char instruction text exceeding the 8,192-char contract limit (`brief-pages.service.test.ts:60`):**
+  - **Fix:** Switched to `'€'.repeat(4_000)` (4,000 three-byte UTF-8 code points = 12,000 bytes, within the 8,192-char contract limit).
+- **Finding 2 (blocking) — Research projection assertions omitted full proposal payloads and vocabulary citation references (`brief.service.test.ts:339`):**
+  - **Fix:** Switched `brief.service.test.ts` to `@invimport/contracts/testing`'s checked `captureSnapshot`, `examineIdentity`, and `examineFacts` builders and asserted the complete projected `identity`/`facts` entries (including full `proposal` payloads) and `vocabulary` entries (including full `reference: { observation_id, target_context_id, model, pk }` and `label`).
+- **Pre-round-3 impact check:** Only `brief-pages.service.test.ts`, `brief.service.test.ts`, and `notes.md` changed; verified unit tests, `typecheck:intake`, `lint:readability`, and `remark`.
