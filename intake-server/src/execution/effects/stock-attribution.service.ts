@@ -1,6 +1,8 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import {
+  closeInterruptedWrites,
+  latestSend,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -9,7 +11,6 @@ import {
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
-import { closeInterruptedSends, latestSend } from './interrupted-sends.service.ts'
 import { dependencyMet } from './state-rules.ts'
 import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'
@@ -227,7 +228,7 @@ async function readBack(
   barcode: string,
 ) {
   if (recovery) {
-    await closeInterruptedSends(context, step, pk)
+    await closeInterruptedWrites(context, step, pk)
   }
   const spec: ScanSpecification & { pk: string } = {
     kind: 'scan_key',

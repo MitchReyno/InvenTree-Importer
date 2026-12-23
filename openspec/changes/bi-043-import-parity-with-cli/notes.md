@@ -710,6 +710,8 @@ Reviewed at `1b2b0969` by a fresh Claude Opus 5.6 reviewer: nothing blocking, si
 5. **Rows before approval:** a tag with a comma is quoted, notes keep their line breaks and come last.
 6. **An unknown tags step** says that tags set by hand settle it too.
 
+Main then brought #1346, which attributes an interrupted write to the record its saved request names. That covers a tags update too, so this change's own `interrupted-sends.service.ts` and its state rule are gone, and links and tags both use main's `closeInterruptedWrites`.
+
 ### Open items
 
 - **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. Filed as #1343 (Low), with a `TODO` in `stock-tags.service.ts`.

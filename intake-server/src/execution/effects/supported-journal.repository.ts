@@ -10,7 +10,6 @@ import {
 } from '#/execution/schema.ts'
 import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 import type { JournalResponse } from '#/execution/journal-response.ts'
-import type { EffectOperation } from './effects-plan.ts'
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
 
@@ -124,6 +123,8 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
       .select({
         id: supportedIntents.id,
         operationKey: supportedIntents.operationKey,
+        requestBytes: supportedIntents.requestBytes,
+        requestDigest: supportedIntents.requestDigest,
         certainty: supportedEffects.certainty,
         remotePks: supportedEffects.remotePks,
         outcome: supportedResults.outcome,
@@ -203,11 +204,8 @@ export function selectRunIntents(client: Pool | PoolClient, runId: string) {
   )
 }
 
-export function selectLatestSend(
-  pool: Pool,
-  runId: string,
-  step: Pick<EffectOperation, 'operationKey'>,
-) {
+/** The operation's latest write with a result. */
+export function selectLatestSend(pool: Pool, runId: string, operationKey: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({ id: supportedIntents.id })
@@ -216,7 +214,7 @@ export function selectLatestSend(
       .where(
         and(
           eq(supportedIntents.runId, runId),
-          eq(supportedIntents.operationKey, step.operationKey),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, 'create'),
         ),
       )
@@ -225,11 +223,8 @@ export function selectLatestSend(
   )
 }
 
-export function selectOpenSends(
-  pool: Pool,
-  runId: string,
-  step: Pick<EffectOperation, 'operationKey'>,
-) {
+/** The operation's writes with no result, as a crash leaves them: each may have been sent. */
+export function selectOpenWrites(pool: Pool, runId: string, operationKey: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({ id: supportedIntents.id })
@@ -238,7 +233,7 @@ export function selectOpenSends(
       .where(
         and(
           eq(supportedIntents.runId, runId),
-          eq(supportedIntents.operationKey, step.operationKey),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, 'create'),
           isNull(supportedResults.intentId),
         ),

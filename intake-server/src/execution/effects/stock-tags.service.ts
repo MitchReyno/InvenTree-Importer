@@ -1,6 +1,8 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import {
+  closeInterruptedWrites,
+  latestSend,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -10,7 +12,6 @@ import type { EffectOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { settleDeletedCreate, type OwnRecordRead } from './deleted-parent.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
-import { closeInterruptedSends, latestSend } from './interrupted-sends.service.ts'
 import { dependencyMet } from './state-rules.ts'
 import { classifyTags, type TagsReadSpecification } from './stock-tags.ts'
 import { tagsRecovery } from './tags-recovery.ts'
@@ -151,7 +152,7 @@ async function settleGone({ deps, context, step }: TagsStep, read: OwnRecordRead
 async function readBack(work: TagsStep, pk: string) {
   const { context, step, recovery, current } = work
   if (recovery) {
-    await closeInterruptedSends(context, step, pk)
+    await closeInterruptedWrites(context, step, pk)
   }
   const read = await readTags(work, 'verify', 'read_back', pk)
   if (!read) {

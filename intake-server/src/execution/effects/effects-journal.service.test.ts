@@ -1,6 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { cancelRun } from '#/execution/authority.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { effectsRun, withholdDatasheet } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
@@ -8,10 +9,14 @@ import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   authorizeSupportedRequest,
   checkpointSupportedRequest,
+  closeInterruptedWrites,
+  latestSend,
   recordSupportedAssessment,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { SupportedRecoveryKind } from '#/execution/schema.ts'
+
+useSystemClock()
 
 const CREATE = { kind: 'create_location', body: {} }
 const NOTHING = { pks: [] as string[], confirmed: false }
@@ -49,6 +54,33 @@ async function journal() {
   }
   const location = () => run.state(keys.createLocation)
   return { ...run, keys, step, authorize, settle, choose, location }
+}
+
+const TAGGED = newRecordsPlan({ version: 5, makes: 'stock', stockTags: ['NOS'] })
+const ITEM = '7101'
+const CRASH = new Error('crash')
+
+/** A run that died once its update of `kind` was journalled and before any reply was kept. */
+async function interrupted(kind: 'link_stock_barcode' | 'stock_tags') {
+  const run = await effectsRun(TAGGED.plan)
+  const step = TAGGED.plan.effects.find((effect) => effect.kind === kind)!
+  const died = run.apply([], {
+    checkpoint: async (at, requested) => {
+      const wanted = run.tables.executor_supported_intent!.at(-1)
+      if (
+        at === 'intent_committed' &&
+        requested === 'create' &&
+        wanted?.operation_key === step.operationKey
+      ) {
+        throw CRASH
+      }
+    },
+  })
+  await died.then(
+    () => assert.fail('the run was to crash'),
+    (error: unknown) => assert.strictEqual(error, CRASH),
+  )
+  return { run, step }
 }
 
 describe('effects-journal.service', () => {
@@ -124,7 +156,7 @@ describe('effects-journal.service', () => {
     const late = await choose('resume_effect')
 
     assert.isNull(await authorize())
-    await expect(authorize('create', early)).rejects.toThrow('recovery_authority_changed')
+    assert.isNull(await authorize('create', early))
     assert.lengthOf(tables.executor_supported_intent!, 0)
     assert.isNotNull(await authorize('create', late))
   })
@@ -174,5 +206,28 @@ describe('effects-journal.service', () => {
       conflict: 'datasheet_present',
     })
     assert.isNull((await state(steps.newParameter.operationKey)).conflict)
+  })
+
+  test('an update left open by a crash is recorded as lost on the item it named', async () => {
+    for (const kind of ['link_stock_barcode', 'stock_tags'] as const) {
+      const { run, step } = await interrupted(kind)
+      assert.strictEqual(await latestSend(run.context, step), null)
+      await closeInterruptedWrites(run.context, step, ITEM)
+      const state = await run.state(step.operationKey)
+      assert.deepInclude(state, { certainty: 'unknown', remotePks: [ITEM] })
+      assert.strictEqual(await latestSend(run.context, step), state.createIntentId)
+      await closeInterruptedWrites(run.context, step, ITEM)
+      assert.strictEqual((await run.state(step.operationKey)).createIntentId, state.createIntentId)
+    }
+  })
+
+  test('the latest of several finished sends is the one a read-back names', async () => {
+    const run = await effectsRun(TAGGED.plan)
+    await run.apply()
+    const step = TAGGED.plan.effects.find((effect) => effect.operationKey === TAGGED.keys.newTags)!
+    assert.strictEqual(
+      await latestSend(run.context, step),
+      (await run.state(TAGGED.keys.newTags)).createIntentId,
+    )
   })
 })

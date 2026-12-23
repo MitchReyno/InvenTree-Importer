@@ -15,6 +15,8 @@ import {
   insertSupportedEffect,
   insertSupportedIntent,
   insertSupportedResult,
+  selectLatestSend,
+  selectOpenWrites,
   selectPreviousSupportedIntents,
   selectSupportedCreates,
 } from './supported-journal.repository.ts'
@@ -44,12 +46,12 @@ export async function authorizeSupportedRequest(
     if (version !== '0' && !recovery) {
       return null
     }
-    if (
-      recovery &&
-      (recovery.cancelVersion !== BigInt(version) || recovery.operationKey !== effectStepKey(step))
-    ) {
-      // TODO(#1159): a cancel after the claim skips apply's guard release, so the source stays held.
+    if (recovery && recovery.operationKey !== effectStepKey(step)) {
       throw new Error('recovery_authority_changed')
+    }
+    // Refused rather than thrown, so apply still reaches the release of its settled source.
+    if (recovery && recovery.cancelVersion !== BigInt(version)) {
+      return null
     }
     if (kind === 'create') {
       await refuseUnrecoverableCreate(client, context, step, recovery)
@@ -138,6 +140,30 @@ export async function checkpointSupportedRequest(
       )
     }
   })
+}
+
+/**
+ * Records the step's writes that a crash left without a result as lost, attributed to `pk`, the
+ * one record they can have changed. A check's receipt needs that record of the write it is about.
+ */
+export async function closeInterruptedWrites(
+  context: SupportedJournalContext,
+  step: EffectStep,
+  pk: string,
+) {
+  const open = await selectOpenWrites(context.pool, context.runId, effectStepKey(step))
+  for (const row of open) {
+    await checkpointSupportedRequest(context, step, 'create', row.id, 'transport_loss', null, {
+      pks: [pk],
+      confirmed: false,
+    })
+  }
+}
+
+/** The step's latest send with a recorded outcome, which a read-back's receipt names. */
+export async function latestSend(context: SupportedJournalContext, step: EffectStep) {
+  const rows = await selectLatestSend(context.pool, context.runId, effectStepKey(step))
+  return rows[0]?.id ?? null
 }
 
 export async function recordSupportedAssessment(
