@@ -16,8 +16,7 @@ export function DevTools({ onNavigate }: { onNavigate: () => void }) {
     <Panel>
       <Section>
         <strong>Development build</strong>
-        {/* TODO(#1253): this is false when approvals write to a real InvenTree. */}
-        <Note>Single operator, local server. Approvals write only to the test InvenTree.</Note>
+        <Note>Single operator, local server.</Note>
       </Section>
       <Section>
         <Switch label="Debug mode" checked={enabled} onChange={setEnabled} />

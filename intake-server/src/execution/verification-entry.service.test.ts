@@ -2,6 +2,8 @@ import { testId } from '@invimport/contracts/testing'
 import type { TestHooks } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { effectsRun } from '#test/support/effects-run.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { executorRun, ownedProfile, PHOTO_BYTES } from '#test/support/executor-run.ts'
 import {
@@ -135,5 +137,23 @@ describe('verification-entry.service', () => {
     assert.isFalse(await only(look, testId('8', 9)))
     assert.isFalse(await only())
     assert.isFalse(await verificationOnlySelection(stock.client, RUN.runId, STOCK_PLAN, [resume]))
+  })
+
+  test('an effects run’s checks are told from its resumes', async () => {
+    const { plan, keys } = newRecordsPlan()
+    const { apply, client, recover } = await effectsRun(plan, ([method, kind]) =>
+      method === 'sendSupported' && kind === 'create_part'
+        ? { status: 201, body: { pk: '8101' } }
+        : undefined,
+    )
+    await apply()
+    const only = (ids: string[]) => verificationOnlySelection(client, RUN.runId, plan, ids)
+    const look = await recover(keys.createPart, 'verify_effect')
+
+    assert.isTrue(await only([look]))
+    await apply([look])
+    const resume = await recover(keys.stock, 'resume_effect')
+    assert.isFalse(await only([resume]))
+    assert.isFalse(await only([look, resume]))
   })
 })

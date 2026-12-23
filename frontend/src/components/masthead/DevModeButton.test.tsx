@@ -53,6 +53,8 @@ test('the pill opens developer tools by keyboard, switches debug mode and closes
   const tools = await screen.findByRole('dialog', { name: 'Developer tools' })
   expect(pill).toHaveAttribute('aria-expanded', 'true')
   expect(tools).toHaveTextContent('Development build')
+  // Where approvals write is the server menu's to say.
+  expect(tools).not.toHaveTextContent(/approvals|InvenTree/i)
   expect(await screen.findByText('Reachable')).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('button', { name: 'Check setup again' })).toBeInTheDocument()

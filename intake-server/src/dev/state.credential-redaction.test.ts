@@ -27,4 +27,18 @@ describe('state', () => {
     assert.strictEqual(line.includes(CHANNEL_SECRET), false, line)
     assert.strictEqual(line.includes(READ_KEY), false, line)
   })
+
+  test('a dev state malformed at a credential is refused without quoting it', async () => {
+    // Its own value, so no other test has registered it for redaction.
+    const text = '{"channelSecret":Zq7unregistered0123456789}'
+    assert.throws(() => JSON.parse(text) as unknown, /Zq7/, undefined, 'the parser quotes it')
+
+    const error: unknown = await parseDevState('/nonexistent', text).catch(
+      (caught: unknown) => caught,
+    )
+    assert.instanceOf(error, Error)
+    assert.strictEqual(error.message, 'invalid_dev_state')
+    assert.isUndefined(error.cause)
+    assert.notInclude(loggedErrorLine(error), 'Zq7')
+  })
 })

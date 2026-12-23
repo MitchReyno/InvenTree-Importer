@@ -4,6 +4,7 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/digest.ts'
 import { attachmentOperations, encodeExecutablePlan } from '#/execution/media-plan.ts'
+import { stockIndexBytes } from '#/execution/effects/effects-output.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan, MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
@@ -160,7 +161,7 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
       recipe_digest: version.recipeDigest && Buffer.from(version.recipeDigest, 'hex'),
     })),
     executor_operation: plan.operations.map((operation) => {
-      const request = stockBytes(operation as StockPlan['operations'][number])
+      const request = stockIndexBytes(operation, stockBytes, canonical)
       return {
         run_id: ids.runId,
         operation_key: operation.operationKey,
@@ -197,6 +198,20 @@ const PRIMARY_KEYS = {
   executor_effects_switch: ['cutover_id'],
   executor_run_retirement: ['run_id'],
   outbox: ['command_id'],
+  executor_supported_operation: ['run_id', 'operation_key'],
+  executor_supported_result: ['intent_id'],
+  executor_supported_effect: ['intent_id'],
+  executor_supported_conflict: ['intent_id'],
+  executor_part_identity: ['target_id', 'original_key', 'part_subject_id'],
+  executor_record_identity: ['target_id', 'original_key', 'draft_id'],
+  executor_part_transfer: [
+    'target_id',
+    'original_key',
+    'part_subject_id',
+    'destination_key',
+    'version_id',
+    'blob_digest',
+  ],
 }
 
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
@@ -224,6 +239,7 @@ function creates(
   return [
     ...family('executor_intent', 'executor_result', 'create_stock'),
     ...family('executor_attachment_intent', 'executor_attachment_result', 'create_attachment'),
+    ...family('executor_supported_intent', 'executor_supported_result', 'create'),
   ]
 }
 
@@ -290,6 +306,15 @@ export function fakeExecutor({
       'executor_effects_switch',
       'executor_run_retirement',
       'executor_supported_recovery',
+      'executor_supported_operation',
+      'executor_supported_intent',
+      'executor_supported_result',
+      'executor_supported_effect',
+      'executor_supported_assessment',
+      'executor_supported_conflict',
+      'executor_part_identity',
+      'executor_record_identity',
+      'executor_part_transfer',
     ].map((name) => [name, [] as Row[]]),
   )
   const tables: Tables = {
@@ -395,6 +420,14 @@ export function fakeExecutor({
         { media: 'executor_attachment_intent', supported: 'executor_supported_intent' },
       ],
     },
+    // `selectSentCreateIntent`
+    {
+      match: 'SELECT request_bytes,request_digest FROM executor_supported_intent',
+      reply: ([id, runId]) =>
+        find('executor_supported_intent', 'id', id).filter(
+          (row) => row.run_id === runId && row.kind === 'create',
+        ),
+    },
     // `selectWitnessedCreate`
     {
       match: 'SELECT i.request_digest,a.deployment_id,a.plan_digest',
@@ -423,6 +456,7 @@ export function fakeExecutor({
         fenced_at: at,
         switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
+        ...(table === 'executor_supported_intent' ? { sequence: written } : {}),
       }
     },
   })

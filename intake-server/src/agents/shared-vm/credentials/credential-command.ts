@@ -26,8 +26,7 @@ import {
 import type { TokenCheck } from './claude-token-check.ts'
 import { log } from '#/events/log.ts'
 import { CATALOG_FRAME_BYTES } from '#/agents/shared-vm/model-catalog.ts'
-import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
-import { trimModelsPage } from './credential-catalog.ts'
+import { guestClaudePages } from './credential-catalog.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/4'
 /** Beside the status socket, in the credential container's private `/tmp`. */
@@ -40,13 +39,13 @@ export const COMMAND_ANSWER_LIMIT = CATALOG_FRAME_BYTES
 const ANSWER_FIELDS_BYTES = 1024
 
 /**
- * A check's models pages as a catalogue read would send them, or null when the normaliser
- * refuses them or they would not fit the answer; the check holds the credential either way.
+ * A check's models pages as a catalogue read would send them, or null when that read
+ * would refuse them or they would not fit the answer; the check holds the credential either way.
  */
-export function listedPages(pages: unknown[]): unknown[] | null {
-  const trimmed = pages.map(trimModelsPage)
+export function listedPages(pages: unknown[], credential: string): unknown[] | null {
+  let trimmed: unknown[]
   try {
-    claudeApiModels(trimmed)
+    trimmed = guestClaudePages(pages, credential)
   } catch {
     return null
   }
@@ -780,7 +779,7 @@ async function checkToken(
       version_id: versionId,
       model_count: result.modelCount,
       checked: 'provider',
-      models_pages: listedPages(result.pages),
+      models_pages: listedPages(result.pages, token),
     }
   } catch (error) {
     if (error instanceof VersionLimitError) {

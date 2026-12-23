@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-079-split-session-tool-handlers` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-011-remove-unused-legacy-code` PR-G (before PR-B), `bi-031-explicit-agent-turn-state` (its optional task 9 shares the `evidenceImageMode` import), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
+- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-011-remove-unused-legacy-code` PR-G (before PR-B), `bi-031-explicit-agent-turn-state` (its task 9 shares the `evidenceImageMode` import), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: move existing helpers into layered modules beside the registry; no new dependency. The Processing move was dropped (design).
 
@@ -48,7 +48,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`, and the derived files through `pnpm db:intake test:files`.
 
-- Risks and decisions: BI-031's optional task 9 touches the `evidenceImageMode` import; whichever lands second rebases.
+- Risks and decisions: BI-031's task 9 touches the `evidenceImageMode` import, which PR-A has moved, so task 9 rebases.
 
 - [x] 1.1 Derive, with the tools in the design's "Derived, not planned", every declaration this PR moves with its callers, callees and placement, the import graph after a trial move, the external importers, the obligations, the `/7` comparisons and the suites that reach the moved code. Record them in `notes.md`, compare them with the design's invariants, and record any departure. Stop and return to design on any stop condition there.
 

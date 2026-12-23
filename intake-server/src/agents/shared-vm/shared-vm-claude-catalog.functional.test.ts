@@ -194,6 +194,45 @@ describe('shared-vm-claude-catalog', () => {
     assert.strictEqual(log.records.length, 1)
   })
 
+  test('a reflected token never crosses the paired connection, and the next list does', async (t) => {
+    const store = await tokens(t)
+    const versionId = await store.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: 1,
+    })
+    const list = (name: string) => ({
+      data: [{ id: 'claude-opus-5-5', display_name: name }],
+      has_more: false,
+    })
+    const { fetcher } = scriptedFetch([
+      json(200, list(`Claude ${token}`)),
+      json(200, list('Claude Opus 5.5')),
+    ])
+    const log = captureLogs(t)
+    const request = {
+      catalog: 'read',
+      within_ms: 5000,
+      method: 'subscription',
+      version_id: versionId,
+    }
+    const client = await pairedCatalog(t, claudeCatalogReader(store, fetcher))
+    try {
+      assert.deepEqual(await client.ask(request), { model_catalog_failure: 'malformed' })
+      assert.deepEqual(await client.ask(request), {
+        model_catalog: {
+          version_id: versionId,
+          source: 'api',
+          cli_version: null,
+          raw: [{ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] }],
+        },
+      })
+    } finally {
+      client.close()
+    }
+    assert.notInclude(log.lines.join('\n'), token)
+  })
+
   test('a version 2 catalogue request names the method and the version, and the answer names it too', async (t) => {
     const versionId = 'e7'.repeat(16)
     const asked: string[] = []

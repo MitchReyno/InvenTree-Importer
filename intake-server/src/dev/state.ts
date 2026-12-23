@@ -173,13 +173,24 @@ export async function readDevState(root: string): Promise<DevState> {
 
 const DEV_STATE_MAX_BYTES = 32768
 
+/**
+ * A private file's JSON. The parser's message quotes its input, whose credentials aren't
+ * registered yet, so a failure keeps only `code`.
+ */
+function privateJson(text: string, code: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error(code)
+  }
+}
+
 /** A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. */
 export async function parseDevState(root: string, text: string): Promise<DevState> {
   if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
     throw new Error('private_dev_state_required')
   }
-  // TODO(#815): a parse error's message can quote credential text before it is registered.
-  const value: unknown = JSON.parse(text)
+  const value = privateJson(text, 'invalid_dev_state')
   registerConfigSecrets(value)
   if (
     !value ||
@@ -288,7 +299,10 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   ) {
     throw new Error('private_dev_runner_required')
   }
-  const retainedRunner = JSON.parse(await readFile(raw.runnerConfigPath as string, 'utf8'))
+  const retainedRunner = privateJson(
+    await readFile(raw.runnerConfigPath as string, 'utf8'),
+    'invalid_dev_runner',
+  )
   if (canonical(retainedRunner) !== canonical(config)) {
     throw new Error('dev_runner_binding_changed')
   }

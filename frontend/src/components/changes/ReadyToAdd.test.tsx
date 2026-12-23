@@ -73,6 +73,7 @@ const node = (value: Partial<PreparationNodeDto> & Pick<PreparationNodeDto, 'key
     ...value,
   }) as PreparationNodeDto
 
+// TODO(#1279): the default preview has three lots on an existing Part; this shows one, on a new Part.
 const treeNodes = [
   node({ key: 'category:81', kind: 'category', label: 'Resistors', state: 'exists' }),
   node({
@@ -104,13 +105,17 @@ const treeNodes = [
   }),
 ]
 
+const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const DESTINATION_WAIT = /Approval waits until the connection check says where approvals write/
+
 function setup(
   options: {
     shown?: ManualPreviewDto | null
     current?: ManualPreviewDto[]
     tree?: PreparationNodeDto[] | null
     complete?: boolean
-    writesTo?: ApprovalTarget
+    /** Null while the connection read has not said where approvals write. */
+    writesTo?: ApprovalTarget | null
   } = {},
 ) {
   const shown = options.shown === undefined ? preview(lots) : options.shown
@@ -132,7 +137,7 @@ function setup(
     prepareLots,
     approve,
     readTree,
-    writesTo: options.writesTo ?? { writes: 'owned_test' as const, label: null, writer: null },
+    writesTo: options.writesTo === undefined ? OWNED : (options.writesTo ?? undefined),
   }
   const view = render(<ReadyToAdd {...props} />)
   return { ...view, props, prepareLots, approve }
@@ -153,6 +158,24 @@ describe('ReadyToAdd', () => {
     const footer = screen.getByRole('region', { name: 'Approve' })
     await waitFor(() => expect(footer).toHaveTextContent('3 new · 1 update'))
     expect(footer).not.toHaveTextContent(/Test InvenTree|owned test/)
+  })
+
+  it('waits to approve until it knows where approvals write, and says so', async () => {
+    const user = userEvent.setup()
+    // Packet A alone, whose one stock item the tree shows, so only the destination holds approval.
+    const { props, rerender, approve } = setup({ shown: preview([lots[0]]), writesTo: null })
+    expect(await screen.findByRole('button', { name: 'Tree' })).toBeVisible()
+    const button = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText(DESTINATION_WAIT)).toBeVisible()
+    await user.click(button)
+    expect(approve).not.toHaveBeenCalled()
+
+    rerender(<ReadyToAdd {...props} writesTo={OWNED} />)
+    expect(button).toBeEnabled()
+    expect(screen.queryByText(DESTINATION_WAIT)).not.toBeInTheDocument()
+    await user.click(button)
+    expect(approve).toHaveBeenCalledTimes(1)
   })
 
   it('lists each lot as a row with its thumbnail and what it adds', () => {
