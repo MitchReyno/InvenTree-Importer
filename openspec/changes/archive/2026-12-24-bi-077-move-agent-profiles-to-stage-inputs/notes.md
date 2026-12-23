@@ -785,12 +785,22 @@ Review round 6 (Opus 5.6, on `dafe0f20`) found nothing. CI then failed one funct
 PR-D merged as `de062065` (#1308). The four-session slot test passed on its second CI run, on `ea0d3066`.
 
 - **BI-040 had synced**, so its "Host profile API key" scenario is renamed to `native-agent/3` here, in a new `app-settings` delta (design "Spec ordering").
-- **BI-032 has not synced.** Its delta still holds the scenario "No relay for a route without tools or a subscription", which names a scripted session's VM route. Its owner drops it before syncing.
+- **BI-032 has not synced.** Its delta still holds the scenario "No relay for a route without tools or a subscription", which names a scripted session's VM route. Its owner drops it before syncing; its sync task and notes now say so.
 - **`provider-runtime`'s "No default saved"** and the plain provider route's scenarios still name retired profiles. BI-011 removes them.
 - **Edited by hand after the sync**, as a delta cannot: `processing-coordination`'s Purpose, and the `development-launcher` scenario "Relays without tools", now "Relays always carry tools".
 - **The overlap check** reports no conflict. It warns that other active changes also change `processing-agent-sessions`, `processing-stage-pipeline` and `shared-vm-execution`. This change is complete and they are not, so it syncs first.
 
-**Impact and adversarial pass.** A sync replaces whole requirements, so each of the 14 modified ones was compared on `main` now and when this plan merged. One had changed ("Session tool boundary", #1311), and that change had updated this delta too, so nothing is lost. Links into this folder from five active plans now point at the archive.
+**Impact and adversarial pass.** A sync replaces whole requirements, so 13 of the 14 modified ones were compared on `main` now and when this plan merged. The 14th, in `app-settings`, was copied from `main` for this PR. One had changed ("Session tool boundary", #1311), and that change had updated this delta too, so nothing is lost. Links into this folder from five files in four active plans now point at the archive.
+
+### 2026-12-24T07:40:02+11:00: PR-Z review round 1 (Opus 5.6, on `dd242684`)
+
+0 blocking, 4 non-blocking, all in plans and records, all fixed.
+
+- BI-032's sync task and notes, and BI-034's notes, did not say what this change's retirement asks of them. BI-011's design still counted on this change's task 6.4 removing BI-032's scenario.
+- BI-011's README described this change as undelivered.
+- Two counts above were wrong, and `tasks.md` did not list the `app-settings` delta.
+
+**Impact and adversarial pass.** `git grep -n -i "bi-077"` over the active changes, with every match read for a condition this archive settles.
 
 ## Open items
 
@@ -802,4 +812,4 @@ PR-D merged as `de062065` (#1308). The four-session slot test passed on its seco
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **Live host run** (task 5.8) was not run. It needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-032's delta, BI-034) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
+- **Other changes' plans** (BI-032's delta, BI-034's corpus, BI-011 PR-F) follow the retired bridge (design "Effect on other changes"). Each plan now says so; the edits to their own deltas are their owners'. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.

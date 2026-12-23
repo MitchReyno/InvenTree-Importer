@@ -4,7 +4,7 @@
 
 - Change name: `bi-077-move-agent-profiles-to-stage-inputs` (appears in every delivering branch and commit/PR subject).
 - Related changes: [`bi-011-remove-unused-legacy-code`](../../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`app-settings`](specs/app-settings/spec.md), [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
 - Reuse decision: no package. Reuse the stage pipeline and `shared-vm-agent/4`'s texts with a fixed list of host edits (design D3).
 
 ## Completion and commit ordering
