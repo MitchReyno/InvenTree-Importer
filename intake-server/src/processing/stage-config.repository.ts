@@ -1,9 +1,10 @@
 import type { PoolClient } from 'pg'
+import type { StageProfileId } from '@invimport/contracts'
 import type { GuideRow } from './model.ts'
 
 export function selectStageInstructions(
   client: PoolClient,
-  manifestProfileId: 'synthetic-session/1' | 'shared-vm-agent/4',
+  manifestProfileId: StageProfileId,
   manifestStage: 'research' | 'images' | 'inventory' | 'examine',
 ) {
   return client.query<{ instruction_bytes: Buffer; instruction_digest: Buffer }>(
@@ -15,7 +16,7 @@ export function selectStageInstructions(
 
 export function selectStageGuide(
   client: PoolClient,
-  manifestProfileId: 'synthetic-session/1' | 'shared-vm-agent/4',
+  manifestProfileId: StageProfileId,
   manifestStage: 'research' | 'images' | 'inventory' | 'examine',
 ) {
   return client.query<GuideRow>(

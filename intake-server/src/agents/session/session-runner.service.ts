@@ -55,8 +55,8 @@ import type { EventKind } from '#/live/topics.ts'
 import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { webAccess } from '#/processing/sessions/session-policy.ts'
-import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
+import { hostAgentProfile, webAccess } from '#/processing/sessions/session-policy.ts'
+import { expectedToolProfile, stageOnlyProfile } from '#/processing/stage-policy.service.ts'
 import { openingBrief, pageToken } from '#/processing/brief/brief-pages.service.ts'
 import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
@@ -645,7 +645,7 @@ const BRIEF_GUIDANCE =
 
 /** Profiles whose stage packs carry the lead's instructions, the ask and catalogue guidance. */
 function packCarriesRules(manifest: ProcessingInputV7Dto) {
-  return manifest.profile_id === 'shared-vm-agent/4'
+  return stageOnlyProfile(manifest.profile_id)
 }
 
 /**
@@ -1690,7 +1690,7 @@ function builtInDriver(
   current: { manifest: SessionInputDto },
 ): SessionDriver {
   const selection = current.manifest.agent
-  if (current.manifest.profile_id !== 'native-agent/2' || !selection) {
+  if (!hostAgentProfile(current.manifest.profile_id) || !selection) {
     throw new NativeSessionError('agent_input_invalid')
   }
   const native = nativeDriver(host, selection)

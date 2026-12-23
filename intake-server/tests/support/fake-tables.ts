@@ -9,7 +9,14 @@ export type Tables = Record<string, Row[]>
 
 const TOKEN = /\s*("(?:[^"]+)"|'(?:[^']*)'|\$\d+|::|<=|>=|<>|[(),.=<>*+-]|[A-Za-z_][\w[\]]*|\d+)/y
 
+/** Each statement's tokens; the same few statements are read again and again. */
+const READ = new Map<string, string[]>()
+
 function tokens(text: string) {
+  const known = READ.get(text)
+  if (known) {
+    return known
+  }
   const found: string[] = []
   TOKEN.lastIndex = 0
   while (TOKEN.lastIndex < text.trimEnd().length) {
@@ -19,6 +26,7 @@ function tokens(text: string) {
     }
     found.push(match[1]!)
   }
+  READ.set(text, found)
   return found
 }
 

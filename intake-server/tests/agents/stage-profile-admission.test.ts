@@ -2,8 +2,12 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
-import { webAccess } from '#/processing/sessions/session-policy.ts'
+import { configuredInputVersion, stageOnlyProfile } from '#/processing/stage-policy.service.ts'
+import {
+  hostAgentProfile,
+  sessionProfiles,
+  webAccess,
+} from '#/processing/sessions/session-policy.ts'
 import { turnPolicy } from '#/agents/shared-vm/turns/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
@@ -17,7 +21,7 @@ describe('stage-profile-admission', () => {
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
 
-  test('the default local session and the VM stage profile seal /7, while a test-only synthetic bridge seals /6', () => {
+  test('the default local session and the stage profiles seal /7, while a test-only synthetic bridge seals /6', () => {
     const local = processingConfig(development, {})
     assert.strictEqual(local.profileId, 'synthetic-session/1')
     assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
@@ -26,6 +30,10 @@ describe('stage-profile-admission', () => {
     assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
     const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
     assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
+    const host = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/3' })
+    assert.strictEqual(configuredInputVersion(host), 'bench-intake-input/7')
+    const earlier = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/2' })
+    assert.strictEqual(configuredInputVersion(earlier), 'bench-intake-input/6')
     for (const route of ['bridge', 'unknown']) {
       assert.throws(
         () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: route }),
@@ -39,6 +47,7 @@ describe('stage-profile-admission', () => {
     assert.strictEqual(webAccess('shared-vm-agent/3'), 'unavailable')
     assert.strictEqual(webAccess('shared-vm-agent/2'), 'unavailable')
     assert.strictEqual(webAccess('shared-vm-agent/1'), 'unavailable')
+    assert.strictEqual(webAccess('native-agent/3'), 'unavailable')
     assert.strictEqual(webAccess('synthetic-session/1'), 'unavailable')
 
     const hosts = ['inventory.example.com']
@@ -55,6 +64,20 @@ describe('stage-profile-admission', () => {
     assert.deepEqual(bridgeProtectedHosts(env, 'shared-vm-agent/4'), ['inventory.example.com'])
     // A `/4` bridge refuses to start without the origins it must protect.
     assert.throws(() => bridgeProtectedHosts({}, 'shared-vm-agent/4'))
+  })
+
+  test('the host profiles, and only they, run provider sessions on the host', () => {
+    for (const profile of Object.keys(sessionProfiles)) {
+      const host = profile.startsWith('native-agent/')
+      assert.strictEqual(hostAgentProfile(profile), host, profile)
+      assert.strictEqual(catalogRoute(profile) === 'host', host, profile)
+      assert.strictEqual(
+        stageOnlyProfile(profile),
+        ['native-agent/3', 'shared-vm-agent/4'].includes(profile),
+        profile,
+      )
+    }
+    assert.strictEqual(hostAgentProfile(undefined), false)
   })
 
   test('shared-vm-agent/4 reads model lists in the guest', () => {

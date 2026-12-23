@@ -9,13 +9,13 @@ x-planning:
   type: Maintenance
   # Decided Medium (Mitch, 2026-12-22).
   priority: Medium
-  # Folded into BI-031 (Mitch, 2026-12-23); the remaining tidy-up is optional there.
+  # Folded into BI-031 (Mitch, 2026-12-23), which keeps the remaining tidy-up as its approved task 9.
   size: S
   decision: Cancelled
   replacement: bi-031-explicit-agent-turn-state
   prerequisites: []
   conditions: Superseded by `bi-031-explicit-agent-turn-state`, whose task 9
-    keeps the optional claim and worker-configuration tidy-up.
+    keeps the claim and worker-configuration tidy-up.
   intent: Move the session turn's claim and bounded slot wait into a named
     step, and the session worker's first configuration block into a pure
     `readSessionWorkerConfig(env)`, without changing behaviour.

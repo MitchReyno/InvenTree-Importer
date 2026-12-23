@@ -6,7 +6,7 @@ import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import { reservedMediaFor, type reserveProcessingMedia } from '#/processing/media.service.ts'
 import { fail, type Stage } from '#/processing/model.ts'
 import { matchGate } from './gate.service.ts'
-import { pinsOf } from './queue.service.ts'
+import { pinsOf } from './identity.service.ts'
 import { decodeIdentity, lockMatch } from './state.service.ts'
 
 /**

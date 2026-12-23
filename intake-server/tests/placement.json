@@ -174,11 +174,6 @@
     "why": "cases run raw SQL against the migrated session tables and assert constraints, triggers, role grants and seeded profiles; one replays the session migration on a database at the previous one"
   },
   {
-    "file": "tests/agents/session-worker.functional.test.ts",
-    "reason": "vm-mounted",
-    "why": "starts the real session worker and runs synthetic sessions through the queue; named by the VM smoke scripts"
-  },
-  {
     "file": "tests/agents/shared-vm-admission.functional.test.ts",
     "reason": "vm-mounted",
     "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script"
@@ -452,6 +447,12 @@
     "why": "most cases publish amendments and assert applyPendingIdentityWork, Match questions and stage ownership; several assert the agents side: runSessionTurn putting a turn back unsent and wakePendingSessions re-queuing a session"
   },
   {
+    "file": "tests/processing/match-identity-parts.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "the cases assert which identity parts matchGate, match answers and matchIdentityCurrent require to be current (processing), and what propose refuses or stores for Research and the revisions its session is sent (agents)"
+  },
+  {
     "file": "tests/processing/match-validation.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "review"],
@@ -528,6 +529,12 @@
     "reason": "cross-area",
     "areas": ["review", "execution"],
     "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
+  },
+  {
+    "file": "tests/processing/host-stage-profile.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert the host profile's stored texts and digests against sessionProfiles/stagePacks (processing), and what the read_guide and propose MCP tools serve and refuse for its sessions (agents)"
   },
   {
     "file": "tests/processing/stage-profile.integration.test.ts",

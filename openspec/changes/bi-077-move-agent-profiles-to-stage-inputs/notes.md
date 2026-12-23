@@ -1,6 +1,6 @@
 # Notes: move agent profiles to stage inputs
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions, where planning departs from the brief, the adversarial pass on the plan, and open items.
+PR-B (tasks 2 and 3) is implemented; PR-C, PR-D and PR-Z are not started. This file holds Mitch's decisions, where planning departs from the brief, the adversarial pass on the plan, and open items.
 
 ## Decisions
 
@@ -287,6 +287,212 @@ The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked ag
 
 **Adversarial pass (2026-12-22 14:19 UTC).** Tried rule 1 with a batched POST of two image fetches and one text call: two attempts on one `finish`; with the client closing before `finish`: none. Tried the restored durability against a restart between commit and acknowledgement: the release is persisted, so it survives and the citation follows rule 3. Tried BI-079 PR-A landing before PR-B: PR-B's D5b edit follows the moved helper, and its release helper sits in `server.ts`, which PR-A does not move.
 
+## PR-B: host stage profile and photo release
+
+### 2026-12-23T14:00:12+11:00: departures and decisions
+
+- **Order.** Task 2 asked for failing tests before the contract, policy and migration. Those three were written first, so the contract, config, admission, parity and seal tests were never seen failing. The D5b refusals, the release cases and the sequence test were: each failed for its expected reason before the code they cover existed.
+- **Task 2.0's run also included the wiring of 2.3 to 2.5**, not the contract literal alone. Of the 40 files its search finds, 21 integration files ran with one failure: `tests/agents/session-schema.integration.test.ts`, whose profile list and row count the plan expected to change (updated). All 19 functional files passed, apart from their cases that need a VM, which skipped.
+- **D5b's call site.** `refuseHostWebSources` runs in `publishedProposal` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`: after the proposal's shape is checked and before its stage, mode and sources are, so a well-formed host proposal with a web address always gets this refusal. `propose_images` needs no check, as `images/1` has no web source. It uses `proposalCitations`, as planned.
+- **An unlisted page a value cites** is refused the same way, before the listed-page check (`refuseUnlistedValuePages`). What the contract itself refuses, as `validation_failed`, is an address outside the URL rules.
+- **`recordRelease` and `releaseHoldMs`** are options of the tool server for tests. Holding a real release at its commit would hold the session row's lock and block the very call under test, so the tests delay the write itself.
+- **Admission needed no code.** `src/agents/session/host-stage-sessions.functional.test.ts` runs a lead, a two-lot Research group and an Images session on each provider's adapter against the real tool server, then one whose CLI reports a tool the server never offered. Built-in web search on Codex is refused by `requireCodexSessionConfig`, which `session-admission.test.ts` already covers for host sessions.
+- **Migration number.** `main` took `0082` (#1155), so the host profile is `0083`. #1138 is open with `/4` pack changes and its own numbers; whichever merges second renumbers, and adds the host rows (task 2.8).
+
+### Host text edits (tasks 2.1 and 2.4)
+
+`/4`'s texts come from migrations `0044` and `0079`, read back from a migrated database. The edit list is `intake-server/tests/fixtures/host-stage-texts.ts`: 17 replacements and one dropped section (`guide/research/nsn-and-data-books`, whose every source is a web site). Unchanged: the Images pack and every Examine and Images guide section.
+
+### Consumer search (task 2.5.1)
+
+`git grep -n "native-agent/2\|'shared-vm-agent/4'\|stageOnlyProfile\|packCarriesRules\|vmAgentProfile\|ProcessingInputV7"` over `contracts/src`, `intake-server/src`, `frontend/src` and `tooling`, tests aside.
+
+| Match                                                                                                                                                                                                                                                    | Covers `native-agent/3`                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `contracts/src/processing.ts`, `stage-input.ts`                                                                                                                                                                                                          | Yes: command literal and the two host `/7` variants                                       |
+| `session-policy.ts`, `stage-policy.service.ts`, `session-input.ts`, `session-attempts.service.ts`                                                                                                                                                        | Yes: profile entry, packs, guides, `stageOnlyProfile`; route from `vmToolProfile`         |
+| `session-runner.service.ts` (`builtInDriver`, `packCarriesRules`)                                                                                                                                                                                        | Yes: `hostAgentProfile` and `stageOnlyProfile`                                            |
+| `read.service.ts` (2), `agent-readiness.service.ts`, `agents/routes.ts`, `model-catalog/readers.ts`, `session-worker-main.ts`                                                                                                                            | Yes: `hostAgentProfile`                                                                   |
+| `vmAgentProfile` in `credential-cleanup.service.ts`, `model-catalog/api.service.ts`, `provider-check.service.ts`, `provider-status.service.ts`, `coordinator.ts`, `guest-turn.ts`; `worker-profiles.ts`; the VM driver entry in `session-worker-main.ts` | Rightly not: VM only                                                                      |
+| `group-turn.service.ts`, `synthetic-turn.ts`, `brief-read.service.ts`, `stage-outputs.ts`, `stage-reads.service.ts`, `identity-work.service.ts`, `handlers.service.ts`, `session-manifest.ts`                                                            | Yes: they use the `/7` type or validator, not a profile                                   |
+| `tooling/dev/settings.cjs`, `frontend` fixtures, `contracts/src/testing/session.ts`                                                                                                                                                                      | Not yet: PR-D moves the dev default (task 5); the fixtures are examples of other profiles |
+
+### Release writers and hold readers (task 3.4)
+
+`git grep -n "photo_release\|recordPhotoRelease\|holdForReleases\|RELEASE_HOLD_MS" -- intake-server/src`. `recordPhotoRelease` is the only writer; it has three callers: the synthetic driver and the coordinator, through `releaseView` in `session-runner.service.ts`, and the tool server for host sessions. `holdForReleases` has two callers: the coordinator, with the same bound, race and unreferenced timer as before the move, and `host-releases.ts`. The host rule asks for a host profile and a `/7` input, so no principal has two writers.
+
+### Seeds
+
+The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 to 24. `HOST_RELEASE_FIRST_SEED` and `HOST_RELEASE_SEEDS` choose others.
+
+### Scope and bar for PR-B's review
+
+- **Scope:** a server on `native-agent/3` seals, claims and runs `/7` lead, Research and Images sessions on the host; its texts; the D5 release, hold and citation rules under any order of fetch, reply, disconnect, abort and restart; the D5b refusal.
+- **Not in scope:** retiring `native-agent/2` or the dev default (PR-D), the synthetic bridge (PR-C), a live provider run (task 5.8), web access for host sessions.
+- **Blocking:** a defect an operator or a session can reach in normal use on `native-agent/3`, or any change to how the VM, synthetic or `native-agent/2` routes behave. Amended in round 3: `native-agent/2` shares the larger output limits.
+
+### 2026-12-23T14:00:12+11:00: adversarial pass before round 1
+
+- **Release:** two fetches in one batched POST release both views on one `finish`; a reply cut before `finish` releases none, which is also what an aborted turn looks like to the server; by reading `imageView`, a refused fetch and a text-only reply release none either; a release that fails logs and leaves the photo refetchable; a second request waits only for releases under way at its check.
+- **Principals:** VM, synthetic and `native-agent/2` (`/6`) requests never enter the host path, so their latency and authority are unchanged.
+- **D5b:** a web page in the top-level sources only, in a value only via a listed page, in identity evidence, and a datasheet address are each refused; notes-only provenance and a batch PDF are accepted; a synthetic session keeps citing pages.
+- **Texts:** a `/4` pack change without host rows fails the parity test with the rule in its message; an edit whose text no longer occurs exactly once fails too.
+- **Found:** the design's `worker.md` limit (inline image budget) and the writer connection a `/7` host worker needs were not documented. Both are now.
+
+### 2026-12-23T14:17:18+11:00: PR-B review round 1 (Codex gpt-6.2-sol, on `e28d48f2`)
+
+0 blocking, 1 non-blocking: `agents/ARCHITECTURE.md`'s "Resumable sessions" didn't name `native-agent/3`. Fixed with a sentence, not in the heading, whose anchor BI-079's design links to. The reviewer ran only seven commands, so this round isn't counted as clean; round 2 names the files to open.
+
+### 2026-12-23T14:51:03+11:00: PR-B review round 2 (Codex gpt-6.2-sol, on `1a79471c`)
+
+1 blocking, 8 non-blocking. All but the last are fixed.
+
+- **Blocking: a host session failed on an ordinary photo.** Claude's CLI repeats each tool result in its output, so an inline image is one line over the 256 KiB limit of a session without VM tools, and the turn ended as `agent_frame_capacity`. `native-agent/2` had the same fault. The search for siblings found Codex failing the same way: its `mcpToolCall` item carries the result, and the adapter also kept every notification until the turn ended.
+  Host sessions on both providers now take the limits VM tool sessions had, and the Codex adapter keeps only the notifications it reads (`turn/completed` and `error`). Both cases were seen failing first.
+- **Tests.** The batch PDF was really a PNG; it is now a PDF with a decoded page. The host fixtures set inline delivery as the worker does, and a new case shows a reply whose image was withheld releases nothing. Photos reach one lot through a link in its sealed media scope, not an invented notice. A restart in the sequence test now interrupts the session, issues a new capability and loses unstarted releases.
+- **The hold's proof.** The sequence test passed with the server's hold removed. It now fails then: with a release still held, a call may not answer until the release is let go or the bound passes.
+- **Docs.** `worker.md` names the image tools' configuration, `stages.md` the right refusal (`tool_unavailable`), and the D5b entry above the right check order.
+- **Not fixed: #1171.** The shared formed-batch fixture settles weak-key lots as Match never would. It predates this change and most stage tests rest on it.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "new AgentChild\|TOOL_SESSION_LIMITS\|DEFAULT_LIMITS" -- intake-server/src`: the two session adapters are the only children given images. The three others (`codex-login.ts`, `cli-readers.ts`, `readers.ts`) read sign-in and model lists, and keep the defaults. So do sessions in the plain guest, which PR-D retires, and Codex in the VM, which views images by path.
+- The dropped notifications had no other reader: the turn's end reads `turn/completed` and `error`, item checks run as each frame arrives, and raw output is captured from the stream.
+- Larger limits let a runaway host CLI print up to 512 MiB in a turn before it is stopped, as in the VM. Nothing but captured raw output, which has its own cap, keeps it.
+- The sequence test passed seeds 1 to 24.
+
+### 2026-12-23T15:43:36+11:00: PR-B review round 3 (Codex gpt-6.2-sol, on `f1fd034d`)
+
+3 blocking, 3 non-blocking.
+
+- **Blocking: the host driver skipped the last check before the opening.** The runner checks Match, the batch and the opening again under locks as a turn is sent (`sendGate`), for drivers that wait first. Host CLIs take seconds to admit, but the host driver ignored the gate. Both adapters now send a `/7` opening through it.
+  A gated Codex turn records its thread after the send, not before, or a turn put back would leave an empty thread to resume. Without a gate (the VM guest, whose coordinator has gated the turn already, and `/6`) the order is as before.
+- **Blocking: a full question preview still broke a Claude host session.** Up to five pictures, 6 MiB together, come back in one line of 8 MiB. Host sessions now have limits of their own (`HOST_SESSION_LIMITS`, 12 MiB a line), and `strictJson`'s ceiling rises to match. The VM is unaffected: it hands pictures over by path.
+- **Blocking under this section's bar: the limits also changed `native-agent/2`.** Kept, and the bar is amended. The change only lets turns finish that failed on a photo, and `/2` retires in PR-D. The send check is not applied to it: `/6` has no Match state to check.
+- **Fixed:** the sequence test could demand a citation of a release whose commit had passed the bound; it now does so only when it saw the release stored in time. Echo fixtures stay within real image sizes and are described as testing output limits only. Seeded photos record their own size.
+- **Not changed:** the batch PDF's original is a header, not a readable file. `seedPages` is shared, nothing under test opens the original, and the version's type and decoded page are what these paths read.
+
+**Impact and adversarial pass on the fixes.**
+
+- **A gap in round 2's checks:** `session-adapters.effort.functional.test.ts` had failed since `2d92183b`, because its "oversize" line fitted the new limit. `git grep -l "session-agent.cjs"` lists every test on the shared fake CLI; all of them now pass.
+- `git grep -n "sendGate" -- intake-server/src`: the coordinator, the runner and now the two adapters. The scripted driver waits only for its local MCP connection and sends nothing outside the process, so it needs none.
+- Tried a chat and a Match hold landing while each CLI was held in admission: nothing is sent, no thread is recorded, and the next claim sends a fresh opening.
+- The gate holds its locks while the opening is written. The CLI has just answered its admission, so it is reading, and a cancelled or expired turn kills it, which fails the write.
+
+### 2026-12-23T16:14:14+11:00: PR-B review round 4 (Codex gpt-6.2-sol, on `7ac1d69f`)
+
+2 blocking, 3 non-blocking, all fixed. The first run stopped early and said so; the same session was resumed to finish.
+
+- **Blocking: a sent effort could go unrecorded.** Round 3's gated Codex order reported the effort after `onStarted`, so a failure to record the start lost it. The effort is now reported as soon as the opening is written.
+- **Blocking: a mode refusal could hide the web address refusal.** In gaps mode a datasheet URL was refused as `validation_failed`. The address check now runs before the mode check.
+- **Review events in the sequence test.** The operator now removes and restores photos between calls and beside a proposal. The oracle learned a rule it had not known: a removal makes the lot's sealed identity stale for good, Undo or not, so that lot publishes nothing more. No fault was found in the code.
+- **A real Match change** replaces the bare revision bump: the operator checks both lots of a Research group again while its CLI starts.
+- **`session/README.md`** gives both Codex orders.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "onEffortSent\|onStarted" -- intake-server/src`: Claude already reported the effort first; the ungated Codex order, which the VM guest uses, is unchanged.
+- `git grep -n "publishedProposal\|publish(client" -- intake-server/src`: `propose` and `propose_images` are the only publishers. VM and scripted sessions return early from the address check, so their refusal order is unchanged.
+- Rounds 3 and 4 each found a fault in the gated send. The rule they share: what a host turn records must match what its CLI was sent. The gated path now has a test for each order of refusal and failure: gate refused, start not recorded, opening changed, Match changed.
+- Seeds 1 to 30 pass, and seed 3 fails when the server's hold is removed.
+
+### 2026-12-23T16:46:24+11:00: PR-B review round 5 (Codex gpt-6.2-sol, on `b930845b`)
+
+2 blocking, 6 non-blocking. The first run stopped early; the same session was resumed and opened every changed file.
+
+- **Blocking, both in the gated send.** If the gate's commit failed after the opening was written, neither CLI's effort was recorded, nor the Codex thread. A failed effort report also lost the Codex thread.
+- **The class, not the case.** Rounds 3, 4 and 5 each found a fault here, and round 4's per-case tests missed these two. The rule: once the opening is written, every report of it is made, whatever else fails; if it is not written, none is. Both adapters now send through one helper, `sendOpening`, which holds that rule. One table of tests fails every step of the send in turn on both providers; three of its cases fail on the old code.
+- **Sequence oracle.** After a removal it allowed refusals the server can't give. It now follows `publish`'s order of checks.
+- **Gaps regression.** It sealed a mode Match had not chosen. It now answers a real "Fill what's missing" question (`match.integration.test.ts`), and fails if the address check moves after the mode check.
+- **VM limits.** The VM harness did not set `guest`, so it had tested the host's limits. It does now, and a new case shows the VM's smaller line limit still applies.
+- **Lead fixture.** The scripted lead released its own photos as well as the tool server. In a host profile's place it no longer does.
+- **`worker.md`** names the shared local decoder as well as the dispatcher.
+- **Not fixed: #1234.** `read_inbox`'s description is wrong for a lot group. It predates this change and the VM profile shares it.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "sendGate" -- intake-server/src`: the VM coordinator is the one other sender. It has no such gap: its gate sends the turn to the guest, which starts the CLI only afterwards and is stopped if the gate fails.
+- The first failure is still the one thrown, so a refused gate and a stopped attempt settle as before. An ungated Codex turn still records its thread before it writes.
+- A report made after a failure cannot overwrite the turn's outcome: it runs inside the driver, and the runner settles the turn only once the driver has ended.
+  Neither recorder checks that the worker still owns the turn. That was already so for every start and effort report.
+
+### 2026-12-23T17:05:43+11:00: PR-B review round 6 (Codex gpt-6.2-sol, on `5c4762e1`)
+
+0 blocking, 3 non-blocking, all in tests and all fixed. It opened every changed file.
+
+- **Sequence oracle.** It still allowed `media_evidence_removed` for a removal beside a proposal. Both take the batch's lock, so the removal can't fall between the proposal's checks.
+- **Cleanup order.** The release tests closed their server after the database had gone, and let held releases write then. The server and its writes now end first, and held ones are abandoned.
+- **A comment** that listed the added profiles left out `native-agent/3`.
+
+**Impact pass:** `git grep -n "steeredReleases" -- intake-server` gives the two release test files, both changed. No runtime code changed.
+
+### 2026-12-23T17:26:20+11:00: tasks 2.8 and 2.9
+
+`main` at `9de56a61` is merged. No migration has followed 0082 there, so no `/4` pack, guide or tool profile changed and the host texts stand; the parity test passes. #1138 would change the packs but is still an open draft. If it merges first, this check is due again.
+
+The merge met BI-078's bridge split: the coordinator's own release hold is gone, and both routes use `tools/release-hold.ts`.
+
+### 2026-12-23T17:32:39+11:00: PR-B review round 7 (Codex gpt-6.2-sol, on `d3486623`)
+
+Nothing new blocking, 3 non-blocking, all fixed. It passed both merge resolutions.
+
+- **Reported as blocking, already settled:** the output limits also apply to `native-agent/2`. Round 3 accepted that; the brief had left the exception out.
+- **Two test cleanups:** the change landed during admission is now owned and joined like the turn beside it, and the new Match test closes its server before its database goes.
+- **`session/README.md`** said Claude reports its start on a write. It does so on its init frame.
+
+**Search for siblings:** `git diff 9de56a61 -- intake-server | grep "^+.*testCleanup"` finds no other server or task this change adds that ends after its fixture.
+
+### 2026-12-23T17:54:00+11:00: PR-B review round 8 (Codex gpt-6.2-sol, on `6fc49557`)
+
+0 blocking, 1 non-blocking, fixed: four session turns in tests this change added were not owned, so a stalled one could outlive its database.
+
+**Search:** `git diff origin/main -- intake-server | grep "^+.*AbortController().signal"` lists those four and no others. The older tests with the same pattern are #726's.
+Round 9, on that fix alone (`ab568535`), found the seven gated-send cases unowned too: they use a timeout signal, which the search missed. Fixed.
+
+### 2026-12-23T18:21:20+11:00: The first full CI run fails the written-lines rule
+
+On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the change writes (35.4%). The behaviour was covered only by process and PostgreSQL tests.
+
+**Moves, with no change in behaviour:**
+
+- The opening's send and its reports go to `session/turn/opening.ts`, with the choice of which turns take the send gate.
+- Both CLIs' output limits go to `session/turn/output-limits.ts`.
+- `hostReleases` now follows a response itself, so `tools/server.ts` no longer keeps the views a reply carries.
+
+**Checked for the move:** the response's `finish` listener is still attached before the hold, and a session that isn't a host stage session still attaches none. An ungated Codex turn still records its start before anything is sent.
+
+### 2026-12-23T18:33:36+11:00: PR-B review round 10 (Codex gpt-6.2-sol, on `dc9826e6` and the merge `941b5ed5`)
+
+0 blocking, 1 non-blocking, fixed: the new photo-release tests used replies the tools can't return. Each reply there now has the shape its tool sends and is checked against `SessionToolResult`. The review found no change in behaviour from the refactor.
+
+### 2026-12-23T18:58:33+11:00: PR-B review round 11 (Codex gpt-6.2-sol, on `bd6e5e5d`)
+
+0 blocking, 1 non-blocking, fixed: the same fixtures left out fields the tools always send, which the contract makes optional and so did not catch. They now carry `id`, `pages`, `source` and `crops`.
+
+### 2026-12-23T19:08:41+11:00: Round 12 clean, then a merge of `main` at `e9e7f8e9`
+
+Round 12 (Codex, on `b5485d7d`) found nothing. #1242 then rewrote the `propose` description, which conflicted. `stagePropose` now builds both texts from `main`'s wording: the web one is character for character `main`'s, and the host one leaves out both mentions of a web page. A unit test checks the host text names none.
+
+### 2026-12-23T19:11:16+11:00: PR-B review round 13 (Codex gpt-6.2-sol, on the merge `5eb56a73`)
+
+0 blocking, 1 non-blocking, filed as #1259: #1242's validator names `web_page` as an accepted kind to a host session that sends a malformed source. The next call is refused with the reason, and nothing wrong is stored. Fixing it means passing session rules through the shared validator, which is out of proportion here.
+
+### 2026-12-23T21:33:17+11:00: `main` changed `/4`'s Examine pack (task 2.8 redone)
+
+\#1138 merged with migrations 0083 to 0085. 0084 replaces `/4`'s Examine pack, which now asks for question material on each doubtful field.
+
+- The host migration is `0086`. Its Examine pack is 0084's text with the one web search sentence removed, generated from that file rather than typed. Its digest in `stage-policy.service.ts` is new; the base, Research and Images texts and every guide are unchanged. `host-stage-texts.ts` needed no edit, and the parity test passes.
+- **Development databases** that ran this branch's `0083_host_stage_profile` refuse to start on the migration mismatch. No merged code had it.
+- **Readers of the profile:** #1138's new code reads the lead's sealed profile (`leadInputProfile`) and names no profile itself. Figures in an Examine record go through `deliveredPages`, so a host session may show only pages whose release is stored. The web address refusal reads `proposalCitations`, which every citation check uses.
+
+**Adversarial pass.** Tried a host pack one sentence out of step with `/4` (parity test fails), the old digest (claim refuses it), a second web mention in the new text (the test's word check finds none), and a question figure of an unreleased page (refused by the shared check).
+
+### 2026-12-23T22:23:18+11:00: Round 14 and `main` merged again
+
+- **Round 14** (`c8eef8dc`) found nothing in PR-B. Its two findings are in #1138's code on `main`, filed as #1275 (a not-otherwise-specified question's figures are stored unchecked) and #1276 (an undetermined identity can be published without the observation set).
+- **CI on `c8eef8dc`** passed after one rerun: #1138's random-sequence test drew no doubtful identity, which it counts as a failure (#1278).
+- **`main` merged at `acbff414`** (#1273, #1277). Only the generated contract files conflicted; they were regenerated. Every other line of PR-B's patch is the same as in the reviewed commit, compared by diff, so round 14 still covers it.
+
 ## PR-C: derivation (task 4.0)
 
 ### 2026-12-23T19:03:14+11:00: VM runs, registers and fixtures
@@ -348,8 +554,40 @@ Both cases pass on a dedicated VM with the `controlled-provider` runner built fr
 
 **Adversarial pass.** A web process started some other way than by its own path would not start at all, with `import.meta.main` false: the launcher, the image, the compose file and every test start it by path, and `git grep` finds no import of it but the new fixture. A relay with an empty key provider still fails, on the provider check. An offer for the retired route is closed with nothing written back. A worker given a pairing with scripted agents, or a VM profile without one, refuses before it opens a database.
 
+### 2026-12-23T22:55:22+11:00: `main` merged with PR-B, and tasks 4.6 to 4.8
+
+PR-B merged as `4f86918a`. The merge kept its host profile and this branch's single-argument `catalogRoute`.
+
+- **The session worker test** is now `src/agents/session/session-worker-main.functional.test.ts` on Vitest, without the pairing branch and the paired synthetic case. Its registers followed: `placement.json`, `KEPT_ON_NODE_TEST`, `test:functional:mounted` and three references in `register.json`. Three tooling tests counted the mounted files or named this one; `pnpm test:tooling` found them.
+- **VM runs**, on a dedicated VM with images built from `4cf5348e`. All pass: the default mode (O1), `controlled` (O2) and the scenario modes `ask-resume`, `gate-cancel`, `admission`, `raw-output`, `capacity` (which reported 3) and `greeting-cancel` (O3). The guard's launch check passes in each.
+- **#1275, #1276 and #1278**, found while reviewing PR-B, have their `TODO` markers.
+
+**Search (task 4.7).** The 4.0 search plus `git grep -n "'none'\|none:plain\|bridge" -- tooling/deployment intake-server/src/agents/shared-vm`:
+
+| Match                                                                                                                                                                        | Disposition                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `config.ts`, `tooling/dev/settings.cjs`, `environment.cjs`, `stack.cjs`, `dev.cjs`                                                                                           | Kept: the setting is read so that `bridge` is refused, and children get `local`           |
+| `ProcessingConfig.syntheticRoute`, the claim's `bridge` wait, `stage-policy.service.ts`, `tests/fixtures/web-bridge.ts`, `tests/support/{manual,processing,lot-pipeline}.ts` | Test-only until BI-011, marked `TODO(BI-011)` at the type, the wait and the entry         |
+| `catalogRoute`, `vmBridgeConfiguration`                                                                                                                                      | Kept for provider profiles; the scripted profile has no list route and no pairing         |
+| `syntheticTurn`                                                                                                                                                              | Kept: the host's scripted driver, which tests also drive                                  |
+| `'none'` in `lane-binding.ts`, `container-specs.mjs`                                                                                                                         | Unrelated: a guest with no credential version                                             |
+| `'none'` in `lane-binding.test.ts`, `lane-offers.test.ts`, `coordinator.turn-capacity.functional.test.ts`                                                                    | Kept: the retired form is refused                                                         |
+| `'none'` in `shared-vm-lane-sequence.functional.test.ts`                                                                                                                     | Unrelated: "no event"                                                                     |
+| `bridge` in `shared-vm/` and `tooling/deployment/`                                                                                                                           | Unrelated: the session bridge between coordinator and guest, its directory and its relays |
+
+**Scope and bar for PR-C's review.** In scope: scripted sessions run on the host only, every way to ask for the retired route is refused, and provider routes behave as before in the relay, keeper, coordinator, guest and smoke script. Blocking: a defect an operator or a session can reach in normal use, or a change to how a provider route behaves. Not in scope: retiring the `/6` profiles or moving the launcher's defaults (PR-D), and removing `/6` (BI-011).
+
+**Adversarial pass.** Dropping the pairing branch could have lost the only paired start of the worker: the VM modes start the production worker paired, and `shared-vm-policy.functional` covers its refusals. `hostAgentProfile` could send a scripted profile to the host reader: the admission test checks every profile. The moved test could have kept a path relative to its old folder: each path was resolved, and the file typechecks. CI runs its cases.
+
 ## Open items
 
+- **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
+- **#1276** (Medium): an undetermined identity can be published without the lot's observation set. In #1138's code.
+- **#1278** (Medium): `field-outcomes-sequence` fails when its random sequences publish no doubtful identity.
+- **#1259** (Medium): a malformed source from a host session is told `web_page` is an accepted kind.
+- **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
+- **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
+- **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
 - **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.

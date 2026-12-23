@@ -63,7 +63,10 @@ for (const [label, source] of Object.entries({
     assert.ifError(result.error)
     assert.equal(result.status, label === 'wrapped' ? 0 : 1, result.stdout + result.stderr)
     if (label !== 'wrapped') {
-      assert.match(result.stderr, /session-worker\.functional\.test\.ts|helper\.ts/)
+      assert.ok(
+        [probe, 'helper.ts'].some((file) => result.stderr.includes(file)),
+        result.stderr,
+      )
     }
     if (label !== 'wrapped') {
       assert.match(result.stderr, /outside/)

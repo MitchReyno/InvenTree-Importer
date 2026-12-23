@@ -121,7 +121,6 @@ const PROJECTS = {
 const KEPT_ON_NODE_TEST = {
   'test-kit': ['src/owned.test.ts'],
   'intake-server': [
-    'tests/agents/session-worker.functional.test.ts',
     'tests/agents/shared-vm-admission.functional.test.ts',
     'tests/agents/shared-vm-ask-resume.functional.test.ts',
     'tests/agents/shared-vm-cancellation.functional.test.ts',

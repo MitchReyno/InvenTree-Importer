@@ -62,7 +62,7 @@ test('each intake kind has its Vitest project, and a mounted file stays on the b
   assert.equal(nodeProjects.projectOf('intake-server', FUNCTIONAL), 'functional')
   assert.equal(nodeProjects.projectOf('intake-server', SERIAL), 'functional-serial')
   const mounted = nodeProjects.keptOnNodeTest('intake-server')
-  assert.equal(mounted.length, 10)
+  assert.equal(mounted.length, 9)
   for (const file of mounted) {
     assert.equal(nodeProjects.runnerOf('intake-server', file), 'node:test')
   }
