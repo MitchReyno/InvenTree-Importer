@@ -104,13 +104,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check, except cancelling a run.
+- Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check.
 
-- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval and before starting or recovering a run; give cancelling its own contract without a run revision, and update the frontend that sends it.
+- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval and before starting or recovering a run.
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Cancelling doesn't depend on access or run revision", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 
@@ -118,7 +118,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests. Cancel after denial, once the run has recorded more progress.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
@@ -175,19 +175,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
-  - [ ] 5.2.3 Access is denied and then restored, and a run in progress can be cancelled meanwhile.
+  - [ ] 5.2.3 Access is denied and then restored.
   - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message.
   - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
-- [ ] 5.3 GREEN: the pages, with **Cancel run** where the design keeps it, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
+- [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
 
 - [ ] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
 
-- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping the apply runner when nobody can sign in, going back to development-key mode and the loopback cookie note.
+- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping a started run by revoking the writer token, going back to development-key mode and the loopback cookie note.
 
 - [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
 
-- [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore.
+- [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token during a run, and record what happens to it.
 
 - [ ] 5.8 Create the follow-up change for writing as the signed-in user, and link it here.
 

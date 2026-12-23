@@ -80,7 +80,7 @@ The server SHALL create a session only when the ID token's subject, the user Inv
 
 ### Requirement: Permissions checked before workspace data
 
-In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. Cancelling a run SHALL need only the session. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
 
 #### Scenario: Signed out
 
@@ -190,7 +190,7 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 
 ### Requirement: Losing access keeps unsaved edits
 
-When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands other than cancelling a run, and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
 
 #### Scenario: Session ends before saving
 
@@ -203,12 +203,6 @@ When a session ends or access is lost while a page is open, the app SHALL keep e
 - **GIVEN** an unsaved lot edit on a page whose session has ended
 - **WHEN** the owner signs in from the offered tab and returns
 - **THEN** the edit is still there and saves when they choose to save.
-
-#### Scenario: Cancel from a covered page
-
-- **GIVEN** an open page showing a run in progress
-- **WHEN** access is denied, including after a new sign-in
-- **THEN** the page covers workspace data but still offers to cancel that run, and cancelling works.
 
 #### Scenario: Old command token after signing in again
 

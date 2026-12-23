@@ -22,18 +22,8 @@ In sign-in mode, starting or recovering a run SHALL require a check of the signe
 - **WHEN** the same request is repeated with its idempotency key
 - **THEN** the original result is returned, and the run isn't queued twice.
 
-### Requirement: Cancelling doesn't depend on access or run revision
+#### Scenario: Cancel during a short outage
 
-In sign-in mode, cancelling a run SHALL require only the operator's current session, so writing can be stopped when access is denied or can't be checked. In either mode, a cancellation SHALL NOT be refused because the run has progressed since the page last read it.
-
-#### Scenario: Cancel after losing access
-
-- **GIVEN** a run in progress whose operator's access is then denied, and which has recorded further progress since their page last read it
-- **WHEN** they cancel it
-- **THEN** the cancellation is recorded, and no other workspace data is returned.
-
-#### Scenario: Cancel when signed out
-
-- **GIVEN** a run in progress and no session
-- **WHEN** a cancel command is sent
-- **THEN** it is refused with 401 `sign_in_required`.
+- **GIVEN** a run in progress, a check granted 5 minutes ago and an InvenTree that has stopped
+- **WHEN** the operator cancels the run
+- **THEN** the cancellation is recorded without a fresh check.

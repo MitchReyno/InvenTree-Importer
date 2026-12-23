@@ -84,14 +84,14 @@ None. The behavior extends `access-identity`.
 
 - `access-identity`: sign-in, sessions, the access check and its refusals. Development-key requirements are limited to that mode.
 - `approval-preparation`: a fresh access check before approval.
-- `apply-execution`: access needed to start, recover and cancel a run.
+- `apply-execution`: a fresh check before starting or recovering a run.
 - `live-updates`: a live connection ends with its session.
 - `operations-backup-restore`: readiness names the identity mode, backups leave out sign-in records, and a restore revives no session.
 
 ## Impact and dependencies
 
 - `contracts`: bootstrap gains a sign-in mode and access states, plus session endpoints. Generated files change.
-- `intake-server`: a new `access` module, one migration, a route gate in `api/server.ts`, and calls from approval, run commands and live updates. Cancelling a run no longer names its revision.
+- `intake-server`: a new `access` module, one migration, a route gate in `api/server.ts`, and calls from approval, run commands and live updates.
 - `frontend`: access pages around the existing app, an account menu, and clearing stored reads at sign-out.
 - `tooling`: the local InvenTree enables the flag and registers a client. The launcher and tailnet gateway pass the public origin.
 - External: a superuser must enable the `OIDC` flag and register a client on any real InvenTree. That is the operator's action, never the application's.
