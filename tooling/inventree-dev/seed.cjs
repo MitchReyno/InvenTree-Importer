@@ -262,6 +262,7 @@ async function seed(ctx, state, deps = {}) {
     ['categories', '--write'],
   ]) {
     const result = await run(importerCommand(ctx, state, args))
+    // TODO(#1149): the importer's output is dropped, so a failed seed can't say why it failed.
     if (result.status !== 0) throw refuse('inventree_dev_seed_import_failed')
   }
   const check = await run(checkCommand(ctx, state))

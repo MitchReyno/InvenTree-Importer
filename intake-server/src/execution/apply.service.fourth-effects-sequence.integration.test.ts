@@ -38,6 +38,7 @@ describe('fourth-effects-sequence', () => {
     | { kind: 'foreign_key' }
     | { kind: 'take_stock' }
     | { kind: 'delete_stock' }
+    | { kind: 'delete_part' }
     | { kind: 'crash' }
 
   const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? 12)
@@ -116,6 +117,9 @@ describe('fourth-effects-sequence', () => {
     if (roll < 0.975) {
       return { kind: 'delete_stock' }
     }
+    if (roll < 0.977) {
+      return { kind: 'delete_part' }
+    }
     if (roll < 0.985) {
       return { kind: 'stop' }
     }
@@ -137,8 +141,11 @@ describe('fourth-effects-sequence', () => {
     if (roll < 0.57) {
       return { kind: 'take_stock' }
     }
-    if (roll < 0.6) {
+    if (roll < 0.59) {
       return { kind: 'delete_stock' }
+    }
+    if (roll < 0.6) {
+      return { kind: 'delete_part' }
     }
     if (roll < 0.65) {
       return { kind: 'commit_late_link' }
@@ -195,6 +202,9 @@ describe('fourth-effects-sequence', () => {
           ? f.fixture.fake.takeFromItem(item.pk)
           : f.fixture.fake.deleteItem(item.pk))
       }
+    } else if (step.kind === 'delete_part') {
+      // InvenTree deletes the Part's stock items with it.
+      await f.fixture.fake.deletePart('144')
     } else if (step.kind === 'foreign_key') {
       const unkeyed = (await f.fixture.fake.items()).find((item) => item.barcode_hash === '')
       if (unkeyed) {

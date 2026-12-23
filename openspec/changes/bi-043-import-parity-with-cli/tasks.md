@@ -7,7 +7,7 @@
   - [proposal](proposal.md);
   - [design](design.md), decisions D1–D10;
   - delta specs for `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection` and `capture-media`.
-- **Builds on** BI-042 (`bi-042-write-to-real-inventree`): `/4`, manifest gating, real reply decoders, the generalised cutover and the local qualification script.
+- **Builds on** BI-042 (`bi-042-write-to-real-inventree`): `/4`, manifest gating, real reply decoders, `pnpm dev`'s mock on a new namespace, where earlier builds fail normal validation (BI-042 D8: no cutover, data wiped) and the local qualification script.
 - **Reuse:**
   - the `/3` layering;
   - the research source fetch policy;
@@ -33,7 +33,7 @@
 | 5. `bench-effects-plan/5`: stock details, catalogue and existing-Part changes | Behaviour, migration          | Tasks 2–4; BI-042 PR-D merged                                                 | "Stock details in the plan", "New old stock needs its packaging", "Catalogue records created before the Parts that use them", "Existing-Part changes expect the value Review showed", "Apply stock tags after create", "Apply catalogue creates", "Apply expected-state changes on existing Parts", "Target effect capability gating", "Apply supported capability scope", "Target semantic read allowlist" (tagged stock, Part parameter, manufacturer and supplier part, category, template search and company name list reads) |
 | 6. Datasheets: extracts, fetched copies and placement                         | Behaviour, dependency, UI     | Task 5                                                                        | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                                                                                                                                                                                                                                                   |
 | 7. Provenance and the import archive                                          | Behaviour                     | Task 5                                                                        | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads)                                                                                                                                                                                                                                                                                                                                       |
-| 8. Cutover to `/5`, designation and local qualification                       | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Next build for a designated target", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                                                                                                                     |
+| 8. `/5` provisioning, designation and local qualification                    | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                                                                                                                     |
 | 9. Sync specs and archive                                                     | Lifecycle                     | Every other bundle merged; BI-022 and BI-042 archived                         | –                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## PR delivery map
@@ -47,7 +47,7 @@
 | PR-E   | `/5` plan and executor for stock details, catalogue creates and existing-Part changes, with `/5` unprovisioned                                                            | Task 5                  | The plan version's core and its sequence test belong together | PR-B, PR-C, PR-D; BI-042 PR-D                         | `main`; `feat/bi-043-import-parity-with-cli-effects-5`; `feat(bi-043-import-parity-with-cli): plan and apply stock details and catalogue creates`   | PG tests per step; seeded sequence test; `/1`–`/4` byte stability; review; CI                                                                                                                   |
 | PR-F   | Datasheet extracts, Fetch PDF and placement                                                                                                                               | Task 6                  | Adds a dependency and a fetch path, reviewed apart            | PR-E                                                  | `main`; `feat/bi-043-import-parity-with-cli-datasheets`; `feat(bi-043-import-parity-with-cli): attach datasheets like the CLI`                      | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI                                                                                                                         |
 | PR-G   | Provenance and archive                                                                                                                                                    | Task 7                  | Generated-bytes steps with their own recovery rules           | PR-E                                                  | `main`; `feat/bi-043-import-parity-with-cli-provenance`; `feat(bi-043-import-parity-with-cli): attach provenance and the import archive`            | Golden-bytes tests; recovery PG tests; review; CI                                                                                                                                               |
-| PR-H   | Cutover, designation for `inventree-effects/2`, local qualification and docs                                                                                              | Task 8                  | Turns `/5` on and proves it on the real local server          | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G                   | `main`; `feat/bi-043-import-parity-with-cli-cutover`; `feat(bi-043-import-parity-with-cli): cut targets over to effects plan 5`                     | Cutover tests; qualification evidence on the PR; review; CI                                                                                                                                     |
+| PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server          | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G                   | `main`; `feat/bi-043-import-parity-with-cli-effects-5`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                     | Setup and designation tests; qualification evidence on the PR; review; CI |
 | PR-Z   | Sync the delta specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9                  | Closes the change                                             | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/bi-043-import-parity-with-cli-archive`; `docs(bi-043-import-parity-with-cli): sync specs and archive`                                 | Overlap check, strict validation, no unchecked box, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
 PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parallel after PR-E.
@@ -133,7 +133,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - PR delivery: PR-C.
 
-- Outcome: Category, template, category-template link and manufacturer drafts exist, and Review edits, retires and chooses them. Review's "create as draft" offers are built but stay hidden until a deployment admits `catalogue_create`, which the cutover (PR-H, task 8) does; until then "Not supported yet" says the deployment can't create them until `/5` is provisioned. Tests, and a local run against the owned test fake with `INTAKE_TEST_CATALOGUE_CREATION=owned_test`, show the offers.
+- Outcome: Category, template, category-template link and manufacturer drafts exist, and Review edits, retires and chooses them. Review's "create as draft" offers are built but stay hidden until a deployment admits `catalogue_create`, which `/5` provisioning (PR-H, task 8) does; until then "Not supported yet" says the deployment can't create them until `/5` is provisioned. Tests, and a local run against the owned test fake with `INTAKE_TEST_CATALOGUE_CREATION=owned_test`, show the offers.
 
 - Scope and approach:
   - **Data:** a migration with the draft tables (D4); capture commands following `capture/locations.service.ts` and `capture/catalogue.ts`.
@@ -205,7 +205,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - **Preparation:** `review/stage-plan.service.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
   - **Contracts:** preview and result rows.
   - **Records:** `records/reader.ts` passes `stockDetails` to the projection, and Batch settings read the same, once the deployment's capability applies stock details, in place of the build constant `STOCK_DETAILS_APPLIED`, so stock records and stock defaults stop saying they are not applied by this deployment yet.
-  - **Migration:** operation kinds and result codes.
+  - **Migration:** operation kinds and result codes, and the `/5` deployment migration (design, "Migrations"): `executor_deployment_capability_check` admits `owned-fake-effects/5` and `inventree-effects/2`, each bound to `bench-effects/5`, and `0069`'s `deployment_designation_bound()`, `executor_deployment_designated` trigger and `executor_deployment_origin_target()` treat `inventree-effects/2` as designated.
   - **Open items from task 2:** the batch's default tags merged with a lot's own can exceed the 32 a stock item holds, as each list is limited separately; decide how preparation refuses or reports it. A stock detail merged lots disagreed on (`unknown`) adds nothing; decide whether it holds preparation until chosen.
 
 - Prerequisites: tasks 2–4; BI-042 PR-D merged.
@@ -217,13 +217,14 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
     - preparation PG tests for the NOS gate, catalogue ordering, `catalogue_record_exists`, `existing_value_changed` and `absence_unproved`;
     - executor PG tests against the `/5` fake for each step's confirmation, lost reply and conflict;
+    - migration PG regressions: an `owned-fake-effects/5` deployment on `bench-effects/5` and an `inventree-effects/2` one with its designation commit; either on another build is refused; `inventree-effects/2` without a designation (`designated_deployment_without_designation`), on a non-designated target (`deployment_target_profile_mismatch`) or with a non-canonical origin is refused; a designation naming an owned `/5` deployment is refused (`designation_deployment_mismatch`); `/4` deployments behave as before;
     - a seeded sequence test with events (crash, cancel, recovery choice, fake faults, Review edits to the batch) injected between create, link, tags and each catalogue create. It checks that no record is created twice, tags are set only on confirmed and linked stock, and dependants of an unknown create are never sent.
 
     All fail because `/5` doesn't exist.
   - GREEN: implement until they pass. Print the seed and sequence on failure.
 
 - Verification:
-  - the touched PG test files and the sequence test;
+  - the touched PG test files, the migration regressions and the sequence test;
   - `/1`–`/4` byte-stability tests;
   - contract regeneration;
   - `pnpm lint:readability`;
@@ -321,18 +322,19 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - [ ] 7.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
-## 8. Cutover to `/5`, designation and local qualification
+## 8. `/5` provisioning, designation and local qualification
 
 - PR delivery: PR-H.
 
 - Outcome:
-  - `pnpm dev`'s mock and a designated local InvenTree move to `/5`, and the designation command can grant `inventree-effects/2`.
+  - `pnpm dev`'s mock is provisioned on `owned-fake-effects/5` in a new namespace, and designation grants `inventree-effects/2`.
   - A local qualification on InvenTree 1.5.0 shows every new kind applied, read back, and recovered after a crash between tags and provenance.
   - Documentation states what is qualified.
 
-- Scope and approach:
-  - BI-042's generalised cutover with `/5` added to the build list, and `src/dev/setup.ts`.
-  - `pnpm apply:designate --next-build`: re-checks the server and writer, then creates the `inventree-effects/2` deployment and its designation row under the existing designation (design state table).
+- Scope and approach (no cutover and no compatibility path, as BI-042's D8 decides: development data is wiped, not migrated):
+  - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` in a fresh namespace, so an older mock namespace, `/4` included, fails normal validation with `invalid_dev_profile`.
+  - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with `pnpm inventree:dev reset --yes --database-server` and designated again.
+  - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
@@ -340,15 +342,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - Acceptance: listed in the task map.
 
-- TDD approach: RED with cutover tests parameterised over `/4`→`/5` for owned and designated targets, and `--next-build` tests for success and `writer_identity_changed`. GREEN once implemented. The qualification is a manual run on a real server, whose evidence is the recorded run.
+- TDD approach: RED with a setup test that lands a new namespace on `/5`, a dev state test that fails a `/4` capability, and designation tests for a new target on `inventree-effects/2` and a `/4` target refused with `designation_exists`. GREEN once implemented. The qualification is a manual run on a real server, whose evidence is the recorded run.
 
-- Verification: cutover and designation tests; qualification evidence on the PR; `pnpm lint:markdown`.
+- Verification: dev setup and designation tests; qualification evidence on the PR; `pnpm lint:markdown`.
 
-- Risks and decisions: an external designated server moves to `/5` only by `pnpm apply:designate --next-build` with Mitch's go-ahead, outside this change's tasks.
+- Risks and decisions: an external designated server reaches `/5` only by wiping the intake database that holds its designation and designating it again, with Mitch's go-ahead, outside this change's tasks.
 
-- [ ] 8.1 RED: parameterise the cutover tests and add the `--next-build` success and changed-writer cases.
+- [ ] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: add `/5` to the build list, `--next-build` and the dev mock, and move the local designated InvenTree to `/5` with it.
+- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then wipe the local stack and designate it again on `/5`.
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
 

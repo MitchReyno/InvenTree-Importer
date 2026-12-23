@@ -1,0 +1,48 @@
+import { assert, describe, test } from 'vitest'
+import { deletedRecords, type MissingReply } from './deleted-records.ts'
+
+describe('deleted-records', () => {
+  function reply(request: unknown, detail: string, status = 404): MissingReply {
+    return {
+      requestBytes: Buffer.from(JSON.stringify(request)),
+      status,
+      responseBytes: Buffer.from(JSON.stringify({ detail })),
+    }
+  }
+  const NO_PART = 'No Part matches the given query.'
+  const NO_ITEM = 'No StockItem matches the given query.'
+
+  for (const kind of ['get_part', 'get_tagged_part', 'create_part']) {
+    test(`a ${kind} read answered as deleted proves that Part deleted, and no other record`, () => {
+      const deleted = deletedRecords([reply({ kind, pk: '144' }, NO_PART)])
+      assert.ok(deleted.has({ model: 'Part', pk: '144' }))
+      assert.ok(!deleted.has({ model: 'Part', pk: '145' }))
+      assert.ok(!deleted.has({ model: 'StockItem', pk: '144' }))
+      assert.ok(!deleted.has(null))
+    })
+  }
+
+  for (const kind of ['get_stock', 'create_stock']) {
+    test(`a ${kind} read answered as deleted proves that stock item deleted`, () => {
+      const deleted = deletedRecords([reply({ kind, step: 'effect_parent', pk: '7101' }, NO_ITEM)])
+      assert.ok(deleted.has({ model: 'StockItem', pk: '7101' }))
+    })
+  }
+
+  const UNPROVING: [string, MissingReply][] = [
+    ['another model’s 404', reply({ kind: 'get_part', pk: '144' }, NO_ITEM)],
+    ['the unknown-route 404', reply({ kind: 'get_part', pk: '144' }, 'API endpoint not found')],
+    ['another status', reply({ kind: 'get_part', pk: '144' }, NO_PART, 403)],
+    ['an attachment read', reply({ kind: 'get_part_attachment', pk: '144' }, NO_PART)],
+    ['a request naming no PK', reply({ kind: 'create_part', body: {} }, NO_PART)],
+    [
+      'a 404 too large to keep',
+      { ...reply({ kind: 'get_part', pk: '144' }, NO_PART), responseBytes: null },
+    ],
+  ]
+  for (const [name, unproving] of UNPROVING) {
+    test(`${name} proves nothing`, () => {
+      assert.ok(!deletedRecords([unproving]).has({ model: 'Part', pk: '144' }))
+    })
+  }
+})

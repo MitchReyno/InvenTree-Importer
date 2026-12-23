@@ -70,3 +70,20 @@ test('interpreted media context matches HTTP Unicode code-point limits', () => {
   manifest.context.groups[0].note.text += 'x'
   assert.throws(() => assertMediaInputManifest(manifest))
 })
+
+test('only the current media input manifest is accepted, with its context', () => {
+  const { context, ...fields } = {
+    version: 'media-inputs/3',
+    batchId: randomUUID(),
+    subjectIds: [],
+    attachments: [],
+    evidence: [],
+    versions: [],
+    context: { groups: [], evidenceNotes: [] },
+  }
+  assert.doesNotThrow(() => assertMediaInputManifest({ ...fields, context }))
+  assert.throws(() => assertMediaInputManifest(fields))
+  for (const version of ['media-inputs/1', 'media-inputs/2']) {
+    assert.throws(() => assertMediaInputManifest({ ...fields, version }))
+  }
+})

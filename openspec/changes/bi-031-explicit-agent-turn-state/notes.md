@@ -1170,6 +1170,12 @@ No blocking finding under the agreed bar. No path found lets a run reach the per
 
 Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm format:check`, `openspec validate bi-031-explicit-agent-turn-state --strict` and `bash -n` on `smoke.sh`. The two TODO comments are the only change to code.
 
+## Folded in from BI-080
+
+- **2026-12-23, planning:** Mitch cancelled `bi-080-split-session-turn-and-worker-start` and folded what remained into this change as optional task 9 (PR-G). No delivered or in-progress task changed.
+- Task 7 still names a retired-profile claim branch that the current runner no longer has. PR-E re-traces it; task 9 must not restore that branch.
+- Carried over from PR #1143's review round 2 as task 9's known traps: the shared runner helpers, the wait's early `'queued'` return, the fence's `SupervisorLockLostError` and `devConfig`'s earlier refusals.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after #419). If another branch takes them first, this one moves to the next free IDs when it merges:
@@ -1199,3 +1205,23 @@ Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-m
 Overlapping entries this change does not fix: #390 and #391 (intermittent tests the child and adapter checks run), and the synthetic lead's #386, #387, #388, #393, #394, #396 to #401 and #410 to #412, whose behaviour PR-A preserves.
 
 The nine earlier review rounds' findings were all fixed in the plan; none was left open.
+
+## PR #1143 review round 3
+
+- **2026-12-23T00:42+11:00, planning:** Codex round 3 on PR #1143 at `d6c5e63f` found two problems with task 9. Both valid. Rejected: none.
+  - B3: BI-077 keeps the claim's synthetic `/7` bridge wait until BI-011's `/6` removal, and it is BI-077's host profile PR that changes the worker's host-profile predicate. Task 9 now waits for that PR only, and moves the bridge wait unchanged.
+  - B4: a declined optional task must not check work that was never done (`apply.md`, `archive.md`). Task 9.1 now records the decision. If Mitch declines, the same commit removes 9.2, 9.3 and PR-G's rows.
+  - Pre-review impact check: read every task 9 reader (task map, delivery map, delivery evidence, closeout wording, `.openspec.yaml` conditions, the design's risk bullet, the BI-080 README) and updated them together.
+
+## PR #1143 review round 4
+
+- **2026-12-23T00:51+11:00, planning:** Codex round 4 on PR #1143 at `77cb484b` found task 9 waiting for the wrong BI-077 PR (B1) and the worker suite named at its old path (N2). Both valid. Rejected: none.
+  - B1: BI-077's bridge retirement PR removes the synthetic pairing and its route check inside the worker's first configuration block (`session-worker-main.ts` 158–197), so task 9 now waits for it as well as the host profile PR. The two can merge in either order. Updated the task map, delivery map, task 9's prerequisites, `.openspec.yaml` and the design risk together.
+  - N2: task 9's acceptance names the worker suite at its path after BI-077's bridge retirement PR moves it.
+  - N3: the round 3 entry now carries its timestamp and pre-review impact check.
+  - Pre-review impact check: searched this change for "host profile", "bridge retirement" and "session-worker.functional"; every match is updated.
+
+## PR #1143 review round 5
+
+- **2026-12-23T00:57+11:00, planning:** Codex round 5 on PR #1143 at `5a56af4f` found PR-G's delivery gate still naming the worker suite's old path (N1). Valid; the gate now names the path after BI-077's bridge retirement PR. Rejected: none. The round 4 entry's timestamp is corrected to when it was written.
+  - Pre-review impact check: searched this change for `session-worker.functional`; task 9's acceptance and PR-G's gate are the only matches, and both now agree.

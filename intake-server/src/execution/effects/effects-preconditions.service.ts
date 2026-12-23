@@ -95,6 +95,7 @@ function catalogueReads(
     }
     return reads
   }
+  // TODO(#1160): a parameter, manufacturer or supplier create doesn't re-read its new Part.
   if (kind === 'parameter') {
     reads.push({ kind: 'get_parameter_template', pk: body.template as string })
     return reads

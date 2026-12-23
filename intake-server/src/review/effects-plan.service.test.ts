@@ -1,0 +1,174 @@
+import { assert, describe, test } from 'vitest'
+import { legacyContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+import { captureNote, testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { sha256 } from '#/db/authority.ts'
+import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
+import type { MediaInputVersion } from '#/media/inputs.service.ts'
+import { reviewVectorSnapshot, VECTOR_LOT_A } from '#test/support/review-vectors.ts'
+import { knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { materialize, type ManualMaterial } from './model.ts'
+
+describe('effects plan', () => {
+  const LOCATION_DRAFT = testId('a', 1)
+  const COMPANY_DRAFT = testId('a', 2)
+  const TARGET = testId('a', 3)
+  const LOGO_DIGEST = 'ab'.repeat(32)
+  const SOURCE = { targetId: TARGET, originalSourceKey: reviewVectorSnapshot.source_id }
+
+  const logo: MediaInputVersion = {
+    versionId: testId('b', 1),
+    evidenceId: testId('b', 2),
+    kind: 'original',
+    digest: LOGO_DIGEST,
+    byteSize: '512',
+    mediaType: 'image/png',
+    recipe: null,
+  }
+
+  /** The vector batch with the note every batch is created with, which the frozen vector lacks. */
+  function plainSnapshot(): CaptureSnapshotDto {
+    const snapshot = structuredClone(reviewVectorSnapshot)
+    snapshot.notes.unshift(captureNote({ actor_id: snapshot.actor_id }))
+    return snapshot
+  }
+
+  /** The plain batch with a new location and a new supplier chosen in its settings. */
+  function draftSnapshot(): CaptureSnapshotDto {
+    const snapshot = plainSnapshot()
+    const parent = snapshot.defaults.location
+    assert.ok(parent.mode === 'set')
+    const saved = {
+      version: snapshot.revision,
+      actor_id: snapshot.actor_id,
+      created_at: snapshot.updated_at,
+    }
+    snapshot.reference_drafts = [
+      {
+        draft_id: LOCATION_DRAFT,
+        kind: 'location',
+        value: {
+          name: 'Drawer 4',
+          description: '',
+          parent: { ...parent.value, model: 'location' },
+        },
+        ...saved,
+      },
+      {
+        draft_id: COMPANY_DRAFT,
+        kind: 'company',
+        value: {
+          name: 'Bench Supplies',
+          description: '',
+          also_manufacturer: false,
+          logo: { evidence_id: logo.evidenceId, version_id: logo.versionId },
+        },
+        ...saved,
+      },
+    ]
+    snapshot.settings_intent = {
+      value: {
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: COMPANY_DRAFT } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      default_location_draft: LOCATION_DRAFT,
+      ...saved,
+    }
+    snapshot.defaults.location = { mode: 'unset' }
+    // A settings save keeps the context it implies (`applyIntent` in `capture/settings-intent.service.ts`).
+    snapshot.context = [
+      {
+        id: testId('a', 6),
+        subject_id: null,
+        value: legacyContextFromIntent(snapshot.settings_intent.value),
+        ...saved,
+      },
+    ]
+    validate('CaptureSnapshot', snapshot)
+    return snapshot
+  }
+
+  /** Lot A's material with media on, as `materializeWithMedia` completes it. */
+  function material(snapshot: CaptureSnapshotDto): ManualMaterial {
+    const base = materialize(snapshot, [VECTOR_LOT_A])
+    assert.deepEqual(base.issues, [])
+    return {
+      ...base,
+      companies: base.companies.map((company) => ({ ...company, logoVersions: [logo] })),
+      mediaConfigured: true,
+      mediaInputs: new Map(),
+    }
+  }
+
+  function deployment(version: 1 | 2): EffectsDeployment {
+    return {
+      deploymentId: testId('a', 4),
+      epoch: testId('a', 5),
+      targetId: TARGET,
+      contextId: reviewVectorSnapshot.target_context_id,
+      continuity: 'owned-fake',
+      build: `bench-effects/${version}`,
+      capability: `owned-fake-effects/${version}`,
+      targetRevision: '1',
+    }
+  }
+
+  /** Bindings on a target where no earlier run created a record. */
+  async function bindings(value: ManualMaterial) {
+    const database = fakePool([{ match: /^select /, reply: () => [] }])
+    return knownRecordBindings(await database.pool.connect(), SOURCE, value)
+  }
+
+  /** The plan for one lot, read back as the executor reads it. */
+  async function decodedPlan(version: 1 | 2, value: ManualMaterial) {
+    const plan = supportedPlan(
+      deployment(version),
+      reviewVectorSnapshot.source_id,
+      SOURCE.originalSourceKey,
+      value,
+      [],
+      [],
+      await bindings(value),
+    )
+    const bytes = Buffer.from(canonical(plan))
+    return decodeEffectsPlan(bytes, sha256(bytes))
+  }
+
+  test('a draft no earlier run created has no prior, and a supplier binds its logo version', async () => {
+    const records = await bindings(material(draftSnapshot()))
+
+    assert.deepEqual(
+      records.locations.map(({ draftId, spec, prior }) => [draftId, spec, prior]),
+      [[LOCATION_DRAFT, { name: 'Drawer 4', description: '', parent: '43' }, null]],
+    )
+    const [company] = records.companies
+    assert.deepEqual([company.draftId, company.prior], [COMPANY_DRAFT, null])
+    assert.strictEqual(company.spec.logo?.versionId, logo.versionId)
+    assert.strictEqual(company.spec.logo?.originalDigest, LOGO_DIGEST)
+  })
+
+  test('a plan that creates records creates each draft and retains the supplier logo', async () => {
+    const plan = await decodedPlan(2, material(draftSnapshot()))
+
+    assert.deepEqual(
+      plan.effects.map((effect) => effect.kind),
+      ['create_location', 'create_company'],
+    )
+    assert.deepEqual(
+      plan.evidence.map((version) => version.versionId),
+      [logo.versionId],
+    )
+  })
+
+  test('a deployment that cannot create records plans a lot at an existing location', async () => {
+    const plan = await decodedPlan(1, material(plainSnapshot()))
+
+    assert.deepEqual([plan.effects, plan.evidence], [[], []])
+    assert.strictEqual(plan.operations[0].location, '43')
+    assert.notProperty(plan, 'locations')
+    assert.notProperty(plan, 'companies')
+  })
+})

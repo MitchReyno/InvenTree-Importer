@@ -1,10 +1,10 @@
 # Technical debt register
 
-**Purpose** — Identify recurring engineering costs and where to investigate them.
+**Purpose** — Keep earlier debt entries readable until each one moves to a GitHub issue. Add no new entries here.
 
-**Include** — Ranked risks, affected components, unresolved trade-offs and links to the changes that address them.
+**Include** — Entries not yet moved, with their risks, affected components, trade-offs and links to the changes that address them. Remove an entry once its issue exists and links to it are updated.
 
-**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and track individual defects through the [known issues workflow](KNOWN_ISSUES.md).
+**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and file all new technical debt, large or small, as a [Tech Debt issue](KNOWN_ISSUES.md#connecting-technical-debt).
 
 Relative estimates use this scale: S is a small change within one area, M several related changes and L substantial cross-area work.
 
@@ -119,6 +119,8 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
   Size S–M.
 - **Large single closures.** The socket handler in `intake-server/src/live/routes.ts` and the effect in `frontend/src/components/operations/LiveUpdates.tsx` each hold parsing, state and lifetime in one closure.
   Pure frame-selection and frame-validation functions would make them testable without sockets. Size M each.
+- **Most-changed large files.** The shared-VM session bridge closure, the session tool handlers, the session turn and worker start, and three frontend pages (`ProcessingWorkspace.tsx`, `Batch.tsx`, `App.tsx`) each hold several responsibilities that most changes edit.
+  Behaviour-preserving splits are planned in [`bi-078`](../openspec/changes/bi-078-split-session-bridge-by-service/), [`bi-079`](../openspec/changes/bi-079-split-session-tool-handlers/) and [`bi-081`](../openspec/changes/bi-081-split-processing-workspace-batch-and-app/), sized M, L and M; `bi-078` splits the guest services only, and the bridge's turn lanes and turn running stay in `coordinator.ts` until BI-034 PR-C2 and BI-077's bridge retirement land. The session turn's end belongs to [`bi-031`](../openspec/changes/bi-031-explicit-agent-turn-state/), whose optional task 9 moves the turn's claim and the worker's first configuration block; the rest of the worker start stays one function.
 - **Synthetic lead test fixture.** The `intake-server/src/agents/session/synthetic-lead/synthetic-lead.*.test.ts` files script exact read counts that change with every behaviour change. A small stateful fake server would replace the positional scripts. Size S–M.
 - **Worktree dependencies.** `frontend` and `intake-server` link `@invimport/contracts` from their own `node_modules`, so reusing a consuming package's `node_modules` from another checkout can bind it to that checkout's contracts; run `pnpm install --frozen-lockfile --offline` in the worktree instead.
   Size S.
