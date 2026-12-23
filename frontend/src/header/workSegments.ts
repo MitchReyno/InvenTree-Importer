@@ -39,6 +39,8 @@ export type MatchStageCounts = MatchWorkDto['examine']
  */
 export type BatchCounts = {
   paused: boolean
+  /** The batch is archived, so Resume waits for it to be restored. */
+  archived?: true
   lots: number
   steps: Record<Stage, StageCounts>
   match?: MatchWorkDto
@@ -264,8 +266,7 @@ export function batchStepCounts(
     return undefined
   }
   if (attention?.batch_id === batch) {
-    const { paused, lots, steps, match_work: match } = attention.processing
-    return { paused, lots, steps, ...(match ? { match } : {}) }
+    return countsOf(attention.processing)
   }
 
   const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
@@ -273,12 +274,18 @@ export function batchStepCounts(
     return undefined
   }
 
-  return {
-    paused: entry.paused,
-    lots: entry.lots,
-    steps: entry.steps,
-    ...(entry.match_work ? { match: entry.match_work } : {}),
-  }
+  return countsOf(entry)
+}
+
+type CountedRead = Pick<
+  BatchAttentionDto['processing'],
+  'paused' | 'batch_archived' | 'lots' | 'steps' | 'match_work'
+>
+
+/** The counts both reads give a batch, by the same fields. */
+function countsOf(read: CountedRead): BatchCounts {
+  const { paused, batch_archived: archived, lots, steps, match_work: match } = read
+  return { paused, lots, steps, ...(archived ? { archived } : {}), ...(match ? { match } : {}) }
 }
 
 /**
@@ -569,6 +576,43 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
 /** Whether a counted batch has a row with work to show, so its heading carries a pill. */
 export function hasActiveRow(rows: readonly ProgressStep[]) {
   return rows.some((row) => ACTIVE.has(row.state))
+}
+
+/**
+ * The counts with failures set aside, for the chip outside a batch, which claims nothing about
+ * them: a stage's wait or turn then shows instead of the failed job beside it.
+ */
+export function withoutFailures(counts: BatchCounts): BatchCounts {
+  const set = (stage: Stage) => ({ ...counts.steps[stage], failed: 0 })
+
+  return {
+    ...counts,
+    steps: {
+      examine: set('examine'),
+      research: set('research'),
+      images: set('images'),
+      inventory: set('inventory'),
+    },
+  }
+}
+
+/**
+ * Whether a batch's counts have work running or waiting. A pause is not work, and neither is a lot
+ * no one has started: Match counts it as unsettled under Examine, as it does some lots that wait.
+ */
+export function hasWorkUnderWay(steps: BatchCounts['steps'], match: MatchWorkDto | undefined) {
+  const jobs = Object.values(steps).some(
+    (step) => step.running + step.waiting + step.queued + step.questions > 0,
+  )
+  return jobs || (match !== undefined && matchWaits(match))
+}
+
+/** A search, a question or choice for the operator, or a researched lot back with Match. */
+function matchWaits({ examine, research, held, open_questions: asked }: MatchWorkDto) {
+  const searches = [examine, research].some((own) => own.searching + own.unavailable > 0)
+  const choices = held.research.choice + held.images.choice
+
+  return searches || asked + choices + research.unsettled > 0
 }
 
 /**

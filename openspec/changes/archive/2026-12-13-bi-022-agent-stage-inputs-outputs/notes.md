@@ -2274,7 +2274,7 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **One blocking: the archived-and-paused reasons weren't truthful.**
   - **Fixed — an archived Match batch's notice left out the agents' Resume** that restoring the batch doesn't lift. It now says to resume the archived batch from its page, then its agents here.
   - **Fixed — an unlisted paused batch's reason said to wait for a read**, which never clears for an archived batch. It now says the read doesn't list the batch as paused and that an archived batch is restored from its page first.
-  - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. `TODO(#579)` at the reason.
+  - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. Since fixed.
 
 ### PR-G2b review round 20 (Codex gpt-6.2-sol, `7d511669`, 2026-12-11)
 
@@ -2307,10 +2307,10 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 ### PR-G2b review round 23, final (Codex gpt-6.2-sol, `fdacd6e7`, 2026-12-11)
 
 - Round 22's fixes held. As decided, its findings are registered, not fixed in the loop:
-  - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. `TODO(#588)` at `focusBatch`.
-  - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. `TODO(#589)` at `shownWork`.
+  - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. Since fixed.
+  - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. Since fixed.
   - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". Since fixed.
-  - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. `TODO(#591)` at the tests.
+  - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. Since fixed.
 
 ### PR-G2b open items
 

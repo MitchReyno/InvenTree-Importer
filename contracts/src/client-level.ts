@@ -16,6 +16,7 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * observations a proposal relies on; level 5 reads what a refused Codex turn was refused for;
  * level 6 reads a manufacturer page or datasheet as a value's source kind, an agent's reason for a
  * record's value, a removed file's versions, and why a waiting lot's own inputs hold it;
+ * level 7 reads whether a counted batch is archived, and whether more batches wait than are counted;
  * level 9 reads the value a proposed name or description would replace.
  */
 export const READ_LEVEL = 9

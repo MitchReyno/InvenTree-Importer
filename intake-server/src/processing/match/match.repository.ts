@@ -40,6 +40,45 @@ export async function driftedLots(
 }
 
 /**
+ * The scope's live batches with a lot whose Match is open or a job no session has claimed, those
+ * with a lot in an `asking` state first. Neither has a current attempt to be found by.
+ */
+export async function selectWaitingBatches(
+  client: PoolClient,
+  scope: Scope,
+  states: { settled: readonly MatchRowState[]; asking: readonly MatchRowState[] },
+  openBatchId: string | null,
+  limit: number,
+) {
+  const result = await client.query<{ batch_id: string; asks: boolean }>(
+    `WITH waiting AS (
+       SELECT m.batch_id, m.lot_id, m.state = ANY($4::text[]) AS asks
+       FROM public.processing_match m
+       WHERE NOT m.state = ANY($5::text[]) OR m.search_generation > m.settled_generation
+       UNION ALL
+       SELECT j.batch_id, j.subject_id, false FROM public.processing_job j
+       WHERE j.state='unclaimed'
+     )
+     SELECT w.batch_id, bool_or(w.asks) AS asks FROM waiting w JOIN public.capture_batch b ON b.id=w.batch_id
+     WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
+       AND b.id IS DISTINCT FROM $6::uuid
+       AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=w.lot_id)
+     GROUP BY w.batch_id ORDER BY asks DESC, w.batch_id
+     LIMIT $7`,
+    [
+      scope.actorId,
+      scope.targetId,
+      scope.targetContextId,
+      states.asking,
+      states.settled,
+      openBatchId,
+      limit,
+    ],
+  )
+  return result.rows
+}
+
+/**
  * Milliseconds until the earliest unsettled request of these batches is due, negative or zero
  * once one is due or has no backoff, and null when none is unsettled.
  */
