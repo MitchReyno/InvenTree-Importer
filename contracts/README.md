@@ -14,6 +14,7 @@ Earlier generic worker components remain tested contracts, not active provider r
 ## Generated clients and runtime policy
 
 OpenAPI is the source for generated paths, request/response types and operation validation/deadline policy. `openapi-typescript` generates `api.d.ts`; schema-name aliases preserve existing DTO imports.
+`scripts/schema-references.cjs` writes each exact nested copy of a registered schema as a `$ref`, so register a widely used schema to keep it out of every place that nests it.
 A private generator workspace uses its declared-compatible TypeScript 5 peer while application compilers remain TypeScript 6.
 It is a development-only dependency, outside the browser runtime graph.
 
@@ -50,7 +51,7 @@ When that field is missing or unknown, the one issue names it and the values it 
 One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
 `conforms` answers with the shared validator alone, so a caller inside a database transaction can refuse a value there and list its issues once the transaction has ended.
 `src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
-The exported `schemas` are unchanged, so OpenAPI generation, Fastify route schemas and issue paths still use the original objects.
+The exported `schemas` are unchanged, so Fastify route schemas and issue paths still use the original objects, and the OpenAPI references resolve to them.
 Keep the walker's keyword lists current if a contract starts using another schema keyword.
 
 The deep test's worker runs Node with `--max-opt=1`, which limits V8's optimizing compilers. The differential test validates more than 100,000 values across the registry.

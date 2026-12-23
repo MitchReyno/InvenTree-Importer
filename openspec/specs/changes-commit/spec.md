@@ -8,7 +8,7 @@ Changes is where the operator commits a batch to InvenTree and sees what happene
 
 ### Requirement: Ready to add
 
-Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown preparation's lots, or up to 10 ready lots before one is prepared), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Until the server has said where approvals write, the action reads "InvenTree". Values SHALL NOT be edited here; in By type, each Part, stock item, attachment or parameter row SHALL link to its Part record or lot in Review.
+Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown preparation's lots, or up to 10 ready lots before one is prepared), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Until the server has said where approvals write, the action SHALL read "InvenTree" and stay disabled, and while a preparation is shown the page SHALL say approval waits for the connection check. Values SHALL NOT be edited here; in By type, each Part, stock item, attachment or parameter row SHALL link to its Part record or lot in Review.
 
 #### Scenario: Untick a lot
 
@@ -21,6 +21,12 @@ Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown p
 - **GIVEN** five ready lots on a target designated as "Workshop InvenTree"
 - **WHEN** Ready to add renders
 - **THEN** the approval action reads "Approve 5 lots and add to Workshop InvenTree", and the footer shows no test-target note.
+
+#### Scenario: Where approvals write is not known yet
+
+- **GIVEN** a current preparation of five lots that nothing else holds from approval, and a connection read that has not answered or has failed without an earlier answer
+- **WHEN** Ready to add renders
+- **THEN** the approval action is disabled and the page says approval waits until the connection check says where approvals write; once a read answers, the action becomes available, naming a designated server by its label.
 
 ### Requirement: By type view
 
