@@ -8,6 +8,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { questionStanding } from '#/processing/question-standing'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { steppedAnswerInput } from '#/processing/stepped-answer'
+import { questionFigureImage } from '#/media/types'
 import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
 import { SteppedAnswerForm, type SteppedRefusal } from './SteppedAnswerForm'
 
@@ -77,8 +78,9 @@ export function QuestionAnswer({
     <QuestionFigures
       figures={figures}
       batchId={batchId}
-      jobId={question.job_id}
-      questionId={question.id}
+      src={(index, size) =>
+        questionFigureImage(batchId, question.job_id, question.id, index + 1, size)
+      }
       questionTitle={questionView(question).title}
       lot={lot}
       captureHref={captureHref ?? batchHref(batchId, { tab: 'capture' })}

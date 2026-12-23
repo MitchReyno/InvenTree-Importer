@@ -15658,6 +15658,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -15770,6 +15786,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16257,6 +16289,75 @@
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  },
+                  {
+                    "const": "held",
+                    "type": "string"
+                  },
+                  {
+                    "const": "shown",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16343,6 +16444,22 @@
                 }
               ]
             }
+          },
+          "waits_on": {
+            "anyOf": [
+              {
+                "const": "mpn",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              }
+            ]
+          },
+          "blocks": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },
@@ -17205,6 +17322,306 @@
                       "type": "string"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "mpn": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              },
+              "manufacturer": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
                 }
               }
             }
@@ -20406,6 +20823,10 @@
             "type": "boolean"
           },
           "target_deleted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "parent_deleted": {
             "const": true,
             "type": "boolean"
           },

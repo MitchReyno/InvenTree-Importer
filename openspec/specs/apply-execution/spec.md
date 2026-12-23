@@ -532,7 +532,7 @@ A Part image (`/3`, `/4`) has no record of its own, and the Part's 404 SHALL set
 
 ### Requirement: A record proven deleted takes no more writes
 
-Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part, stock item, manufacturer Part or location, the run SHALL send no unsent effect that is written to that record or names it, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict. Each parameter, manufacturer, supplier and stock create on a Part this run created SHALL be sent only after a read, made since the run's previous write, finds that Part, and a supplier only after such a read also finds its manufacturer Part on it.
+Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part, stock item, manufacturer Part or location, the run SHALL send no unsent effect that is written to that record or names it, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict. A confirmed effect written to a Part or stock item so proven deleted SHALL stay confirmed, and be shown as written to a record since found deleted. Each parameter, manufacturer, supplier and stock create on a Part this run created SHALL be sent only after a read, made since the run's previous write, finds that Part, and a supplier only after such a read also finds its manufacturer Part on it.
 
 #### Scenario: Created Part deleted with effects unsent
 
@@ -551,6 +551,12 @@ Once InvenTree answers one of a `bench-effects-plan` run's effect reads or check
 - **GIVEN** a run that is to make a location inside an existing one, with stock placed in it, and someone deletes the existing location
 - **WHEN** the read before that create answers the deleted-record 404
 - **THEN** neither the location nor its stock is ever sent, neither offers a resume, and the run's other writes can still be resumed.
+
+#### Scenario: Part deleted between the last read and a parameter's create
+
+- **GIVEN** a run whose read has just found its new Part, and someone deletes that Part before the parameter is sent
+- **WHEN** InvenTree stores the parameter, and the next read answers the deleted-record 404
+- **THEN** the parameter stays confirmed, is shown as written to a Part since found deleted, and nothing more is sent to that Part.
 
 #### Scenario: Manufacturer Part deleted before its supplier
 

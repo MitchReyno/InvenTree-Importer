@@ -57,6 +57,8 @@ export interface SupportedState {
   recordDeleted: boolean
   /** Never sent, and a record it would be written to or name is proven deleted. */
   targetDeleted: boolean
+  /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
+  parentDeleted: boolean
 }
 
 /** Verification never deletes attribution or makes a historical create repeatable. */
@@ -188,6 +190,7 @@ export async function supportedStates(
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       targetDeleted: false,
+      parentDeleted: false,
     }
   })
   const linked = withDeletedTargets(plan, withLinkedItems(plan, states), deleted)

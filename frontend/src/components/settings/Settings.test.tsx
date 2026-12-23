@@ -753,6 +753,7 @@ test('Agents lists its subsections under its nav link, each linking to its own r
     ['Provider and model per step', '#settings/agents/models'],
     ['Instructions', '#settings/agents/instructions'],
     ['Descriptions and naming', '#settings/agents/descriptions'],
+    ['Unsure values', '#settings/agents/confidence'],
     ['Tag suggestions', '#settings/agents/tags'],
     ['Web research', '#settings/agents/research'],
   ])

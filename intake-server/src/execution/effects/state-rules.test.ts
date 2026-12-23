@@ -193,6 +193,19 @@ describe('state-rules', () => {
     assert.deepEqual(marked(states, existing), [keys.existingStock])
   })
 
+  test('only a confirmed effect written to a deleted record says its parent went', () => {
+    const states = run({
+      [keys.createPart]: madePart,
+      [keys.parameter]: { certainty: 'confirmed', remotePks: ['5001'] },
+      [keys.manufacturer]: { certainty: 'unknown', remotePks: ['5002'] },
+      [keys.datasheetFill]: { certainty: 'confirmed', remotePks: ['13001'] },
+    })
+    const parentless = withDeletedTargets(plan, states, deleted(PART))
+      .filter((state) => state.parentDeleted)
+      .map((state) => state.operationKey)
+    assert.deepEqual(parentless, [keys.parameter])
+  })
+
   test('only an unsent effect with nothing against it may be resumed', () => {
     assert.ok(resumable(supportedState()))
     for (const fields of [

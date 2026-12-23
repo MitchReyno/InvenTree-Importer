@@ -6,6 +6,8 @@ import type {
   RecordProposedValueDto,
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
+import { OutcomeValue } from '#/components/operator/OutcomeValue'
+import { outcomeWords } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
 import { evidenceWords, knownSources, type KnownSources } from '#/operator/value-evidence'
@@ -24,16 +26,9 @@ const stepLabel = (step: string) => STEP_LABELS[step] ?? step
 type Use = NonNullable<RecordProposedValueDto['used']>
 
 /** How a `/7` value is used until the operator decides it. */
-const USE_PILLS: Record<Use, { label: string; tone: 'warn' | 'neutral' }> = {
-  provisional: { label: 'Unconfirmed', tone: 'warn' },
-  held: { label: 'Held for an answer', tone: 'warn' },
-  shown: { label: 'Not imported', tone: 'neutral' },
-}
-
-const USE_NOTES: Record<Use, string> = {
-  provisional: 'Not imported until you confirm or replace it.',
-  held: 'Not used until its question is answered.',
-  shown: 'Shown for reference; it is never imported.',
+const USE_PILLS: Record<Exclude<Use, 'provisional'>, string> = {
+  held: 'Held for an answer',
+  shown: 'Not imported',
 }
 
 /** Every source of a value, in words: one step, or the several its value combines. */
@@ -67,18 +62,23 @@ function ProposedValue({
   const source = proposedBy(value)
   const said = evidenceWords(value)
   const confirm = value.confirm
+  const outcome = outcomeWords(value)
 
   return (
     <Item aria-label={`${value.label}: ${value.value}`}>
       <Line>
         <Name>{value.label}</Name>
-        <Value>{value.value}</Value>
+        <Value>
+          <OutcomeValue used={value.used} full>
+            {value.value}
+          </OutcomeValue>
+        </Value>
         {value.state === 'suggestion' ? (
           <Pill tone="warn" glyph="≈">
             Suggestion
           </Pill>
         ) : value.used ? (
-          <Pill tone={USE_PILLS[value.used].tone}>{USE_PILLS[value.used].label}</Pill>
+          value.used !== 'provisional' && <Pill tone="neutral">{USE_PILLS[value.used]}</Pill>
         ) : (
           <Pill tone="info">Proposed</Pill>
         )}
@@ -92,6 +92,7 @@ function ProposedValue({
             step={value.step}
             confidence={value.confidence}
             sources={value.sources}
+            why={outcome}
           />
           <Small>From {source}</Small>
         </Said>
@@ -111,7 +112,10 @@ function ProposedValue({
       )}
       {value.manufacturer && (
         <Said aria-label={`Manufacturer: ${value.manufacturer.value}`}>
-          <Small>Manufacturer {value.manufacturer.value}</Small>
+          <Small>
+            Manufacturer{' '}
+            <OutcomeValue used={value.manufacturer.used}>{value.manufacturer.value}</OutcomeValue>
+          </Small>
           {value.manufacturer.confidence && value.manufacturer.sources && (
             <AgentValueChip
               known={known}
@@ -120,11 +124,12 @@ function ProposedValue({
               step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
+              why={outcomeWords(value.manufacturer)}
             />
           )}
         </Said>
       )}
-      {value.used && <Small>{USE_NOTES[value.used]}</Small>}
+      {outcome && <Small>{outcome}</Small>}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>

@@ -1096,6 +1096,208 @@ Four tests outside the files I had run locally still expected the old behaviour,
 - The Deep dialog timeout (#1261) repeated.
 - Sixth merge of `main`: `media/routes.integration.test.ts` was added on both sides, so this change's figure-route test is now `routes.field-figures.integration.test.ts`. The two allow lists were joined.
 
+### Task 7: the display, approved by Mitch on 2026-12-23
+
+Drawn on the design canvas, artboard "Unsure values" beside the confidence board, in light and dark.
+
+- **DF-8:** the settings card and the approval check are approved as drawn. The card is "Unsure values" in Settings › Agents: "When confidence is Low" (use it, marked unconfirmed; or wait for my answer if the field is important) and "Important fields", with MPN and manufacturer fixed. The approval check lists what stops each lot in sentences, grouped by lot, each with Answer or Review values.
+- **DF-9:** option A. A question is blue (the accent), a hold is orange, with two new status tokens, `hold` and `hold-weak`. Needs you stays amber.
+- The light hold is `#b23a0a`, not the board's `#c2410c`, which reads 4.38:1 on its tint; the new one reads 5.07:1.
+
+### PR-C: the display
+
+- **A Part's provisional values fill their own fields.** The projection reads two specs: the accepted one, which shared records, Confirm all and the plan still use, and a shown one with provisional values too. A company or template only an unconfirmed value uses is therefore not listed as one the batch uses.
+- **MPN and manufacturer rows.** The lot's stock item carries their questions and, since round 4, their values as `identity`. The lot's record gets a row for each while either is asked or stops approval.
+- **One form answers both identity questions.** Each has its line under its own row, and the form opens under the line chosen.
+- **Two saves in one go.** Answering with a manufacturer InvenTree lacks drafts it, then starts the Part. That second save waited for the page to show the first. Processing reloads on each revision, so in Examine it would have been lost. The first save's reply now gives the batch and revision the second is planned on.
+- **Examine reads the batch's records** for outcomes and questions, so it can't differ from Review. It marks a value only while that very record gave the value the lot uses.
+- **Examine takes one unsaved answer at a time**, since saving one reloads Processing. The others can be opened and read.
+- **An identity Examine could not read** now lists its MPN or manufacturer with the reason; the list left it out before.
+- **Question pictures** show for the first time: PR-B served them, but no screen used them. `QuestionFigures` takes its address as a function, so both kinds of question use it.
+- **The approval check replaces part of Left out.** Prepare is disabled while a selected lot has an issue, so a refused preparation is rare. What an operator sees is Changes' "Left out" list, which gave one reason per lot. The check lists every issue there, and also when a preparation is refused. Lots only waiting for review, changed or excluded stay under Left out.
+- **Journeys.** Settings' browser journey saves the new card. An unsure value from question to answer is an App feature test over the fake server: a `/7` batch in the browser fixture would need a whole Examine session inside it. The live check (task 9) covers the real path.
+
+### PR-C: the check on a real batch
+
+A scratch server over a `/7` batch, with one lot Examine is unsure about, was checked in light and dark. Five things differed from the approved board.
+
+- **No italics.** The page turns off made-up italics and loaded no italic font, so unconfirmed values were upright. The two italic fonts are loaded now, which also corrects the older italic texts.
+- **The wrong reason on a manufacturer.** A High manufacturer beside a Low MPN said its own confidence was Low. The two are one edit, so neither is used further than the other. A value that only waits for the other now carries `waits_on` in place of `reasons`, and its popover names it.
+- **The fields sat below the proposed values,** so the questions were off the screen. They now lead the record.
+- **The identity form opened under Manufacturer** when only the MPN was asked. It opens under the line chosen.
+- **"Something else" with nothing to choose from.** With no options the button now reads "Check and answer".
+
+### PR-C: my pass before round 1
+
+- **Tried on answers:** a question that closes, changes or moves to the other identity field while an answer is typed; two unsaved answers; a refused save; an answer needing two saves, across Examine's reload; a Part that becomes an existing one with the form open.
+- **Tried on values:** every pair of outcomes for an MPN and its manufacturer; a value the operator replaced since Examine gave it; a Part's unconfirmed company, template and category, none of which may be listed as used or planned.
+- **Tried on the approval check:** a lot with several kinds of issue, a lot only waiting for review, an excluded lot, and an InvenTree target not yet known (from the merge of `main`).
+- **Readers of the outcome,** found by searching for `outcomeFor`, `usedValues`, `agentOrigin`, `waits_on` and `reasons`: Confirm all, the catalogue choice, the projection's origins, the chip, the proposed values, the record's rows and Examine. All agree.
+- **Found and fixed:** the five differences above, and those already listed under "PR-C: the display".
+
+### PR-C: review round 1 (GPT-6.2 Sol, `ffa3dc5c4`)
+
+Three findings, all blocking and all fixed.
+
+1. **A refused second save lost the identity answer in Examine.** The first save reloads Processing, so the form was gone when the Part start was refused. `records/refused-answers.ts` now keeps the answer and the form mounted next takes it. It is dropped once saved, closed or discarded.
+2. **Examine marked the first candidate, whichever one the lot used.** The rule that picks each identity field (`examinePickEntry`) now also says which candidate it came from, and Examine marks and asks there.
+3. **Proposed values gave their reason below the chip but not in its popover,** and a proposed manufacturer showed no outcome. Both do now.
+
+**Impact check of the fixes**
+
+- **Same cause, found by searching for what re-keys Processing:** `Batch` reloaded everything when the server said a question had changed, which dropped any answer typed in Examine. The refusal means the batch is unchanged, so it now re-reads the questions and records and keeps the answer. The other reloads are ones the operator asks for.
+- **Refused answers:** a conflict, a changed question and a lost connection on the second save each leave the answer in the new form; its next save sends the start alone, since the manufacturer is saved. Restoring a backup and discarding changes clear it.
+- **Readers of `examinePickEntry`:** the publish check and `examinePick` read only the value and level. **Other uses of the source chip** all pass their reason.
+
+### PR-C: review round 2 (GPT-6.2 Sol, `24ad182ad`)
+
+Two findings, both blocking and both fixed.
+
+1. **A refused identity answer vanished when both questions had closed meanwhile.** The second case in a row of an answer lost to a remount or a closing question, so the rule is now stated once: an answer not yet saved, typed or refused, is `held`, and whatever is held keeps its rows, its form and its place open until it is saved or discarded. `useIdentityQuestion` works out `held` and everything reads it. `useIdentityQuestion.test.tsx` checks the rule for every combination of screen (with and without Processing's reload), what happens to the questions between the two saves, and the second save's result.
+2. **A manufacturer with doubled spaces lost its mark in Examine,** because the words shown were compared with the tidied value the lot takes. Each value now carries what the lot takes from it, as the shared rule gives it, and that is compared.
+
+**Impact check of the fixes**
+
+- **Readers of a held answer:** the two lines, the form, `RecordFields`' kept rows and Examine's rows. The other fields' answers live in `FieldQuestion`, which one save answers, so no reload falls inside it.
+- **Set and cleared:** set by typing or by a refusal; cleared by a save, by Discard, by closing the line of an unchanged form, and by discarding all changes or loading a restored batch.
+- **Readers of `picks`:** `askedBy` and `outcomeOf` only. Facts compare by proposal, not by words, so spacing can't affect them.
+
+### PR-C: review round 3 (GPT-6.2 Sol, `cc5eb4d51`)
+
+Two findings, both blocking and both fixed.
+
+1. **An edited refused answer was lost when its form moved to another row.** With MPN no longer asked, the form moved under Manufacturer and took the refused answer again without the edits. The form was pinned to its row while it holds an answer (round 5 replaced this with a better fix), and sending an answer again drops the earlier refusal first. The test renders the form in rows, as Records does, which the round 2 test did not.
+2. **An Examine MPN on a Part said "Not imported unless confirmed", though it blocks approval.** The screen guessed from the record's type. The projection now sets `blocks` on the value, by the same function that raises Review's issue, and no screen decides it.
+
+**Found while recording the demo:** Examine could show a superseded identity instead of the current one, because the Processing read orders proposals by random ID while the screen took the first as newest. It now takes the current record. The server's order is #1290 (Low): it only matters between two stale records.
+
+**Impact check of the fixes**
+
+- **Readers of `blocks`:** `outcomeWords` alone, reached from the chip, the proposed values, the rows, the parameter table and Examine. Research's values never carry it, unless saved with a doubtful Examine manufacturer.
+- **Where the form can move:** `under` is the only thing that places it. It can change only while nothing is held, when there is no answer to lose.
+- **Others taking the first proposal as newest:** searched `proposals.find`, `proposals[0]` and "newest first". The Images review orders its own; nothing else does.
+
+### PR-C: review round 4 (GPT-6.2 Sol, `153331f41`)
+
+Two findings, one blocking and one not, with one cause and both fixed: screens read a lot's identity from its Part's proposed pair, which exists only when an MPN was read.
+
+1. **Blocking: a maker read without its MPN showed no outcome,** in Examine or Records.
+2. **Not blocking: "Review values" opened a record that didn't list the unconfirmed MPN,** since the identity rows showed only while asked.
+
+The projection now puts the identity on the lot's stock item, from the same field model that decides its use. Records lists it while it is asked or stops approval, and an unasked one links to the Part, where it is confirmed. Examine reads the same place, and the code that searched the Part's proposals is gone.
+
+**Impact check of the fix**
+
+- **Readers of a lot's identity:** `fieldRows` and `outcomeOf`, both moved. The Part's own proposed values are unchanged, for Confirm and Confirm all.
+- **The question's basis** names the value and proposal only, so the evidence now carried beside them changes no basis.
+- **An operator's identity** gives no agent outcome, so nothing is listed.
+
+### PR-C: review round 5 (GPT-6.2 Sol, `46433d77a`)
+
+Two findings, both blocking and both fixed.
+
+1. **A candidate lost its mark when Research replaced its MPN but the lot kept its manufacturer.** Examine looked only at the MPN of a candidate that gives both. Each is now looked up by its own proposal and value.
+2. **Examine opened the identity form below all the identity's rows,** not under its question. It was kept there because moving it would lose what was typed, which is the cause behind the first finding of rounds 1, 2 and 3 as well: the answer lived in the form. The answer now lives in `useIdentityAnswer`, called by the list of fields, so the form is only a view of it and can sit under any row. A test moves it between rows with an answer typed.
+
+Seen in the demo and fixed: "Confirm it on the lot’s Part" also showed beside a question that confirms both fields. It shows only when neither is asked.
+
+**Impact check of the fixes**
+
+- **What still remounts the list of fields:** opening another record or discarding, which the unsaved-changes guard covers, and Processing's reload after a save, which `sent-answers.ts` covers.
+- **Readers of `picks`:** `askedBy`, for where to ask, and `outcomeOf`, which no longer goes through it for identity.
+- **`FieldQuestion`,** checked for the same cause: a quantity a newer record no longer gives moved to a second list of rows, which would have dropped a typed answer. Examine's rows are now one list keyed by field, as Records' already were.
+
+### PR-C: review round 6 (GPT-6.2 Sol, `a9264912d`)
+
+One finding, blocking and fixed. A typed identity answer was kept but could not be reached in Examine when a newer identity had nothing to list, since its whole group was left out. A group now shows while it has a record, a question or an unsaved answer, for identity and facts alike.
+
+**Everything between an unsaved answer and the screen,** checked from the inside out so that no gate is left to find:
+
+- **The form:** shown while asked or held (round 2).
+- **Its row:** listed while its field is in the record, asked or kept, in Records and Examine (rounds 2 and 5).
+- **Its group in Examine:** as above.
+- **Its lot in Examine:** listed while it has observations or a record. A lot loses both only by being retired or regrouped away, which ends the question. Examine lists five lots at first, which round 7 found and is fixed below.
+- **The page:** leaving it is guarded as unsaved, and Processing's reload after a save is covered by `sent-answers.ts`.
+
+### PR-C: review round 7 (GPT-6.2 Sol, `911dd6c30`)
+
+One finding, blocking and fixed. After a refused second save, Processing's reload listed only the first five lots again, so a refused answer on a later lot was off the screen and leaving the page was not guarded. A lot with a refused answer is now always listed. Its form opens there and reports the answer as unsaved, which restores the guard.
+
+I listed the lot's gate in round 6 but missed its limit. The other limits on the way were then searched for (`slice(`, "Show more", `LOTS_SHOWN`): Records lists every record, and nothing else in Examine cuts the lots or their fields.
+
+Eight new files also lacked a unit test beside them, which CI's obligations check caught. Their tests were at the screens that use them. Each now has its own.
+
+### PR-C: review round 8 (GPT-6.2 Sol, `b72e663cb`), and a redesign
+
+One finding, blocking and fixed. Retrying a refused answer on a lot past the first five took it out of the store first, so the lot left the screen with the retry still out, and a second refusal lost the answer.
+
+This was the seventh round to find a way to lose an identity answer, so the cases were not patched one at a time any more. **The rule they share:** an answer lasts until it is saved or discarded, whatever is on screen. **The cause:** two owners. The form held the answer and the store took it over on a refusal, with a copy each way, so each gap between the two was a case.
+
+**The answer now has one holder at a time.** `useIdentityAnswer` holds it until Confirm. From then until it is saved or discarded `sent-answers.ts` does, retries and later edits included, and whichever form is mounted shows it from there.
+
+| Field       | Meaning                                | Set by                              | Cleared by         | Read by                                               |
+| ----------- | -------------------------------------- | ----------------------------------- | ------------------ | ----------------------------------------------------- |
+| `answering` | The question as the operator opened it | Opening; "I’ve checked my answer"   | Saved or discarded | The form's starting values, and the basis sent        |
+| `edits`     | What they gave over those values       | Each change; Confirm fixes them all | Saved or discarded | The form, the plan of edits, and the navigation guard |
+| `makerSet`  | They gave a manufacturer themselves    | Typing or choosing one              | Saved or discarded | Choosing an MPN, which otherwise brings its own       |
+| `sending`   | A save of it is out                    | Confirm                             | A refusal          | The form, which is locked, and the guard              |
+
+**Invariant:** while an answer has edits or is being sent, its form is on screen with those values and leaving the page is guarded.
+
+**Discards:** the form's own Discard, the batch's, loading a restored batch, and Records' "Discard changes". The last did not clear the store, so a refused answer came straight back. No round had found that; it is fixed for the lots of the record on screen.
+
+**A seeded sequence test** (`identity-answer.sequence.test.tsx`, 10 seeds of 40 events in CI) checks the invariant through Examine itself, on the last of six lots: opening, editing, sending, accepted and refused saves on either side of the reload, changed and closed questions, reloads and discards. Six earlier defects were put back one at a time and each failed it within five seeds: the lot not listed, a refusal dropping the answer, the group gone, the form gone with its questions, a send left unguarded, and edits after a refusal kept in the form.
+
+### PR-C: review round 9 (GPT-6.2 Sol, `ca4c9bdfd`)
+
+One blocking finding and one not, both fixed. Neither is about the identity answer, whose redesign the round reviewed.
+
+1. **Blocking: saving a choice could drop another field's typed answer.** A one-tap choice has nothing typed, so it was not reported while its save was out, and Examine let another answer be started that the reload then dropped. A field question is now reported as unsaved from the tap until the save is settled, which locks the others, as an identity answer already was.
+2. **Not blocking: the sequence test accepted saves the server would refuse,** those whose question had changed or closed. It now accepts only what the server's basis check could, and checks the MPN, lot and basis sent.
+
+**Every save made from Examine's fields** was checked for the same gap: a typed answer and an identity answer are reported through their saves already, and a choice was the only one that wasn't.
+
+### PR-C: review round 10 (Claude Opus 5.6, `bf5f0be37`)
+
+Mitch asked for Claude Opus 5.6 subagents for the reviews from here. Two findings, one blocking and one not, both fixed.
+
+1. **Blocking: an answer given in Examine was refused whenever an agent had published since the page opened,** and the only way on dropped it. Processing keeps the capture revision it opened with, each publish that sets a quantity or forms a lot raises the server's, and the server refuses an older one before it looks at the question.
+2. **Not blocking: an identity answer could only be let go by putting every field back.** The form now has "Discard my answer" beside Confirm.
+
+**The fix for the first.** An answer is about a question, not a revision, and its basis already says which: the server checks it under the capture lock. So when a save is refused only because the batch moved on, `Batch.tsx` reads the batch, has the answer planned again on it, and sends that as a new command, up to three times. A field answer is the same answer at the new revision. An identity answer is planned from the new batch by its form (`Replan`), so a manufacturer drafted meanwhile is used and not drafted twice. The edit that only drafts a manufacturer has no basis and needs none, since it adds one and changes nothing.
+
+If the batch keeps moving, the answer stays with a message and the next press is a new save. A save with no answer to it (network lost) has "Load current values, keep this draft" in Examine as in Records.
+
+**Impact check of the fixes**
+
+- **Other edits** pass no replan, so they are refused as before and their drafts are never rebased silently.
+- **A question that changed or closed meanwhile** is still refused by the basis check, after the resend as before it. A Part that became an existing one can't be planned, and the answer is kept.
+- **Review › Records** sends the same answers through the same paths and gains the resend.
+- **Examine's reading and region corrections** have the same limit from before this change: filed as #1307.
+
+**Tests.** The sequence test now has agents moving the server's revision on, a refused save planned again, an answer discarded at any time and current values loaded over a refused one. Two App tests cover a batch that moved on once and one that keeps moving, over a fake server with the real revision check.
+
+### PR-C: review round 11 (Claude Opus 5.6, `39d4924d2`)
+
+**Nothing blocking.** Three findings that weren't, all in code this change adds, so all fixed before merge:
+
+1. **An answer planned again and then left unconfirmed could not be retried,** since the retry was compared with what was last sent and not with what the operator had asked for. The save in hand now keeps both: a press that asks the same resends exactly what was sent, under its key, except in the two cases of #1317. An App test drops the reply to the resend and retries.
+2. **An MPN or manufacturer read alone said "never imported",** though it is once the other is given. The projection now says which it lacks (`waits_on`), every screen words it as D9 does, and the special case in Proposed values is gone.
+3. **A comment had moved off `CaptureEdit`.** It is back.
+
+**Impact check of the fixes**
+
+- **Readers of `waits_on`:** `outcomeWords` only. A pair where neither is missing is unchanged.
+- **The save in hand** is set in one place, planned again in one place, and cleared on a reply, a definite refusal or a reload, as before.
+
+### PR-C: review round 12 (Claude Opus 5.6, `dd84c08ff`)
+
+**Nothing blocking.** One finding, Low: an unchanged answer retried after a lost reply can still be refused as a different one, when it drafts a manufacturer or the batch has moved on in Review. The answer is kept and can be recovered from the page, so it is filed as #1317 and not fixed here.
+
+### PR-C: first full CI run
+
+The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component file and ran out of its two minutes at depth. It now renders six lots and runs 10 seeds, 100 at depth, choosing the steps that edit, save and try again more often. The six defects put back in round 8 were put back again: with fewer seeds alone two of them got through, and with the new weights each fails within five. The screens' code did not change.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
@@ -1104,7 +1306,11 @@ Four tests outside the files I had run locally still expected the old behaviour,
 
 - \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
 
-- DF-8 and DF-9, before the interface PR (task 7).
+- \#1290 (Low): the Processing read lists a job's proposals in random order; found recording PR-C's demo.
+
+- \#1307 (Medium): a reading correction in Examine is refused once an agent has published; found in PR-C round 10, predates this change.
+
+- \#1317 (Low): an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 

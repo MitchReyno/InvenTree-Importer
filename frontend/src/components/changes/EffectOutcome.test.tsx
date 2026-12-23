@@ -318,6 +318,23 @@ test('an unsent effect names the record it needed, or both when either could hav
   }
 })
 
+test('a confirmed effect whose Part was found deleted says what it wrote may be left on nothing', () => {
+  render(
+    <EffectOutcome
+      effect={fill({ certainty: 'confirmed', remote_pks: ['5501'], parent_deleted: true })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'InvenTree confirmed this when it was sent, but Part 144 has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.',
+    ),
+  ).toBeVisible()
+  expect(screen.getByText('Attributed IDs: 5501')).toBeVisible()
+  expect(screen.queryByText('Historical effect confirmed')).not.toBeInTheDocument()
+})
+
 test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
   const view = render(
     <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,

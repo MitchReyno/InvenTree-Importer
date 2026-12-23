@@ -133,6 +133,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
   let status = 'No effect confirmed'
   if (planned) {
     status = 'Planned effect · not queued'
+  } else if (effect.parent_deleted) {
+    status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = record
       ? `Created new ${record} #${effect.remote_pks[0]}`

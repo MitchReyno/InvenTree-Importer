@@ -91,6 +91,7 @@ export function ReadingEdit({
         event.preventDefault()
         setSaving(true)
         const { markings: saved, text: kept } = savedForm(markings, text)
+        // TODO(#1307): refused, and the draft lost, once an agent has published since the page opened.
         void save({
           kind: 'observation',
           observation_id: observation.id,

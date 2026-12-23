@@ -6,7 +6,7 @@
 - Linked items: [BI-071 — Decide fields from confidence](.openspec.yaml).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `approval-preparation`, `processing-workspace`, `app-settings` and `ui-design-system`.
 - Reuse decision: no package. One pure rule in `contracts`; today's questions, answers, gate and Review edits carry the rest.
-- DF-1 to DF-7 and DF-10 were decided on 2026-12-20, DF-11 and DF-12 on 2026-12-21 ([notes.md](notes.md)). DF-8 and DF-9 are settled in task 7, before the interface PR.
+- DF-1 to DF-7 and DF-10 were decided on 2026-12-20, DF-11 and DF-12 on 2026-12-21 ([notes.md](notes.md)). DF-8 and DF-9 were settled on 2026-12-23 (task 7).
 
 ## Completion and commit ordering
 
@@ -217,9 +217,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: DF-8, DF-9.
 
-- [ ] 7.1 Draw the settings card, the approval check, the dark theme and the colour options on the board.
+- [x] 7.1 Draw the settings card, the approval check, the dark theme and the colour options on the board.
 
-- [ ] 7.2 Record Mitch's choices in `notes.md` and fold them into the design and the `ui-design-system` delta.
+- [x] 7.2 Record Mitch's choices in `notes.md` and fold them into the design and the `ui-design-system` delta.
 
 ## 8. Show outcomes, questions and holds
 
@@ -239,15 +239,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond DF-8 and DF-9.
 
-- [ ] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
+- [x] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
 
-- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
+- [x] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
 
-- [ ] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
+- [x] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
 
-- [ ] 8.4 GREEN: the settings card and the approval check.
+- [x] 8.4 GREEN: the settings card and the approval check.
 
-- [ ] 8.5 Verify the frontend checks, the journeys and the demo recording.
+- [x] 8.5 Verify the frontend checks, the journeys and the demo recording.
 
 ## 9. Live VM check
 

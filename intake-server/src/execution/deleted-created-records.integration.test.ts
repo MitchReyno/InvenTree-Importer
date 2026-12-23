@@ -176,7 +176,10 @@ describe('deleted-created-records', () => {
           const result = await applyDeletingBeforeSend(f, run, 'parameter', 'create_part')
 
           assert.strictEqual(result.state, 'settled_incomplete')
-          assert.strictEqual((await run.state('parameter')).certainty, 'confirmed')
+          const parameter = await run.state('parameter')
+          assert.deepEqual([parameter.certainty, parameter.parentDeleted], ['confirmed', true])
+          const shown = await offer(f, run.runId, run.made.parameterKey)
+          assert.strictEqual(shown.parent_deleted, true, 'Changes says its Part went')
           assert.ok(await f.fixture.fake.ownRecordExists('parameter', await run.pkOf('parameter')))
           for (const unsent of after('parameter')) {
             await assertNeverSent(f, run.runId, keyOf(run.made, unsent))

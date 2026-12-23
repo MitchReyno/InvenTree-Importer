@@ -142,7 +142,8 @@ function alsoNamed(
 
 /**
  * Marks each effect never sent that needs a record proven deleted, and each stock line whose new
- * location is so marked, since that location will never be made.
+ * location is so marked, since that location will never be made. A confirmed effect whose Part or
+ * stock item is proven deleted is marked apart: it happened, but its record may now be on nothing.
  */
 export function withDeletedTargets(
   plan: EffectsPlan,
@@ -150,8 +151,12 @@ export function withDeletedTargets(
   deleted: DeletedRecords,
 ) {
   const marked = states.map((state) => {
+    const parent = writtenTo(plan, state, states)
+    if (state.certainty === 'confirmed') {
+      return deleted.has(parent) ? { ...state, parentDeleted: true } : state
+    }
     const waiting = state.certainty === 'none' && !state.conflict
-    const needs = [writtenTo(plan, state, states), alsoNamed(plan, state, states)]
+    const needs = [parent, alsoNamed(plan, state, states)]
     return waiting && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state

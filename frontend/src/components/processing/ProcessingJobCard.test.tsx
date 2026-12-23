@@ -40,7 +40,7 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
   expect(screen.getByRole('heading', { name: 'Reels · research' })).toBeInTheDocument()
 })
 
-it('labels stale and provisional candidates', () => {
+it('labels stale candidates, and those with a question open', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
 
   const proposal = (id: string, summary: string, currentness: unknown) => ({
@@ -66,8 +66,8 @@ it('labels stale and provisional candidates', () => {
     />,
   )
   expect(screen.getByText('Stale · you corrected what it relied on')).toBeVisible()
-  expect(screen.getByText('Provisional · a question is open')).toBeVisible()
-  expect(screen.getAllByText(/Stale|Provisional/)).toHaveLength(2)
+  expect(screen.getByText('Question open')).toBeVisible()
+  expect(screen.getAllByText(/Stale|Question open/)).toHaveLength(2)
 })
 
 it('tells a lot’s facts record from its identity candidates', () => {

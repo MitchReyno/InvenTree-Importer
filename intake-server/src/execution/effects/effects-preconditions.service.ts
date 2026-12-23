@@ -101,6 +101,7 @@ function catalogueReads(
     return reads
   }
   // The records this run made are read last, so as little as possible can happen before the create.
+  // TODO(#1339): a parameter whose Part goes after this read is stored on no Part.
   if (kind === 'parameter') {
     reads.push({ kind: 'get_parameter_template', pk: body.template as string })
     reads.push({ kind: 'get_part', pk: body.model_id as string })

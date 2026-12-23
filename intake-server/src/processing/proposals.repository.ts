@@ -1,5 +1,4 @@
 import { eq, sql } from 'drizzle-orm'
-import type { MatchBindingDto } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
@@ -193,14 +192,6 @@ export function selectProposalValueBytes(client: PoolClient, id: string) {
   return client.query<{ value_bytes: Buffer }>(
     'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
     [id],
-  )
-}
-
-export function selectProposalMatches(client: PoolClient, notes: readonly string[]) {
-  return client.query<{ identity_revision: string; binding: MatchBindingDto }>(
-    `SELECT identity_revision::text, binding FROM public.processing_proposal_match
-     WHERE proposal_id = ANY($1::uuid[])`,
-    [[...notes]],
   )
 }
 

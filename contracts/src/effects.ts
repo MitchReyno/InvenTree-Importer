@@ -174,6 +174,11 @@ export const SupportedEffectResult = object({
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
+  /**
+   * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
+   * wrote may have gone too, or be left on no record.
+   */
+  parent_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a `/4` link or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
 })

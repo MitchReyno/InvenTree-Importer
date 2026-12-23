@@ -33,7 +33,9 @@ describe('grants', () => {
 
     const statements = queries.flatMap(({ text }) => text.match(/GRANT [^;]+/g) ?? [])
     assert.isTrue(statements.every((statement) => statement.endsWith(' TO intake_api')))
-    const updates = statements.filter((statement) => /^GRANT (UPDATE|DELETE|ALL)/.test(statement))
+    const updates = statements.filter((statement) =>
+      /^GRANT [^;]*\b(UPDATE|DELETE|ALL)\b.* ON /s.test(statement),
+    )
     assert.deepEqual(updates, [
       'GRANT UPDATE ON outbox TO intake_api',
       'GRANT UPDATE(head) ON ui_stream TO intake_api',
