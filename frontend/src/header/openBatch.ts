@@ -1,11 +1,12 @@
-import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
+import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   batchStepCounts,
   jobGroup,
-  otherOpenJobs,
+  openGroups,
   hasActiveRow,
   mostPressing,
+  processingGroup,
   processingSegments,
   type BatchCounts,
   type StageStep,
@@ -74,27 +75,85 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
   }
 }
 
-/**
- * Work under way apart from the job the chip names: the header's imports and other batches, and the
- * open batch's Processing only when its counted rows are active, whatever the header still lists.
- */
-export function otherOpenWork(
-  view: Pick<OpenBatchView, 'counts' | 'listed'>,
-  work: WorkItem[],
-  batchId: string | undefined,
-  named: WorkItem | undefined,
-  /** The chip shows the open batch's counted bars with no job of its own listed. */
-  ownShown = false,
-) {
-  if (!batchId || !view.counts) {
-    return otherOpenJobs(work, named)
-  }
-  const own = `processing:${batchId}`
-  const others = otherOpenJobs(
-    work.filter((item) => jobGroup(item) !== own),
-    named,
-  )
-  const ownNamed = ownShown || (!!named && jobGroup(named) === own)
+type CountedBatch = NonNullable<HeaderWorkDto['batch_steps']>[number]
 
-  return others + (view.listed && !ownNamed ? 1 : 0)
+type ChipWork = {
+  data: HeaderWorkDto
+  summary: WorkSummary
+  /** The batch the chip describes: the open one, else the headline's, with its counts if any. */
+  batchId: string | undefined
+  view: Pick<OpenBatchView, 'counts' | 'listed'>
+  /** The job whose bars the chip draws. */
+  named: WorkItem | undefined
+  /** The chip draws the batch's counted bars with no job of its own listed. */
+  ownShown: boolean
+}
+
+/**
+ * How many other entries are under way: every open one, less those the headline and bars show.
+ * An entry is open while a listed job is, its batch's counts have work, or a session holds a slot.
+ * The open batch's Processing goes by its counted rows alone, as its bars do.
+ */
+export function otherOpenWork(chip: ChipWork) {
+  const { data, batchId, view } = chip
+  const own = batchId && view.counts ? processingGroup(batchId) : undefined
+  const counted = (data.batch_steps ?? [])
+    .filter((entry) => hasWorkUnderWay(entry))
+    .map((entry) => processingGroup(entry.batch_id))
+  const held = data.active_sessions
+    .filter((session) => session.occupies_lane)
+    .map((session) => processingGroup(session.batch_id))
+
+  const others = new Set([
+    ...[...openGroups(data.work), ...counted].filter((group) => group !== own),
+    ...held,
+    ...(own && view.listed ? [own] : []),
+  ])
+  for (const group of shownGroups(chip, held)) {
+    others.delete(group)
+  }
+  return others.size
+}
+
+/**
+ * Whether a batch's counts have work running or waiting. A pause is not work, and neither is a lot
+ * no one has started: Match counts it as unsettled under Examine, as it does some lots that wait.
+ */
+function hasWorkUnderWay({ steps, match_work: match }: CountedBatch) {
+  const jobs = Object.values(steps).some(
+    (step) => step.running + step.waiting + step.queued + step.questions > 0,
+  )
+  return jobs || (match !== undefined && matchWaits(match))
+}
+
+/** A search, a question or choice for the operator, or a researched lot back with Match. */
+function matchWaits({ examine, research, held, open_questions: asked }: MatchWorkDto) {
+  const searches = [examine, research].some((own) => own.searching + own.unavailable > 0)
+  const choices = held.research.choice + held.images.choice
+
+  return searches || asked + choices + research.unsettled > 0
+}
+
+/** The entries the chip already shows: the one its bars draw, and the one its headline is about. */
+function shownGroups({ summary, named, batchId, ownShown }: ChipWork, held: string[]) {
+  const shown = new Set<string>()
+  if (named) {
+    shown.add(jobGroup(named))
+  }
+  if (ownShown && batchId) {
+    shown.add(processingGroup(batchId))
+  }
+
+  if (summary.heldSlot) {
+    // The headline names no batch, so it stands for the slot the bars show, else the batch's own.
+    if (!held.some((group) => shown.has(group))) {
+      const own = held.find((group) => batchId && group === processingGroup(batchId))
+      shown.add(own ?? held[0])
+    }
+  } else if (summary.importId) {
+    shown.add(`import:${summary.importId}`)
+  } else if (summary.batchId && summary.subject === 'processing') {
+    shown.add(processingGroup(summary.batchId))
+  }
+  return shown
 }

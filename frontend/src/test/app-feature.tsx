@@ -213,7 +213,6 @@ function headerWork(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   }
 }
 
@@ -493,7 +492,6 @@ export function appServer(
   on('GET /api/v1/header-work', () => ({ ...headerWork(), ...app.identity }))
   on('GET /api/v1/processing-activity', () => ({
     jobs: [],
-    lane_occupied: false,
     truncated: false,
   }))
   on('GET /api/v1/activity', () => ({

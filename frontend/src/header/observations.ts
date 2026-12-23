@@ -6,9 +6,8 @@ export const HEADER_POLL_MS = 30_000
 /** How long a work or connection observation stays current. */
 export const HEADER_FRESH_MS = 60_000
 /**
- * The work read's interval while the live channel is healthy. Lane occupancy includes claims in
- * other target contexts, which no subscribed stream hints, so a successful read every 45 s keeps
- * it, and Resume, current within `HEADER_FRESH_MS`.
+ * The work read's interval while the live channel is healthy: a successful read every 45 s keeps
+ * slot occupancy, and Resume, current within `HEADER_FRESH_MS` without a hint.
  */
 export const OCCUPANCY_VERIFY_MS = 45_000
 
@@ -147,12 +146,7 @@ export function preferredWork(value: HeaderWorkDto | undefined, batchId?: string
   const current = work.filter((item) => item.batch_id === batchId)
   const candidates = current.length ? current : work
   return (
-    candidates.find(
-      (item) =>
-        item.state === 'running' ||
-        item.state === 'stopping' ||
-        (item.kind === 'processing' && item.occupies_lane),
-    ) ??
+    candidates.find((item) => item.state === 'running' || item.state === 'stopping') ??
     candidates.find(
       (item) => !['ready', 'cancelled', 'superseded', 'settled_complete'].includes(item.state),
     ) ??

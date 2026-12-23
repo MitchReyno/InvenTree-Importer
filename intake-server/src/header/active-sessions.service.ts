@@ -38,7 +38,7 @@ export async function activeHeaderSessions(
       selection: input.agent,
       actual_model: row.session.actualModel,
       progress: row.session.progress,
-      occupies_lane: row.laneAttempt === row.attempt.id || row.slotAttempt === row.attempt.id,
+      occupies_lane: row.slotAttempt !== null,
       session_state: row.session.sessionState,
       latest_status: statuses.get(row.attempt.id) ?? null,
       current: row.currentAttempt === row.attempt.id,

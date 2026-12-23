@@ -63,7 +63,7 @@ Unsafe or unconfigured navigation addresses are omitted. Current database target
 API request success and live-socket health remain separate frontend observations.
 
 Work reads use one repeatable-read transaction, existing processing currency and manual receipt readers, plus active-session filtering before its history-independent limit.
-A session that holds a slot stays listed, and sorts first, even after logical cancellation, until its child is reaped. No attempt holds the actor lane, so `lane_occupied` is false.
+A session that holds a slot stays listed, and sorts first, even after logical cancellation, until its child is reaped.
 Work and session collections have separate 100/50 limits/truncation flags, deterministic ordering and current-batch preference.
 Processing steps report only retained stage/state; import steps report approval/dispatch/effect certainty. `steps_complete:false` explicitly leaves unobserved detail unknown.
 `batch_steps` counts each step's current jobs for the Examine lead and active lots and Parts (`activeSubjectJobs`, as the attention read and the inbox do), whatever each job's current attempt's state, from the same processing snapshot and step mapping (`processing/steps.ts`, `countStageWork`) as the attention read, for the open batch, then other batches with live work, then other paused batches, up to five; a batch without an entry is uncounted, not idle.

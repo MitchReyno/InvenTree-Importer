@@ -505,10 +505,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   }
   // The header lists the job as active work (`processingHeaderWork` in
   // `header/processing.service.ts`, `processingActivity` and `activityJob` in
-  // `processing/read.service.ts`). No attempt holds the account lane, which `lockLane` in
-  // `processing/scope.service.ts` only locks; a rename keeps the session's input current
-  // (`inputCurrency` in `processing/jobs/job-state.service.ts`); the batch's steps count the job
-  // (`countStageWork` in `processing/steps.ts`).
+  // `processing/read.service.ts`). A rename keeps the session's input current (`inputCurrency` in
+  // `processing/jobs/job-state.service.ts`); the batch's steps count the job (`countStageWork` in
+  // `processing/steps.ts`).
   const [job] = processing.jobs
   const queuedAt = timeOf(origin, storedHistory, 'queue')
   const claimedAt = timeOf(origin, storedHistory, 'claim')
@@ -525,7 +524,6 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         stage: job.stage,
         state: job.state,
         input_current: true,
-        occupies_lane: false,
         blocked_code: null,
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
@@ -558,7 +556,6 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     match_batches: [],
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   })
 
   // The session has recorded no action yet (`readBatchActivity` in
