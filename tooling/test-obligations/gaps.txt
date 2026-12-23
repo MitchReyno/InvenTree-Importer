@@ -575,7 +575,6 @@ intake-server/src/execution/effects/effects-index.service.ts unit-test
 intake-server/src/execution/effects/effects-journal.service.ts unit-test
 intake-server/src/execution/effects/effects-output.service.ts unit-test
 intake-server/src/execution/effects/effects-preconditions.service.ts unit-test
-intake-server/src/execution/effects/effects-recovery.service.ts unit-test
 intake-server/src/execution/effects/effects-request.service.ts unit-test
 intake-server/src/execution/effects/effects-sent-body.service.ts unit-test
 intake-server/src/execution/effects/identities.repository.ts integration-test

@@ -1,4 +1,4 @@
-import { isEffectsPlan } from './effects-plan.ts'
+import { isEffectsPlan, type EffectsPlan } from './effects-plan.ts'
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -6,7 +6,7 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { resumable } from './state-rules.ts'
-import { linkRecovery } from './link-recovery.ts'
+import { linkChoicesOffered, linkRecovery, onlyLinkChoices } from './link-recovery.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
 import { selectOtherSourceRuns } from '#/execution/runs.repository.ts'
@@ -68,4 +68,24 @@ export async function supportedVerificationOnly(client: PoolClient, runId: strin
   }
   const selected = await selectSupportedRecoveryKinds(client, runId, ids)
   return selected.length === ids.length && selected.every((row) => row.kind === 'verify_effect')
+}
+
+/**
+ * Whether a dispatch asks only for its run's links to be resent or settled, and whether the run
+ * still offers that. Anything `other` is known from its kinds alone, with no state read.
+ */
+export type LinkSelection = 'offered' | 'withdrawn' | 'other'
+
+export async function selectedLinks(
+  client: PoolClient,
+  runId: string,
+  plan: EffectsPlan,
+  ids: string[],
+): Promise<LinkSelection> {
+  const selected = ids.length ? await selectSupportedRecoveryKinds(client, runId, ids) : []
+  if (selected.length !== ids.length || !onlyLinkChoices(selected)) {
+    return 'other'
+  }
+  const states = await supportedStates(client, runId, plan)
+  return linkChoicesOffered(selected, states) ? 'offered' : 'withdrawn'
 }
