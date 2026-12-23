@@ -36,7 +36,9 @@ Sign-in mode still needs the configured inventory read token, because reads keep
 
 The server runs the authorization code flow with PKCE (`S256`), `state` and `nonce`, through `openid-client`. The client is dedicated, confidential and signs ID tokens with RS256. InvenTree's built-in public client isn't used, because its scopes are very wide.
 
-- The issuer comes from configuration. Discovery must report the same issuer.
+- The issuer comes from configuration. Discovery must report the same issuer, and every endpoint must be on its origin.
+- `openid-client` skips the ID token's signature in this flow unless told to check it, so the server turns that check on.
+- InvenTree's discovery document doesn't name its revocation endpoint, so the server uses django-oauth-toolkit's fixed `revoke_token/` path.
 - Plain HTTP is allowed only for a loopback issuer.
 - The client secret is a file in the owner-only secrets directory.
 - Requested scopes are only `openid` and `g:read`. The token is used to read who the user is and which roles they have, never to read or write inventory.
@@ -70,6 +72,8 @@ Rejected:
 2. `pk` from `/api/user/me/`, read with the new access token;
 3. the configured owner ID.
 
+A browser that already has a sign-in in progress keeps the same cookie value for the next one, so pressing the button twice leaves either tab able to finish.
+
 The first success creates a binding row for the existing `operator`: issuer, client ID, subject, target and target context. Batches keep their `actor_id`, so nothing is migrated.
 
 Rejected: binding whoever signs in first, which is a race, and matching on username or email, which InvenTree lets people change.
@@ -89,7 +93,7 @@ A session is a random 256-bit ID in a cookie. The database stores only its SHA-2
 - Each session has its own CSRF token, derived from the session ID with HMAC-SHA-256, using a key derived from the encryption key described below. It replaces the per-start token in this mode, so it survives a server restart.
 - Sessions last 12 hours without use and 7 days in total (PM-3), checked on the server. An open tab sends reads, and some commands, by itself, so none of those count as use. Only an activity request does. The page sends it at most every five minutes, and only after pointer or keyboard input.
 
-Starting sign-in is a `POST` that returns the InvenTree address to open. A signed-out browser has no session token, so this one route needs the exact Origin but no CSRF token. Another site can't send that Origin. When 20 attempts are pending, a new one replaces the oldest.
+Starting sign-in is a `POST` that returns the InvenTree address to open. A signed-out browser has no session token, so this one route needs the exact Origin but no CSRF token. Another site can't send that Origin. The session routes also skip the client-level and history checks, so an outdated tab can still sign in or out. When 20 attempts are pending, a new one replaces the oldest.
 
 Cookies aren't separated by port. On loopback, the browser also sends this cookie to a local InvenTree on `127.0.0.1`. That server already belongs to the operator, so this is accepted for development and noted in the setup guide.
 
@@ -197,7 +201,7 @@ Drafts stay in memory in all three. As on the server, only "allowed" widens acce
 | Signed out in another tab, with unsaved edits here          | Covered                                         | Covered | Covered                      |
 | Signed out in another tab, with none                        | Cleared                                         | Same    | Same                         |
 | Signed out in this tab, after any warning                   | Cleared                                         | Same    | Same                         |
-| The operator chooses to discard their edits after that      | Not offered                                     | Same    | Cleared                      |
+| The operator discards edits after a sign-out in another tab | Not offered                                     | Same    | Cleared                      |
 
 A paused or covered page says why, using the latest answer, and offers what helps: signing in through a new tab, checking again, or discarding the edits after a sign-out. A covered page clears its stored reads.
 
@@ -227,7 +231,7 @@ InvenTree must be reachable at one address from both the browser and the server.
 
 ### Signing out
 
-Sign-out deletes the session, closes its live connections and clears stored reads in the browser. It then tries to revoke the InvenTree tokens. A failed revocation is logged and doesn't keep the user signed in.
+Sign-out deletes the session, closes its live connections and clears stored reads in the browser. It then tries to revoke the InvenTree tokens. A failed revocation is logged and doesn't keep the user signed in. A session that expires is only deleted: nobody holds its tokens afterwards.
 
 The InvenTree session itself stays open, because its RP-initiated logout is off. The signed-out page says so, and says to sign out in InvenTree as well to use another account.
 
@@ -242,6 +246,7 @@ New tables belong to a new `access` module.
 | `access_login` public origin, return path, expiry                         | Where to go back to                     | Starting sign-in         | With the attempt                                                 | Callback, token exchange | The origin is on the fixed list. The path is on this app. The exchange uses the same redirect address                              |
 | `access_session` ID hash, binding, created, last used                     | A signed-in browser                     | Successful callback      | Sign-out, expiry, a binding mismatch or a restore                | Gate, live updates       | The raw ID is never stored                                                                                                         |
 | `access_session` encrypted tokens                                         | InvenTree tokens for later checks       | Callback, refresh        | With the session                                                 | Access check, sign-out   | Sent only to the binding's issuer                                                                                                  |
+| `access_session` key ID                                                   | Which key file sealed the tokens        | Successful callback      | With the session                                                 | Gate                     | A session made with another key is ended                                                                                           |
 | `access_session` refresh started                                          | A refresh was sent, or may have been    | Before the refresh call  | A stored new pair, or proof that nothing was sent                | Refresh                  | While set, the stored refresh token is never sent again                                                                            |
 | `access_session` result, check started, completed, needed set             | The last access check                   | A completed check        | With the session                                                 | The access rule          | Changes only as the transition table allows, and never by a check that started earlier. Counts only for the permissions needed now |
 | Encryption key file                                                       | Protects stored tokens                  | First start in this mode | Operator action                                                  | Token storage, CSRF      | Never in the database or a backup                                                                                                  |
@@ -287,7 +292,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 
 ## Migration, rollout and recovery
 
-- One migration adds the three tables and their grants. It changes no existing row, and no test data has to be removed.
+- One migration adds the three tables, and another adds the access result to `access_session` with the rule that uses it (task 3). It changes no existing row, and no test data has to be removed.
 - Development-key mode stays the default, so merging changes nothing until the operator opts in.
 - Going back is a setting: restart in `development-key` mode. The operator's batches are the same in both modes.
 - Before a real InvenTree is used, a superuser enables the `OIDC` flag and registers the client. The setup guide gives the exact values.
@@ -301,4 +306,4 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 - **A lost refresh response** can cost a sign-in. This is accepted.
 - **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).
 - **A started run can't be cancelled from the app after access is lost.** To stop it, an InvenTree administrator revokes the writer account's token, and InvenTree then refuses its later writes. A request already sent may finish. A create refused this way can stay unknown and block later rounds of that batch. A run that is queued but not yet claimed only waits, and starts when the runner next has a working token, so it should be cancelled first if it must not run. The setup guide explains this, and task 5 tries it. Stopping the apply runner isn't a reliable way, because it waits for the run in progress.
-- **PM-5 is open** until task 1 has results. Mitch accepted PM-1 to PM-4 as written here. PM-6 was added in review and awaits his confirmation. All are in the [proposal](proposal.md#open-decisions-and-assumptions).
+- **Decisions.** Mitch accepted PM-1 to PM-6. All are in the [proposal](proposal.md#open-decisions-and-assumptions).

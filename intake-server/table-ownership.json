@@ -1,5 +1,8 @@
 {
   "owners": {
+    "access": {
+      "tables": ["access_login", "access_session", "operator_identity"]
+    },
     "agents": {
       "tables": [
         "agent_attempt_credential",

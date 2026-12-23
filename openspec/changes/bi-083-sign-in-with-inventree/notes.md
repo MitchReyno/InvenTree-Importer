@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 is implemented in PR-A. Nothing is delivered yet.
+Task 1 is delivered in PR-A. Task 2 is in progress.
 
 ## Changes to the plan
 
@@ -14,6 +14,12 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T02:24+11:00, PR-A review round 3:** The page has the same rule as the server. The design now gives an open page three states and a table of what moves it between them, because a tab covered by a sign-out could have been uncovered by the next refusal.
 
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** `cookie` replaces `@fastify/cookie`. The plugin parses cookies in a hook that runs after the server's own access check, and its helpers don't work until it has loaded.
+
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** The access-result columns move to task 3's migration, beside the code that uses them.
+
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** The gate already refuses every workspace route by default, with `access_unverified` for a signed-in owner. Task 3 replaces that last answer with the permission check.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
@@ -22,11 +28,16 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T01:58+11:00, task 1:** Scopes were tried by hand with tokens for `openid`, `openid g:read`, the view scopes and the write scopes, on both accounts. Every inventory list the app reads answered 200 whatever the scope. The check keeps one of these as a note, which should change on 1.7.0 or later.
 
+- **2026-12-24T04:30+11:00, task 2:** InvenTree's discovery document leaves out the revocation endpoint. The test issuer had included it, so the tests passed while the real server was refused. Running the server's own client against the local InvenTree found it, and the test issuer now matches.
+
+- **2026-12-24T05:05+11:00, task 2, before review round 1:** Trying to break the change found two faults, both fixed with tests. A request that read the session during a refresh could be given the token about to end. A browser signing in with an old session cookie had that session's tokens revoked without checking they came from this InvenTree.
+
 ## Decisions made during implementation
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.
 
+- **2026-12-24T03:20+11:00, PR-B:** Mitch accepted PM-5 (continue) and PM-6 (a second button press when signed out of InvenTree).
+
 ## Open items
 
-- PM-5 and PM-6 await Mitch before task 2.
 - Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.

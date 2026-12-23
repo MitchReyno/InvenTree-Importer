@@ -12,6 +12,7 @@ import type {
   PreparationTree,
 } from '../generated/api.d.ts'
 import type { HeaderWorkQueryDto, InventoryCredentialReplaceDto } from './header.ts'
+import type { SignInStartDto } from './access.ts'
 import type { CaptureListQueryDto } from './capture.ts'
 import type { FieldAnswerDto } from './processing.ts'
 import type { CatalogueModelDto } from './catalogue.ts'
@@ -213,6 +214,28 @@ export function intakeClient(baseUrl: string, transport: typeof fetch = fetch) {
     readiness: () => successfulData(client.GET('/api/v1/readiness')),
 
     bootstrap: () => successfulData(client.GET('/api/v1/bootstrap')),
+  }
+}
+
+/**
+ * Signing in and out. Only starting a sign-in works without a session's CSRF token.
+ * @planned bi-083-sign-in-with-inventree task 5 the sign-in pages use it
+ */
+export function sessionClient(
+  baseUrl: string,
+  csrfToken: string | null,
+  transport: typeof fetch = fetch,
+) {
+  const client = typedClient(baseUrl, transport, csrfToken ?? undefined)
+
+  return {
+    start: (input: SignInStartDto) =>
+      successfulData(client.POST('/api/v1/session/sign-in', { body: input })),
+
+    /** Reports that the operator used the page, which keeps the session from expiring. */
+    active: () => successfulData(client.POST('/api/v1/session/activity')),
+
+    signOut: () => successfulData(client.POST('/api/v1/session/sign-out')),
   }
 }
 

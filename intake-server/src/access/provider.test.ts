@@ -1,0 +1,100 @@
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { TEST_CLIENT, testIssuer, type TestIssuer } from '#test/support/test-issuer.ts'
+import { identityProvider } from './provider.ts'
+
+useSystemClock()
+
+describe('identity provider', () => {
+  const redirectUri = 'http://127.0.0.1:4310/api/v1/session/callback'
+  const login = { state: 's'.repeat(43), nonce: 'n'.repeat(43), verifier: 'v'.repeat(43) }
+  let issuer: TestIssuer
+  beforeAll(async () => {
+    issuer = await testIssuer({ redirectUris: [redirectUri] })
+  })
+  afterAll(() => issuer.close())
+  beforeEach(() => {
+    delete issuer.faults.intercept
+    delete issuer.faults.discovery
+  })
+
+  const provider = (clientSecret = TEST_CLIENT.secret) =>
+    identityProvider({ issuer: issuer.issuer, clientId: TEST_CLIENT.id, clientSecret })
+  const signIn = async (from = provider()) =>
+    from.exchange(issuer.approve(await from.authorizationUrl(login, redirectUri), 7), login)
+
+  test('a code becomes tokens that InvenTree says belong to the same user', async () => {
+    const from = provider()
+    const { tokens, subject } = await signIn(from)
+    assert.strictEqual(subject, '7')
+    assert.strictEqual(await from.userId(tokens.accessToken), '7')
+    const hours = (tokens.expiresAt.getTime() - Date.now()) / 3_600_000
+    assert.closeTo(hours, 10, 0.1)
+  })
+
+  test('a wrong verifier, state or client secret is refused, with only a fixed reason', async () => {
+    const from = provider()
+    const address = await from.authorizationUrl(login, redirectUri)
+    const attempts = await Promise.allSettled([
+      from.exchange(issuer.approve(address, 7), { ...login, verifier: 'w'.repeat(43) }),
+      from.exchange(issuer.approve(address, 7), { ...login, state: 'other' }),
+      signIn(provider('wrong-secret')),
+    ])
+    for (const attempt of attempts) {
+      assert(attempt.status === 'rejected')
+      expect(attempt.reason).toMatchObject({ code: 'provider_refused' })
+      assert.isUndefined((attempt.reason as Error).cause)
+    }
+  })
+
+  test('a refresh says whether its token was used, refused, unsent or in doubt', async () => {
+    const from = provider()
+    const { tokens } = await signIn(from)
+    const refresh = await from.prepareRefresh()
+    const first = await refresh(tokens.refreshToken)
+    assert(first.kind === 'refreshed')
+    assert.notStrictEqual(first.tokens.refreshToken, tokens.refreshToken)
+    assert.deepStrictEqual(await refresh(tokens.refreshToken), { kind: 'refused' })
+    for (const fail of [
+      (res: { destroy(): unknown }) => res.destroy(),
+      (res: { writeHead(status: number): { end(body: string): unknown } }) =>
+        res.writeHead(503).end('{"error":"temporarily_unavailable"}'),
+    ]) {
+      issuer.faults.intercept = (_path, res) => {
+        fail(res)
+        return true
+      }
+      assert.deepStrictEqual(await refresh(first.tokens.refreshToken), { kind: 'unknown' })
+    }
+  })
+
+  test('discovery is tried again after a failure, and then only once', async () => {
+    const from = provider()
+    issuer.faults.intercept = (_path, res) => {
+      res.writeHead(502).end()
+      return true
+    }
+    await expect(from.authorizationUrl(login, redirectUri)).rejects.toMatchObject({
+      code: 'provider_unreachable',
+    })
+    delete issuer.faults.intercept
+    const before = issuer.requests.length
+    await from.authorizationUrl(login, redirectUri)
+    await from.authorizationUrl(login, redirectUri)
+    assert.strictEqual(issuer.requests.length - before, 1)
+  })
+
+  test('another issuer’s document, or an endpoint on another server, is not used', async () => {
+    for (const changes of [
+      { issuer: 'https://elsewhere.example/o' },
+      { token_endpoint: 'https://elsewhere.example/token' },
+      { revocation_endpoint: 'https://elsewhere.example/revoke' },
+    ]) {
+      issuer.faults.discovery = (document) => ({ ...document, ...changes })
+      await expect(
+        provider().authorizationUrl(login, redirectUri),
+        JSON.stringify(changes),
+      ).rejects.toMatchObject({ name: 'Error' })
+    }
+  })
+})

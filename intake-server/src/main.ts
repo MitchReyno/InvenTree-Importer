@@ -12,6 +12,7 @@ import {
   type CommandLocks,
 } from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
+import { accessSettings } from './access/settings.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.service.ts'
@@ -113,6 +114,12 @@ function startupFailureCode(error: unknown) {
     'invalid_secrets_directory',
     'secret_store_in_use',
     'unsupported_synthetic_route',
+    'sign_in_mode_unavailable',
+    'invalid_access_mode',
+    'invalid_sign_in_issuer',
+    'invalid_sign_in_client',
+    'invalid_owner_user',
+    'invalid_public_origin',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -142,6 +149,10 @@ function bindReadOnlyTarget(
 
 async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
+  if (accessSettings(process.env, config).mode === 'inventree-login') {
+    // Signing in works, but nothing checks permissions or shows the pages for it yet.
+    throw new Error('sign_in_mode_unavailable')
+  }
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)

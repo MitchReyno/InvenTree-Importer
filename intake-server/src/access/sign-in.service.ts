@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import type { SignInFailure } from '@invimport/contracts'
+import { transaction } from '#/db/database.ts'
+import { log } from '#/events/log.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
+import { clock } from '#/time/clock.ts'
+import { randomValue, stored, type AccessContext } from './context.ts'
+import { findIdentity, insertIdentity } from './identities.repository.ts'
+import {
+  deleteAllLogins,
+  deleteExpiredLogins,
+  deleteOldestLogins,
+  findBrowserLogins,
+  insertLogin,
+  lockLogins,
+  takeLogin,
+} from './logins.repository.ts'
+import { ProviderError, type IssuedTokens } from './provider.ts'
+import type { LoginRow } from './schema.ts'
+import { authenticate, createSession, endSession, revokeTokens } from './sessions.service.ts'
+import { deleteAllSessions } from './sessions.repository.ts'
+
+/** The return address registered for the client, on each public origin. */
+export const CALLBACK_PATH = '/api/v1/session/callback'
+/** A sign-in must finish within this. */
+export const LOGIN_LIFETIME_MS = 10 * 60 * 1000
+/** Attempts in progress; a new one replaces the oldest. */
+export const MAX_LOGINS = 20
+
+export type SignInResult =
+  | { kind: 'signed_in'; sessionId: string; returnPath: string }
+  | { kind: 'refused'; reason: SignInFailure }
+
+/**
+ * Prepares a sign-in and returns the InvenTree address to open. A browser with one already in
+ * progress keeps its value, so either tab can finish.
+ */
+export async function startSignIn(
+  { pool, provider }: AccessContext,
+  request: { publicOrigin: string; returnPath: string; browser: string | undefined },
+) {
+  const login = {
+    state: randomValue(),
+    nonce: randomValue(),
+    verifier: registerSecret(randomValue(), 'sign-in verifier'),
+  }
+  const redirectUri = `${request.publicOrigin}${CALLBACK_PATH}`
+  const authorizationUrl = await provider.authorizationUrl(login, redirectUri)
+
+  const browser = await transaction(pool, async (client) => {
+    await lockLogins(client)
+    const now = clock.wallNow()
+    await deleteExpiredLogins(client, now)
+    const kept = await knownBrowser(client, request.browser, now)
+    const value = kept ?? registerSecret(randomValue(), 'sign-in browser')
+    await deleteOldestLogins(client, MAX_LOGINS - 1)
+    await insertLogin(client, {
+      stateHash: stored(login.state),
+      browserHash: stored(value),
+      nonce: login.nonce,
+      verifier: login.verifier,
+      publicOrigin: request.publicOrigin,
+      returnPath: request.returnPath,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + LOGIN_LIFETIME_MS),
+    })
+    return value
+  })
+  return { authorizationUrl, browser }
+}
+
+/** The browser's value when this server gave it one that is still in use. */
+async function knownBrowser(client: PoolClient, browser: string | undefined, now: Date) {
+  if (browser === undefined) {
+    return undefined
+  }
+  const logins = await findBrowserLogins(client, stored(browser), now)
+  return logins.length > 0 ? browser : undefined
+}
+
+/**
+ * Finishes a sign-in from InvenTree's answer. The attempt is used up first, whatever follows. No
+ * connection is held while InvenTree is asked.
+ */
+export async function completeSignIn(
+  context: AccessContext,
+  request: {
+    publicOrigin: string
+    /** The callback's query, exactly as received. */
+    query: string
+    browser: string | undefined
+    /** The session this browser already has, which the new one replaces. */
+    sessionId: string | undefined
+  },
+): Promise<SignInResult> {
+  const parameters = new URLSearchParams(request.query)
+  for (const code of parameters.getAll('code')) {
+    registerSecret(code, 'authorization code')
+  }
+  const state = parameters.get('state')
+  const login = await usedLogin(context, state, request.browser)
+  if (!state || !login || login.publicOrigin !== request.publicOrigin) {
+    return refused('failed', 'no_attempt')
+  }
+
+  const callback = new URL(`${login.publicOrigin}${CALLBACK_PATH}?${parameters}`)
+  let exchanged
+  try {
+    exchanged = await context.provider.exchange(callback, { ...login, state })
+  } catch (error) {
+    return unanswered(error)
+  }
+  const { tokens, subject } = exchanged
+
+  let userId: string
+  try {
+    userId = await context.provider.userId(tokens.accessToken)
+  } catch (error) {
+    await revokeTokens(context, tokens.refreshToken)
+    return unanswered(error)
+  }
+  if (subject !== context.owner.subject || userId !== context.owner.subject) {
+    await revokeTokens(context, tokens.refreshToken)
+    return refused('access_denied', 'not_the_owner')
+  }
+
+  const sessionId = await ownerSession(context, tokens)
+  // Checked first, so another InvenTree's tokens are never sent to this one.
+  const previous = await authenticate(context, request.sessionId)
+  const replaced = previous && (await endSession(context, previous.idHash))
+  if (replaced) {
+    await revokeTokens(context, replaced.refreshToken)
+  }
+  log.info({ event: 'signed_in' })
+  return { kind: 'signed_in', sessionId, returnPath: login.returnPath }
+}
+
+async function usedLogin(
+  { pool }: AccessContext,
+  state: string | null,
+  browser: string | undefined,
+): Promise<LoginRow | undefined> {
+  if (!state || browser === undefined) {
+    return undefined
+  }
+  const [login] = await takeLogin(pool, stored(state), stored(browser), clock.wallNow())
+  return login
+}
+
+/** Binds the owner on their first sign-in, and gives them a session. */
+async function ownerSession(context: AccessContext, tokens: IssuedTokens) {
+  return transaction(context.pool, async (client) => {
+    await insertIdentity(client, {
+      id: randomUUID(),
+      ...context.owner,
+      createdAt: clock.wallNow(),
+    })
+    const [identity] = await findIdentity(client, context.owner)
+    return createSession(client, context, identity!.id, tokens)
+  })
+}
+
+function refused(reason: SignInFailure, cause: string): SignInResult {
+  log.warn({ event: 'sign_in_refused', refusal_code: reason, reason: cause })
+  return { kind: 'refused', reason }
+}
+
+/** Only a provider failure ends a sign-in; anything else is a fault of this server. */
+function unanswered(error: unknown): SignInResult {
+  if (!(error instanceof ProviderError)) {
+    throw error
+  }
+  const reason = error.code === 'provider_unreachable' ? 'unavailable' : 'failed'
+  return refused(reason, String(error.context?.reason ?? error.code))
+}
+
+/** For a restore: nobody stays signed in to, or can finish signing in to, a restored database. */
+export async function forgetSignIns(client: PoolClient) {
+  await deleteAllLogins(client)
+  await deleteAllSessions(client)
+}
