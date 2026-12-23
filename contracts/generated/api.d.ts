@@ -11918,6 +11918,77 @@ export interface components {
             /** @constant */
             step: "examine";
             proposal_id?: string;
+            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+            confidence?: "high" | "medium" | "low";
+            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+            sources?: {
+                count: number;
+                kinds: {
+                    kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                    count: number;
+                }[];
+                entries: ({
+                    /** @constant */
+                    kind: "observation";
+                    evidence_observation_id: string;
+                    /** Format: int64 */
+                    revision: string;
+                } | {
+                    kind: "photo" | "document";
+                    evidence_id: string;
+                    version_id: string;
+                } | {
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                } | {
+                    /** @constant */
+                    kind: "answer";
+                    inbox_item_id: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                })[];
+                conflict: boolean;
+                conflicting: number;
+                others: {
+                    value: string;
+                    from: {
+                        step: "examine" | "research" | "images" | "inventory";
+                        proposal_id: string;
+                        alternative: boolean;
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence?: "high" | "medium" | "low";
+                        sources: ({
+                            /** @constant */
+                            kind: "observation";
+                            evidence_observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        } | {
+                            kind: "photo" | "document";
+                            evidence_id: string;
+                            version_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "answer";
+                            inbox_item_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                        })[];
+                    }[];
+                }[];
+            };
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         } | {
@@ -12026,6 +12097,77 @@ export interface components {
                 /** @constant */
                 step: "examine";
                 proposal_id?: string;
+                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                confidence?: "high" | "medium" | "low";
+                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                sources?: {
+                    count: number;
+                    kinds: {
+                        kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                        count: number;
+                    }[];
+                    entries: ({
+                        /** @constant */
+                        kind: "observation";
+                        evidence_observation_id: string;
+                        /** Format: int64 */
+                        revision: string;
+                    } | {
+                        kind: "photo" | "document";
+                        evidence_id: string;
+                        version_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "answer";
+                        inbox_item_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                    })[];
+                    conflict: boolean;
+                    conflicting: number;
+                    others: {
+                        value: string;
+                        from: {
+                            step: "examine" | "research" | "images" | "inventory";
+                            proposal_id: string;
+                            alternative: boolean;
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                            sources: ({
+                                /** @constant */
+                                kind: "observation";
+                                evidence_observation_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                            } | {
+                                kind: "photo" | "document";
+                                evidence_id: string;
+                                version_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "answer";
+                                inbox_item_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                            })[];
+                        }[];
+                    }[];
+                };
                 used?: "accepted" | "provisional";
                 reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             } | {
@@ -13813,6 +13955,77 @@ export interface components {
                     /** @constant */
                     step: "examine";
                     proposal_id?: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                    sources?: {
+                        count: number;
+                        kinds: {
+                            kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                            count: number;
+                        }[];
+                        entries: ({
+                            /** @constant */
+                            kind: "observation";
+                            evidence_observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        } | {
+                            kind: "photo" | "document";
+                            evidence_id: string;
+                            version_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "answer";
+                            inbox_item_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                        })[];
+                        conflict: boolean;
+                        conflicting: number;
+                        others: {
+                            value: string;
+                            from: {
+                                step: "examine" | "research" | "images" | "inventory";
+                                proposal_id: string;
+                                alternative: boolean;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    kind: "photo" | "document";
+                                    evidence_id: string;
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "answer";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                })[];
+                            }[];
+                        }[];
+                    };
                     used?: "accepted" | "provisional";
                     reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 } | {
@@ -15734,6 +15947,77 @@ export interface components {
                         /** @constant */
                         step: "examine";
                         proposal_id?: string;
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence?: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                        sources?: {
+                            count: number;
+                            kinds: {
+                                kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                                count: number;
+                            }[];
+                            entries: ({
+                                /** @constant */
+                                kind: "observation";
+                                evidence_observation_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                            } | {
+                                kind: "photo" | "document";
+                                evidence_id: string;
+                                version_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "answer";
+                                inbox_item_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                            })[];
+                            conflict: boolean;
+                            conflicting: number;
+                            others: {
+                                value: string;
+                                from: {
+                                    step: "examine" | "research" | "images" | "inventory";
+                                    proposal_id: string;
+                                    alternative: boolean;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence?: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "observation";
+                                        evidence_observation_id: string;
+                                        /** Format: int64 */
+                                        revision: string;
+                                    } | {
+                                        kind: "photo" | "document";
+                                        evidence_id: string;
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "answer";
+                                        inbox_item_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "web_page";
+                                        url: string;
+                                        title?: string;
+                                    })[];
+                                }[];
+                            }[];
+                        };
                         used?: "accepted" | "provisional";
                         reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                     } | {

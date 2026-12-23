@@ -59,6 +59,8 @@ export function IdentityAnswer({
   // must check the answer against the one the operator saw.
   const [answering, setAnswering] = useState<Answering | null>(null)
   const open = answering !== null
+  // The lot's Part may since be an existing one, whose identity is not answered here.
+  const answerable = current !== null && kind !== undefined
   const changed = open && current !== null && answering.basis !== current.basis
   const { identity, categoryId: startCategory } = answering ?? current ?? {}
 
@@ -90,7 +92,7 @@ export function IdentityAnswer({
   const off = disabled || busy
 
   const confirm = async () => {
-    if (!answering || !current || changed) {
+    if (!answering || !answerable || changed) {
       return
     }
     const planned = identityAnswerEdits(batch, lotId, draft, () => crypto.randomUUID())
@@ -124,11 +126,12 @@ export function IdentityAnswer({
   }, [batch.revision, draftedAt])
 
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
-  if (!current && !(open && dirty)) {
+  const unsaved = open && dirty
+  if (!current && !unsaved) {
     return null
   }
 
-  if (!kind) {
+  if (!kind && !unsaved) {
     return (
       <li>
         <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
@@ -217,7 +220,7 @@ export function IdentityAnswer({
                 : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
               A manufacturer not in InvenTree is added as a new one.
             </Small>
-            {!current && !busy && <QuestionEnded disabled={off} onDiscard={close} />}
+            {!answerable && !busy && <QuestionEnded disabled={off} onDiscard={close} />}
             {changed && (
               // The operator checked the values shown, so those stay; only the question moves on.
               <QuestionChanged
@@ -227,7 +230,7 @@ export function IdentityAnswer({
             )}
             <SaveRow
               label="Confirm identity"
-              disabled={off || !current || changed}
+              disabled={off || !answerable || changed}
               busy={busy}
               problem={problem || saveProblem}
               retry={retry}

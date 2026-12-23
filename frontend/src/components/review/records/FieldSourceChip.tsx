@@ -81,7 +81,6 @@ export function FieldSourceChip({ batch, label, field }: Props) {
     case 'undetermined':
       return <UndeterminedValue field={label} why={origin.why} />
     case 'estimate':
-      return <SourceChip {...attribution(origin)} field={label} value={value} />
     case 'step':
       if (origin.confidence && origin.sources) {
         return (
@@ -92,7 +91,11 @@ export function FieldSourceChip({ batch, label, field }: Props) {
             step={origin.step}
             confidence={origin.confidence}
             sources={origin.sources}
-            why={origin.chosen_because}
+            why={
+              origin.kind === 'estimate'
+                ? estimateWhy(STEP_LABELS[origin.step], origin.used)
+                : origin.chosen_because
+            }
           />
         )
       }

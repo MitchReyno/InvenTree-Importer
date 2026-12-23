@@ -82,6 +82,7 @@ describe('a /7 lot’s quantity', () => {
     assert.deepInclude(fieldOf(record, 'quantity')!.origin, {
       kind: 'estimate',
       used: 'accepted',
+      confidence: 'high',
     })
     assert.isNull(record.decision)
     assert.isUndefined(proposedOf(record, 'quantity'))
@@ -659,6 +660,13 @@ describe('Confirm all writes only what still waits for the operator', () => {
     ])
 
   function check(records: BatchRecordDto[], written: readonly string[], drawn: string) {
+    // A value that fills its field is no longer proposed, so its field says how sure it is and why.
+    for (const { name, origin } of records.flatMap((record) => record.fields)) {
+      if ((origin.kind === 'step' || origin.kind === 'estimate') && origin.used) {
+        assert.isString(origin.confidence, `${drawn}: ${name} fills with no level`)
+        assert.isDefined(origin.sources, `${drawn}: ${name} fills with no sources`)
+      }
+    }
     for (const { name, used } of uses(records)) {
       if (used === 'held' || used === 'accepted') {
         assert.notInclude(written, name, `${drawn}: Confirm all writes a ${used} ${name}`)

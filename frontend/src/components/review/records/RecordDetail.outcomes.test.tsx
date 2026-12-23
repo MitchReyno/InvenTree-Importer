@@ -100,6 +100,24 @@ describe('a /7 record’s values by their outcome', () => {
     expect(screen.queryByText(/accept or replace/)).toBeNull()
   })
 
+  it('shows an accepted quantity’s level and sources', () => {
+    const field = estimate('accepted')
+    const sources = {
+      count: 1,
+      kinds: [{ kind: 'photo', count: 1 }],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    show(
+      lot({
+        fields: [{ ...field, origin: { ...field.origin, confidence: 'high', sources } }],
+      } as unknown as Partial<BatchRecordDto>),
+    )
+    expect(within(row('Quantity')).getByRole('button', { name: /High/ })).toBeVisible()
+  })
+
   it('marks a provisional value Unconfirmed, and says to confirm or replace it', async () => {
     show(lot({ fields: [estimate('provisional')] } as Partial<BatchRecordDto>))
     expect(within(row('Quantity')).getByText('Unconfirmed')).toBeTruthy()

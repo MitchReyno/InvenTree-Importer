@@ -144,6 +144,22 @@ describe('IdentityAnswer', () => {
     expect(report).toHaveBeenLastCalledWith(false)
   })
 
+  it('keeps an unsaved answer when the lot’s Part becomes an existing one, to discard', async () => {
+    const user = userEvent.setup()
+    const { save, report, lines, rerender } = show()
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
+    const mapped = identityBatch({ mode: 'unset' })
+    mapped.parts[0].choice = { mode: 'set', value: identityRef('p', 'part', '7') } as never
+    rerender(mapped)
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT-A')
+    expect(within(lines).getByRole('button', { name: 'Confirm identity' })).toBeDisabled()
+    await user.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
+    expect(report).toHaveBeenLastCalledWith(false)
+    expect(screen.getByText(/Part is an existing InvenTree Part/)).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('starts from the category Research proposes', async () => {
     const user = userEvent.setup()
     const { save, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)

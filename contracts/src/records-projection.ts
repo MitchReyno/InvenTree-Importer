@@ -1630,9 +1630,23 @@ export function projectRecords({
         ? (lot.estimated_quantity ?? null)
         : null
       : quantityOf(lot.quantity)
+    const lotValues = lotProposedValues(
+      lot,
+      typedEstimate,
+      match?.lots.find((item) => item.lot_id === lot.id),
+      mediaKinds,
+    )
+    const estimate = lotValues.find((value) => value.field === 'quantity')
     const estimateOrigin: Origin =
       typedEstimate.kind === 'current'
-        ? { kind: 'estimate', step: 'examine', proposal_id: typedEstimate.proposalId }
+        ? {
+            kind: 'estimate',
+            step: 'examine',
+            proposal_id: typedEstimate.proposalId,
+            // It fills the field, so it is no longer proposed with its level and sources beside it.
+            ...(estimate?.confidence ? { confidence: estimate.confidence } : {}),
+            ...(estimate?.sources ? { sources: estimate.sources } : {}),
+          }
         : ESTIMATE
     const undetermined = typedEstimate.kind === 'withdrawn' ? typedEstimate.undetermined : undefined
     const quantityOrigin: Origin = estimated
@@ -1645,12 +1659,6 @@ export function projectRecords({
             why: undetermined.why,
           }
         : OPERATOR
-    const lotValues = lotProposedValues(
-      lot,
-      typedEstimate,
-      match?.lots.find((item) => item.lot_id === lot.id),
-      mediaKinds,
-    )
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
     // One decision per record: a lot needs its Part before its quantity matters. Under `/7` an
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
@@ -1671,7 +1679,6 @@ export function projectRecords({
       leftOutOfConfirmAll(outcomes, value, outcomeFor(outcomes, value)?.used === 'accepted')
 
     // Confirming every stock detail also accepts the estimate they were read with.
-    const estimate = lotValues.find((value) => value.field === 'quantity')
     const stock = stockRecordView({
       capture,
       lot,

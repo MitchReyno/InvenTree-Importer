@@ -1006,6 +1006,15 @@ This is the third round to find the same class, and my round 2 search missed it:
    - No migration. A preparation holds at most 10 lots, so this adds a few kilobytes to a 240 KB limit.
    - The sequence test checks it at every "prepare": the plan names the output behind an accepted quantity, and only then.
 
+### PR-B: review round 6 on `ebba75754` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **An accepted quantity lost its level and sources.** It is no longer proposed, and its field's origin named only the facts record. The `estimate` origin now carries both, and the source chip shows them. The exhaustive rule test now also checks that every agent value filling a field carries its level and sources; only the quantity failed it.
+   - *Sibling:* a location's lot line called every estimate "not yet accepted". It now says so only for a pipeline that needs the Accept, says "unconfirmed" for a provisional one, and nothing for an accepted one.
+   - *Left for PR-C (task 8, the display):* the Lots view's estimate texts (`DecisionPanel`, `LotObservations`) still tell the operator to accept or set the quantity.
+2. **Mapping the lot's Part to an existing one hid an unsaved identity answer.** That was the last early return in the form that skipped the round 5 rule. All three were checked.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

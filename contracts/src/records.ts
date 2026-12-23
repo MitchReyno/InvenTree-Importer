@@ -277,6 +277,8 @@ export const RecordOrigin = Type.Union([
     kind: Type.Literal('estimate'),
     step: Type.Literal('examine'),
     proposal_id: Type.Optional(Id),
+    /** The facts record's level and sources for it, under `/7`. */
+    ...valueSaid,
     ...agentUse,
   }),
   /** Examine's current facts say it could not determine the value, and why. */
