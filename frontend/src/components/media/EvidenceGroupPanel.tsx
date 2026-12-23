@@ -35,6 +35,8 @@ import type { CaptureEdit } from '#/capture/types'
 type Props = {
   /** A file the address names; its viewer opens on arrival when it is in this group. */
   initialOpenId?: string
+  /** The version of that file the address names, which its viewer opens at. */
+  linkedVersionId?: string
   batch: CaptureSnapshotDto
   snapshot: MediaSnapshotDto
   groupId: string | null
@@ -84,6 +86,7 @@ type Props = {
 
 export function EvidenceGroupPanel({
   initialOpenId,
+  linkedVersionId,
   batch,
   snapshot,
   groupId,
@@ -126,11 +129,12 @@ export function EvidenceGroupPanel({
 
   const [openId, setOpenId] = useState<string | null>(() => namedHere(initialOpenId))
   // A link to another photo while Capture stays mounted opens it, unless a note draft is open.
-  const [linkedPhoto, setLinkedPhoto] = useState(initialOpenId)
+  const link = `${initialOpenId}/${linkedVersionId}`
+  const [openedLink, setOpenedLink] = useState(link)
   // Closing the viewer would unmount the note editor and lose its draft.
   const [noteDirty, setNoteDirty] = useState(false)
-  if (linkedPhoto !== initialOpenId && !noteDirty) {
-    setLinkedPhoto(initialOpenId)
+  if (openedLink !== link && !noteDirty) {
+    setOpenedLink(link)
     setOpenId(namedHere(initialOpenId))
   }
   const [instructions, setInstructions] = useState(false)
@@ -360,6 +364,8 @@ export function EvidenceGroupPanel({
         <Dialog title={fileName(opened)} onClose={closeViewer} closeDisabled={noteDirty}>
           <MediaEvidenceCard
             labels={labels}
+            names={displayLabels}
+            linkedVersionId={opened.id === initialOpenId ? linkedVersionId : undefined}
             batchId={batch.id}
             evidence={opened}
             disabled={blocked('crop')}

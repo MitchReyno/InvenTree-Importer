@@ -92,6 +92,7 @@ function ProposedValue({
             step={value.step}
             confidence={value.confidence}
             sources={value.sources}
+            why={value.stated_reason}
           />
           <Small>From {source}</Small>
         </Said>
@@ -120,6 +121,7 @@ function ProposedValue({
               step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
+              why={value.manufacturer.stated_reason}
             />
           )}
         </Said>

@@ -40,6 +40,7 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
   Images publishes with its own tool, so `propose` takes the other four.
 - **Checks** (`tools/stage-outputs.ts`): a kind the stage doesn't publish, or a field its mode (the one it last acknowledged, else sealed) doesn't allow (`research/1` in identify mode; in gaps mode, a Part value outside the fields Match named), is refused as `validation_failed` naming each field. Another kind's fields are refused by path first (`foreignFieldRefusal`).
   Check [citations](../processing/provenance.ts) through every value. A Research value can cite delivered evidence or a web page listed in its proposal’s top-level sources (`refuseUnlistedValuePages`).
+  A Research value's `source_kind` must be one its own sources can be (`tools/source-kinds.ts`): a page or datasheet kind needs a web page or a file, and a label, packing slip or handwriting something other than a web page. Whose page it is stays the agent's word, which decides nothing.
   An Examine value can cite only what its proposal relies on. Treat web pages as agent reports, never verified or delivered evidence.
   Require an absolute HTTP or HTTPS URL with a host, no credentials and at most 2,048 characters ([URL contract](../../../contracts/src/processing.ts)). Enforce the sealed envelope limit even when each field fits. [Tool handlers](tools/handlers.service.ts) check delivery for every other source.
 - **The estimate:** under `/7`, `propose_lot` refuses `estimated_quantity` and `quantity_basis`; a lead's `examine-facts/1` quantity becomes the agent-made, unedited lot's estimate as a capture revision attributed to the session (`recordLotEstimate`), which Review shows as an estimate to accept or replace.
@@ -101,7 +102,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 - **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
-- **Texts** (migration `0086`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+- **Texts** (migrations `0086` and `0089`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)

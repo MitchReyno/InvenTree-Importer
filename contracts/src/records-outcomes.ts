@@ -155,6 +155,7 @@ export function agentStockFields(
         ...(value.confidence ? { confidence: value.confidence } : {}),
         ...(value.source_kind ? { source_kind: value.source_kind } : {}),
         ...(value.sources ? { sources: value.sources } : {}),
+        ...(value.stated_reason ? { stated_reason: value.stated_reason } : {}),
       },
       outcome,
     )

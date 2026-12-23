@@ -11,8 +11,9 @@ export { STAGE_TOOL_PROFILE }
 export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7'
 
 /**
- * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0079`, `0084` and `0086` store them. A `/7` input
- * seals its stage's, and the claim checks the stored pack against it. Earlier profiles have none.
+ * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086` and `0089` store them. A
+ * `/7` input seals its stage's, and the claim checks the stored pack against it. Earlier profiles
+ * have none.
  */
 export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, string>>> = {
   'synthetic-session/1': {
@@ -21,13 +22,13 @@ export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, 
     images: 'e4cfa08e54a09b24d895529b36493784e55bff9865fe9b4ec3cfc5caad2b4580',
   },
   'shared-vm-agent/4': {
-    examine: '69d9bf2b3405a63cb7e6a77d90bfc70c9acb408fe07b7e7cce68e31a35290720',
-    research: 'f05d5da535cc98c5634c0bdd7fcd97d71e0c628a9d47171fe4102ccec30355a9',
+    examine: 'aed64a454f67e0560dddbad92d0829cb29ae3ad24efeda54763d96d626462ccc',
+    research: 'bd535c8dfdf796c6c299ae6155c3c1e006b1c94acb2d2613f8b1aad7ad39bb15',
     images: '1266b1d819acb73ceddb251f18acd7886d94b61773f5ed54d6206e67e94b397b',
   },
   'native-agent/3': {
-    examine: '5c07a7ed295378031027dc82b666dc892ff49f068a3c437d55f6b6bb95bb00a4',
-    research: '02b04080668024285d7245a82c4e99c600483adc30587e0117bfbb9e41cf7ad4',
+    examine: 'cfe8bcd5286990b1b3959990c0447758f768e562555fb0bb4706a1671dae1227',
+    research: '92fcfd1942c251b15efa5dfac14e84c5cfc5c0ad5141fcb5e42d2e5fa76dc555',
     images: '1266b1d819acb73ceddb251f18acd7886d94b61773f5ed54d6206e67e94b397b',
   },
 }

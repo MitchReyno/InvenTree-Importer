@@ -17,6 +17,17 @@ function estimateWhy(step: string, used: string | undefined) {
   return `${step}’s estimate; accept or replace it on the lot.`
 }
 
+/** The agent's own reason, then what an estimate does now. */
+function agentWhy(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
+  if (origin.kind === 'step') {
+    return origin.chosen_because ?? origin.stated_reason
+  }
+  const use = estimateWhy(STEP_LABELS[origin.step], origin.used)
+  const reason = origin.stated_reason?.trim().replace(/\.$/, '')
+
+  return reason ? `${reason}. ${use}` : use
+}
+
 /** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
 function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
   const step = STEP_LABELS[origin.step]
@@ -91,11 +102,7 @@ export function FieldSourceChip({ batch, label, field }: Props) {
             step={origin.step}
             confidence={origin.confidence}
             sources={origin.sources}
-            why={
-              origin.kind === 'estimate'
-                ? estimateWhy(STEP_LABELS[origin.step], origin.used)
-                : origin.chosen_because
-            }
+            why={agentWhy(origin)}
           />
         )
       }

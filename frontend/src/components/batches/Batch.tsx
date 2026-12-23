@@ -761,6 +761,7 @@ export function Batch({
         onDirtyChange={reportCaptureDirty}
         settings={settingsPorts}
         photoId={batchRoute?.tab === 'capture' ? batchRoute.photoId : undefined}
+        versionId={batchRoute?.tab === 'capture' ? batchRoute.versionId : undefined}
       />
     )
   } else if (

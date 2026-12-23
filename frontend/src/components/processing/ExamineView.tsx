@@ -132,7 +132,7 @@ export function ExamineView({
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
   const [allLots, setAllLots] = useState(false)
   const known = knownSources(batch)
-  const mediaKinds = mediaKindsOf(media?.evidence ?? [])
+  const mediaKinds = mediaKindsOf(media ?? { evidence: [] })
   const [editing, setEditing] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   // One correction at a time: saving reloads Processing, which would drop any other draft.

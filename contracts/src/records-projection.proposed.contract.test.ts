@@ -537,6 +537,7 @@ test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn o
       proposal_id: id(740),
       confidence: 'medium',
       sources: proposed?.sources,
+      stated_reason: 'two rows of 20',
     },
   })
   assert.strictEqual(proposed?.step, 'examine')

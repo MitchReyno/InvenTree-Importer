@@ -217,11 +217,13 @@ export const RecordSources = object({
   ),
 })
 
-/** What the agent said of a value: its level, the medium it read, and its sources summary. */
+/** What the agent said of a value: its level, the medium it read, its sources summary and why. */
 const valueSaid = {
   confidence: Type.Optional(Confidence),
   source_kind: Type.Optional(SourceKind),
   sources: Type.Optional(RecordSources),
+  /** The agent's own reason for the value, such as a quantity's basis. */
+  stated_reason: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
 }
 
 /** Why an agent's value is provisional: each reason that applies (design D1 rule 5). */

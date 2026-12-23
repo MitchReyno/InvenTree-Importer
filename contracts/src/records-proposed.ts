@@ -113,7 +113,10 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
-type Evidence = Pick<RecordProposedValueDto, 'confidence' | 'source_kind' | 'sources'>
+type Evidence = Pick<
+  RecordProposedValueDto,
+  'confidence' | 'source_kind' | 'sources' | 'stated_reason'
+>
 type Cited = ProcessingSourceDto | WebPageSourceDto
 
 /** A value that cites its own sources, as Research's values do. */
@@ -295,6 +298,7 @@ function confirmedMaker(
     evidence: {
       ...(evidence.confidence ? { confidence: evidence.confidence } : {}),
       ...(evidence.sources ? { sources: evidence.sources } : {}),
+      ...(evidence.stated_reason ? { stated_reason: evidence.stated_reason } : {}),
     },
   }
 }
@@ -439,6 +443,8 @@ export interface IdentityValue {
   proposal_id: string
   confidence?: ConfidenceDto
   entries: OtherValue['from']['sources']
+  /** Why Examine named it, when its candidate says. */
+  reason?: string
 }
 
 /** The level and sources an identity proposal gives one of its values, if it gives that value. */
@@ -447,7 +453,7 @@ function identityEvidence(
   proposalId: string,
   field: 'mpn' | 'manufacturer',
   value: string,
-): Pick<IdentityValue, 'confidence' | 'entries'> | undefined {
+): Pick<IdentityValue, 'confidence' | 'entries' | 'reason'> | undefined {
   const proposal = proposalById(input, proposalId)?.value as
     ExamineIdentityV2Dto | ResearchIdentityV1Dto | undefined
   if (proposal?.schema_version === 'research-identity/1') {
@@ -463,13 +469,15 @@ function identityEvidence(
     return undefined
   }
   const maker = field === 'manufacturer' && asKey(proposal.maker?.name) === value
-  const given = maker
-    ? proposal.maker
-    : proposal.candidates.find((candidate) => asKey(candidate[field]) === value)
+  const candidate = maker
+    ? undefined
+    : proposal.candidates.find((item) => asKey(item[field]) === value)
+  const given = maker ? proposal.maker : candidate
   return given
     ? {
         confidence: given.confidence,
         entries: referencedEntries(given.sources, proposal.relies_on, input.media),
+        ...(candidate?.reason ? { reason: candidate.reason } : {}),
       }
     : undefined
 }
@@ -489,6 +497,7 @@ export function mergedValue(
     proposal_id: field.proposal_id,
     ...(evidence?.confidence ? { confidence: evidence.confidence } : {}),
     entries: evidence?.entries ?? [],
+    ...(evidence?.reason ? { reason: evidence.reason } : {}),
   }
 }
 
@@ -587,12 +596,13 @@ function earlierValues(
 function identitySaid(
   value: string,
   compare: ValueComparison,
-  shown: Pick<IdentityValue, 'confidence' | 'entries'>,
+  shown: Pick<IdentityValue, 'confidence' | 'entries' | 'reason'>,
   others: { alternatives?: OtherValue[]; earlier: OtherValue[] },
 ): Evidence {
   return said(
     shown.confidence,
     recordSources({ value, compare, entries: shown.entries, ...others }),
+    shown.reason,
   )
 }
 
@@ -895,7 +905,7 @@ export function lotEstimate(lot: Lot, proposals: ReadonlyMap<string, StepProposa
   return { kind: 'withdrawn' as const }
 }
 
-/** The quantity's level and sources, with the other counts its sources gave. */
+/** The quantity's level, sources and reason, with the other counts its sources gave. */
 function quantityEvidence(
   media: MediaKinds,
   proposalId: string,
@@ -921,6 +931,7 @@ function quantityEvidence(
       entries: referencedEntries(quantity.sources, reliance, media),
       alternatives,
     }),
+    quantity.why ?? quantity.basis,
   )
 }
 

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { picker, pickerText } from '#/test/picker'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { fixtureScope, render } from '#/test/render'
@@ -867,6 +867,68 @@ test('the group focused after a confirmed delete shows its ring until focus leav
   expect(region).toHaveAttribute('data-focus-ring')
   act(() => region.blur())
   expect(region).not.toHaveAttribute('data-focus-ring')
+})
+
+test('a link to one version of a photo opens its viewer at that version, and follows another', async () => {
+  const versionOf = (id: string, kind: 'original' | 'derived') => ({
+    id,
+    evidence_id: front,
+    kind,
+    digest: 'a'.repeat(64),
+    byte_size: '100',
+    media_type: 'image/jpeg' as const,
+    state: 'ready' as const,
+    decoder_build: null,
+    recipe: null,
+    pages: [],
+  })
+
+  const [original, crop] = [
+    'd1000000-0000-4000-8000-0000000000d1',
+    'd2000000-0000-4000-8000-0000000000d2',
+  ]
+  const snapshot: MediaSnapshotDto = {
+    ...present,
+    evidence: present.evidence.map((item) =>
+      item.id === front
+        ? { ...item, versions: [versionOf(original, 'original'), versionOf(crop, 'derived')] }
+        : item,
+    ),
+  }
+  const client = mediaClient(snapshot)
+
+  const linked = (versionId: string) => (
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+      photoId={front}
+      versionId={versionId}
+    />
+  )
+
+  const scrolled: (string | null)[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.getAttribute('aria-label'))
+  }
+  onTestFinished(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  const view = render(linked(crop))
+  const cropped = await screen.findByRole('group', { name: 'Front label · crop 1' })
+  expect(cropped).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByRole('group', { name: 'Front label · original' })).not.toHaveAttribute(
+    'aria-current',
+  )
+  expect(scrolled).toEqual(['Front label · crop 1'])
+
+  view.rerender(linked(original))
+  expect(await screen.findByText('Linked version: Front label · original')).toBeInTheDocument()
+  expect(cropped).not.toHaveAttribute('aria-current')
+  expect(scrolled).toEqual(['Front label · crop 1', 'Front label · original'])
 })
 
 test('a photo link opens that photo’s viewer, and a removed photo says so', async () => {

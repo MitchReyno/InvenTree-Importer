@@ -79,7 +79,7 @@ const records = [
           proposal_id: 'p',
           source_kind: 'label',
           confidence: 'medium',
-          alternatives: [{ value: '35 V', source_kind: 'distributor_page' }],
+          alternatives: [{ value: '35 V', source_kind: 'datasheet' }],
           chosen_because: 'Using the label.',
         },
       },
@@ -217,7 +217,7 @@ describe('ParameterMatrix', () => {
       name: 'CAP-0101 Voltage: sources disagree',
     })
     expect(conflict).toHaveTextContent(
-      'CAP-0101 Voltage: the label says 25 V; a distributor page says 35 V. Using the label.',
+      'CAP-0101 Voltage: the label says 25 V; the datasheet says 35 V. Using the label.',
     )
     await user.click(within(conflict).getByRole('button', { name: 'Use 35 V' }))
     expect(edit).toHaveBeenCalledWith({
