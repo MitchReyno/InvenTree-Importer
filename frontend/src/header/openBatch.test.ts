@@ -444,6 +444,49 @@ function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
   expectOneChoice(data, undefined, view, open, `${context} away`)
 }
 
+/** With several batches counted and none open, the most pressing one leads, failures set aside. */
+function expectLeader(rng: Random, header: HeaderWorkDto, context: string) {
+  const entries = [1, 2, 3].map((n) => {
+    const counts = countsOf(server(rng))
+    return { batch_id: uuid('7', n), ...counts, match_work: counts.match }
+  })
+  const data = { ...header, work: [], active_sessions: [], batch_steps: entries }
+
+  // What each batch would lead with alone, had none of its jobs failed.
+  const pills = entries.flatMap(({ batch_id: id, steps, ...entry }) => {
+    const calm = Object.fromEntries(
+      Object.entries(steps).map(([stage, own]) => [stage, { ...own, failed: 0 }]),
+    ) as typeof steps
+    const jobs = Object.values(steps).some((own) => own.running + own.waiting + own.queued > 0)
+    if (!jobs && !matchWaits({ steps, ...entry })) {
+      return []
+    }
+    const alone = { ...data, batch_steps: [{ ...entry, batch_id: id, steps: calm }] }
+    const read = { data: alone, batchId: id, unavailable: false, fresh: true }
+    return [openBatchView({ ...read, countsFromAttention: false }).pill]
+  })
+  const expected = (['waiting_for_you', 'working', 'queued', 'paused'] as const).find((state) =>
+    pills.includes(state),
+  )
+
+  const view = openBatchView({
+    data,
+    batchId: undefined,
+    countsFromAttention: false,
+    unavailable: false,
+    fresh: true,
+  })
+  const where = `${context} leader ${JSON.stringify({ pills, entries })}`
+  expect(view.summary.state, where).toBe(expected)
+  const chip = chipView({ data, batchId: undefined, view, fresh: true })
+  if (expected) {
+    expect(
+      chip.segments.map((step) => step.state),
+      where,
+    ).toContain(expected)
+  }
+}
+
 describe('openBatchView over two reads in either order', () => {
   it('derives the pill, spinner, headline state and idle from the one set of counts it shows', () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
@@ -477,9 +520,9 @@ describe('openBatchView over two reads in either order', () => {
       )
       expect(view.pill, context).toBe(activeRows.length ? mostPressing(activeRows) : undefined)
       expect(view.listed, context).toBe(activeRows.length > 0)
-      expect(view.spinning, context).toBe(fresh && rows.includes('working'))
       expectOtherWork(rng, header, { attention, countsFromAttention }, context)
       expectAwayWork(rng, header, context)
+      expectLeader(rng, header, context)
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])

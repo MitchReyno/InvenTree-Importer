@@ -238,10 +238,10 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 ### Requirement: The chip shows one subject
 
-The masthead chip SHALL be about one subject: one batch's Processing, or one import run. Its headline SHALL choose the subject, and its bars, spinner, progress and batch name SHALL be that subject's alone. Every other entry under way SHALL be in its "+N" count, never in its bars, and the workflow details SHALL list each of them.
+The masthead chip SHALL be about one subject: one batch's Processing, or one import run. Its headline SHALL choose the subject, and its bars, spinner, progress and batch name SHALL be that subject's alone. Every other entry under way SHALL be in its "+N" count, never in its bars, and the workflow details SHALL list each of them. A headline that says only that an agent slot is in use is the one exception: it names no work, so it also stands for the slot's holder, which "+N" leaves out.
 
-- Inside a batch the subject SHALL be the open batch's most pressing work, or none when it has none.
-- Outside a batch each batch SHALL be weighed by the headline it would have of its own, and the chip SHALL show the first that waits for the operator, else the first working, queued, then paused with work waiting behind the pause. A batch the read counts SHALL be weighed whether or not it lists a job or session for it.
+- Inside a batch the subject SHALL be the open batch's most pressing work, or none when it has none and no agent slot is in use.
+- Outside a batch each batch SHALL be weighed by the headline it would have of its own, and the chip SHALL show the first that waits for the operator, else the first working, queued, then paused with work waiting behind the pause. A batch the read counts SHALL be weighed whether or not it lists a job or session for it. Failures SHALL be set aside in the headline and bars alike, so a stage's wait or running agent shows even when another of its jobs failed; the workflow details still show the failure.
 - A headline that says only that an agent slot is in use SHALL show the open batch's own unfinished stages, else the slot's holder.
 
 #### Scenario: Two imports in one batch
@@ -261,6 +261,12 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 - **GIVEN** an open batch with nothing working, waiting or failed, and another batch with queued work
 - **WHEN** the masthead chip renders
 - **THEN** it says no agents are working in the open batch, draws no bars and counts the other batch as 1 more job.
+
+#### Scenario: A failure beside a wait, outside a batch
+
+- **GIVEN** a batch whose Research failed for one lot and waits for the operator on another
+- **WHEN** the operator is on the Batches page
+- **THEN** the chip reads "Research waiting for you · 1" with Research's bar waiting for you.
 
 ### Requirement: Batches waiting without an agent are found
 

@@ -30,6 +30,15 @@ function counted(id: string, research: Partial<typeof none> = {}) {
 
 /** The chip for a read, inside `batchId` or outside any batch. */
 function chip(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
+  const { data, view } = opened(read, batchId, fresh)
+  return chipView({ data, batchId, view, fresh })
+}
+
+function headline(read: Partial<HeaderWorkDto>) {
+  return opened(read).view.summary.headline
+}
+
+function opened(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
   const data = headerRead({
     actor_id: testId('e', 1),
     target_id: testId('e', 2),
@@ -50,7 +59,7 @@ function chip(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
     unavailable: false,
     fresh,
   })
-  return chipView({ data, batchId, view, fresh })
+  return { data, view }
 }
 
 describe('chipView', () => {
@@ -73,6 +82,18 @@ describe('chipView', () => {
     expect(shown.segments.map((step) => step.state)).toContain('working')
     expect([shown.running, shown.agents, shown.more]).toEqual([true, false, 0])
     expect(shown.progress).toBe('Research: 0 of 1')
+  })
+
+  it.each([
+    ['a question', { waiting: 1 }, 'waiting_for_you', 'Research waiting for you · 1'],
+    ['a running agent', { running: 1 }, 'working', 'Research working'],
+    ['a queued job', { queued: 1 }, 'queued', 'Research queued'],
+  ])('outside a batch, shows %s beside a failed job of the same stage', (_, own, state, words) => {
+    const read = { batch_steps: [counted(other, { jobs: 2, failed: 1, ...own })] }
+    const shown = chip(read)
+
+    expect(shown.segments[1].state).toBe(state)
+    expect(headline(read)).toBe(words)
   })
 
   it('draws nothing for an idle open batch, and counts the batch at work elsewhere', () => {

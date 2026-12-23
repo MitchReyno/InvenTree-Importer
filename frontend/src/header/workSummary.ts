@@ -13,6 +13,7 @@ import {
   type Stage,
   type StageCause,
   type StageStep,
+  withoutFailures,
   workState,
 } from './workSegments'
 
@@ -263,15 +264,16 @@ function leadingSummary(data: HeaderWorkDto): WorkSummary {
     ...data.active_sessions.map((session) => session.batch_id),
     ...(data.batch_steps ?? []).map((entry) => entry.batch_id),
   ])
-  const summaries = [...batches].map((scope) =>
-    batchSummary({
+  const summaries = [...batches].map((scope) => {
+    const counts = batchStepCounts(data, scope, undefined)
+    return batchSummary({
       data,
       scope,
-      counts: batchStepCounts(data, scope, undefined),
+      counts: counts && withoutFailures(counts),
       inBatch: false,
       holder: undefined,
-    }),
-  )
+    })
+  })
 
   const leading = (state: WorkState) => summaries.find((summary) => summary.state === state)
 

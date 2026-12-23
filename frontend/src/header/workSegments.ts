@@ -579,6 +579,24 @@ export function hasActiveRow(rows: readonly ProgressStep[]) {
 }
 
 /**
+ * The counts with failures set aside, for the chip outside a batch, which claims nothing about
+ * them: a stage's wait or turn then shows instead of the failed job beside it.
+ */
+export function withoutFailures(counts: BatchCounts): BatchCounts {
+  const set = (stage: Stage) => ({ ...counts.steps[stage], failed: 0 })
+
+  return {
+    ...counts,
+    steps: {
+      examine: set('examine'),
+      research: set('research'),
+      images: set('images'),
+      inventory: set('inventory'),
+    },
+  }
+}
+
+/**
  * Whether a batch's counts have work running or waiting. A pause is not work, and neither is a lot
  * no one has started: Match counts it as unsettled under Examine, as it does some lots that wait.
  */

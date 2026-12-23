@@ -174,7 +174,12 @@ export async function processingHeaderWork(
   const room = MAX_HEADER_BATCH_STEPS - batchSteps.length
   const active = [...new Set(remaining.map((job) => job.batch_id))].sort()
   // TODO(#1331): a batch whose only open work is a field question is never found here.
-  const waiting = await waitingBatches(client, config, batchId, room + active.length + 1)
+  const waiting = await waitingBatches(
+    client,
+    config,
+    batchId,
+    room + active.length + pausedIds.length + 1,
+  )
   const others = new Set([
     ...waiting.asking,
     ...active,
@@ -185,9 +190,9 @@ export async function processingHeaderWork(
   for (const id of counted) {
     await currentJobs(id)
   }
-  // A batch at work is listed even when it isn't counted; these would show nowhere.
+  // A batch at work or paused is listed even when it isn't counted; these would show nowhere.
   const uncounted = [...waiting.asking, ...waiting.queued].filter(
-    (id) => !counted.includes(id) && !active.includes(id),
+    (id) => !counted.includes(id) && !active.includes(id) && !pausedIds.includes(id),
   )
   return { work, batchSteps, waitingTruncated: uncounted.length > 0 }
 }

@@ -394,6 +394,10 @@ describe('header-match-work', () => {
       [asking, ...searching.sort().slice(0, MAX_HEADER_BATCH_STEPS - 1)],
     )
     assert.strictEqual(header.waiting_truncated, true)
+
+    // Paused batches are listed whether or not they are counted.
+    await setBatchPause(fixture.api.pool, fixture.config, searching.at(-1)!, true)
+    assert.strictEqual((await outside(fixture)).waiting_truncated, undefined)
   })
 
   test('a batch with an agent job is counted before those only being searched', async (t) => {

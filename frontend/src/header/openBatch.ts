@@ -38,8 +38,6 @@ export type OpenBatchView = {
   /** The batch has a counted row with work to show, so it is listed and draws its bars. */
   listed: boolean
   summary: WorkSummary
-  /** A current read shows a counted row working. */
-  spinning: boolean
 }
 
 /**
@@ -72,7 +70,6 @@ export function openBatchView(input: OpenBatchInput): OpenBatchView {
     pill: hasActiveRow(rows) ? mostPressing(active) : undefined,
     listed: hasActiveRow(rows),
     summary,
-    spinning: fresh && active.includes('working'),
   }
 }
 
