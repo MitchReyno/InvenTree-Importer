@@ -14,6 +14,7 @@ import {
   type SessionContinuationDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { providerErrorGuidance } from './provider-error-guidance.ts'
 
 type Category = SessionFailureDto['category']
 /** Typed into the contracts' code list, so a code the summaries can't name doesn't compile. */
@@ -76,7 +77,6 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
     summary: 'Required evidence could not be delivered.',
     recovery: 'Check that the evidence is available in this batch before explicitly retrying.',
   },
-  // TODO(#1131): a provider's usage limit is reported as this connection failure.
   provider_network: {
     summary: 'The provider connection or protocol failed.',
     recovery: 'Check provider availability and connection settings before explicitly retrying.',
@@ -288,16 +288,24 @@ function known(error: unknown) {
 }
 
 /**
- * A failure's code, with the category and guidance of the cause a VM guest reported for its failed
- * turn, so the turn reads as the same failure on a host would. A provider error is the more
- * specific fact, so a turn that kept one stays a failed turn.
+ * A failure's code, with the category and guidance of what a failed turn reported: its provider's
+ * error, the more specific fact, or else the cause a VM guest sent, so the turn reads as the same
+ * failure on a host would.
  */
-function described(error: unknown, keptProviderError: boolean) {
+function described(
+  error: unknown,
+  provider: Context['provider'],
+  reported: ProviderErrorDto | undefined,
+) {
   const failure = known(error)
-  const causeCode = failureCauseCode(error)
-  if (failure.code !== 'agent_turn_failed' || keptProviderError) {
+  if (failure.code !== 'agent_turn_failed') {
     return failure
   }
+  if (provider && reported) {
+    const guidance = providerErrorGuidance(provider, reported)
+    return { ...failure, ...descriptions[guidance.category], ...guidance }
+  }
+  const causeCode = failureCauseCode(error)
   if (causeCode === 'agent_turn_failed') {
     return failure
   }
@@ -307,8 +315,11 @@ function described(error: unknown, keptProviderError: boolean) {
 
 /** Construct an allowlisted record; never serialize an Error, stack or provider payload. */
 export function sessionFailure(error: unknown, context: Context): SessionFailureDto {
-  const keptProviderError = providerErrorField(error, context.provider)
-  const failure = described(error, 'provider_error' in keptProviderError)
+  const reported =
+    error instanceof NativeSessionError
+      ? retainedProviderError(context.provider, error.providerError)
+      : undefined
+  const failure = described(error, context.provider, reported)
   const causes: SessionFailureDto['causes'] = []
   const seen = new Set<unknown>([error])
   let cause = error instanceof Error ? error.cause : undefined
@@ -346,17 +357,9 @@ export function sessionFailure(error: unknown, context: Context): SessionFailure
         : null,
     causes,
     truncated: Boolean(cause),
-    ...keptProviderError,
+    ...(reported ? { provider_error: reported } : {}),
     ...refusedToolField(error, context.provider),
   }
-}
-
-function providerErrorField(error: unknown, provider: Context['provider']) {
-  if (!(error instanceof NativeSessionError)) {
-    return {}
-  }
-  const retained = retainedProviderError(provider, error.providerError)
-  return retained ? { provider_error: retained } : {}
 }
 
 function refusedToolField(error: unknown, provider: Context['provider']) {

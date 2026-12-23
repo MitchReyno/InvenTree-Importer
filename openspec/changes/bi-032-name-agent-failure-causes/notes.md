@@ -1070,3 +1070,8 @@ Within a probe, the calls are: send, sweep, claim, clear steps, an optional send
 - a peer's send, which the probes don't make on the same copy.
 
 Each copy runs one probe. No new event class was found.
+
+## 2026-12-24T03:10+11:00 — A provider error's kind describes its turn ([#1131](https://github.com/MitchReyno/InvenTree-Importer/issues/1131))
+
+- **Revises PR-A's decision, and task 1.2.2's guard, that a turn with a provider error stays `provider_network`.** That decision settled which of two facts wins, the provider error or a cause beside it, and that part stands. It gave the turn the network advice only because the category had no other text. The [design](design.md#categories-let-a-vm-cause-describe-its-turn-and-five-remaps) and the delta say what replaces it.
+- **No new category.** PR-A rejected new ones because an older build refuses a stored failure that uses them, and read levels remove fields, not values. Each kind goes to an existing category, so the category is approximate for some, such as `tool_policy` for a provider's own policy refusal. The summary and recovery are exact, and only debug mode shows the category.
