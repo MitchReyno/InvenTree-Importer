@@ -534,9 +534,14 @@ describe('stage-profile', () => {
         [...source.required].sort(),
       ])
       assert.deepEqual(written.sort(), accepted.sort())
-      // The handler refuses these, so a reader of the examples must be told.
-      assert.match(description, /examine-facts\/1 never relies on a proposal/)
-      assert.match(description, /nor examine-identity\/2 on a facts proposal/)
+      // What the handler refuses, or takes, beyond the examples' shapes.
+      for (const rule of [
+        'an earlier one of yours or, in Research, the identity in your brief',
+        'No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all',
+        'a delivered photo or note, written the same way, or for Research a web page',
+      ]) {
+        assert.ok(description.includes(rule), rule)
+      }
     })
   })
 

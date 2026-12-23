@@ -171,10 +171,11 @@ test('a field required beside another is named itself', () => {
 
 test('a fault repeated along a list leaves room for the others', () => {
   const schema = shape({ lines: { type: 'array', items: shape({ id: text }) }, name: text })
-  const issues = told(schema, { lines: Array.from({ length: 12 }, () => ({})) })
+  // The list's twelve faults are all reported before the name's.
+  const issues = told(schema, { lines: Array.from({ length: 12 }, () => ({})), name: 1 })
   assert.deepEqual(issues.slice(0, 3), [
-    '/name required: This field is required.',
     '/lines/0/id required: This field is required.',
+    '/name type: Use a value of type: string.',
     '/lines/1/id required: This field is required.',
   ])
   assert.strictEqual(issues.length, 8)
@@ -207,4 +208,31 @@ test('issues stop before their 2,048 bytes, and a path too long for one is not g
   const long = 'field'.repeat(60)
   const [issue] = listed(shape({ [long]: text }), { [long]: 1 })
   assert.strictEqual(issue.path, '/[field]')
+})
+
+test('a shape that allows a discriminator’s value beside another shape stays open with it', () => {
+  const either = shape({ kind: { enum: ['note', 'photo'] }, page: text })
+  const photo = shape({ kind: fixed('photo'), page: text, sha256: text })
+  assert.deepEqual(
+    told(shape({ source: { anyOf: [either, photo] } }), { source: { kind: 'photo' } }),
+    ['/source/page required: This field is required.'],
+  )
+})
+
+test('a key the schema does not name is never repeated', () => {
+  const lots = { type: 'object', additionalProperties: shape({ id: text }) }
+  assert.deepEqual(told(shape({ lots }), { lots: { 'sk-secret': {} } }), [
+    '/lots/[field]/[field] required: This field is required.',
+  ])
+})
+
+test('a field name a schema path escapes still leads to its own shape', () => {
+  assert.deepEqual(told(shape({ 'part no/%': source }), { 'part no/%': { kind: 'note' } }), [
+    '/part no~1%/note_id required: This field is required.',
+  ])
+})
+
+test('a field two rules ask for is listed once', () => {
+  const schema = { ...shape({ a: text, b: text }), dependentRequired: { a: ['b'] } }
+  assert.deepEqual(told(schema, { a: 'x' }), ['/b required: This field is required.'])
 })
