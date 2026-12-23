@@ -100,24 +100,57 @@ type Selection = { mode: string; value?: unknown }
 export const UNDECIDED = 'Unknown: the merged lots disagreed. Choose a value.'
 
 /**
- * The text the operator holds for a field once they have decided it: set on the lot, cleared or
- * unknown there (null), or inherited from a set default. Undefined while undecided.
+ * What the operator holds for a field once they have decided it: a value set on the lot, cleared
+ * or unknown there, or a set default it inherits. Undefined while undecided; an inherited cleared
+ * or unknown default is not a decision.
  */
+export function heldSelection(
+  own: Selection,
+  fallback: Selection | undefined,
+): { value: unknown } | { cleared: true } | { unknown: true } | undefined {
+  if (own.mode === 'set') {
+    return { value: own.value }
+  }
+  if (own.mode === 'clear') {
+    return { cleared: true }
+  }
+  if (own.mode === 'unknown') {
+    return { unknown: true }
+  }
+  if (own.mode === 'inherit' && fallback?.mode === 'set') {
+    return { value: fallback.value }
+  }
+  return undefined
+}
+
+/** The text form of `heldSelection`: cleared and unknown are null. */
 export function decided<T>(
   own: Selection,
   fallback: Selection | undefined,
   text: (value: T) => string,
 ): string | null | undefined {
-  if (own.mode === 'set') {
-    return text(own.value as T)
+  const held = heldSelection(own, fallback)
+  if (!held) {
+    return undefined
   }
-  if (own.mode === 'clear' || own.mode === 'unknown') {
-    return null
+  return 'value' in held ? text(held.value as T) : null
+}
+
+/**
+ * The operator's quantity for a lot: its own (a quantity left unset counts as given, cleared),
+ * or for a lot they made, a batch default it inherits. Undefined when not given.
+ */
+export function heldQuantity(
+  capture: CaptureSnapshotDto,
+  lot: CaptureSnapshotDto['lots'][number],
+): ReturnType<typeof heldSelection> {
+  if (lot.quantity.mode === 'unset') {
+    return { cleared: true }
   }
-  if (own.mode === 'inherit' && fallback?.mode === 'set') {
-    return text(fallback.value as T)
+  if (lot.quantity.mode !== 'inherit') {
+    return heldSelection(lot.quantity, undefined)
   }
-  return undefined
+  return lot.origin === 'agent' ? undefined : heldSelection(capture.defaults.quantity, undefined)
 }
 
 const same = (value: string) => value

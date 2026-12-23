@@ -66,7 +66,10 @@ function safePath(schema: unknown, error: ErrorObject): string {
       if (Object.hasOwn(properties, token)) {
         next.push(...variants(node(properties[token])))
       } else if (candidate.type === 'array' && /^\d{1,10}$/u.test(token)) {
-        next.push(...variants(node(candidate.items)))
+        // A tuple's index names its own `prefixItems` slot; later ones are `items`.
+        const prefix = Array.isArray(candidate.prefixItems) ? candidate.prefixItems : []
+        const index = Number(token)
+        next.push(...variants(node(index < prefix.length ? prefix[index] : candidate.items)))
       }
     }
     path.push(next.length ? token.replace(/~/g, '~0').replace(/\//g, '~1') : '[field]')

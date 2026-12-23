@@ -6,8 +6,10 @@ import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scala
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 import { CaptureQuantity } from './capture.ts'
 import {
+  LotValueField,
   ProcessingFields,
   ProcessingStageV2,
+  ReliedValueField,
   ProcessingState,
   ProcessingMediaSource,
   AnswerEffect,
@@ -110,6 +112,35 @@ export const SessionStageAskArgs = object({
   conflict: Type.Optional(
     Type.String({ minLength: 1, maxLength: 512, pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]' }),
   ),
+})
+export const FLAG_TEXT_MAX_CHARACTERS = 500
+const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])
+const flagText = Type.String({
+  minLength: 1,
+  maxLength: FLAG_TEXT_MAX_CHARACTERS,
+  pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]',
+})
+/**
+ * `flag` in a `/7` session: raise a suggestion or a problem about a lot it works on (`kind`,
+ * `lot_id`, `fields` and `text` together), or `withdraw` a flag its lineage raised. One object,
+ * since providers refuse a tool schema that is a union; the handler refuses any other mix.
+ */
+export const SessionFlagArgs = object({
+  kind: Type.Optional(flagKind),
+  lot_id: Type.Optional(Id),
+  fields: Type.Optional(ProcessingFields),
+  text: Type.Optional(flagText),
+  withdraw: Type.Optional(Id),
+})
+/** A flag as it stands after a `flag` call; `created` is false for one returned or withdrawn. */
+export const SessionFlag = object({
+  id: Id,
+  kind: flagKind,
+  lot_id: Id,
+  fields: ProcessingFields,
+  text: flagText,
+  state: Type.Union([Type.Literal('open'), Type.Literal('withdrawn'), Type.Literal('resolved')]),
+  created: Type.Boolean(),
 })
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
@@ -368,6 +399,34 @@ const inboxBase = {
 }
 /** A field's value as a revision names it, such as a lot's quantity. */
 const revisionText = Type.String({ minLength: 1, maxLength: 512 })
+/** A lot value as display text; null when it has none to show, as when cleared or undetermined. */
+const revisionValue = Type.Union([revisionText, Type.Null()])
+/**
+ * The operator's value for a lot's field replaced the one this session's output gave. Told once
+ * for each `pair`, the digest of the two values in their record form.
+ */
+export const OverrideChange = object({
+  kind: Type.Literal('override'),
+  lot_id: Id,
+  field: LotValueField,
+  /** The output whose value was replaced. */
+  proposal_id: Id,
+  agent_value: revisionValue,
+  operator_value: revisionValue,
+  via: Type.Union([Type.Literal('edit'), Type.Literal('answer'), Type.Literal('match')]),
+  pair: Digest,
+})
+/**
+ * A lot value this session's outputs named changed, so they are stale: the value now, and the
+ * reference to name with it.
+ */
+export const ValueChange = object({
+  kind: Type.Literal('value'),
+  lot_id: Id,
+  field: ReliedValueField,
+  to: revisionValue,
+  ref: Digest,
+})
 /** One change a `/7` revision names, with its previous and new value. */
 export const RevisionChange = Type.Union([
   /** A lot or Part field the operator or an answer changed. */
@@ -502,6 +561,8 @@ export const RevisionChange = Type.Union([
       { maxItems: 5, uniqueItems: true },
     ),
   }),
+  OverrideChange,
+  ValueChange,
 ])
 /** Who made a revision's changes: the operator, a session, or the app's Match step. */
 export const RevisionSource = Type.Union([
@@ -745,6 +806,8 @@ export const SessionToolResult = Type.Union([
         { maxItems: LOGO_MATCH_MAX_CANDIDATES },
       ),
     ),
+    /** flag: the flag raised, returned or withdrawn. */
+    flag: Type.Optional(SessionFlag),
     /** read_vocabulary: one page of the batch's catalogue vocabulary. */
     vocabulary: Type.Optional(
       object({
@@ -1197,6 +1260,7 @@ export const sessionSchemas = {
   SessionProposeImagesArgs,
   SessionToolImage,
   SessionStageAskArgs,
+  SessionFlagArgs,
   SessionRevisionV2,
   RevisionChange,
   SessionToolError,
@@ -1227,6 +1291,10 @@ export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
+export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
+export type SessionFlagDto = Static<typeof SessionFlag>
+export type OverrideChangeDto = Static<typeof OverrideChange>
+export type ValueChangeDto = Static<typeof ValueChange>
 export type SessionInspectRegionArgsDto = Static<typeof SessionInspectRegionArgs>
 export type SessionMatchLogoArgsDto = Static<typeof SessionMatchLogoArgs>
 export type SessionPreviewImagesArgsDto = Static<typeof SessionPreviewImagesArgs>
