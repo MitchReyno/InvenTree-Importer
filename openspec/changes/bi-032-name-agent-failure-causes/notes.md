@@ -1075,3 +1075,21 @@ Each copy runs one probe. No new event class was found.
 
 - **Revises PR-A's decision, and task 1.2.2's guard, that a turn with a provider error stays `provider_network`.** That decision settled which of two facts wins, the provider error or a cause beside it, and that part stands. It gave the turn the network advice only because the category had no other text. The [design](design.md#categories-let-a-vm-cause-describe-its-turn-and-five-remaps) and the delta say what replaces it.
 - **No new category.** PR-A rejected new ones because an older build refuses a stored failure that uses them, and read levels remove fields, not values. Each kind goes to an existing category, so the category is approximate for some, such as `tool_policy` for a provider's own policy refusal. The summary and recovery are exact, and only debug mode shows the category.
+
+## 2026-12-24T07:52+11:00 — An interrupted VM turn keeps its cause ([#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), [#442](https://github.com/MitchReyno/InvenTree-Importer/issues/442), [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#424](https://github.com/MitchReyno/InvenTree-Importer/issues/424), [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554))
+
+- **Departs from the accepted limit on failed VM inbox reads.** The design left them to the journal probe. They now have a versioned reply, so the guest's adapter arbitrates them, and the design and delta say so.
+- **A failed VM delivery settles `interrupted`.** The guest can only end the turn as `agent_turn_failed`, which would settle `failed` and lose the resume that the probe path gave. The coordinator raises `agent_delivery_failed` instead, only for a turn whose failed read it reported itself.
+- **No new failure code, category or contract field.** Every cause uses a registered code, so no read level or migration is needed.
+- **A cause can't change a retry.** The runner requeues on the cause `agent_admission_timeout`. Neither the frame mapping nor the refusal table contains it, and a refusal code outside the list reads as `unclassified`.
+- **#554 needed no change to settlement.** The turn was seen on 2026-12-10, before the keeper wrote a removal record for each run. Its only proof was the tool supervisor's receipt, which needs a claim the guest writes when it runs its command, so a guest cancelled first could never be confirmed. `guest-turn.test.ts` reproduces that without a record, and shows the record confirms the same turn.
+- **Where PR-D meets this.** PR-D's journal detail isn't written or read here. Once a probe answer carries a cause, `endError` in `coordinator.ts` already treats a recovered `agent_delivery_failed` as the live one.
+- **Open limit.** Until PR-D, a turn that ended for its failed inbox read and then lost its connection before the final frame recovers as `agent_turn_failed` without a cause, and settles `failed`.
+
+### Impact and adversarial pass
+
+- **Readers of a frame error.** Search: `grep -rln "frames.ts" intake-server/src` and `grep -rnE "runner_disconnected|invalid_runner_frame|runner_frame_limit" intake-server`. Only `bridge/catalog-service.ts` told frame errors apart, and it now does so by type. The trailer, status, command and tool proxy readers catch any error alike.
+- **Readers of the two outer errors.** `failureCauseCode` decides a requeue only on `agent_admission_timeout`, which no cause here can be. `agent_process_failed` and `agent_delivery_failed` keep the settlement they had.
+- **Tried between the calls of a turn:** a cancel, a disconnect, bytes that aren't a frame, a frame no turn takes, a reply over the limit and a failed inbox read, then a cancel or disconnect after that failure, with and without a removal record and with an older guest. `shared-vm-fault-sequence.functional.test.ts` generates these.
+- **Tried on a refusal:** a peer that has stopped reading, a closed connection, a code outside the list, a probe that takes only its first answer, and a coordinator that never asked.
+- **Found and fixed:** a refused probe would have been taken as a journal probe's first answer, so it counts as none. A guest reported the abort it raised instead of the frame that caused it. An unreadable sealed input had no code of its own.
