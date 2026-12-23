@@ -762,6 +762,14 @@ One blocking finding, two others. No code defect.
 
 **Impact and adversarial pass.** Checked each directory against `personal-codex.sh`'s mounts and the version mounts in `container-specs.mjs`.
 
+### 2026-12-24T01:54:54+11:00: Review round 5 (Opus 5.6, on `59663926`, the commits since round 4)
+
+0 blocking, 1 non-blocking. No conflict with BI-011's #1291, which `main` brought in.
+
+- **Fixed:** round 4's correction gave `codex-state` a role it does not have. That pass had read the mounts, not what the service writes there. A sign-in in progress is in `codex-versions`; `codex-state` holds only a home from an older release or a rollback.
+
+**Impact and adversarial pass.** Read `credential-versions.ts` (`reserve`), `credential-process.ts`, `credential-start.ts`, `credential-import.ts` and `credential-rollback.ts` for every write to the three directories.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
