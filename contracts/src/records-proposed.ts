@@ -167,7 +167,7 @@ export function mergedOf(lot: MatchLotDto | undefined) {
 }
 
 /** The observed manufacturer a merged maker names, by Match's company rule. */
-function observedManufacturer(
+export function observedManufacturer(
   observations: readonly Observation[],
   name: string,
 ): CompanyReference | null {

@@ -185,6 +185,20 @@ export const ProcessingFields = Type.Array(ProcessingField, {
   uniqueItems: true,
 })
 
+/** A lot's values the operator may give in place of an agent's: its identity and its facts. */
+export const LOT_VALUE_FIELDS = [
+  'mpn',
+  'manufacturer',
+  'quantity',
+  'packaging',
+  'date_code',
+  'condition',
+] as const
+export const LotValueField = Type.Union(LOT_VALUE_FIELDS.map((field) => Type.Literal(field)))
+/** The values an output relies on by reference; MPN and manufacturer pin the identity instead. */
+export const RELIED_VALUE_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+export const ReliedValueField = Type.Union(RELIED_VALUE_FIELDS.map((field) => Type.Literal(field)))
+
 /** Agent-chosen step and option IDs: short, stable and readable in the agent's own answers. */
 export const QuestionStepId = Type.String({ pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' })
 export const QUESTION_MAX_STEPS = 4

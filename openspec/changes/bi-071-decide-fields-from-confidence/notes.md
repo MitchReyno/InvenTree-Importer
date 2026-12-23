@@ -953,6 +953,12 @@ I read the whole source diff against `main` and tried each part with the inputs 
 
 **Impact check of the fixes.** Readers of the created Part's spec with accepted values: the Records projection and `withAgentSpecs` (plan, effects, duplicate check and review digest), both through `acceptedPartSpec`. `operatorIdentity` reads the captured spec, so an agent's accepted MPN is never taken as the operator's. An accepted MPN that came from Examine through Match, not Research, was shown as the operator's; found in this check and fixed, with a test. An operator can replace an accepted description or MPN but not decline it, as D8 already says of every Part spec value: clearing one lets the accepted value fill it again. The held question is set when a form opens or typing starts, and cleared on a successful send or when the text is emptied.
 
+### PR-B: third merge of `main`
+
+- Eight commits, bi-072's contracts among them. The only conflict was `gaps.txt`: took main's and ran `pnpm test:obligations --update`.
+- `quantityGiven` now uses main's `heldQuantity`, which states the same rule: an agent lot never takes the batch's default.
+- **The deep sequence run did not finish.** On `28170f0d2` it hit its 41-minute limit after 17 of 40 sequences, on a machine also running other suites. None of the 17 failed. The remaining depth is made up with repeated `ci` runs, each with its own seeds, on the reviewed commit.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

@@ -22,7 +22,7 @@ The headings below are the description. Area, Reached by, Impact, and Found in a
 
 ### Priority
 
-<!-- The same value as the Priority field: Critical, High, Medium, or Low. -->
+<!-- The same value as the Priority field: Critical, High, Medium, or Low. For Tech Debt, use the ranking in docs/tech-debt.md. -->
 
 ### Area
 

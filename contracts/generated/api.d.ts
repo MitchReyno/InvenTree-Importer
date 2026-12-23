@@ -33998,7 +33998,7 @@ export interface components {
             continuation?: {
                 action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                 needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                waits_for?: ("match" | "identity" | "inventory")[];
+                waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                 stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                 fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 lot?: {
@@ -36889,7 +36889,7 @@ export interface components {
                 continuation?: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                    waits_for?: ("match" | "identity" | "inventory")[];
+                    waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                     stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
@@ -41259,7 +41259,7 @@ export interface components {
                 continuation?: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                    waits_for?: ("match" | "identity" | "inventory")[];
+                    waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                     stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                     fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
@@ -41339,7 +41339,7 @@ export interface components {
                     continuation?: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                        waits_for?: ("match" | "identity" | "inventory")[];
+                        waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                         stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
@@ -47996,7 +47996,7 @@ export interface components {
                     continuation?: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                        waits_for?: ("match" | "identity" | "inventory")[];
+                        waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                         stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                         fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
@@ -48017,7 +48017,7 @@ export interface components {
                         continuation?: {
                             action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                             needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                            waits_for?: ("match" | "identity" | "inventory")[];
+                            waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
                             stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
                             fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                             lot?: {
@@ -55834,6 +55834,238 @@ export interface components {
                     };
                 } | {
                     /** @constant */
+                    kind: "values";
+                    lot_id: string;
+                    values: [
+                        {
+                            /** @constant */
+                            field: "quantity";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "packaging";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                            } | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "date_code";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "condition";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        }
+                    ];
+                } | {
+                    /** @constant */
                     kind: "vocabulary";
                     reference: {
                         observation_id: string;
@@ -62035,6 +62267,13 @@ export interface components {
             }[];
             conflict?: string;
         };
+        SessionFlagArgs: {
+            kind?: "suggestion" | "problem";
+            lot_id?: string;
+            fields?: ("markings" | "identity" | "quantity" | "research" | "images")[];
+            text?: string;
+            withdraw?: string;
+        };
         SessionRevisionV2: {
             /** @constant */
             schema_version: "bench-intake-revision/2";
@@ -62226,6 +62465,23 @@ export interface components {
                 /** Format: int64 */
                 to: string;
                 fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+            } | {
+                /** @constant */
+                kind: "override";
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                proposal_id: string;
+                agent_value: string | null;
+                operator_value: string | null;
+                via: "edit" | "answer" | "match";
+                pair: string;
+            } | {
+                /** @constant */
+                kind: "value";
+                lot_id: string;
+                field: "quantity" | "packaging" | "date_code" | "condition";
+                to: string | null;
+                ref: string;
             })[];
             source: {
                 /** @constant */
@@ -62438,6 +62694,23 @@ export interface components {
             /** Format: int64 */
             to: string;
             fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+        } | {
+            /** @constant */
+            kind: "override";
+            lot_id: string;
+            field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+            proposal_id: string;
+            agent_value: string | null;
+            operator_value: string | null;
+            via: "edit" | "answer" | "match";
+            pair: string;
+        } | {
+            /** @constant */
+            kind: "value";
+            lot_id: string;
+            field: "quantity" | "packaging" | "date_code" | "condition";
+            to: string | null;
+            ref: string;
         };
         SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable";
         SessionToolResult: {
@@ -62726,6 +62999,23 @@ export interface components {
                         /** Format: int64 */
                         to: string;
                         fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                    } | {
+                        /** @constant */
+                        kind: "override";
+                        lot_id: string;
+                        field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                        proposal_id: string;
+                        agent_value: string | null;
+                        operator_value: string | null;
+                        via: "edit" | "answer" | "match";
+                        pair: string;
+                    } | {
+                        /** @constant */
+                        kind: "value";
+                        lot_id: string;
+                        field: "quantity" | "packaging" | "date_code" | "condition";
+                        to: string | null;
+                        ref: string;
                     })[];
                     source: {
                         /** @constant */
@@ -64461,6 +64751,238 @@ export interface components {
                     };
                 } | {
                     /** @constant */
+                    kind: "values";
+                    lot_id: string;
+                    values: [
+                        {
+                            /** @constant */
+                            field: "quantity";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "packaging";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                            } | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "date_code";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "condition";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        }
+                    ];
+                } | {
+                    /** @constant */
                     kind: "vocabulary";
                     reference: {
                         observation_id: string;
@@ -64921,6 +65443,15 @@ export interface components {
                 page: string;
                 score: number;
             }[];
+            flag?: {
+                id: string;
+                kind: "suggestion" | "problem";
+                lot_id: string;
+                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
+                text: string;
+                state: "open" | "withdrawn" | "resolved";
+                created: boolean;
+            };
             vocabulary?: {
                 entries: {
                     /** @constant */
@@ -65384,6 +65915,23 @@ export interface components {
                     /** Format: int64 */
                     to: string;
                     fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                } | {
+                    /** @constant */
+                    kind: "override";
+                    lot_id: string;
+                    field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                    proposal_id: string;
+                    agent_value: string | null;
+                    operator_value: string | null;
+                    via: "edit" | "answer" | "match";
+                    pair: string;
+                } | {
+                    /** @constant */
+                    kind: "value";
+                    lot_id: string;
+                    field: "quantity" | "packaging" | "date_code" | "condition";
+                    to: string | null;
+                    ref: string;
                 })[];
                 source: {
                     /** @constant */
@@ -67431,6 +67979,238 @@ export interface components {
                 };
             } | {
                 /** @constant */
+                kind: "values";
+                lot_id: string;
+                values: [
+                    {
+                        /** @constant */
+                        field: "quantity";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "packaging";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        } | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "date_code";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "condition";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    }
+                ];
+            } | {
+                /** @constant */
                 kind: "vocabulary";
                 reference: {
                     observation_id: string;
@@ -69408,6 +70188,238 @@ export interface components {
                     };
                 } | {
                     /** @constant */
+                    kind: "values";
+                    lot_id: string;
+                    values: [
+                        {
+                            /** @constant */
+                            field: "quantity";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "quantity";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "packaging";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                            } | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                kind: string;
+                                seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "packaging";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "date_code";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "date_code";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        },
+                        {
+                            /** @constant */
+                            field: "condition";
+                            value: null;
+                            from: null;
+                            /** @constant */
+                            used: "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                /** @constant */
+                                cleared: true;
+                            } | {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "operator";
+                            };
+                            /** @constant */
+                            used: "accepted";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: string;
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "accepted" | "provisional" | "held" | "blank";
+                            ref: string;
+                        } | {
+                            /** @constant */
+                            field: "condition";
+                            value: {
+                                /** @constant */
+                                unknown: true;
+                            };
+                            from: {
+                                /** @constant */
+                                kind: "agent";
+                                /** @constant */
+                                stage: "examine";
+                                proposal_id: string;
+                            };
+                            used: "held" | "blank";
+                            ref: string;
+                        }
+                    ];
+                } | {
+                    /** @constant */
                     kind: "vocabulary";
                     reference: {
                         observation_id: string;
@@ -71372,6 +72384,238 @@ export interface components {
                         };
                     };
                 };
+            } | {
+                /** @constant */
+                kind: "values";
+                lot_id: string;
+                values: [
+                    {
+                        /** @constant */
+                        field: "quantity";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "packaging";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        } | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "date_code";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "condition";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    }
+                ];
             } | {
                 /** @constant */
                 kind: "vocabulary";
@@ -73346,6 +74590,238 @@ export interface components {
                         };
                     };
                 };
+            } | {
+                /** @constant */
+                kind: "values";
+                lot_id: string;
+                values: [
+                    {
+                        /** @constant */
+                        field: "quantity";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "quantity";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "packaging";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                        } | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            kind: string;
+                            seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "packaging";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "date_code";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "date_code";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    },
+                    {
+                        /** @constant */
+                        field: "condition";
+                        value: null;
+                        from: null;
+                        /** @constant */
+                        used: "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                            /** @constant */
+                            cleared: true;
+                        } | {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                        /** @constant */
+                        used: "accepted";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: string;
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "accepted" | "provisional" | "held" | "blank";
+                        ref: string;
+                    } | {
+                        /** @constant */
+                        field: "condition";
+                        value: {
+                            /** @constant */
+                            unknown: true;
+                        };
+                        from: {
+                            /** @constant */
+                            kind: "agent";
+                            /** @constant */
+                            stage: "examine";
+                            proposal_id: string;
+                        };
+                        used: "held" | "blank";
+                        ref: string;
+                    }
+                ];
             } | {
                 /** @constant */
                 kind: "vocabulary";
@@ -75460,6 +76936,238 @@ export interface components {
                         };
                     } | {
                         /** @constant */
+                        kind: "values";
+                        lot_id: string;
+                        values: [
+                            {
+                                /** @constant */
+                                field: "quantity";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "packaging";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                                } | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "date_code";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "condition";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            }
+                        ];
+                    } | {
+                        /** @constant */
                         kind: "vocabulary";
                         reference: {
                             observation_id: string;
@@ -77552,6 +79260,238 @@ export interface components {
                                 };
                             };
                         };
+                    } | {
+                        /** @constant */
+                        kind: "values";
+                        lot_id: string;
+                        values: [
+                            {
+                                /** @constant */
+                                field: "quantity";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "packaging";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                                } | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "date_code";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "condition";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            }
+                        ];
                     } | {
                         /** @constant */
                         kind: "vocabulary";
@@ -80000,6 +81940,238 @@ export interface components {
                         };
                     } | {
                         /** @constant */
+                        kind: "values";
+                        lot_id: string;
+                        values: [
+                            {
+                                /** @constant */
+                                field: "quantity";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "packaging";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                                } | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "date_code";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "condition";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            }
+                        ];
+                    } | {
+                        /** @constant */
                         kind: "vocabulary";
                         reference: {
                             observation_id: string;
@@ -82098,6 +84270,238 @@ export interface components {
                                 };
                             };
                         };
+                    } | {
+                        /** @constant */
+                        kind: "values";
+                        lot_id: string;
+                        values: [
+                            {
+                                /** @constant */
+                                field: "quantity";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "quantity";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "packaging";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged";
+                                } | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    kind: string;
+                                    seal?: "sealed" | "unsealed" | "resealed" | "opened" | "partially opened" | "damaged" | "unknown";
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "packaging";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "date_code";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "date_code";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            },
+                            {
+                                /** @constant */
+                                field: "condition";
+                                value: null;
+                                from: null;
+                                /** @constant */
+                                used: "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: ("ok" | "unopened" | "attention" | "damaged" | "quarantined") | {
+                                    /** @constant */
+                                    cleared: true;
+                                } | {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "operator";
+                                };
+                                /** @constant */
+                                used: "accepted";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: string;
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "accepted" | "provisional" | "held" | "blank";
+                                ref: string;
+                            } | {
+                                /** @constant */
+                                field: "condition";
+                                value: {
+                                    /** @constant */
+                                    unknown: true;
+                                };
+                                from: {
+                                    /** @constant */
+                                    kind: "agent";
+                                    /** @constant */
+                                    stage: "examine";
+                                    proposal_id: string;
+                                };
+                                used: "held" | "blank";
+                                ref: string;
+                            }
+                        ];
                     } | {
                         /** @constant */
                         kind: "vocabulary";
@@ -84757,6 +87161,7 @@ export type SessionPreviewImagesArgs = components['schemas']['SessionPreviewImag
 export type SessionProposeImagesArgs = components['schemas']['SessionProposeImagesArgs']
 export type SessionToolImage = components['schemas']['SessionToolImage']
 export type SessionStageAskArgs = components['schemas']['SessionStageAskArgs']
+export type SessionFlagArgs = components['schemas']['SessionFlagArgs']
 export type SessionRevisionV2 = components['schemas']['SessionRevisionV2']
 export type RevisionChange = components['schemas']['RevisionChange']
 export type SessionToolError = components['schemas']['SessionToolError']

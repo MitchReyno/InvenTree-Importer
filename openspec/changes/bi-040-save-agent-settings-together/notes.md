@@ -3613,12 +3613,50 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
 - Codex declined its shell at first and was resumed. No blocking findings; the failed-list fix behaves as intended.
 - One low, fixture-only finding: under `?models=setup_token` a saved key's read landed the setup token's built-in list. This is the same class as round 2's fixture finding (the simulated read ignored the version's method). So rather than patch the case, the fixture now decides every landed read by the method in one place (`landedList`): a key's version lands the current list from the API, a setup token's the same again, any other the current list. Tested in both fixture states.
 
+## 2026-12-23 — Qualification record on `bench-agent-m1-local` (tasks 11, 13.4 and 20.6)
+
+Mitch made every check, save and turn through the app with real sign-ins. Results come from read-only queries of the dev database and what Mitch saw on screen. The sessions and attempts of 18 to 21 December have since been cleared from that database, so their results are as read at the time. Times are UTC.
+
+| Step                                      | Task       | Result                                                                                                                                                                                                                                     |
+| ----------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Refresh through both entry points         | 13.4, 11.1 | Passed, 18 December. `pnpm vm:setup` finished and reopened admission; `pnpm dev` then started its four relays on the refreshed image.                                                                                                      |
+| Existing sign-ins imported and still used | 11.1       | Passed, 18 December. The Claude token and ChatGPT sign-in were the defaults. Three Claude turns and the Codex turns on them were accepted.                                                                                                 |
+| Claude setup token                        | 11.2       | Passed, 18 December. Checked 04:34:49, saved 04:35:13, two turns accepted. Its catalogue row held 14 models read from Anthropic's API one second after the save.                                                                           |
+| Claude API key                            | 11.2       | Passed, 21 December, after #1066 and #1095. Four of five turns accepted; the fifth was #1126, since fixed.                                                                                                                                 |
+| Codex API key                             | 11.2       | Passed, 21 December. OpenAI listed 95 models at the check, and five turns were accepted once the account had credit (#1131). The key's own model list is never read: #1201.                                                                |
+| ChatGPT sign-in                           | 11.2       | Passed, 23 December. Checked 04:17:40, saved 04:17:44, and later turns on it were accepted.                                                                                                                                                |
+| Refused key                               | 11.2       | Passed, 23 December. Anthropic and OpenAI each refused a made-up key of the right shape. The dialog said so, and no hold was stored.                                                                                                       |
+| ChatGPT sign-in swapped during a turn     | 11.3       | Passed, 23 December. Turn 1 of attempt `1375bfd1` started 04:16:58 on version `c7329721`, the save landed 04:17:44, and the turn was accepted 04:21:39. Every later turn used `b2166771`.                                                  |
+| Model list before Save                    | 20.6       | Partly passed, 23 December, after `pnpm vm:setup` for protocol `/4`. Two checks of a Claude API key each stored a list of 16 models, and Mitch saw it work before any save. A Claude token, the list after Save and a Codex key are #1200. |
+| Token replaced during a turn              | 11.4       | Deferred: #1200.                                                                                                                                                                                                                           |
+
+**Deferred at Mitch's request (2026-12-23):** task 11.4 and the rest of 20.6. #1200 has the steps. Their boxes stay unchecked.
+
+**Departures**
+
+- **An expired hold was not tried on the VM.** No setting shortens the one-hour expiry, so automated tests alone cover it (Mitch agreed on 2026-12-18).
+- **Clean-up refusing to delete a token in use is unlikely to be seen on the VM.** Clean-up waits 10 minutes after a replacement, longer than the turns seen. Automated tests cover it.
+- **Task 20.5 named two architecture files; #1135 updated `credentials.md` instead.** `intake-server/src/agents/ARCHITECTURE.md` links there for credential lifetime, and `frontend/ARCHITECTURE.md` doesn't describe model lists, so neither was left out of date. Found by review round 1 of the record (Codex, `e8f530c26`), its only finding.
+
+**Also seen:** Codex attempt `99747ff0` failed with `agent_tool_refused` on the new sign-in, after its proposal was accepted. The record doesn't name the refused tool: #1199. The job's second attempt finished. Raw output is withheld on ChatGPT sign-ins by design.
+
+## 2026-12-23 — Fix: a saved Codex API key's model list was never read (#1201)
+
+**Cause.** A list read points `CODEX_HOME` at a new directory it never made, and Codex 0.166.0 exits at start when that directory is missing. A turn makes its own first (`turn-runtime.ts`). Reproduced with the pinned CLI in the runner image, with no network and a made-up key: no list without the directory, the full list with it. The tests missed it because the fake CLI ignored `CODEX_HOME`. A host profile had the same gap until its first Codex API-key turn.
+
+**Fix.** `hostCodexPages`, which the VM guest and the host both use, makes the home for an API key. It does not make one for a ChatGPT sign-in: that home comes from signing in, and an empty one could list models for a signed-out CLI. The fake CLI now exits as the real one does.
+
+**Impact check.** Search: `CODEX_HOME`, `hostCodexPages` and `readCodexCliModels` under `intake-server/src`. Turns already make the home. The guest's ChatGPT sign-in and list read use a stored version's home. `builtins` deletes its whole root after each read, including the new directory. A home that is a link, or that others can read, is refused as `unavailable`; a turn refuses it too.
+
+**Adversarial pass.** Tried a signed-out host ChatGPT profile (still unavailable and no home made; new test), two reads at once (each guest read has its own root; making a host home twice is harmless), and an aborted read (the root is still deleted). Found nothing.
+
+The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm vm:setup`. It has not been seen there; #1200 has the check.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
 - \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture, and the Codex expiry test's real-time wait. Low.
-- \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
 - \#1015 — a refused request to read the model list again is not said. Low.
 - \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.
 - \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
@@ -3634,6 +3672,7 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
-- \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.
 - Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
 - \#1131 — a provider usage limit is reported as a connection failure. High.
+- \#1199 — a Codex turn refused for a tool doesn't record which tool. Medium.
+- \#1200 — replacing a Claude token during a turn, and the rest of the model list check, are not yet done on the VM (tasks 11.4 and 20.6). Medium.
