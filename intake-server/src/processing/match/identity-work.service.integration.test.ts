@@ -76,17 +76,17 @@ describe('identity-work.service', () => {
   })
   test('a note naming a searched house number as a SKU is searched as one', async (t) => {
     const lot = await researching(t)
-    await lot.publish(['TK-1N4148'], 'house_number')
+    assert.isTrue((await lot.publish(['TK-1N4148'], 'house_number')).ok)
     assert.deepEqual(await lot.apply(), ['merged'])
     assert.deepEqual(await lot.skus(), [{ kind: 'sku', sku: 'TK-1N4148', house_number: true }])
-    await lot.publish(['TK-1N4148'], 'house_number')
+    assert.isTrue((await lot.publish(['TK-1N4148'], 'house_number')).ok)
     assert.deepEqual(await lot.apply(), [])
 
-    await lot.publish(['TK-1N4148'], 'sku')
+    assert.isTrue((await lot.publish(['TK-1N4148'], 'sku')).ok)
     assert.deepEqual(await lot.apply(), ['merged'])
     assert.deepEqual(await lot.skus(), [{ kind: 'sku', sku: 'TK-1N4148' }])
     // The weaker name again takes nothing back.
-    await lot.publish(['TK-1N4148'], 'house_number')
+    assert.isTrue((await lot.publish(['TK-1N4148'], 'house_number')).ok)
     assert.deepEqual(await lot.apply(), [])
   })
 })

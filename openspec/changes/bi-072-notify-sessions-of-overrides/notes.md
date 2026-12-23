@@ -783,6 +783,10 @@ Impact check of the fix:
 - **The other way round.** A strong key never turns weak, since `distinctKeys` puts strong keys first, so repeating the house number later searches nothing.
 - **Limits.** The upgraded key counts towards the 40 strong keys, as `identityFull` counts strong keys after the merge.
 
+### Review round 2 (Opus 5.6 subagent on `74a1bb412`)
+
+No blocking findings. The reviewer probed `addsKey` over 1,728 combinations of keys that share a value: whenever it said nothing was added, the key list was unchanged. 1 non-blocking finding, fixed after the round: the new case didn't check that each publish was accepted, so a refused one would have passed.
+
 ## Implementation (Republished notes)
 
 Task 16, in the same PR. It also fixes [#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284).
