@@ -4,6 +4,10 @@ import {
   CLAUDE_ERROR_KINDS,
   CLAUDE_RESULT_TYPES,
   CODEX_ERROR_KINDS,
+  CODEX_ITEM_TYPES,
+  CODEX_REQUEST_METHODS,
+  REFUSED_TOOL_NAMES,
+  REFUSED_TOOL_SERVERS,
   type SessionFailureCode,
   type SessionFailureDto,
   continuationAdvice,
@@ -148,16 +152,67 @@ export function retainedProviderError(
   })
 }
 
+export type RefusedToolDto = NonNullable<SessionFailureDto['refused_tool']>
+
+const REFUSED_TYPES: Record<string, ReadonlySet<string>> = {
+  item: new Set<string>(CODEX_ITEM_TYPES),
+  request: new Set<string>(CODEX_REQUEST_METHODS),
+}
+const REFUSED_SERVERS = new Set<string>(REFUSED_TOOL_SERVERS)
+const REFUSED_NAMES = new Set<string>(REFUSED_TOOL_NAMES)
+
+function listedName(value: unknown, listed: ReadonlySet<string>) {
+  return typeof value === 'string' && listed.has(value) ? value : 'unknown'
+}
+
+/**
+ * What a Codex turn was refused for, reduced to the fixed lists: an unlisted name, which a model
+ * or provider may have written, is `unknown`. Only an MCP tool call has a server and a tool.
+ */
+export function refusedTool(reported: {
+  event: 'item' | 'request'
+  type?: unknown
+  server?: unknown
+  tool?: unknown
+}): RefusedToolDto {
+  const type = listedName(reported.type, REFUSED_TYPES[reported.event]!)
+  const toolCall = type === 'mcpToolCall'
+  return {
+    event: reported.event,
+    type,
+    server: toolCall ? listedName(reported.server, REFUSED_SERVERS) : null,
+    tool: toolCall ? listedName(reported.tool, REFUSED_NAMES) : null,
+  }
+}
+
+/** A refused tool retained from the guest or another boundary, re-checked against the lists. */
+export function retainedRefusedTool(
+  provider: 'claude' | 'codex' | null | undefined,
+  value: unknown,
+): RefusedToolDto | undefined {
+  if (provider !== 'codex' || !value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const { event, type, server, tool } = value as Record<string, unknown>
+  if (event !== 'item' && event !== 'request') {
+    return undefined
+  }
+  return refusedTool({ event, type, server, tool })
+}
+
 export class NativeSessionError extends IntakeError {
   /** The provider's own error kind, when a turn failed with one. */
   readonly providerError?: ProviderErrorDto
+  /** What the session refused, when a Codex turn ended for a tool. */
+  readonly refusedTool?: RefusedToolDto
 
   constructor(
     readonly code: string,
-    options?: ErrorOptions & { providerError?: ProviderErrorDto },
+    options?: ErrorOptions & { providerError?: ProviderErrorDto; refusedTool?: RefusedToolDto },
   ) {
     super(code, options)
     this.providerError = options?.providerError
+    this.refusedTool = options?.refusedTool
   }
 }
 interface Context {
@@ -292,6 +347,7 @@ export function sessionFailure(error: unknown, context: Context): SessionFailure
     causes,
     truncated: Boolean(cause),
     ...keptProviderError,
+    ...refusedToolField(error, context.provider),
   }
 }
 
@@ -301,6 +357,14 @@ function providerErrorField(error: unknown, provider: Context['provider']) {
   }
   const retained = retainedProviderError(provider, error.providerError)
   return retained ? { provider_error: retained } : {}
+}
+
+function refusedToolField(error: unknown, provider: Context['provider']) {
+  if (!(error instanceof NativeSessionError) || error.code !== 'agent_tool_refused') {
+    return {}
+  }
+  const retained = retainedRefusedTool(provider, error.refusedTool)
+  return retained ? { refused_tool: retained } : {}
 }
 
 /**

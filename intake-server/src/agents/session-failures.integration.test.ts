@@ -19,11 +19,14 @@ import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
-import type {
-  SessionFailureDto,
-  SessionHistoryDto,
-  AgentSessionListDto,
+import {
+  READ_LEVEL_HEADER,
+  type SessionFailureDto,
+  type SessionHistoryDto,
+  type AgentSessionListDto,
 } from '@invimport/contracts'
+import { codexRequestRefused } from '#/agents/session/codex-items.ts'
+import { clientLevel } from '#test/support/client-level.ts'
 
 useSystemClock()
 
@@ -216,6 +219,48 @@ describe('session-failures', () => {
       assert.strictEqual(failure.cli_version, null)
       const history = (await fixture.http('/agent-sessions')).value as AgentSessionListDto
       assert.strictEqual(history.sessions[0].failure?.id, failure.id)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('the details read names a refused tool only for a build that knows the field', async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    try {
+      const capture = await fixture.seedCapture()
+      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET turn_count=1, session_state='failed' WHERE attempt_id=$1",
+        [session.attempt],
+      )
+      const refused = codexRequestRefused('item/tool/requestUserInput')
+      const stored = sessionFailure(refused, {
+        attemptId: session.attempt,
+        lineageId: session.job,
+        turn: '1',
+        stage: 'turn',
+        provider: 'codex',
+      })
+      await fixture.db.pool.query(
+        `INSERT INTO agent_session_failure(id, attempt_id, turn_count, diagnostic)
+      VALUES ($1, $2, 1, $3::jsonb)`,
+        [stored.id, session.attempt, JSON.stringify(stored)],
+      )
+      const path = `/agent-sessions/${session.attempt}/failures/${stored.id}`
+      const current = (await fixture.http(path)).value as SessionFailureDto
+      assert.deepEqual(current.refused_tool, {
+        event: 'request',
+        type: 'item/tool/requestUserInput',
+        server: null,
+        tool: null,
+      })
+      const older = await fixture.http(path, undefined, undefined, {
+        ...clientLevel,
+        [READ_LEVEL_HEADER]: '4',
+      })
+      const { refused_tool: _added, ...rest } = current
+      assert.strictEqual(older.status, 200)
+      assert.deepEqual(older.value, rest)
     } finally {
       await fixture.dispose()
     }
