@@ -535,9 +535,9 @@ Category and company reads were the only ones with a field InvenTree leaves out.
 Reviewed at `7c7bb756` (`6dfae0e6` merged with `main`): four blocking findings and six small ones, all accepted and fixed.
 
 1. **Refused list filters.** A list filter that names no such record now gets django-filter's 400, `{"<filter>": ["Select a valid choice. That choice is not one of the available choices."]}`, with every refused filter in one body. Read from the source, not recorded: `DjangoFilterBackend.filter_queryset` and `translate_validation` (django-filter 26.1), `ModelChoiceField.to_python` (Django 5.2.16) and InvenTree's `exception_handler`, which passes it on unchanged. `requirements.txt` in 1.5.0 pins both versions. The filters are listed below.
-2. **Part tag reads.** Ordered by name, as a stock item's. The image `PATCH` reply is too, since it writes no tags. A create's reply keeps the order sent.
+2. **Part tag reads.** Ordered by name, as a stock item's. The image `PATCH` reply is too, which is the fake's own choice (round 5). A create's reply keeps the order sent.
 3. **Left-out table.** It now names the item in a barcode reply.
-4. **README rule 3.** It says only what holds for every model: lists and reads include the run's records, with numeric PKs. The catalogue fake's header now says which models read in another shape than they are created in, and why.
+4. **README rule 3.** It says that lists and reads include the run's records, with numeric PKs (reworded in round 5). The catalogue fake's header now says which models read in another shape than they are created in, and why.
 5. **The connection probe** takes neither list fault. The README says so and a test checks it.
 6. **A seeded link** whose category or template isn't held is in the left-out table.
 7. **`fake_tag`** is also set by a deferred tags update when it lands.
@@ -567,3 +567,14 @@ The link list had a fault of its own: a category no test seeded, which counts as
 - Siblings: `FRONT_DOOR` is the search for list filters, since it holds every query `/5` takes. All lists go through `lists`, so a new one that filters by `part`, `manufacturer`, `supplier` or `parent` is checked without more code. A filter by another record needs a row in `CHOICES`.
 - Order: a token, then an injected read fault, is answered before the refusal, and the refusal before any list fault.
 - The earlier behaviours use none of this: they don't reach `lists`, and their link list still treats every unseeded category as unknown.
+
+### Review round 5 (2026-12-24)
+
+Reviewed at `4f4eb5d6`, on round 4's fixes: one blocking finding, on wording, and five small ones. Nothing found in the fake could hide a fault in the app. All are fixed.
+
+1. **Blocking: README rule 3 and D10 claimed too much.** Not every list reads a view, and the barcode link refusal spells its PKs as text.
+2. **Tag order in a `PATCH` reply.** By 1.5.0's source, a Part image's or stock details' `PATCH` lists tags in the order they were added, not as a read does. No recording shows it and the app compares tags as a set, so the README says so and the test compares a set.
+3. **Links of an unseeded parent.** A child category's link list left out the links of a parent no test seeded. It now has them under `/5`.
+4. **A category list's parent** is among the records that get 501 when not held.
+5. **Filtering by a company the run created** had no test. Both roles have one now.
+6. **`part_not_found`** changes only the detail read. The README points to `fake.deletePart`.

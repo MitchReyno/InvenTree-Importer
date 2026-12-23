@@ -191,6 +191,7 @@ function categoryParameters(query: URLSearchParams, tables: MatchTables): MatchP
       SELECT * FROM fake_match_category_parameter
       WHERE NOT EXISTS (SELECT 1 FROM lineage)
          OR category IN (SELECT pk FROM lineage)
+         OR category IN (SELECT parent FROM lineage WHERE parent < $2::bigint)
       ORDER BY pk`,
     values: [idFilter(query, 'category'), tables.unseededCategories],
   }

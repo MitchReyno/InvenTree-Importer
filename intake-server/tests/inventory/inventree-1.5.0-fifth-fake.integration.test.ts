@@ -559,7 +559,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const read = (await send('GET', `${path}?tags=true`)).body as Json
     assert.deepEqual(read.tags, byName)
     const patched = (await sendForm('PATCH', path, imageForm(PNG))).body as Json
-    assert.deepEqual(patched.tags, byName)
+    // In what order a write that leaves the tags alone answers them is unrecorded.
+    assert.deepEqual([...(patched.tags as string[])].sort(), byName)
   })
 
   test('a stock tag keeps the spelling another record holds', async () => {
@@ -1668,8 +1669,12 @@ describe('inventree-1.5.0-fifth-fake', () => {
       categories: [
         { pk: 4602, name: 'Holds a link' },
         { pk: 4603, name: 'Holds none' },
+        { pk: 4608, name: 'Child of an unseeded one', parent: 4698 },
       ],
-      categoryParameters: [{ pk: 4604, category: 4602, template: 4605 }],
+      categoryParameters: [
+        { pk: 4604, category: 4602, template: 4605 },
+        { pk: 4609, category: 4698, template: 4605 },
+      ],
     })
     const company = (pk: number, is_manufacturer: boolean) => ({
       pk,
@@ -1700,10 +1705,15 @@ describe('inventree-1.5.0-fifth-fake', () => {
       assert.deepEqual(await get(list, 'part=4601'), refusal('part'), list)
       assert.deepEqual(await get(list, 'part=8999'), refusal('part'), list)
     }
+    const make = async (name: string, more: Json) =>
+      Number(((await send('POST', '/api/company/', { name, ...more })).body as Json).pk)
+    const maker = await make('Made maker', { is_manufacturer: true, is_supplier: false })
+    const sold = { description: 'Sells', is_supplier: true, is_manufacturer: false }
+    const seller = await make('Made seller', sold)
     // 601 and 602 are unseeded companies whose detail reads give them one role each.
     for (const [role, right, wrong] of [
-      ['manufacturer', [4606, 601], [4607, 602, 12999]],
-      ['supplier', [4607, 602], [4606, 601, 12999]],
+      ['manufacturer', [4606, 601, maker], [4607, 602, seller, 12999]],
+      ['supplier', [4607, 602, seller], [4606, 601, maker, 12999]],
     ] as const) {
       const [list] = lists.find(([, filters]) => filters.includes(role))!
       for (const pk of right) {
@@ -1728,6 +1738,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     assert.deepEqual(await linked(4602), [4604])
     assert.deepEqual(await linked(4603), [])
+    assert.deepEqual(await linked(4608), [4609])
     assert.deepEqual(await linked(4699), [])
     assert.ok((await linked(14999)).includes(4604))
     // A list by model and PK never looks its record up.
