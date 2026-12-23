@@ -1110,7 +1110,7 @@ export function projectRecords({
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
       const lead = partLeadLot(capture, part.id)
-      // Accepted Research parameters the spec lacks fill it, as the plan holds them (design D9).
+      // Accepted agent values the spec lacks fill it, as the plan holds them (design D9).
       const spec =
         (lead &&
           match &&
@@ -1122,7 +1122,10 @@ export function projectRecords({
           )) ||
         own
 
-      const added = (templatePk: string | undefined) =>
+      const addedDescription = own.description === undefined && spec.description !== undefined
+      const addedMpn = !own.manufacturer && Boolean(spec.manufacturer)
+
+      const addedParameter = (templatePk: string | undefined) =>
         templatePk !== undefined &&
         !own.parameters.some(
           (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
@@ -1131,7 +1134,22 @@ export function projectRecords({
           (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
         )
 
+      const added = (value: { field: string; template_pk?: string }) =>
+        value.field === 'parameter'
+          ? addedParameter(value.template_pk)
+          : (value.field === 'description' && addedDescription) ||
+            (value.field === 'mpn' && addedMpn)
+
+      /** The origin of a value the spec may hold only as the agent's accepted one. */
+      const usedOrigin = (
+        value: { field: string; template_pk?: string },
+        given: RecordOriginDto,
+      ) => (added(value) ? agentOrigin(given, outcomeFor(partOutcomes(part.id), value)) : given)
+
       const proposed = proposedFor(part)
+      // Who gave each value is read from the spec that holds them, the agent's accepted ones too.
+      const { confirmed = [] } =
+        spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
       // A lot's proposal can set its Part's values (suggested tags), so those count too.
       const origin = confirmedOrigins(
         originsFor(
@@ -1139,7 +1157,7 @@ export function projectRecords({
           [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
           mediaKinds,
         ),
-        proposed.confirmed ?? [],
+        confirmed,
       )
       record({
         key: `part:${part.id}`,
@@ -1150,7 +1168,11 @@ export function projectRecords({
         part_ids: [part.id],
         fields: [
           field('name', spec.name, origin.name()),
-          field('description', spec.description ?? null, origin.description()),
+          field(
+            'description',
+            spec.description ?? null,
+            usedOrigin({ field: 'description' }, origin.description()),
+          ),
           field(
             'category',
             referenceLabel(spec.category, specPk(spec.category)),
@@ -1161,11 +1183,7 @@ export function projectRecords({
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
-        ...proposedOf(
-          part,
-          proposed,
-          (value) => value.field === 'parameter' && added(value.template_pk),
-        ),
+        ...proposedOf(part, proposed, added),
       })
       if (spec.manufacturer) {
         record({
@@ -1179,9 +1197,9 @@ export function projectRecords({
             field(
               'company',
               referenceLabel(spec.manufacturer.company, specPk(spec.manufacturer.company)),
-              origin.manufacturer(),
+              usedOrigin({ field: 'mpn' }, origin.manufacturer()),
             ),
-            field('mpn', spec.manufacturer.mpn, origin.mpn()),
+            field('mpn', spec.manufacturer.mpn, usedOrigin({ field: 'mpn' }, origin.mpn())),
           ],
         })
       }
@@ -1235,15 +1253,10 @@ export function projectRecords({
             field(
               'value',
               parameter.value,
-              added(template.pk)
-                ? agentOrigin(
-                    origin.parameter(template.pk, parameter.value),
-                    outcomeFor(partOutcomes(part.id), {
-                      field: 'parameter',
-                      template_pk: template.pk,
-                    }),
-                  )
-                : origin.parameter(template.pk, parameter.value),
+              usedOrigin(
+                { field: 'parameter', template_pk: template.pk },
+                origin.parameter(template.pk, parameter.value),
+              ),
             ),
           ],
         })

@@ -724,7 +724,7 @@ The survey found that no agent value fills a record field today. A field shows c
   - Each `/7` proposed value gains `used` (accepted, provisional, held or shown) and `asked`. An accepted value that fills its field is no longer offered as a proposal.
   - The lot record's `decision` gains `field_unanswered` and `value_unconfirmed`, in that order after `part_choice_required`.
 - **Quantity.** For a `/7` lot, an accepted estimate is the quantity and needs no Accept. A provisional one raises `value_unconfirmed`. `quantity_required` stays only when there is no operator quantity and no accepted or provisional estimate, for example when it is held, blank or withdrawn. A held quantity raises `field_unanswered` first.
-- **Which fields fill.** Lot stock fields (packaging, date code as `batch`, condition) and the quantity fill on the lot record. On a started Part, only blank fields can fill: a spec's name, category and description are never blank. That leaves parameters and the MPN with its manufacturer, as the `manufacturer_part` record. An unstarted Part keeps `part_choice_required`, with every value proposed (D9).
+- **Which fields fill.** Lot stock fields (packaging, date code as `batch`, condition) and the quantity fill on the lot record. On a started Part, only blank fields can fill: a spec's name and category are never blank. That leaves the description, parameters and the MPN with its manufacturer, as the `manufacturer_part` record. An unstarted Part keeps `part_choice_required`, with every value proposed (D9).
 - **Fixtures.** The lot-fields contract test's fixtures move to `contracts/tests/support/lot-fields.ts`, so the projection's `/7` tests build the same checked outputs.
 
 ### PR-B task 5A: a `/7` lot's record by its outcomes
@@ -938,6 +938,20 @@ I read the whole source diff against `main` and tried each part with the inputs 
   - the review binding after merging `main` (see above), and answers in words (see above);
   - a batch without `/7`: no request, no questions, and the records unchanged;
   - settings changes, live hints and polls: each refreshes the questions with the rest of Processing.
+
+### PR-B: review round 1 on `0b04fc382` (Codex, gpt-6.2-sol)
+
+3 blocking, 0 non-blocking. All valid, all fixed.
+
+1. **A live refresh could move an identity answer to a newer question.** The open form kept the operator's choice but read the basis from the question shown now, so the server's stale check passed. The form now holds the question it was opened on (basis, values and category). When the question shown changes, Confirm waits until the operator says they have checked their answer.
+   - *Sibling, same rule:* a typed quantity or stock answer had the same gap, and is held the same way. A choice button is sent with the question it is drawn from, so it needs nothing.
+   - The draft-then-start sequence keeps the held basis. If the question changes between the two, the start waits for the operator, and the draft is reused.
+2. **An accepted description was dropped from a started Part.** `acceptedPartSpec` applied only parameters.
+   - *Sibling, same rule:* an accepted MPN with its manufacturer was dropped too, against "the MPN shown, held on and planned is Research's, accepted". Both now fill the record and the plan. The pair goes in only when both are accepted, since one edit writes both.
+   - Every other Part field: name and category are never blank; tags are shown only.
+3. **An identity answer ignored Research's category.** The form now starts from the category of the Part record that offers the lot's start.
+
+**Impact check of the fixes.** Readers of the created Part's spec with accepted values: the Records projection and `withAgentSpecs` (plan, effects, duplicate check and review digest), both through `acceptedPartSpec`. `operatorIdentity` reads the captured spec, so an agent's accepted MPN is never taken as the operator's. An accepted MPN that came from Examine through Match, not Research, was shown as the operator's; found in this check and fixed, with a test. An operator can replace an accepted description or MPN but not decline it, as D8 already says of every Part spec value: clearing one lets the accepted value fill it again. The held question is set when a form opens or typing starts, and cleared on a successful send or when the text is emptied.
 
 ## Open items
 

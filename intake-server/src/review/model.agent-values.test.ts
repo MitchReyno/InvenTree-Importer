@@ -192,7 +192,8 @@ describe('a /7 lot’s agent values in its plan', () => {
     const { capture, partId, lotId, spec } = snapshot()
     const plain = materialize(capture, [lotId])
     const parameters = [{ template: ref(template), category_mapping: ref(link), value: '-1.2 V' }]
-    const accepted = { ...spec, parameters } as unknown as CapturePartSpecDto
+    const description = 'Adjustable regulator'
+    const accepted = { ...spec, description, parameters } as unknown as CapturePartSpecDto
     const withAgent = materialize(
       capture,
       [lotId],
@@ -205,6 +206,7 @@ describe('a /7 lot’s agent values in its plan', () => {
     )
     const planned = withAgent.parts.find((part) => part.subjectId === partId)!
     assert.strictEqual(planned.spec.parameters.length, 1)
+    assert.strictEqual(planned.spec.description, description)
     // The facts keep the Part as captured, with the accepted values by digest.
     const part = facts(withAgent, partId)
     assert.deepEqual(part.part, capture.parts[0])

@@ -68,7 +68,10 @@ const estimate = (used: 'accepted' | 'provisional') => ({
   origin: { kind: 'estimate', step: 'examine', proposal_id: id(700), used },
 })
 
-function show(record: BatchRecordDto, extra: { questions?: FieldQuestionDto[] } = {}) {
+function show(
+  record: BatchRecordDto,
+  extra: { questions?: FieldQuestionDto[]; records?: BatchRecordDto[] } = {},
+) {
   const commands = batchCommands({ answerField: vi.fn<FieldAnswerCommand>(async () => false) })
   const save = vi.fn(async () => true)
   render(
@@ -184,6 +187,27 @@ describe('starting the Part an agent-made lot proposes', () => {
       spec: { ...spec, name: 'HC-49 crystal' },
       lot_ids: [lotId],
     })
+  })
+
+  it('prefills an identity answer with the category the lot’s Part record proposes', async () => {
+    const asked = lot({ asked: [{ field: 'mpn', line: 'question' }] } as Partial<BatchRecordDto>)
+    show(asked, {
+      records: [asked, proposedPart],
+      questions: [
+        {
+          lot_id: lotId,
+          field: 'mpn',
+          prompt: 'Which MPN?',
+          step: { id: 'mpn', prompt: 'Which MPN?', assumption: 'None', answer: { kind: 'text' } },
+          identity: { options: [], mpn: 'ABM3' },
+          basis: 'a'.repeat(64),
+        },
+      ],
+    })
+    const answer = screen.getByRole('group', { name: 'Answer: identity' })
+    await userEvent.click(within(answer).getByRole('button', { name: 'Answer' }))
+    expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('ABM3')
+    expect(within(answer).getByText('Crystals')).toBeVisible()
   })
 
   it('leaves the category to choose when the proposal has none observed', () => {

@@ -342,6 +342,103 @@ describe('a /7 Part’s values', () => {
     assert.isUndefined(part.proposed_values?.find((value) => value.field === 'parameter'))
   })
 
+  test('a High Research description fills a started Part that has none, and a Medium one stays proposed', () => {
+    const described = (confidence: string, own: object = {}) =>
+      partRecords(capture({ choice: { mode: 'create', spec: { ...spec, ...own } } }), [
+        researchJob(
+          proposal(
+            720,
+            output('high', {
+              description: { text: 'Adjustable regulator', sources: [datasheet], confidence },
+            }),
+          ),
+        ),
+      ]).find((item) => item.key === `part:${id(10)}`)!
+    const accepted = described('high')
+    const filled = fieldOf(accepted, 'description')!
+    assert.strictEqual(filled.value, 'Adjustable regulator')
+    assert.deepInclude(filled.origin, { kind: 'step', used: 'accepted' })
+    assert.isUndefined(proposedOf(accepted, 'description'))
+
+    const medium = described('medium')
+    assert.isNull(fieldOf(medium, 'description')!.value)
+    assert.deepInclude(proposedOf(medium, 'description'), { used: 'provisional' })
+    // The operator's own description is theirs, whatever Research gives.
+    const own = described('high', { description: 'Mine' })
+    assert.strictEqual(fieldOf(own, 'description')!.value, 'Mine')
+  })
+
+  test('a searched Research MPN and manufacturer fill a started Part that has none, only when both are accepted', () => {
+    const chosen = (maker: string) =>
+      partRecords(
+        capture({ choice: { mode: 'create', spec } }),
+        [
+          researchJob(
+            proposal(
+              720,
+              output('high', {
+                manufacturer: {
+                  mpn: 'LM337T',
+                  company: {
+                    choice: 'existing',
+                    reference: ref(909),
+                    sources: [datasheet],
+                    confidence: maker,
+                  },
+                  sources: [datasheet],
+                  confidence: 'high',
+                },
+              }),
+            ),
+          ),
+        ],
+        PROVISIONAL,
+        examineIdentity({}),
+        { keys: [{ kind: 'mpn', mpn: 'LM337T', manufacturer: 'National Semiconductor' }] },
+      )
+    const both = chosen('high')
+    const record = both.find((item) => item.type === 'manufacturer_part')
+    assert.ok(record, 'the accepted MPN has no record')
+    assert.strictEqual(fieldOf(record, 'mpn')!.value, 'LM337T')
+    assert.deepInclude(fieldOf(record, 'mpn')!.origin, { used: 'accepted' })
+    assert.isUndefined(
+      proposedOf(
+        both.find((item) => item.key === `part:${id(10)}`)!,
+        'mpn',
+      ),
+    )
+    // One edit writes both, so an unconfirmed manufacturer keeps the MPN out too.
+    assert.isUndefined(chosen('medium').find((item) => item.type === 'manufacturer_part'))
+  })
+
+  test('an accepted identity from Match fills a started Part as the agent’s, not the operator’s', () => {
+    const identity = examineIdentity({
+      candidates: [
+        {
+          mpn: 'LM317T',
+          manufacturer: 'National Semiconductor',
+          confidence: 'high',
+          sources: [photoRef],
+        },
+      ],
+    })
+    const records = partRecords(
+      capture({ choice: { mode: 'create', spec } }),
+      [],
+      PROVISIONAL,
+      identity,
+      {
+        merged: merged('LM317T', 'National Semiconductor'),
+        keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+      },
+    )
+    const record = records.find((item) => item.type === 'manufacturer_part')
+    assert.ok(record, 'the accepted MPN has no record')
+    for (const name of ['mpn', 'company']) {
+      assert.deepInclude(fieldOf(record, name)!.origin, { kind: 'step', used: 'accepted' })
+    }
+  })
+
   test('a Medium Research parameter stays proposed and unconfirmed, and is not planned', () => {
     const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
       researchJob(proposal(720, output('medium'))),

@@ -13,6 +13,7 @@ import { useBatchCommands } from '#/context'
 import { space } from '#/theme/generated/tokens'
 import type { Save } from './draft'
 import { IdentityAnswer } from './IdentityAnswer'
+import { QuestionChanged } from './QuestionChanged'
 
 type Asked = NonNullable<BatchRecordDto['asked']>[number]
 type Answered = FieldAnswerDto['field']
@@ -41,12 +42,21 @@ type Props = {
   record: BatchRecordDto
   /** The lot's field questions as Processing serves them; absent until read. */
   questions: readonly FieldQuestionDto[] | undefined
+  /** The category Research proposes for the lot's new Part, which prefills its start. */
+  proposedCategoryId?: string
   save: Save
   disabled: boolean
 }
 
 /** A `/7` lot's open field questions, each with what it holds and, where it can, Answer. */
-export function FieldQuestionLines({ batch, record, questions, save, disabled }: Props) {
+export function FieldQuestionLines({
+  batch,
+  record,
+  questions,
+  proposedCategoryId,
+  save,
+  disabled,
+}: Props) {
   if (!record.asked) {
     return null
   }
@@ -80,6 +90,7 @@ export function FieldQuestionLines({ batch, record, questions, save, disabled }:
                 batch={batch}
                 lotId={lotId}
                 questions={identity}
+                proposedCategoryId={proposedCategoryId}
                 save={save}
                 disabled={disabled}
               />
@@ -102,13 +113,21 @@ function AnswerForm({
 }) {
   const { answerField } = useBatchCommands()
   const [typed, setTyped] = useState('')
+  // The question the typed text answers: a live refresh can replace the one shown meanwhile.
+  const [typedFor, setTypedFor] = useState<string | null>(null)
+  const changed = typedFor !== null && typedFor !== question.basis
   const [busy, setBusy] = useState(false)
   const step = question.step
 
-  const send = async (answer: FieldAnswerDto['answer']) => {
+  const type = (text: string) => {
+    setTyped(text)
+    setTypedFor((held) => (text.trim() ? (held ?? question.basis) : null))
+  }
+
+  const send = async (answer: FieldAnswerDto['answer'], basis = question.basis) => {
     setBusy(true)
     try {
-      await answerField({ lot_id: question.lot_id, field, basis: question.basis, answer })
+      await answerField({ lot_id: question.lot_id, field, basis, answer })
     } finally {
       setBusy(false)
     }
@@ -144,12 +163,18 @@ function AnswerForm({
               value={typed}
               inputMode={field === 'quantity' ? 'decimal' : undefined}
               disabled={off}
-              onChange={(event) => setTyped(event.target.value)}
+              onChange={(event) => type(event.target.value)}
             />
           </Label>
-          <Button disabled={off || !typed.trim()} onClick={() => void send(typedAnswer())}>
+          <Button
+            disabled={off || typedFor === null || changed}
+            onClick={() => void send(typedAnswer(), typedFor ?? undefined)}
+          >
             Answer
           </Button>
+          {changed && (
+            <QuestionChanged disabled={off} onCheck={() => setTypedFor(question.basis)} />
+          )}
         </>
       )}
       <Small>{step.assumption}</Small>

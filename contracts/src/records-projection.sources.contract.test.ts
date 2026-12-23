@@ -871,12 +871,21 @@ test('a confirmed field credits a stage only with the level and summary its prop
     for (const [field, key, name, without] of fields) {
       const record = held.find((item) => item.key === key)
       const origin = record?.fields.find((item) => item.name === name)?.origin
-      if (origin?.kind !== 'step') {
+      // One marked as used is the agent's accepted value filling a blank, not a confirmed one.
+      if (origin?.kind !== 'step' || origin.used) {
         continue
       }
-      const open = byKey(projected(drawn, without), `part:${part}`)
+      const unconfirmed = projected(drawn, without)
+      const open = byKey(unconfirmed, `part:${part}`)
+      // Before it was confirmed the value was proposed, or accepted and so already in its field.
+      const filled = unconfirmed
+        .find((item) => item.key === key)
+        ?.fields.find((item) => item.name === name)?.origin
       const shown =
-        field === 'manufacturer' ? proposedOf(open, 'mpn')?.manufacturer : proposedOf(open, field)
+        (field === 'manufacturer'
+          ? proposedOf(open, 'mpn')?.manufacturer
+          : proposedOf(open, field)) ??
+        (filled?.kind === 'step' && filled.used === 'accepted' ? filled : undefined)
       assert.ok(shown, `${field}: credited to ${origin.step} with no proposed value`)
       credited.add(field)
       assert.strictEqual(origin.confidence, shown.confidence, `${field}: level`)

@@ -43,19 +43,27 @@ function show(
 ) {
   const answerField = vi.fn<FieldAnswerCommand>(async () => false)
   const save = vi.fn<Save>(async () => true)
-  render(
+
+  const at = (shown?: FieldQuestionDto[]) => (
     <BatchCommandsProvider value={batchCommands({ answerField })}>
       <FieldQuestionLines
         batch={batch}
         record={record}
-        questions={questions}
+        questions={shown}
         save={save}
         disabled={disabled}
       />
-    </BatchCommandsProvider>,
+    </BatchCommandsProvider>
   )
 
-  return { answerField, save, lines: screen.getByRole('list', { name: 'Open questions' }) }
+  const view = render(at(questions))
+
+  return {
+    answerField,
+    save,
+    lines: screen.getByRole('list', { name: 'Open questions' }),
+    ask: (shown: FieldQuestionDto[]) => view.rerender(at(shown)),
+  }
 }
 
 describe('FieldQuestionLines', () => {
@@ -105,6 +113,26 @@ describe('FieldQuestionLines', () => {
       basis,
       answer: { kind: 'number', value: '48' },
     })
+  })
+
+  it('holds a typed answer when its question changes, until the operator has checked it', async () => {
+    const asked = question({
+      id: 'quantity',
+      prompt: 'How many?',
+      assumption: 'Held until answered.',
+      answer: { kind: 'number' },
+    })
+    const { answerField, lines, ask } = show([asked])
+    await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
+    const newer = 'b'.repeat(64)
+    ask([{ ...asked, basis: newer }])
+    const answer = within(lines).getByRole('button', { name: 'Answer' })
+    expect(answer).toBeDisabled()
+    await userEvent.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
+    await userEvent.click(answer)
+    expect(answerField).toHaveBeenCalledWith(
+      expect.objectContaining({ basis: newer, answer: { kind: 'number', value: '45' } }),
+    )
   })
 
   it('sends something else typed for a quantity as a number', async () => {

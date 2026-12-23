@@ -41,11 +41,22 @@ describe('IdentityAnswer', () => {
   ]
   const lite = identityRef(IDENTITY_IDS.company, 'company', '61')
 
-  function show(batch: CaptureSnapshotDto = identityBatch(), shown = questions) {
+  function show(
+    batch: CaptureSnapshotDto = identityBatch(),
+    shown: FieldQuestionDto[] = questions,
+    category?: string,
+  ) {
     const save = vi.fn<Save>(async () => true)
 
-    const at = (next: CaptureSnapshotDto) => (
-      <IdentityAnswer batch={next} lotId={lotId} questions={shown} save={save} disabled={false} />
+    const at = (next: CaptureSnapshotDto, asking = shown) => (
+      <IdentityAnswer
+        batch={next}
+        lotId={lotId}
+        questions={asking}
+        proposedCategoryId={category}
+        save={save}
+        disabled={false}
+      />
     )
 
     const view = render(at(batch))
@@ -53,7 +64,8 @@ describe('IdentityAnswer', () => {
     return {
       save,
       lines: screen.getByRole('group', { name: 'Answer: identity' }),
-      rerender: (next: CaptureSnapshotDto) => view.rerender(at(next)),
+      rerender: (next: CaptureSnapshotDto, asking?: FieldQuestionDto[]) =>
+        view.rerender(at(next, asking)),
     }
   }
 
@@ -88,6 +100,41 @@ describe('IdentityAnswer', () => {
         },
         lot_ids: [lotId],
       },
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+
+  it('waits for the operator when the question changes after they chose, and sends the one they checked', async () => {
+    const user = userEvent.setup()
+    const { save, lines, rerender } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    // A newer Examine identity lands while the form is open.
+    const newer = 'e'.repeat(64)
+    rerender(
+      identityBatch(),
+      questions.map((question) => ({ ...question, basis: newer })),
+    )
+    const confirm = within(lines).getByRole('button', { name: 'Confirm identity' })
+    expect(confirm).toBeDisabled()
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
+    await user.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
+    await user.click(confirm)
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.calls[0][1]).toEqual({ lot_id: lotId, basis: newer })
+  })
+
+  it('starts from the category Research proposes', async () => {
+    const user = userEvent.setup()
+    const { save, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+        }),
+      }),
       { lot_id: lotId, basis: identityBasis },
     )
   })

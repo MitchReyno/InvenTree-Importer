@@ -7,15 +7,21 @@ import { categoryChoices } from '#/records/catalogue-drafts'
 import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
 import { SaveRow, useRecordSave, type Save } from './draft'
+import { QuestionChanged } from './QuestionChanged'
 
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
   /** The lot's MPN and manufacturer questions, which share one basis. */
   questions: readonly FieldQuestionDto[]
+  /** The category Research proposes for the lot's new Part. */
+  proposedCategoryId?: string
   save: Save
   disabled: boolean
 }
+
+/** What an open form answers and starts from, as the operator saw it when they opened it. */
+type Answering = Pick<FieldQuestionDto, 'basis' | 'identity'> & { categoryId?: string }
 
 /** Each option with the value it stands for: its label may be shortened or read "Keep …". */
 function choicesOf(question: FieldQuestionDto | undefined) {
@@ -31,28 +37,49 @@ function choicesOf(question: FieldQuestionDto | undefined) {
  * Answers a lot's MPN and manufacturer together, as Review's identity edit does (design D6): a
  * candidate or Answer opens the edit prefilled, and nothing changes until it is confirmed.
  */
-export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Props) {
+export function IdentityAnswer({
+  batch,
+  lotId,
+  questions,
+  proposedCategoryId,
+  save,
+  disabled,
+}: Props) {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
-  const { basis, identity } = (mpnQuestion ?? makerQuestion)!
+  const { basis, identity: given } = (mpnQuestion ?? makerQuestion)!
+  const current: Answering = { basis, identity: given, categoryId: proposedCategoryId }
   const lot = batch.lots.find((item) => item.id === lotId)
   const kind = identityAnswerKind(batch, lotId)
-  const [open, setOpen] = useState(false)
+  // The question the open form answers. A live refresh can replace the one shown, and the server
+  // must check the answer against the one the operator saw.
+  const [answering, setAnswering] = useState<Answering | null>(null)
+  const open = answering !== null
+  const changed = open && answering.basis !== current.basis
+  const { identity, categoryId: startCategory } = answering ?? current
+
+  const start = () => setAnswering((held) => held ?? current)
+
   // What the operator chose or typed; until then, the agent's value, which may not be asked about.
   const [chosenMpn, setMpn] = useState<string | null>(null)
   const [chosenMaker, setMaker] = useState<string | null>(null)
   const mpn = chosenMpn ?? identity?.mpn ?? ''
   const maker = chosenMaker ?? identity?.manufacturer ?? ''
   const [name, setName] = useState(lot?.label ?? '')
-  const [categoryId, setCategoryId] = useState('')
+  const [chosenCategory, setCategoryId] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   // The revision a new manufacturer was drafted from: the start follows once the batch is newer.
   const [draftedAt, setDraftedAt] = useState<string | null>(null)
   const { send, problem: saveProblem, busy, retry } = useRecordSave(batch, save)
   const off = disabled || busy
   const categories = categoryChoices(batch)
+  const categoryId =
+    chosenCategory ?? categories.find((category) => category.value === startCategory)?.value ?? ''
 
   const confirm = async () => {
+    if (!answering || changed) {
+      return
+    }
     const planned = identityAnswerEdits(
       batch,
       lotId,
@@ -73,8 +100,8 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
       }
       return
     }
-    if (await send(first, { lot_id: lotId, basis })) {
-      setOpen(false)
+    if (await send(first, { lot_id: lotId, basis: answering.basis })) {
+      setAnswering(null)
     }
   }
 
@@ -102,7 +129,7 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
           disabled={off}
           onClick={() => {
             setMpn(option.value)
-            setOpen(true)
+            start()
           }}
         >
           {option.label}
@@ -114,14 +141,14 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
           disabled={off}
           onClick={() => {
             setMaker(option.value)
-            setOpen(true)
+            start()
           }}
         >
           {option.label}
         </Button>
       ))}
       {!open && (
-        <Button disabled={off} onClick={() => setOpen(true)}>
+        <Button disabled={off} onClick={start}>
           Answer
         </Button>
       )}
@@ -174,9 +201,10 @@ export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Prop
               : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
             A manufacturer not in InvenTree is added as a new one.
           </Small>
+          {changed && <QuestionChanged disabled={off} onCheck={() => setAnswering(current)} />}
           <SaveRow
             label="Confirm identity"
-            disabled={off}
+            disabled={off || changed}
             busy={busy}
             problem={problem || saveProblem}
             retry={retry}

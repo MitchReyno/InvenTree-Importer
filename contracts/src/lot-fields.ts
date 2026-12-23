@@ -1238,8 +1238,10 @@ function amendmentFields(context: LotContext): LotField[] {
 }
 
 /**
- * The lot's created Part spec with each accepted Research parameter it lacks, applied as Confirm
- * applies one (design D9); undefined when the Part isn't being created or nothing is added.
+ * The lot's created Part spec with each accepted agent value it lacks, applied as Confirm applies
+ * one (design D9): a description, parameters, and an MPN with its manufacturer, which are one edit
+ * and so go in only when both are accepted. Its name and category are never blank. Undefined when
+ * the Part isn't being created or nothing is added.
  */
 export function acceptedPartSpec(
   input: LotFieldsInput,
@@ -1255,15 +1257,17 @@ export function acceptedPartSpec(
     return undefined
   }
   const candidates = candidatesOf(context.part)
+  const accepted = outcomes.filter(
+    ({ outcome }) => outcome.from === 'agent' && outcome.used === 'accepted',
+  )
+  const pair = accepted.some(({ field }) => field.key === 'manufacturer')
   let next = context.spec
-  for (const { field, outcome } of outcomes) {
-    if (field.field !== 'parameter' || outcome.from !== 'agent' || outcome.used !== 'accepted') {
-      continue
-    }
-    const candidate = candidates.find(
-      (item) =>
-        item.field === 'parameter' &&
-        field.origin === originOf(item.proposal_id, `/parameters/${item.entry}`),
+  for (const { field } of accepted) {
+    const candidate = candidates.find((item) =>
+      item.field === 'parameter'
+        ? field.origin === originOf(item.proposal_id, `/parameters/${item.entry}`)
+        : (item.field === 'description' || (item.field === 'mpn' && pair)) &&
+          item.field === field.key,
     )
     if (candidate && candidate.current(next) === undefined) {
       next = candidate.apply(next)

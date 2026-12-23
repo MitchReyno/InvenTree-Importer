@@ -365,6 +365,7 @@ export function RecordDetail({
         batch={batch}
         record={record}
         questions={questions}
+        proposedCategoryId={startCategory(records, record)}
         save={save}
         disabled={disabled}
       />
@@ -576,6 +577,18 @@ function proposedStart(record: BatchRecordDto) {
   }
   const category = isDraftReference(spec.category) ? undefined : spec.category.observation_id
   return { name: spec.name, ...(category ? { categoryId: category } : {}) }
+}
+
+/** The category the start proposed for the record's lot has, from the Part record offering it. */
+function startCategory(records: readonly BatchRecordDto[], record: BatchRecordDto) {
+  const part = records.find(
+    (item) =>
+      item.type === 'part' &&
+      item.confirm_all &&
+      (item.part_ids.some((id) => record.part_ids.includes(id)) ||
+        item.lot_ids.some((id) => record.lot_ids.includes(id))),
+  )
+  return part && proposedStart(part)?.categoryId
 }
 
 /** An agent's value that fills its field until the operator confirms or replaces it. */
