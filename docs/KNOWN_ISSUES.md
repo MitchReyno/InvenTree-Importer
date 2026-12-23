@@ -93,11 +93,11 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    ### Reached by
 
-   The sequence of events that reaches it.
+   The sequence of events that reaches it. For Tech Debt, the work that runs into it.
 
    ### Impact
 
-   What goes wrong, and how likely it is in normal use.
+   What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.
 
    ### Found in
 
