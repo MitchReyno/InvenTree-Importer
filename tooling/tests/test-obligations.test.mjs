@@ -12,7 +12,7 @@ const tool = (name) => require(join(root, 'tooling/test-obligations', name))
 const ts = require('typescript')
 
 const { check, GAP_LIST, KINDS, update } = tool('check.cjs')
-const { classOf, exportedCode } = tool('classify.cjs')
+const { classOf, exportsOnlyRegisters } = tool('classify.cjs')
 const { parseGapList, formatGapList } = tool('gap-list.cjs')
 const { inventory, isInventoryFile } = tool('inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = tool('levels.cjs')
@@ -184,6 +184,7 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     "export async function queue(client, id) {\n  await insertOne(client, id, 'queued', 1, null)\n}\n",
     'export const read = (client) => selectAll(client)\nexport const LIMIT = 5\n',
     'export default (id: string) => readOne(id)\n',
+    'export function f(a: 1): 1\nexport function f(a: 2): 2\nexport function f(a: any) {\n  return g(a)\n}\n',
     "import * as store from './a.repository.ts'\nexport function read(...args) {\n  return store.read(...args)\n}\n",
   ]) {
     assert.equal(classOf(text, 'x.ts'), 'forwarding', text)
@@ -979,24 +980,33 @@ test('a repository with logic owes no unit test, in the intake server only', (t)
   })
 })
 
-test('the code a file exports is found however it is exported', () => {
-  for (const [text, names] of [
-    ['export function a() {}\nfunction b() {}\nexport const c = () => 1\n', ['a', 'c']],
-    ['function a() {}\nexport { a }\n', ['a']],
-    ['function a() {}\nexport { a as b }\n', ['b']],
-    ['function a() {}\nexport default a\n', ['default']],
-    ['export default () => 1\n', ['default']],
-    [
-      "export { a } from './a.ts'\nexport * from './b.ts'\nexport * as c from './c.ts'\n",
-      ['a', '*', 'c'],
-    ],
-    // A constant or a type is not code to test.
-    [
-      'const LIMIT = 5\ntype A = 1\nexport { LIMIT }\nexport type { A }\nexport interface B {}\n',
-      [],
-    ],
+test('a file exports only registers when every export of code declares one', () => {
+  const register = 'export function registerA(app) {\n  app.a()\n}\n'
+  const own = 'function own() {}\n'
+  for (const text of [
+    register,
+    `${register}${own}`,
+    `${register}export async function register(app) {}\n`,
+    `${register}export const LIMIT = 5\nexport type A = 1\nexport interface B {}\n`,
+    `${register}type A = 1\nexport type { A }\n`,
   ]) {
-    assert.deepEqual(exportedCode(text, 'x.ts'), names, text)
+    assert.equal(exportsOnlyRegisters(text, 'routes.ts'), true, text)
+  }
+  for (const text of [
+    own,
+    `${register}export ${own}`,
+    `${register}export const own = () => 1\n`,
+    `${register}export class Own {}\n`,
+    `${register}${own}export { own }\n`,
+    `${register}${own}export default own\n`,
+    `${register}${own}export default (own)\n`,
+    `${register}export default () => 1\n`,
+    `${register}export { own } from './own.ts'\n`,
+    `${register}export * from './own.ts'\n`,
+    `${register}export * as own from './own.ts'\n`,
+    'export default function registerA(app) {}\n',
+  ]) {
+    assert.equal(exportsOnlyRegisters(text, 'routes.ts'), false, text)
   }
 })
 
@@ -1963,6 +1973,10 @@ test('test files, forwarding, SQL, route and workflow files and entry points are
       { length: 10 },
       (_, n) => `export const read${n} = (id) => readOne(id)\n`,
     ).join(''),
+    'intake-server/src/start.ts': `import { spawn } from 'node:child_process'\n${Array.from(
+      { length: 10 },
+      (_, n) => `export const start${n} = (path) => spawn(path)\n`,
+    ).join('')}`,
     'intake-server/src/things/routes.ts': steps('routes', 10),
     'intake-server/src/flow.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\n${steps('flow', 10)}export const used = DBOS\n`,
     'intake-server/src/worker-main.ts': steps('main', 10),
@@ -1973,6 +1987,7 @@ test('test files, forwarding, SQL, route and workflow files and entry points are
       'src/a.test.ts': missed,
       'src/things.repository.ts': missed,
       'src/reads.ts': missed,
+      'src/start.ts': missed,
       'src/things/routes.ts': missed,
       'src/flow.ts': missed,
       'src/worker-main.ts': missed,

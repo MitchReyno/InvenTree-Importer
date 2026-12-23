@@ -7,7 +7,7 @@ const { basename } = require('node:path')
 
 const ts = require('typescript')
 
-const { exportedCode } = require('./classify.cjs')
+const { exportsOnlyRegisters } = require('./classify.cjs')
 const { PACKAGES } = require('./inventory.cjs')
 const { resolveImport, runtimeImports } = require('./imports.cjs')
 
@@ -146,8 +146,7 @@ function owesNoUnitTest(name, file, text) {
   if (isRepository(file)) {
     return true
   }
-  const exported = isRouteModule(file) ? exportedCode(text, file) : []
-  return exported.length > 0 && exported.every((item) => item.startsWith('register'))
+  return isRouteModule(file) && exportsOnlyRegisters(text, file)
 }
 
 module.exports = { OWED, UNMEASURED_TRIGGERS, owesNoUnitTest, triggerReader }

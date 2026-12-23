@@ -28,7 +28,7 @@ The check reads each file's top-level statements with the TypeScript parser:
 
 An intake-server `*.repository.ts` file owes no unit test: its logic is its SQL, which only a real database can prove, so its integration test covers it. A unit test for one is optional.
 
-Neither does an intake-server route module that exports only `register…` functions. A unit test may not import those, so its integration test covers it. Move logic worth a unit test into a file of its own.
+Neither does an intake-server route module whose only exported code is `export function register…` declarations. A unit test may not import those, so its integration test covers it. A default, listed or re-exported name keeps the unit test. Move logic worth a unit test into a file of its own.
 
 The rule is about syntax. A schema built by a call is declarations even when the call takes callbacks, and so is a `const` initialized by a call with a side effect.
 
@@ -177,7 +177,7 @@ The rule is applied twice: over the whole pull request, and over each file it ad
 - Only lines the coverage report has a record for count, in both halves of the fraction. A line with no statement has none.
 - Where fewer than ten such lines are written, in the pull request or in one new file, up to two may be uncovered.
 - Left out: test files, entry points, files that only forward, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
-  A file whose only trigger is starting a process counts, and so do `contracts`' transport files.
+  Unless it only forwards, a file whose only trigger is starting a process counts, and so does a transport file of `contracts`.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 
 The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary.

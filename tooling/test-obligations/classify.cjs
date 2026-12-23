@@ -134,7 +134,8 @@ function forwards(definition) {
 /** Whether a statement that makes its file logic holds only functions that forward. */
 function onlyForwards(statement) {
   if (ts.isFunctionDeclaration(statement)) {
-    return forwards(statement)
+    // An overload's signature has no body; its implementation is read.
+    return !statement.body || forwards(statement)
   }
   if (ts.isExportAssignment(statement)) {
     const definition = unwrapped(statement.expression)
@@ -170,65 +171,28 @@ function classOf(text, fileName) {
     : 'logic'
 }
 
-/** The functions and classes a statement defines: each `name`, and whether it is exported there. */
-function definitions(statement) {
-  const exported = (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0
-  if (ts.isVariableStatement(statement)) {
-    return statement.declarationList.declarations
-      .filter(({ initializer }) => definesCode(initializer))
-      .map(({ name }) => ({ name: name.getText(), exported }))
-  }
-  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
-    return [{ name: statement.name?.text ?? 'default', exported }]
-  }
-  return ts.isExportAssignment(statement) ? [{ name: 'default', exported: true }] : []
-}
-
-/** The names an export list, `export * as a` or `export default a` gives, by the local name. */
-function listedExports(statement) {
-  if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) {
-    return [[statement.expression.text, 'default']]
-  }
-  const clause = ts.isExportDeclaration(statement) ? statement.exportClause : undefined
-  if (!clause || statement.isTypeOnly) {
-    return []
-  }
-  if (ts.isNamespaceExport(clause)) {
-    return [[clause.name.text, clause.name.text]]
-  }
-  return clause.elements
-    .filter((element) => !element.isTypeOnly)
-    .map(({ name, propertyName }) => [(propertyName ?? name).text, name.text])
-}
-
 /**
- * The names a file exports at run time that may be code: each function or class it defines and
- * exports, by any form, and each name it exports from elsewhere. A star export is `*`.
+ * Whether the only code a file exports is functions declared as `export function register…`. Any
+ * other form of export that could hold code, such as a list, a default or a re-export, says no,
+ * so a form this does not know leaves the file its unit test.
  */
-function exportedCode(text, fileName) {
-  const { statements } = parse(text, fileName)
-  const defined = statements.filter(isLogic).flatMap(definitions)
-  const local = new Set(defined.map(({ name }) => name))
-  const constants = new Set(
-    statements
-      .filter((statement) => ts.isVariableStatement(statement) || ts.isEnumDeclaration(statement))
-      .flatMap((statement) =>
-        ts.isEnumDeclaration(statement)
-          ? [statement.name.text]
-          : statement.declarationList.declarations.map(({ name }) => name.getText()),
-      )
-      .filter((name) => !local.has(name)),
+function exportsOnlyRegisters(text, fileName) {
+  const has = (statement, flag) => (ts.getCombinedModifierFlags(statement) & flag) !== 0
+  const exporting = parse(text, fileName).statements.filter(
+    (statement) =>
+      ts.isExportAssignment(statement) ||
+      (ts.isExportDeclaration(statement) && !statement.isTypeOnly) ||
+      (has(statement, ts.ModifierFlags.Export) && isLogic(statement)),
   )
-  const listed = statements.flatMap((statement) => {
-    if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && !statement.exportClause) {
-      return ['*']
-    }
-    const elsewhere = ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined
-    return listedExports(statement)
-      .filter(([name]) => elsewhere || !constants.has(name))
-      .map(([, exportedAs]) => exportedAs)
-  })
-  return [...defined.filter(({ exported }) => exported).map(({ name }) => name), ...listed]
+  return (
+    exporting.length > 0 &&
+    exporting.every(
+      (statement) =>
+        ts.isFunctionDeclaration(statement) &&
+        !has(statement, ts.ModifierFlags.Default) &&
+        statement.name.text.startsWith('register'),
+    )
+  )
 }
 
-module.exports = { classOf, exportedCode, parse }
+module.exports = { classOf, exportsOnlyRegisters, parse }
