@@ -69127,6 +69127,18 @@
               }
             ]
           },
+          "dispatch_waiting": {
+            "anyOf": [
+              {
+                "const": "writer_identity_changed",
+                "type": "string"
+              },
+              {
+                "const": "writer_identity_unreadable",
+                "type": "string"
+              }
+            ]
+          },
           "attachments": {
             "maxItems": 80,
             "type": "array",
@@ -70262,6 +70274,18 @@
                     },
                     {
                       "const": "interrupted",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "dispatch_waiting": {
+                  "anyOf": [
+                    {
+                      "const": "writer_identity_changed",
+                      "type": "string"
+                    },
+                    {
+                      "const": "writer_identity_unreadable",
                       "type": "string"
                     }
                   ]

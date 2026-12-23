@@ -587,7 +587,6 @@ intake-server/src/execution/grants.ts integration-test
 intake-server/src/execution/grants.ts unit-test
 intake-server/src/execution/guards.repository.ts integration-test
 intake-server/src/execution/operations.repository.ts integration-test
-intake-server/src/execution/recoveries.repository.ts integration-test
 intake-server/src/execution/runs.repository.ts integration-test
 intake-server/src/execution/runs.service.ts unit-test
 intake-server/src/execution/sources.repository.ts integration-test
@@ -810,7 +809,6 @@ intake-server/src/records/routes.ts unit-test
 intake-server/src/review/approve-preparation.service.ts integration-test
 intake-server/src/review/approve-preparation.service.ts unit-test
 intake-server/src/review/cutover.service.ts unit-test
-intake-server/src/review/dispatches.repository.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/events.service.ts unit-test
 intake-server/src/review/grants.ts integration-test
@@ -830,7 +828,6 @@ intake-server/src/review/recovery-command.ts unit-test
 intake-server/src/review/routes.ts unit-test
 intake-server/src/review/run-commands.service.ts integration-test
 intake-server/src/review/run-commands.service.ts unit-test
-intake-server/src/review/runner/runner.service.ts integration-test
 intake-server/src/review/runner/runner.service.ts unit-test
 intake-server/src/review/runs.repository.ts integration-test
 intake-server/src/review/runs.service.ts unit-test

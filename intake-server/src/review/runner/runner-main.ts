@@ -9,14 +9,25 @@ import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.t
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import {
+  attemptManualDispatch,
   dispatchManualCommands,
-  executeManualDispatch,
+  settleRevokedDispatches,
   type ManualRunnerConfig,
 } from './runner.service.ts'
+import { dispatchWaits, durableDispatch, exitOnceStopped } from './dispatch-wait.ts'
+import { drainRunner, runnerLifecycle } from './runner-lifecycle.ts'
+import { failureRun, keyedFailureRun } from '#/events/failure-run.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+
+/**
+ * DBOS's recovery limit for one dispatch's workflow. A dispatch may wait for its writer across
+ * many runner restarts, and a recovered attempt only inspects a dispatch already claimed, so the
+ * default of 100 would strand a long wait without protecting anything.
+ */
+const DISPATCH_RECOVERY_ATTEMPTS = 1_000_000
 
 /** A runner serves one build: a designated server's, its effects version's, else media or stock. */
 function runnerBuild(config: ManualRunnerConfig) {
@@ -58,6 +69,8 @@ async function main() {
     systemDatabasePoolSize: 3,
     logLevel: 'ERROR',
   })
+  const waits = dispatchWaits()
+  const lifecycle = runnerLifecycle()
   DBOS.registerWorkflow(
     async (payload: unknown) => {
       requireHandlerVersion(DBOS.applicationVersion, build)
@@ -65,12 +78,20 @@ async function main() {
       if (!workflowId) {
         throw new Error('manual_workflow_context_required')
       }
-      return DBOS.runStep(() => executeManualDispatch(db.pool, config, workflowId, payload), {
-        name: 'originalSupervisedApply',
-        retriesAllowed: false,
-      })
+      return durableDispatch(DBOS, workflowId, waits, () =>
+        lifecycle.track(() =>
+          attemptManualDispatch(
+            db.pool,
+            config,
+            workflowId,
+            payload,
+            undefined,
+            lifecycle.stopping,
+          ),
+        ),
+      )
     },
-    { name: 'intakeCommand' },
+    { name: 'intakeCommand', maxRecoveryAttempts: DISPATCH_RECOVERY_ATTEMPTS },
   )
   await DBOS.launch()
   await DBOS.registerQueue(DISPATCH_QUEUE, { workerConcurrency: 1 })
@@ -78,30 +99,47 @@ async function main() {
     systemDatabaseUrl: config.schedulerDatabaseUrl,
     systemDatabasePoolSize: 2,
   })
-  let stopping = false
   // Kept for every signal: a repeat while draining must not kill the runner before its apply child
   // and DBOS have stopped.
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
-      stopping = true
+      lifecycle.stop()
     })
   }
+  const revocationPasses = failureRun({
+    failed: 'manual_revocation_pass_failed',
+    recovered: 'manual_revocation_pass_recovered',
+  })
+  const revocations = keyedFailureRun({
+    failed: 'manual_revoked_dispatch_settle_failed',
+    recovered: 'manual_revoked_dispatch_settle_recovered',
+  })
   writeMarker('stdout', runnerReadyLine(config.profile))
   try {
-    while (!stopping) {
+    while (!lifecycle.stopping()) {
       await dispatchManualCommands(db.pool, scheduler, config)
+      // Independent of the queue, whose only worker a waiting dispatch may hold.
+      try {
+        await settleRevokedDispatches(db.pool, config, revocations)
+        revocationPasses.succeeded()
+      } catch (error) {
+        revocationPasses.failed({ error })
+      }
       await sleep(500)
     }
   } finally {
     await scheduler.destroy()
-    await DBOS.shutdown({ workflowCompletionTimeoutMS: 30000 })
+    await drainRunner(DBOS, lifecycle, 30000)
     await db.close()
   }
 }
 
-runEntrypoint('runner', main, () =>
-  writeMarker(
-    'stderr',
-    'Manual runner stopped; inspect retained original-run authority before recovery.',
-  ),
+runEntrypoint(
+  'runner',
+  () => exitOnceStopped(main),
+  () =>
+    writeMarker(
+      'stderr',
+      'Manual runner stopped; inspect retained original-run authority before recovery.',
+    ),
 )

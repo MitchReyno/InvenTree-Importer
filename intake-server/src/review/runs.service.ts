@@ -11,6 +11,7 @@ import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
+import { dispatchWaiting, reportedRunState } from './run-state.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
@@ -31,6 +32,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
+import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
@@ -393,6 +395,22 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
+/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+async function revokedDispatch(
+  client: PoolClient,
+  runId: string,
+  latest: { state: string; recoveryBytes: Buffer } | undefined,
+) {
+  if (latest?.state !== 'queued') {
+    return false
+  }
+  const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
+  if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return selectionRevoked(client, runId, recovery as string[])
+}
+
 export async function manualRunSnapshot(
   client: PoolClient,
   config: ManualConfig,
@@ -402,16 +420,13 @@ export async function manualRunSnapshot(
   const journal = await snapshot(client, runId)
   const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
-  let state: ManualRunDto['state'] = journal.state
-  if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
-    if (dispatchState === 'running') {
-      state = journal.cancellationRequested ? 'stopping' : 'running'
-    } else if (dispatchState === 'queued') {
-      state = 'queued'
-    } else if (dispatchState === 'interrupted') {
-      state = 'recovery_required'
-    }
+  const dispatch = {
+    state: dispatchState,
+    safeCode: dispatchResult[0]?.safeCode ?? null,
+    revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
+  const waiting = dispatchWaiting(dispatch)
+  const state = reportedRunState(journal, dispatch)
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
@@ -555,6 +570,7 @@ export async function manualRunSnapshot(
     attributed_stock_ids: journal.attributedStockIds,
     cancellation_requested: journal.cancellationRequested,
     dispatch_state: dispatchState,
+    ...(waiting ? { dispatch_waiting: waiting } : {}),
     operations,
     ...(isEffectsPlan(preparation.plan)
       ? { part_attachments: preparation.preview.part_attachments }
