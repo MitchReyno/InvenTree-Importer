@@ -630,6 +630,15 @@ The written-lines rule found that unit tests ran 8 of the 39 lines this change w
 
 All six scenario modes pass on the VM with the credential recorded.
 
+### 2026-12-24T00:02:43+11:00: PR-C review round 5 (Claude Opus 5.6 subagent, on `1cd72bd4`)
+
+Mitch asked for Claude Opus 5.6 subagents in place of Codex from this round. 0 blocking, 2 non-blocking, both documentation and both fixed.
+
+- `diagnostics.md` still described what a synthetic guest turn sends.
+- The round 1 correction missed two places in `tasks.md` and one in `proposal.md` that still put the process fixture on `/7`. `git grep -n "manual-process"` over the change found two more in `design.md`.
+
+It also noted that qualification row O3 has never listed `raw-output`, which has its own smoke mode. Added.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
