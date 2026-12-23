@@ -1,5 +1,6 @@
 import { lotItemCount, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
+import { regionLabel } from './value-evidence'
 
 /**
  * A direct link can be unlinked here. A link through the lot's Part belongs to the Part, and one
@@ -107,8 +108,7 @@ export function reviewMap(
       .filter((item) => versions.has(item.evidence_version_id))
       .map((item, index) => ({
         id: item.id,
-        label:
-          item.readings?.markings?.find(Boolean) || item.readings?.text || `Region ${index + 1}`,
+        label: regionLabel(item.readings, index),
         lotId:
           item.lot_id !== null && item.lot_id !== undefined && active.has(item.lot_id)
             ? item.lot_id

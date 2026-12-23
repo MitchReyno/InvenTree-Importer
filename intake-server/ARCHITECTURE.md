@@ -11,6 +11,19 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+## Signing in with InvenTree
+
+`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. Startup still refuses sign-in mode, because nothing checks the user's permissions yet.
+
+`access/gate.ts` decides every request in sign-in mode, inside the same hook as the Host and Origin checks. A new API route is refused until a rule there lets it through. Only status, bootstrap and the sign-in callback are open to a signed-out browser.
+
+- **Sessions.** The browser holds a random ID in a cookie, and the database holds its hash. Every use compares the session's owner, issuer, client, target, context and key with the current configuration. A session that doesn't match is deleted before its tokens are opened.
+- **InvenTree tokens** are encrypted with keys made from `session-key` in the secrets directory. They are sent only to the issuer's own origin, and only to read who the user is. Inventory reads keep their configured token.
+- **Refresh.** A refresh token works once. The session is marked in the database before a refresh is sent, and while the mark stands that token is never sent again.
+- **Database use.** No transaction or pooled connection is held while InvenTree is asked.
+
+Archives leave out session and sign-in rows, and a restore deletes any it finds.
+
 ## Manual capture boundary
 
 Capture owns batches, physical lots, shared Part proposals, selections and immutable human notes. Preserve omission, inheritance, explicit clear and unknown as distinct states. Bind edits to the accepted revision. Keep read observations separate from human decisions.

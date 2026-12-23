@@ -1,5 +1,8 @@
 {
   "owners": {
+    "access": {
+      "tables": ["access_login", "access_session", "operator_identity"]
+    },
     "agents": {
       "tables": [
         "agent_attempt_credential",
@@ -265,7 +268,7 @@
       "writes": []
     },
     "inbox_item_reads": {
-      "migration": "0091_named_session_chat.sql",
+      "migration": "0092_named_session_chat.sql",
       "reads": ["agent_session_inbox_handover"],
       "writes": []
     },

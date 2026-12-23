@@ -79,6 +79,7 @@ export async function archiveDatabase({
     },
     { match: 'pg_export_snapshot', reply: () => [{ snapshot: '00000003-0000001B-1' }] },
     { match: 'UPDATE public.history_identity', reply: () => [] },
+    { match: /^delete from "access_(login|session)"$/, reply: () => [] },
     { match: /credential_owner/i, reply: () => [] },
   ]
   const refusal: Route[] = refuses
