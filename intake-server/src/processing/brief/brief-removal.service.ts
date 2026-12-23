@@ -100,6 +100,7 @@ function deliverable(entry: BriefEntryDto, removed: Removed): BriefEntryDto | nu
     case 'step_guidance':
     case 'vocabulary':
     case 'match':
+    case 'values':
       return entry
   }
 }

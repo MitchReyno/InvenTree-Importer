@@ -29,7 +29,12 @@ import {
   type IdentityValue,
   type PartInput,
 } from './records-proposed.ts'
-import { decidedStockFact, stockFactConfirm, type StockFact } from './records-stock.ts'
+import {
+  decidedStockFact,
+  heldQuantity,
+  stockFactConfirm,
+  type StockFact,
+} from './records-stock.ts'
 import { targetAgrees } from './match-target.ts'
 import type { MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
@@ -720,12 +725,7 @@ function factValue(
  * inherits. An agent lot never takes the default, as approval reads it.
  */
 function quantityGiven(context: LotContext) {
-  const { lot, input } = context
-  if (lot.quantity.mode !== 'inherit') {
-    return true
-  }
-  const fallback = input.capture.defaults.quantity.mode
-  return lot.origin !== 'agent' && fallback !== 'unset' && fallback !== 'inherit'
+  return heldQuantity(context.input.capture, context.lot) !== undefined
 }
 
 /** Whether Review shows Examine's quantity for the lot, as `lotEstimate` selects it. */
