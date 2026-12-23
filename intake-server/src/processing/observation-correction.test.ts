@@ -39,7 +39,7 @@ describe('observation-correction', () => {
     assert.deepEqual(told(false, true, true), {
       fields: ['quantity'],
       reason:
-        'The operator corrected an observation’s count (or same-item mark); publish the lot’s facts again; its identity stands.',
+        'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.',
     })
     assert.deepEqual(told(false, false, true), {
       fields: ['quantity'],
@@ -49,7 +49,7 @@ describe('observation-correction', () => {
     assert.deepEqual(told(true, true, true), {
       fields: ['quantity'],
       reason:
-        'Examine revised an observation’s count; publish the lot’s facts again; its identity stands.',
+        'Examine revised an observation’s count, which doesn’t change what its lot is; publish the lot’s facts again.',
     })
     assert.deepEqual(told(true, false, true), {
       fields: ['quantity'],

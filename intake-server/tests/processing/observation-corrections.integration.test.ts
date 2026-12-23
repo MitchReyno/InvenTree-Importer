@@ -28,7 +28,7 @@ type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 const LOT = 'led 0603 red'
 const COUNT_TO_LEAD =
-  'The operator corrected an observation’s count (or same-item mark); publish the lot’s facts again; its identity stands.'
+  'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.'
 const COUNT_TO_LOT =
   'The operator corrected an observation’s count (or same-item mark) that this lot’s work relied on; revise what relied on it.'
 const READING_TO_LEAD = 'The operator corrected an observation’s reading; look at its lot again.'
@@ -364,7 +364,7 @@ describe('observation-corrections', () => {
     const [toLead] = await revisions(batch.fixture, batch.leadJob)
     assert.strictEqual(
       toLead.reason,
-      'Examine revised an observation’s count; publish the lot’s facts again; its identity stands.',
+      'Examine revised an observation’s count, which doesn’t change what its lot is; publish the lot’s facts again.',
     )
     await revise({ readings: { markings: ['LED 0603 green'], confidence: 'high' } })
     assert.strictEqual(await staleReason(batch, identity), 'source_superseded')

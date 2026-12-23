@@ -705,6 +705,16 @@ A count no longer breaks one, so these now correct a reading: `session-continuat
 - **`NOT (…)` over nullable values.** `value_bytes` is `NOT NULL` and every session proposal has a `schema_version`, so the exemption can't drop a row by evaluating to null.
 - **Migration order.** Renumbered twice as other changes landed. Check it again before merging.
 
+### Review round 1 (Opus subagent on `f885cfea5`)
+
+No blocking findings. The reviewer traced every observation column, every caller of `observationCorrected` and the basis check's edge cases, and found no identity left current wrongly. 3 non-blocking findings:
+
+1. **"Its identity stands" could be untrue.** After a reading correction, a same-item mark told the lead that a stale identity stood, and following it would leave the lot waiting. Fixed: the reason now says that the correction doesn't change what the lot is, which is always true.
+2. **Accepting a count suggestion can still count as a reading change,** when the suggestion adds a confidence that the operator's edit had dropped. `main` does the same. Filed as [#1294](https://github.com/MitchReyno/InvenTree-Importer/issues/1294); the caller table above holds except for that case.
+3. **The Re-examine flag stays on after facts are published again.** Nothing depends on it. Filed as [#1295](https://github.com/MitchReyno/InvenTree-Importer/issues/1295).
+
+The wording fix and these notes landed after the round.
+
 ## Open items
 
 - **NS-10** holds task 16 (republishing).

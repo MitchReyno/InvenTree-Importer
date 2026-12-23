@@ -45,7 +45,7 @@ export function correctionTold(told: {
     return {
       fields: ['quantity'],
       reason: told.toLead
-        ? `${corrected}; publish the lot’s facts again; its identity stands.`
+        ? `${corrected}, which doesn’t change what its lot is; publish the lot’s facts again.`
         : `${corrected} that this lot’s work relied on; revise what relied on it.`,
     }
   }

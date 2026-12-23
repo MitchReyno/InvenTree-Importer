@@ -257,7 +257,7 @@ async function goesOn(lot: Lot, noted: string) {
 const COUNT_TO_LEAD = {
   fields: ['quantity'],
   reason:
-    'The operator corrected an observation’s count (or same-item mark); publish the lot’s facts again; its identity stands.',
+    'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.',
 }
 const COUNT_TO_RESEARCH = {
   fields: ['quantity'],
