@@ -43,7 +43,6 @@ On the Codex card, choose **Sign in to ChatGPT…**, approve the code it shows, 
 Enable device-code sign-in in [ChatGPT security settings](https://chatgpt.com/#settings/Security) first. Choose **Claude** or **Codex**, **Subscription**, and a model, then start a new Processing session.
 
 VM sessions can search the web through their provider and, while **Settings › Agents › Web research › Allow public web pages** is on (the default), read public pages through each turn's egress proxy.
-`INTAKE_VM_AGENT_TOOLS=false` selects `shared-vm-agent/1`, the same VM with one guest turn and no tools.
 
 **An existing setup** made by hand from an earlier version of this section: run `pnpm vm:setup` once with the same `INTAKE_VM_*` settings.
 It keeps your pairing and sign-ins, and replaces the guest services on the current runner image. A pairing directory elsewhere can stay where it is: set `INTAKE_VM_PAIR` to it.
@@ -82,8 +81,6 @@ For API keys, keep both subscription relays running for management and start the
 Use another free loopback port when `14313` is already taken, and use that same port in `.env` and in all relays. Each tool turn's egress proxy allows the provider's hosts and keeps public pages off unless the turn's sealed web setting turns them on.
 Details and limits are in the [deployment guide](../tooling/deployment/dispatch.md#shared-vm-sessions-with-native-tools).
 
-For `shared-vm-agent/1` (`INTAKE_VM_AGENT_TOOLS=false`), start each relay without `INTAKE_VM_BUILTIN_TOOLS=1`.
-
 Signing in needs no forward: the Settings › Agents dialogs send their commands through the app and these relays.
 
 ## Running the agent VM with the app
@@ -108,12 +105,12 @@ After the database is ready, `pnpm dev` boots the VM if it is stopped (about 22 
 
 - the guest runner image's source digest, a SHA-256 of every file the stages the runner is built from copy, and of the guest image's copied files, (`tooling/dev/runner-digest.cjs`), which each image carries as the label `org.bench-intake.source-digest`. The files are the ones each build context sends by its `.dockerignore`, so a file Git ignores but the build copies counts too. The runner is built on the app image's `runtime` stage, which has no UI, so a frontend edit leaves it current;
 - each guest service container's image, mounts and running state;
-- the installed browser policy, when VM tools are on;
+- the installed browser policy;
 - the guest memory setup, compared with `tooling/deployment/guest/memory.sh` (see [guest memory](../tooling/deployment/README.md#guest-memory)).
 
 When anything is out of date it runs only the steps still needed: rebuild (only when the local image is stale too) and load the runner, reinstall the browser policy, reapply the guest memory setup, reprovision the services, or start a stopped one. Each build tags its app and guest images for itself and removes those tags once the runner is built, and the load carries the exact runner image that build made or the check found. Two checkouts building on one Docker engine therefore never package each other's sources. After a load, the image the services ran before is removed once they have moved off it. The output says when it refreshed and how much space it freed. A guest that runs out of disk during a load stops startup with `vm_disk_full`, saying how to make room. Any other failed rebuild or load stops startup with `vm_runner_image_refresh_failed`, and a service that won't start with `vm_guest_service_start_failed` naming it, all before any relay starts. With `INTAKE_VM_MANAGED=false` it only compares the local runner image and warns when it is stale.
 
-Then it starts `vm-relay-claude`, `vm-relay-codex`, `vm-relay-claude-key` and `vm-relay-codex-key` using `INTAKE_VM_PORT`, with the tool worker unless `INTAKE_VM_AGENT_TOOLS=false`. Each carries as many turns at once as **Sessions at once** and the VM's memory allow (the relay's default capacity of 8 covers any setting). An idle relay starts no guest: it offers a lane to the coordinator and starts the guest's containers when a turn needs them. The launcher doesn't pass `INTAKE_VM_RELAY_TURNS`; lower **Sessions at once** to run fewer turns. A turn that finds them all busy goes back to the queue. Each tool turn may use up to about 1 GiB, so the coordinator runs no more turns than the VM holds (three in the 4 GiB development VM), and starts them one at a time; see [sizing the agent VM](../tooling/deployment/README.md#sizing-the-agent-vm).
+Then it starts `vm-relay-claude`, `vm-relay-codex`, `vm-relay-claude-key` and `vm-relay-codex-key` using `INTAKE_VM_PORT`, each with the tool worker. Each carries as many turns at once as **Sessions at once** and the VM's memory allow (the relay's default capacity of 8 covers any setting). An idle relay starts no guest: it offers a lane to the coordinator and starts the guest's containers when a turn needs them. The launcher doesn't pass `INTAKE_VM_RELAY_TURNS`; lower **Sessions at once** to run fewer turns. A turn that finds them all busy goes back to the queue. Each tool turn may use up to about 1 GiB, so the coordinator runs no more turns than the VM holds (three in the 4 GiB development VM), and starts them one at a time; see [sizing the agent VM](../tooling/deployment/README.md#sizing-the-agent-vm).
 
 They keep running through source reloads. If one of them exits, for example because the VM was stopped elsewhere, the app stops with `<name> stopped; stopping the app.` Lima's own messages are printed as `limactl` log lines, so a slow or failed boot shows its progress and cause.
 

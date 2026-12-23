@@ -120,6 +120,7 @@ function startupFailureCode(error: unknown) {
     'invalid_sign_in_client',
     'invalid_owner_user',
     'invalid_public_origin',
+    'unsupported_processing_profile',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message

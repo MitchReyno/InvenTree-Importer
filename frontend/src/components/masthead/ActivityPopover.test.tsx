@@ -566,7 +566,7 @@ describe('ActivityPopover stage rows for sessions alone', () => {
 })
 
 describe('ActivityPopover Resume', () => {
-  const pausedCounts = (archived: boolean) => {
+  const pausedCounts = (archived: boolean, pipeline: 'match' | 'earlier' = 'match') => {
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     return workingBatch({
       work: [],
@@ -577,6 +577,7 @@ describe('ActivityPopover Resume', () => {
         {
           batch_id: batch,
           paused: true,
+          ...(archived ? { batch_archived: true as const } : {}),
           lots: 1,
           steps: {
             examine: { ...none, jobs: 1, ready: 1 },
@@ -584,27 +585,34 @@ describe('ActivityPopover Resume', () => {
             images: none,
             inventory: none,
           },
-          match_work: {
-            examine: { ...quiet, questions: 1, unsettled: 1 },
-            research: quiet,
-            open_questions: 1,
-            held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
-            ...(archived ? { archived_batch: true as const } : {}),
-          },
+          ...(pipeline === 'match'
+            ? {
+                match_work: {
+                  examine: { ...quiet, questions: 1, unsettled: 1 },
+                  research: quiet,
+                  open_questions: 1,
+                  held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+                  ...(archived ? { archived_batch: true as const } : {}),
+                },
+              }
+            : {}),
         },
       ],
     })
   }
 
-  it('asks a paused, archived batch to be resumed from its page, with no Resume that does nothing', async () => {
-    await popover(pausedCounts(true))
-    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+  it.each(['match', 'earlier'] as const)(
+    'asks a paused, archived batch (%s pipeline) to be resumed from its page, with no Resume that does nothing',
+    async (pipeline) => {
+      await popover(pausedCounts(true, pipeline))
+      const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
 
-    expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
-    expect(group).toHaveTextContent(
-      'Resume archived batch from its page, then resume its agents here',
-    )
-  })
+      expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
+      expect(group).toHaveTextContent(
+        'Resume archived batch from its page, then resume its agents here',
+      )
+    },
+  )
 
   it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
     await popover(pausedCounts(false))
@@ -612,9 +620,14 @@ describe('ActivityPopover Resume', () => {
 
     expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
     expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
-    expect(group).toHaveTextContent(
-      'If it is archived, resume the archived batch from its page first.',
-    )
+    expect(group).not.toHaveTextContent('archived')
+  })
+
+  it('says when more batches wait than the read counts, with the way to them', async () => {
+    await popover(workingBatch({ waiting_truncated: true }))
+
+    expect(screen.getByText(/More batches have work waiting than are listed here/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Batches' })).toHaveAttribute('href', '#')
   })
 
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {

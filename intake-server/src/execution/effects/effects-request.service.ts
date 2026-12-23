@@ -11,6 +11,7 @@ import {
 } from './effects-journal.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { canonical } from '@invimport/contracts/json'
+import { isUpdate, writeTarget } from './write-target.ts'
 
 /**
  * How a mutation's response is read: an update (PATCH) answers 200 and is attributed to the
@@ -20,17 +21,10 @@ import { canonical } from '@invimport/contracts/json'
  */
 function mutationShape(step: EffectStep, specification: unknown) {
   const kind = 'kind' in step ? step.kind : 'create_stock'
-
-  const named = (field: string) =>
-    specification && typeof specification === 'object' && field in specification
-      ? String((specification as Record<string, unknown>)[field])
-      : null
-
-  const updatedPk = named('updatedPk') ?? named('linkedPk')
   return {
     kind,
-    successStatus: named('updatedPk') === null ? 201 : 200,
-    updatedPk,
+    successStatus: isUpdate(specification) ? 200 : 201,
+    updatedPk: writeTarget(specification),
     replyConfirms: kind !== 'link_stock_barcode',
     fileConfirmation:
       kind === 'part_attachment' ||

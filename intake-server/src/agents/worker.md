@@ -7,7 +7,7 @@
 **Exclude** — Read [runtime authority](ARCHITECTURE.md) for supervisor recovery and [Processing](../processing/ARCHITECTURE.md) for input and job ownership.
 
 Before starting a worker, verify the [session profile](../processing/sessions/session-policy.ts) and authority to use that account. For the shared VM follow [development setup](../../../docs/development-vm.md) or [deployment](../../../tooling/deployment/README.md).
-The stage profile uses `shared-vm-agent/4` and version 7 inputs. The plain VM route and host worker use different tool policies.
+Every profile seals version 7 inputs. The VM worker (`shared-vm-agent/4`) and the host worker (`native-agent/3`) use different tool policies.
 
 ## Host configuration
 
@@ -17,11 +17,11 @@ Neither role can rewrite a sealed native selection.
 
 Set the following on the separate worker; do not load the original inventory environment file:
 
-- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access), or `native-agent/2` for version 6 inputs.
+- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access).
 - Matching actor, target, target-context and Processing channel-secret configuration.
 - `INTAKE_AGENT_DATABASE_URL` and `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, both explicit local databases.
 - `INTAKE_AGENT_WRITER_DATABASE_URL`: an `agent_writer` login for the Examine lead session's lot-forming tools, which refuse with `tool_not_allowed` without it.
-  Optional under `native-agent/2`. Under `native-agent/3` the worker also queues leads and groups lots with it, so no lot session starts without it.
+  The worker also queues leads and groups lots with it, so no lot session starts without it.
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
 - Optional `INTAKE_CODEX_EXECUTABLE` and `INTAKE_CLAUDE_EXECUTABLE`; defaults are `codex` and `claude` on the worker PATH.
 - Optional `INTAKE_BLOB_ROOT` for authorized image content; absent storage is explicitly unavailable evidence.
@@ -39,10 +39,10 @@ Start work explicitly from a batch's Processing controls. Keep worker and web su
 
 ## Shared VM session driver
 
-The opt-in `shared-vm-agent/1` profile seals the provider, authentication route and model in a v6 input. The session coordinator owns the queue, slot and MCP capability.
+The `shared-vm-agent/4` profile seals the provider, authentication route and model in a `/7` input. The session coordinator owns the queue, slot and MCP capability.
 Its VM driver accepts a guest-initiated TLS 1.3 connection on loopback with a dedicated pairing CA and a verified peer identity.
 The one-turn guest container runs on its own VM Docker engine. The relay transports TLS bytes over Lima stdio. The paired guest mounts its session directory and pairing identity from the guest filesystem.
-A plain provider guest also mounts the selected credential and provider egress socket. For tool turns the worker receives those mounts and the paired supervisor keeps the journal.
+The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal. The plain provider guest, which no profile selects, holds all of these itself.
 The supervisor forwards the validated route, version and run identity; the worker checks all three against the keeper's startup binding before creating a session directory or starting the provider.
 Only the provider container mounts the selected API key, read-only. Key session directories are separate by provider and role and persist across key rotation.
 Probes mount the keeper’s removal records read-only. Key probes and missing-key greetings run without a credential or provider sidecar.

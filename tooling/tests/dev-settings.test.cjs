@@ -38,16 +38,7 @@ function refusal(settings, code) {
 test('the processing switches select each supported profile', () => {
   const cases = [
     [{}, 'synthetic-session/1'],
-    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false' }, 'native-agent/2'],
-    [
-      {
-        INTAKE_USE_MOCK_AI_AGENTS: 'false',
-        INTAKE_RUN_AGENTS_IN_VM: 'true',
-        INTAKE_VM_AGENT_TOOLS: 'false',
-        ...VM,
-      },
-      'shared-vm-agent/1',
-    ],
+    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false' }, 'native-agent/3'],
     [
       { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM },
       'shared-vm-agent/4',
@@ -117,45 +108,19 @@ test('every profile runs on the local route, and any other route is refused', ()
   }
 })
 
-test('every other combination of the agent switches selects a session profile', () => {
-  const sessionProfiles = new Set([
-    'synthetic-session/1',
-    'native-agent/2',
-    'shared-vm-agent/1',
-    'shared-vm-agent/4',
-  ])
-  for (const mock of ['true', 'false']) {
-    for (const vm of ['true', 'false']) {
-      for (const tools of ['true', 'false']) {
-        if (mock === 'true' && vm === 'true') {
-          continue
-        }
-        const settings = {
-          INTAKE_USE_MOCK_AI_AGENTS: mock,
-          INTAKE_RUN_AGENTS_IN_VM: vm,
-          INTAKE_VM_AGENT_TOOLS: tools,
-          ...VM,
-        }
-        const profile = resolveDevelopmentSettings(settings).profile
-        assert.ok(sessionProfiles.has(profile), `${JSON.stringify(settings)} gave ${profile}`)
-      }
+test('the sessions and VM tool switches are refused as unused, whatever they are set to', () => {
+  for (const name of ['INTAKE_USE_AGENT_SESSIONS', 'INTAKE_VM_AGENT_TOOLS']) {
+    for (const value of ['false', 'true', '0', 'maybe']) {
+      assert.throws(
+        () => resolveDevelopmentSettings({ ...REAL_VM_AGENTS, [name]: value }, STATE),
+        (error) => {
+          assert.ok(error instanceof DevelopmentSettingsError)
+          assert.equal(error.message, 'retired_development_setting')
+          assert.deepEqual(error.names, [{ name, hint: 'unused; remove it' }])
+          return true
+        },
+      )
     }
-  }
-})
-
-test('the sessions switch is refused as unused, whatever it is set to', () => {
-  for (const value of ['false', 'true', '0']) {
-    assert.throws(
-      () => resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: value }),
-      (error) => {
-        assert.ok(error instanceof DevelopmentSettingsError)
-        assert.equal(error.message, 'retired_development_setting')
-        assert.deepEqual(error.names, [
-          { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
-        ])
-        return true
-      },
-    )
   }
 })
 
@@ -307,11 +272,11 @@ test('contradictory or incomplete inventory settings are refused', () => {
 test('switches accept true/false/1/0 in any case and treat empty as unset', () => {
   assert.equal(
     resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: 'FALSE' }).profile,
-    'native-agent/2',
+    'native-agent/3',
   )
   assert.equal(
     resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '0' }).profile,
-    'native-agent/2',
+    'native-agent/3',
   )
   assert.equal(
     resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '' }).profile,
@@ -365,10 +330,7 @@ test('retired names are refused with their replacements, the unused ones as unus
       assert.match(entry.replacement, /^INTAKE_[A-Z_]+/)
     }
     const profile = error.names.find((entry) => entry.name === 'INTAKE_PROCESSING_PROFILE')
-    assert.equal(
-      profile.replacement,
-      'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
-    )
+    assert.equal(profile.replacement, 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM')
     const unused = error.names.find((entry) => entry.name === 'INTAKE_PERSONAL_MANAGEMENT')
     assert.equal(unused.replacement, undefined)
     const lines = settingsRefusalLines(error)
@@ -664,7 +626,6 @@ test('real VM agents get a managed VM with every default', () => {
     image: 'bench-intake-runner:personal',
     pair: '/state/vm-pair',
     port: '14313',
-    tools: true,
     evidenceDelivery: 'file',
     keepRunning: false,
   })
@@ -685,16 +646,14 @@ test('explicit VM values win and are not marked as defaults', () => {
     image: 'bench-intake-runner:personal-test',
     pair: '/pair',
     port: '14320',
-    tools: true,
     evidenceDelivery: 'file',
     keepRunning: false,
   })
   assert.deepEqual(resolved.defaulted, [])
   const plan = resolveDevelopmentSettings(
-    { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_TOOLS: 'false', INTAKE_VM_KEEP_RUNNING: '1' },
+    { ...REAL_VM_AGENTS, INTAKE_VM_KEEP_RUNNING: '1' },
     STATE,
   ).vm
-  assert.equal(plan.tools, false)
   assert.equal(plan.keepRunning, true)
 })
 

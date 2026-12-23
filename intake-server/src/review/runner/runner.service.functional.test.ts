@@ -526,15 +526,6 @@ async function sequenceAttempt(
         runner.lifecycle.stopping,
       ),
     )
-    .catch((error: Error) => {
-      // A cancel after the claim ends a supported recovery's apply child with an error, where a
-      // stock run's stops quietly.
-      const interrupted = error.message === 'apply_interrupted_inspect_original_run'
-      if (step.cancel !== 'racing' || !isLinkChoice(run.kind) || !interrupted) {
-        throw error
-      }
-      return { kind: 'decided' as const }
-    })
     .finally(() => {
       ended = true
     })

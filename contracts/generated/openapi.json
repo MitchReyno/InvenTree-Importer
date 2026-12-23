@@ -19690,6 +19690,10 @@
                 "paused": {
                   "type": "boolean"
                 },
+                "batch_archived": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "lots": {
                   "minimum": 0,
                   "maximum": 100000,
@@ -19971,6 +19975,10 @@
               "type": "string"
             }
           },
+          "waiting_truncated": {
+            "const": true,
+            "type": "boolean"
+          },
           "work_truncated": {
             "type": "boolean"
           },
@@ -20213,6 +20221,10 @@
                 "type": "integer"
               },
               "paused": {
+                "type": "boolean"
+              },
+              "batch_archived": {
+                "const": true,
                 "type": "boolean"
               },
               "match": {
