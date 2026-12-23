@@ -359,7 +359,7 @@ jobs:
   # the others, so any such rerun repeats it, and it fails when the pull request is not a draft.
   draft-check:
     name: Draft check
-    needs: [changes, test, intake-tests, lint]
+    needs: [changes, test, intake-tests, coverage, lint]
     if: ${{ !cancelled() && needs.changes.outputs.draft == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

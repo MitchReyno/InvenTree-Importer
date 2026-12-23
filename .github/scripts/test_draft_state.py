@@ -198,7 +198,9 @@ class WorkflowTests(unittest.TestCase):
     def test_a_ci_run_that_skipped_reads_again_after_every_job_that_can_be_rerun(self):
         """A rerun of failed jobs keeps the earlier `changes` outputs, and reruns dependents."""
         confirm = self.job("ci.yml", "draft-check")
-        self.assertIn("    needs: [changes, test, intake-tests, lint]\n", confirm)
+        self.assertIn(
+            "    needs: [changes, test, intake-tests, coverage, lint]\n", confirm
+        )
         self.assertIn(
             "    if: ${{ !cancelled() && needs.changes.outputs.draft == 'true' }}\n",
             confirm,
