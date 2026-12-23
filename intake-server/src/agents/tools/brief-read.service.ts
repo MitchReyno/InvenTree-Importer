@@ -8,13 +8,14 @@ import type {
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
-import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/inputs.service.ts'
+import { readBatchMediaContext, readMediaInputScopeResults } from '#/media/inputs.service.ts'
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   assembleBrief,
   lotEvidenceEntries,
+  readBriefInstructions,
   type BriefScope,
   type BriefVersion,
 } from '#/processing/brief/brief.service.ts'
@@ -84,7 +85,7 @@ async function currentVersions(client: PoolClient, principal: StagePrincipal) {
 }
 
 /**
- * The group and evidence notes of the session's media scope now. When the scope can't be read
+ * The group and evidence notes of the session's media scope now. When a lot's scope can't be read
  * (its media isn't ready, or is over the input limits), the sealed ones that still apply: of
  * evidence with a version not removed, and of groups not retired.
  */
@@ -97,14 +98,12 @@ async function currentMediaContext(
   versions: readonly BriefVersion[],
 ): Promise<MediaInputContextDto> {
   const lotId = principal.manifest.subject_id
-  const result =
-    lotId === null
-      ? await readBatchMediaInputResult(client, config, principal.batchId)
-      : (
-          await readMediaInputScopeResults(client, config, principal.batchId, [
-            processingSubjectScope(snapshot, lotId),
-          ])
-        )[0]
+  if (lotId === null) {
+    return readBatchMediaContext(client, config, principal.batchId)
+  }
+  const [result] = await readMediaInputScopeResults(client, config, principal.batchId, [
+    processingSubjectScope(snapshot, lotId),
+  ])
   if (result.kind === 'ready') {
     return result.inputs.context
   }
@@ -179,7 +178,8 @@ export async function requireEstimateEvidenceRead(
   const { attemptId, inputId, manifest } = principal
   const read = await lastReadEntries(client, attemptId, inputId, manifest.brief)
   const scope = await currentScope(client, config, principal, snapshot)
-  if (estimateEvidenceMoved(read, lotEvidenceEntries(snapshot, scope), lotId)) {
+  const instructions = await readBriefInstructions(client, principal.batchId)
+  if (estimateEvidenceMoved(read, lotEvidenceEntries(snapshot, scope, instructions), lotId)) {
     refuse(
       'stale',
       'The lot’s photos, notes or observations changed since you last read your brief; read your brief again and count the lot from it.',

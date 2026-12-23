@@ -12,8 +12,8 @@ function photosOf(entries: Entries) {
 
 /**
  * What a count of the lot rests on, as brief entries list it: each member observation at its
- * revision, and every note that could say something of the lot. Only a note known to be about
- * another photo or another subject is left out. Null when the entries do not list the lot.
+ * revision, and every note or instruction that could say something of the lot. Only a note known to
+ * be about another photo or another subject is left out. Null when the entries do not list the lot.
  */
 function evidenceOf(entries: Entries, lotId: string, photos: ReadonlyMap<string, string>) {
   const lot = entries.find((entry) => entry.kind === 'lot' && entry.lot_id === lotId)
@@ -28,6 +28,12 @@ function evidenceOf(entries: Entries, lotId: string, photos: ReadonlyMap<string,
   const known = new Set(photos.values())
   const subjects = new Set([lotId, lot.part_subject_id])
   const notes = entries.flatMap((entry) => {
+    if (entry.kind === 'setting_note') {
+      return [`${entry.scope} ${entry.version}`]
+    }
+    if (entry.kind === 'instruction') {
+      return [entry.instruction_id]
+    }
     if (entry.kind !== 'note') {
       return []
     }

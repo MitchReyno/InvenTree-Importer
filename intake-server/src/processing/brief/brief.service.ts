@@ -284,6 +284,17 @@ async function readBriefProposals<P>(
   }))
 }
 
+/** The batch's instructions and its groups'; a retired group's no longer applies. */
+export async function readBriefInstructions(
+  client: PoolClient,
+  batchId: string,
+): Promise<BriefFacts['instructions']> {
+  const groups = new Set((await activeMediaGroups(client, batchId)).map((group) => group.id))
+  return (await currentInstructions(client, batchId)).filter(
+    (instruction) => instruction.groupId === null || groups.has(instruction.groupId),
+  )
+}
+
 /** Reads the retained facts a brief needs, in the caller's transaction. */
 export async function readBriefFacts(
   client: PoolClient,
@@ -291,11 +302,7 @@ export async function readBriefFacts(
   snapshot: CaptureSnapshotDto,
   scope: BriefScope,
 ): Promise<BriefFacts> {
-  // A retired group's instruction no longer applies; the batch's own always does.
-  const groups = new Set((await activeMediaGroups(client, snapshot.id)).map((group) => group.id))
-  const instructions = (await currentInstructions(client, snapshot.id)).filter(
-    (instruction) => instruction.groupId === null || groups.has(instruction.groupId),
-  )
+  const instructions = await readBriefInstructions(client, snapshot.id)
   const questions = await readQuestions(client, config, snapshot, scope.supersedingJobId)
   const answers = await readAnswers(client, questions)
   const corrections = await readCorrections(client, snapshot.id)
@@ -571,6 +578,16 @@ function evidenceEntries(
   }))
 }
 
+/** Each instruction is its own entry, so many long ones page like any other entries. */
+function instructionEntries(instructions: BriefFacts['instructions']): BriefEntryDto[] {
+  return instructions.map((instruction) => ({
+    kind: 'instruction',
+    instruction_id: instruction.id,
+    group_id: instruction.groupId,
+    text: instruction.text,
+  }))
+}
+
 function observationEntries(
   observations: readonly CaptureEvidenceObservationDto[],
 ): BriefEntryDto[] {
@@ -677,13 +694,7 @@ export function projectBrief(
         defaults: snapshot.defaults,
         web: { ...scope.web },
       },
-      // Each instruction is its own entry, so many long ones page like any other entries.
-      ...facts.instructions.map((instruction): BriefEntryDto => ({
-        kind: 'instruction',
-        instruction_id: instruction.id,
-        group_id: instruction.groupId,
-        text: instruction.text,
-      })),
+      ...instructionEntries(facts.instructions),
     ],
     human: [
       ...stepGuidanceEntries(scope),
@@ -748,14 +759,16 @@ export function projectBrief(
 
 /**
  * The entries of an Examine lead's brief that say what its lots rest on (their observations, the
- * operator's notes and the photos), projected as the brief projects them.
+ * operator's notes and instructions, and the photos), projected as the brief projects them.
  */
 export function lotEvidenceEntries(
   snapshot: CaptureSnapshotDto,
   scope: BriefScope,
+  instructions: BriefFacts['instructions'],
 ): BriefEntryDto[] {
   const observations = snapshot.evidence_observations ?? []
   return [
+    ...instructionEntries(instructions),
     ...noteEntries(snapshot, scope, null),
     ...evidenceEntries(scope, observations, new Map()),
     ...observationEntries(observations),

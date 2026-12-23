@@ -5,7 +5,8 @@ import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts/media'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 
@@ -82,6 +83,24 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
     removeBag: () => review({ kind: 'remove', evidence_ids: [bag.evidence] }),
     correctBag: (text: string) =>
       review({ kind: 'evidence_note', evidence_id: bag.evidence, text }),
+    addPhotos: async (count: number) => {
+      for (let added = 0; added < count; added += 1) {
+        await photoWithNote(fixture, batchId, `Later ${added}`, 'Not sorted yet')
+      }
+    },
+    noteBatch: (text: string) =>
+      edit(fixture, batchId, {
+        kind: 'batch_settings',
+        title: snapshot.title,
+        default_location: { mode: 'unset' },
+        intent: {
+          supplier: { absent: false, selection: { mode: 'unset' } },
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: [], auto: false },
+        },
+        notes: { batch: text, order: null },
+        drafts: [],
+      }),
   }
 
   async function review(change: Parameters<typeof editMedia>[4]['change']) {
@@ -129,6 +148,22 @@ describe('brief-read', () => {
     const why = 'The reel label is torn across the count.'
     const undetermined = await formed.publish({ determined: false, why })
     assert.strictEqual(undetermined.ok, true, JSON.stringify(undetermined))
+    await refusedUntilRead(formed)
+  })
+
+  test('a count read before the batch’s own note changed is refused, though nothing cites it', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.noteBatch('Every reel here was half used')
+
+    await refusedUntilRead(formed)
+  })
+
+  test('a corrected photo note reaches the lead when the batch has outgrown the input limit', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.addPhotos(MEDIA_INPUT_MAX_VERSIONS)
+    await formed.readBrief()
+    await formed.correctBag('LED 0603 red ×10, not 100')
+
     await refusedUntilRead(formed)
   })
 

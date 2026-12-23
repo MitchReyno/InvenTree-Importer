@@ -77,6 +77,24 @@ describe('estimateEvidenceMoved', () => {
     })
   }
 
+  test('a batch setting note or an instruction corrected, added or cleared has moved', () => {
+    for (const [before, after] of [
+      [
+        { kind: 'setting_note', scope: 'batch', version: '1' },
+        { kind: 'setting_note', scope: 'batch', version: '2' },
+      ],
+      [
+        { kind: 'instruction', instruction_id: 'first', group_id: null },
+        { kind: 'instruction', instruction_id: 'second', group_id: null },
+      ],
+    ]) {
+      assert.strictEqual(estimateEvidenceMoved(batch(before), batch(before), LOT), false)
+      assert.strictEqual(estimateEvidenceMoved(batch(before), batch(after), LOT), true)
+      assert.strictEqual(estimateEvidenceMoved(batch(), batch(after), LOT), true)
+      assert.strictEqual(estimateEvidenceMoved(batch(before), batch(), LOT), true)
+    }
+  })
+
   for (const [what, about] of [
     ['another lot’s photo', { evidence_id: 'photo-3' }],
     ['another lot', { subject_id: OTHER_LOT }],

@@ -350,7 +350,7 @@ For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's 
 
 ### Requirement: Facts and identities do not rely on each other
 
-An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` SHALL NOT rely on a facts record. The server SHALL refuse either. A facts record whose reliance is not current when it is published SHALL be refused as stale: it SHALL NOT be stored, supersede the earlier record or change the lot's estimate. One that gives a quantity value SHALL also be refused as stale when what the lot rests on differs from the brief the session last read, whether or not the record cites it: the lot's observations at their revisions, and the operator's notes on their photos, on photo groups, on the batch, on the lot and on its Part.
+An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` SHALL NOT rely on a facts record. The server SHALL refuse either. A facts record whose reliance is not current when it is published SHALL be refused as stale: it SHALL NOT be stored, supersede the earlier record or change the lot's estimate. One that gives a quantity value SHALL also be refused as stale when what the lot rests on differs from the brief the session last read, whether or not the record cites it: the lot's observations at their revisions, the operator's notes on their photos, on photo groups, on the batch, on the lot and on its Part, and the operator's instructions.
 
 #### Scenario: An identity resting on the facts
 
