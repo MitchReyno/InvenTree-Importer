@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A (task 1) is being implemented on `refactor/bi-078-split-session-bridge-by-service-services`; nothing has merged yet.
+PR-A (task 1) merged as #1213 (`fb25bc89b`).
 
 ## Changes to the plan
 
@@ -71,6 +71,10 @@ Mitch decided (2026-12-22) that priority is Medium, and (2026-12-23) that the ch
 
 ## Open items
 
+- **2026-12-23T16:59+11:00, final:** nothing in this change is unfinished. Two issues carry what it leaves in merged code:
+  - \#1190 (Tech Debt) stays open for turn admission, the turn lanes and turn running, which still share `startSessionBridge`'s closure. They wait for BI-034 PR-C2 and BI-077's bridge retirement.
+  - \#1212 (Bug) is the connection defect below.
+
 - **2026-12-23T16:02+11:00, PR-A, existing defect found, not fixed here:** a service connection that closes while the coordinator waits for `beginObservation`'s database write is put back in its pool after the close cleanup has run (`exchangeCommand` in `bridge/command-service.ts` and `readProvider` in `bridge/status-service.ts`).
   A throwaway test showed the next credential command then takes the dead connection and answers `lost`, although nothing reached a guest. The bodies moved unchanged, so `main` has it too. Filed as #1212, with a TODO at both sites; #999 covers the unbounded wait, not this.
 
@@ -108,6 +112,8 @@ Mitch decided (2026-12-22) that priority is Medium, and (2026-12-23) that the ch
   - Siblings: the catalogue has no wait between its answer and returning the connection, so it does not share that defect.
 
 ## Review rounds
+
+- **2026-12-23T16:59+11:00, PR-A rounds 2 and 3, Codex, on `27d8a47e` and `3809c00b`:** both clean. Round 3 covered the merge of `main` and the removal of an unused re-export, `ClaudeBridgeStatus`, that `pnpm lint:unused` had refused in CI.
 
 - **2026-12-23T16:50+11:00, PR-A round 1, Codex, on `a24ef27ae`:** no behaviour change found. One blocking and one non-blocking finding, both valid and fixed in `tests/support/bridge-service-peer.ts`: source imports now use `#/`, and a refused connection is destroyed and awaited, as the TLS handler does. Impact check: the three service tests are the helper's only users, and `peers.test.ts` uses only `loopbackPair`.
 

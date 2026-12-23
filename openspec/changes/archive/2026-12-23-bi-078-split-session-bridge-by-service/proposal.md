@@ -5,7 +5,7 @@
 `startSessionBridge` in `intake-server/src/agents/shared-vm/coordinator.ts` is one closure from line 252 to line 1761 of a 1,922-line file (measured on `main` at `765e9c8a`, 2026-12-22, after BI-011 PR-A moved the outdated-protocol lists into `shared-vm/guest-services.ts`).
 It creates about thirty `Map`, `Set`, `WeakMap` and `WeakSet` values and 38 top-level `const` and `let` bindings, and runs four guest services through one TLS server: agent turns (lane offers, guest starts, the idle pool, `runTurn`), provider status, the model catalogue and credential commands.
 Every inner function can read and change any of that state, so a reader has to hold the whole closure in mind to know what one service touches. The file had 52 commits in the three months to 2026-12-22, one more than `session-worker-main.ts` and `main.ts` (51 each), the most of any intake-server source file.
-The [shared code guidelines](../../../CODE_GUIDELINES.md#readable-typescript) ask for extraction by responsibility "without line quotas or helpers that hide state in closures".
+The [shared code guidelines](../../../../CODE_GUIDELINES.md#readable-typescript) ask for extraction by responsibility "without line quotas or helpers that hide state in closures".
 
 The outcome is that the status, catalogue and command services are each their own unit with named state and explicit inputs, the limits and peer bookkeeping they share are owned once, and `startSessionBridge` returns the same object it returns today. Turn admission, the turn lanes and turn running stay in the closure for now (Mitch, 2026-12-23).
 Behaviour does not change: the same frames, limits, deadlines, refusal codes, log events and timing events, in the same order.
@@ -14,10 +14,10 @@ Behaviour does not change: the same frames, limits, deadlines, refusal codes, lo
 
 - Canonical change name: `bi-078-split-session-bridge-by-service`, used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
-  - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011): its PR-A (merged as #1144) put the outdated-protocol rule and the `GuestService` type in `shared-vm/guest-services.ts`, leaving `refuseOutdatedPeer` in the closure, where it stays.
-  - The turn side this change no longer moves: [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) retires the synthetic bridge, BI-011 PR-C and PR-F change the lane rule and the plain route, [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) (BI-034) PR-C1 and PR-C2 change turn-greeting parsing and admission, and [`bi-032-name-agent-failure-causes`](../bi-032-name-agent-failure-causes/) (BI-032) task 6 changes `readProbeAnswer`. A later split of the turn side waits for them.
-  - [`bi-036-prepared-vm-guests`](../bi-036-prepared-vm-guests/) (BI-036) would keep an idle guest per route in the coordinator; this change leaves that code in place.
-  - The sibling refactors planned with this one: [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/) and [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/). A third, `bi-080-split-session-turn-and-worker-start`, was cancelled and folded into [`bi-031-explicit-agent-turn-state`](../bi-031-explicit-agent-turn-state/) as an optional task.
+  - [`bi-011-remove-unused-legacy-code`](../../bi-011-remove-unused-legacy-code/) (BI-011): its PR-A (merged as #1144) put the outdated-protocol rule and the `GuestService` type in `shared-vm/guest-services.ts`, leaving `refuseOutdatedPeer` in the closure, where it stays.
+  - The turn side this change no longer moves: [`bi-077-move-agent-profiles-to-stage-inputs`](../../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) retires the synthetic bridge, BI-011 PR-C and PR-F change the lane rule and the plain route, [`bi-034-catch-version-skew-early`](../../bi-034-catch-version-skew-early/) (BI-034) PR-C1 and PR-C2 change turn-greeting parsing and admission, and [`bi-032-name-agent-failure-causes`](../../bi-032-name-agent-failure-causes/) (BI-032) task 6 changes `readProbeAnswer`. A later split of the turn side waits for them.
+  - [`bi-036-prepared-vm-guests`](../../bi-036-prepared-vm-guests/) (BI-036) would keep an idle guest per route in the coordinator; this change leaves that code in place.
+  - The sibling refactors planned with this one: [`bi-079-split-session-tool-handlers`](../../bi-079-split-session-tool-handlers/) and [`bi-081-split-processing-workspace-batch-and-app`](../../bi-081-split-processing-workspace-batch-and-app/). A third, `bi-080-split-session-turn-and-worker-start`, was cancelled and folded into [`bi-031-explicit-agent-turn-state`](../../bi-031-explicit-agent-turn-state/) as an optional task.
 
 ## Current behavior and evidence
 
@@ -66,7 +66,7 @@ None.
 
 ### Modified capabilities
 
-None. `skip_specs: true`: the change is a behaviour-preserving refactor, which the [planning guide](../../schemas/bench-intake/guides/planning.md#behavioral-delta-specs) allows to declare no spec delta.
+None. `skip_specs: true`: the change is a behaviour-preserving refactor, which the [planning guide](../../../schemas/bench-intake/guides/planning.md#behavioral-delta-specs) allows to declare no spec delta.
 
 ## Impact and dependencies
 
