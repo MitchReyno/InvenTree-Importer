@@ -357,8 +357,16 @@ describe('runner.service', () => {
           }
           await untilLockWaits(fixture, 2)
           // The one that came second waits for the dispatch-decision lock, which both take first.
+          // A bigint advisory key shows in `pg_locks` as its high and low 32 bits, with `objsubid` 1.
           const advisory = await fixture.db.pool.query(
-            `SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted`,
+            `WITH decision AS (SELECT hashtextextended('manual-dispatch:' || $1, 0) AS key)
+             SELECT 1 FROM pg_locks waiting CROSS JOIN decision
+              WHERE waiting.locktype = 'advisory' AND NOT waiting.granted
+                AND waiting.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND waiting.classid = ((decision.key >> 32) & 4294967295)::oid
+                AND waiting.objid = (decision.key & 4294967295)::oid
+                AND waiting.objsubid = 1`,
+            [dispatch.runId],
           )
           assert.strictEqual(advisory.rowCount, 1, first)
           await holder.query('COMMIT')

@@ -321,9 +321,10 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  // A check chosen on a round that needs checking, as `review/runs.service.ts` reports it: the
-  // journal still needs checking while the check's dispatch is queued or running.
-  const check = (n: number, value: Partial<ManualRunDto>) =>
+  // A request on a round that needs checking, as `review/runs.service.ts` reports it: the journal
+  // still needs checking while the request's dispatch is queued or running. The request may be a
+  // check, a barcode resend or settle, or an ordinary apply whose create reply is outstanding.
+  const pending = (n: number, value: Partial<ManualRunDto>) =>
     run(n, {
       state: 'recovery_required',
       effect_certainty: 'unknown',
@@ -332,52 +333,82 @@ describe('Added', () => {
       ...value,
     })
 
-  const UNKNOWN_WARNING = 'Stock may have been created'
+  const effect = (
+    kind: string,
+    fields: Partial<NonNullable<ManualRunDto['supported_effects']>[number]>,
+  ) =>
+    ({
+      operation_key: id(810),
+      part_subject_id: lotD,
+      kind,
+      label: kind,
+      dependencies: [],
+      inputs: {},
+      certainty: 'unknown',
+      remote_pks: [],
+      verification: null,
+      recovery_action: null,
+      ...fields,
+    }) as NonNullable<ManualRunDto['supported_effects']>[number]
 
-  it('a check waiting for the writer says so, keeps its warning and can be cancelled', async () => {
-    const waitingCheck = check(7, { dispatch_waiting: 'writer_identity_changed' })
-    const { command } = setup([waitingCheck], [], WORKSHOP)
+  const UNKNOWN_WARNING = 'Stock may have been created'
+  /** Wording that would claim the request only reads. */
+  const CHECK_WORDING = /Check queued|Checking/
+
+  it('a request waiting for the writer says so, keeps its warning and can be cancelled', async () => {
+    const waiting = pending(7, { dispatch_waiting: 'writer_identity_changed' })
+    const { command } = setup([waiting], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Round 7 · Check queued, waiting for the writer check')
+    expect(round).toHaveTextContent('Round 7 · Request queued, waiting for the writer check')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
     expect(round).toHaveTextContent('Waiting for the supervised runner.')
     expect(round).toHaveTextContent(
-      'The runner’s InvenTree token didn’t identify as intake-writer, so nothing is sent. The check starts once the runner is restarted with intake-writer’s token.',
+      'The runner’s InvenTree token didn’t identify as intake-writer, so nothing is sent. The request starts once the runner is restarted with intake-writer’s token.',
     )
+    expect(round).not.toHaveTextContent(CHECK_WORDING)
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent(
       'Waiting for the writer check',
     )
     await userEvent.click(within(round).getByRole('button', { name: 'Request cancellation' }))
-    expect(command).toHaveBeenCalledWith(waitingCheck, 'cancel')
+    expect(command).toHaveBeenCalledWith(waiting, 'cancel')
   })
 
-  it('a queued check says it is queued for the runner and can be cancelled', () => {
-    setup([check(7, {})], [], WORKSHOP)
+  it.each([
+    ['a check', effect('create_part', {})],
+    ['a barcode resend', effect('link_stock_barcode', { remote_pks: ['7104'] })],
+  ])('%s queued for the runner is a queued request and can be cancelled', (_, queued) => {
+    setup([pending(7, { supported_effects: [queued] })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Round 7 · Check queued for the supervised runner')
+    expect(round).toHaveTextContent('Round 7 · Request queued for the supervised runner')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
     expect(round).toHaveTextContent('Waiting for the supervised runner.')
     expect(round).not.toHaveTextContent('nothing is sent')
+    expect(round).not.toHaveTextContent(CHECK_WORDING)
     expect(within(round).getByRole('button', { name: 'Request cancellation' })).toBeEnabled()
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  it('a running check says it is checking, not adding, and offers no cancellation', () => {
-    setup([check(7, { dispatch_state: 'running' })], [], WORKSHOP)
+  it.each([
+    ['a running check', effect('create_part', { remote_pks: ['8101'] })],
+    // An ordinary apply whose Part create was sent and whose reply has not come back yet.
+    ['an apply with a create reply outstanding', effect('create_part', {})],
+  ])('%s says the runner is working on the round, and offers no cancellation', (_, running) => {
+    setup([pending(7, { dispatch_state: 'running', supported_effects: [running] })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Round 7 · Checking results in InvenTree')
+    expect(round).toHaveTextContent('Round 7 · The runner is working on this round')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
     expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
-    // A running check is read-only and short; a cancellation would not stop it.
+    expect(round).not.toHaveTextContent(CHECK_WORDING)
+    // Once the runner has claimed it, a cancellation is not known to stop it.
     expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
     const strip = screen.getByRole('region', { name: 'Outcome' })
-    expect(strip).toHaveTextContent('Checking now')
+    expect(strip).toHaveTextContent('Working in InvenTree')
     expect(strip).not.toHaveTextContent('Adding now')
   })
 
-  it('a cancelled check shows it stopping and keeps its warning', () => {
-    // A queued check a newer cancellation revoked, which the server reports as stopping.
-    setup([check(7, { state: 'stopping', cancellation_requested: true })], [], WORKSHOP)
+  it('a cancelled request shows it stopping and keeps its warning', () => {
+    // A queued request a newer cancellation revoked, which the server reports as stopping.
+    setup([pending(7, { state: 'stopping', cancellation_requested: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -389,23 +420,17 @@ describe('Added', () => {
   it('control: a check settled after its cancellation is offered again, and nothing is cancellable', () => {
     setup(
       [
-        check(7, {
+        pending(7, {
           dispatch_state: 'finished',
           cancellation_requested: true,
           supported_effects: [
-            {
+            effect('create_stock', {
               operation_key: lotD,
-              part_subject_id: lotD,
-              kind: 'create_stock',
               label: 'Create stock',
-              dependencies: [],
-              inputs: {},
-              certainty: 'unknown',
               remote_pks: ['7104'],
-              verification: null,
               recovery_action: 'verify_effect',
-            },
-          ] as ManualRunDto['supported_effects'],
+            }),
+          ],
         }),
       ],
       [],
@@ -419,15 +444,15 @@ describe('Added', () => {
     ).toBeEnabled()
     expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
     expect(screen.getByRole('region', { name: 'Outcome' })).not.toHaveTextContent(
-      /Queued|Stopping|Checking now/,
+      /Queued|Stopping|Working in InvenTree/,
     )
   })
 
-  it('control: a round being added says it is adding, ahead of a queued check', () => {
+  it('control: a round being added says it is adding, ahead of a queued request', () => {
     setup(
       [
         run(6, { state: 'running', dispatch_state: 'running', effect_certainty: 'none' }),
-        check(7, {}),
+        pending(7, {}),
       ],
       [],
       WORKSHOP,
@@ -437,7 +462,7 @@ describe('Added', () => {
     )
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('Adding now')
-    expect(strip).not.toHaveTextContent('Checking now')
+    expect(strip).not.toHaveTextContent('Working in InvenTree')
   })
 
   it('a /4 round on the owned test inventory never says it checks by import reference', () => {

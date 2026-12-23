@@ -288,10 +288,17 @@ The writer token SHALL reach only the apply runner, through its private configur
 
 #### Scenario: Check cancelled while waiting for the writer
 
-- **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails
-- **WHEN** the operator cancels it, which the round offers only while the check is queued
+- **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails, which the round shows as a request queued and waiting for the writer check
+- **WHEN** the operator cancels it, which the round offers only while the request is queued
 - **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
 - **AND** the run then needs checking again and offers the check again, which runs once chosen.
+
+#### Scenario: A request under way on a run that needs checking
+
+- **GIVEN** a run that needs checking whose dispatch the runner is running: a check, a barcode resend or settle, or an ordinary apply whose create reply is outstanding
+- **WHEN** the round is shown
+- **THEN** it says the runner is working on the round, and the strip says it is working in InvenTree, without calling it a check
+- **AND** it offers no cancellation.
 
 #### Scenario: Token never exposed
 

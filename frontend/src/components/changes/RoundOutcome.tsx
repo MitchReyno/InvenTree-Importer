@@ -84,8 +84,8 @@ function recoveryNote(run: ManualRunDto) {
 
 type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 
-/** What a queued dispatch starts: the round, or a check chosen on a round that needs checking. */
-type Starts = 'round' | 'check'
+/** What a queued dispatch starts: the round, or a request on a round that needs checking. */
+type Starts = 'round' | 'request'
 
 const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) => string> = {
   writer_identity_changed: (starts, writesTo) => {
@@ -111,16 +111,17 @@ const dispatchActive = (run: ManualRunDto) =>
   run.dispatch_state === 'queued' || run.dispatch_state === 'running'
 
 /**
- * A check chosen on a round that needs checking, queued or under way: the round's journal still
- * needs checking while the runner holds the check's dispatch.
+ * A request on a round that needs checking, queued or under way: a check, a barcode resend or
+ * settle, or an apply whose create reply is outstanding. The journal still needs checking while
+ * the runner holds the request's dispatch, so nothing here says which it is.
  */
-export const activeCheck = (run: ManualRunDto) =>
+export const activeRequest = (run: ManualRunDto) =>
   run.state === 'recovery_required' && dispatchActive(run)
 
 /** The round's status line: a queued round says what it waits for, a revoked one that it stops. */
 export function roundStatus(run: ManualRunDto) {
-  if (activeCheck(run) && run.dispatch_state === 'running') {
-    return 'Checking results in InvenTree'
+  if (activeRequest(run) && run.dispatch_state === 'running') {
+    return 'The runner is working on this round'
   }
   if (run.dispatch_state !== 'queued') {
     return STATES[run.state]
@@ -128,18 +129,18 @@ export function roundStatus(run: ManualRunDto) {
   if (run.state === 'stopping') {
     return 'Cancelling; nothing more is sent'
   }
-  const queued = activeCheck(run) ? 'Check queued' : 'Queued'
+  const queued = activeRequest(run) ? 'Request queued' : 'Queued'
   if (run.dispatch_waiting) {
     return `${queued}, waiting for the writer check`
   }
-  if (run.state === 'queued' || activeCheck(run)) {
+  if (run.state === 'queued' || activeRequest(run)) {
     return `${queued} for the supervised runner`
   }
   return STATES[run.state]
 }
 
 export const activeRun = (run: ManualRunDto) =>
-  activeCheck(run) ||
+  activeRequest(run) ||
   (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
 const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
@@ -260,10 +261,10 @@ function partStatus(
 
 /** One approval round: what it added, what is being checked, and its own recovery actions. */
 export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
-  // Only a queued check: a running one is read-only and short, and a cancellation would not stop it.
+  // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
   const cancellable =
     ['queued', 'running', 'stopping'].includes(run.state) ||
-    (activeCheck(run) && run.dispatch_state === 'queued')
+    (activeRequest(run) && run.dispatch_state === 'queued')
   // A cancelled check stops before its journal is settled; what it left unknown still applies.
   const warned =
     run.state === 'recovery_required' ||
@@ -309,14 +310,14 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
           </Button>
         </>
       )}
-      {run.dispatch_state === 'queued' && (run.state === 'queued' || activeCheck(run)) && (
+      {run.dispatch_state === 'queued' && (run.state === 'queued' || activeRequest(run)) && (
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>
       )}
       {run.dispatch_waiting && (
         <Banner tone="warn">
-          {WAITING[run.dispatch_waiting](activeCheck(run) ? 'check' : 'round', writesTo)}
+          {WAITING[run.dispatch_waiting](activeRequest(run) ? 'request' : 'round', writesTo)}
         </Banner>
       )}
       {run.part_outputs?.map((output) => (

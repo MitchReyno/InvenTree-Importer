@@ -70,6 +70,7 @@ export async function runCommand(
           preparation_id: current.preparation_id,
         }
         if (action === 'cancel') {
+          // TODO(#1173): a waiting inspection of a completed run returns here and is never revoked.
           if (current.state === 'settled_complete') {
             return accepted
           }

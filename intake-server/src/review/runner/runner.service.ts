@@ -384,6 +384,7 @@ async function retainDispatch(
   }
   if (
     row.state !== 'queued' ||
+    // TODO(#1172): a barcode link's resend or settle is refused here, so it stays queued for good.
     (!verificationOnly && original.state === 'recovery_required') ||
     (!verificationOnly && original.state === 'settled_complete')
   ) {

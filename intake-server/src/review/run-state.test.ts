@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import type { ManualRunDto } from '@invimport/contracts'
 import { dispatchWaiting, reportedRunState, type RunDispatch } from './run-state.ts'
 
 describe('run-state', () => {
@@ -8,7 +9,7 @@ describe('run-state', () => {
     revoked: false,
     ...fields,
   })
-  const journal = (state: Parameters<typeof reportedRunState>[0]['state'], cancelled = false) => ({
+  const journal = (state: ManualRunDto['state'], cancelled = false) => ({
     state,
     cancellationRequested: cancelled,
   })

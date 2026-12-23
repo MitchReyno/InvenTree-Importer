@@ -191,6 +191,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
   - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs.
+  - \#1172 (High, filed by the coordinator; `TODO(#1172)` at the claim gate in `runner.service.ts`): a barcode link's resend or settle chosen in the app is queued but never claimed or settled, since the gate admits only verification-only selections on a run that needs checking. It predates this change (review round 3).
+  - \#1173 (Low, filed by the coordinator; `TODO(#1173)` at the cancel's early return in `run-commands.service.ts`): a waiting inspection of a completed run can't be cancelled, since the run reports `settled_complete` and a cancel returns early. It predates this change (review round 3).
   - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
   - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
   - While the database is down, the round keeps any earlier writer reason, or shows none.
@@ -975,6 +977,31 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 - The heading, strip and banner in each state.
 
 **Found:** Cancel was offered on a running check, which opened a UI path to #1159 on a check that is read-only, short and shows no sign of stopping when cancelled. Fixed: Cancel is offered on a check only while its dispatch is queued. A running check keeps "Checking results in InvenTree" and "Checking now", without the button. The component test was changed first and failed on the previous UI. D9, the #1159 risk, the spec scenario and the round 2 notes above now say so.
+
+### Merge of `origin/main` (`a968b202`: #1155, #1158, #1162), 2026-12-23T15:20+11:00
+
+One conflict: `runs.service.ts`'s imports. This branch added `selectionRevoked`, and #1155 added `usesLocationDraft`; both were kept. Nothing on the branch, tests and fixtures included, uses what #1155 and #1158 removed or renamed. The search: every exported name and every identifier of six or more characters that their diff removes from `intake-server`, `contracts/src`, `media-decoder`, `frontend` and `test-kit` and that no longer appears on `main`, matched against this branch's own diff. There were 63 such identifiers, including `LegacyMediaRecipe`, and none appears. Comparing the branch's diff before and after the merge, every added and removed line is the same.
+
+### Review round 3 (#1152 fix, reviewed `5eb42f8b..fc6d97e7`), 2026-12-23T15:40+11:00
+
+The review model changed for this round: the owner chose GPT-6.3 Astra in place of Codex. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
+
+**1. Untrue labels (fixed).** `recovery_required` with a queued or running dispatch isn't always a check. An ordinary apply reads that way while a create's reply is outstanding (`effects-state.service.ts`, `authority.service.ts`), and a barcode resend or settle is queued the same way. "Checking results in InvenTree" and "Checking now" could therefore show during a real write.
+- **Decision:** no new server field. The wording is true for all of them: "Request queued for the supervised runner", "Request queued, waiting for the writer check", "The runner is working on this round", the strip's "Working in InvenTree", and the banner's "The request starts once…". `activeCheck` is renamed `activeRequest`, and `Starts` takes `round` or `request`. The cancel comment no longer calls a running request read-only. Cancel stays on queued requests only.
+- **Tests first:** a request waiting for the writer, a queued check, a queued barcode resend, a running check, and an apply with a create reply outstanding. Each fails on the earlier wording and asserts that no "Check queued" or "Checking" text appears.
+- **Searched:** `git grep` for `activeCheck`, `Check queued`, `Checking results`, `Checking now`, `'check'` and `Starts` in `frontend/src`. All matches are in `RoundOutcome.tsx`, `Added.tsx` and their test, and all were changed. Round 2's entry above keeps its wording as history.
+
+**2. Unscoped lock count (fixed).** The race test's `pg_locks` count now counts only a waiting advisory lock in the fixture's database with the run's dispatch-decision key, read as `readSupervisorHolder` reads its key.
+
+**3. Positional type (fixed).** `run-state.test.ts` uses `ManualRunDto['state']`.
+
+**4. and 5. Older defects (filed, not fixed).** #1172 (High): a barcode link's resend or settle chosen in the app is never claimed or settled. #1173 (Low): a waiting inspection of a completed run can't be cancelled. Both are in the design's Risks and the open items, with `TODO(#1172)` at the claim gate and `TODO(#1173)` at the cancel's early return.
+
+**Impact check:**
+- Readers of the renamed predicate: `RoundOutcome.tsx` (heading, cancel, waiting paragraph, banner) and `Added.tsx` (strip); nothing else imports it.
+- The server is unchanged, apart from the two TODO comments.
+- The test query changes only what counts as a second waiter.
+- Docs: design D9, the spec's check scenario plus a new scenario for a request under way, and the Risks now say "request". `ARCHITECTURE.md` speaks only of a revoked check being offered again, which is still true.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
