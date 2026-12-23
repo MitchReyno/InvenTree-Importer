@@ -23,7 +23,7 @@ This change brings those writes into the app's approved plan and executor, so an
 
 The canonical change name is `bi-043-import-parity-with-cli`. Every delivering branch and every commit or PR subject carries it, as in `feat(bi-043-import-parity-with-cli): write stock batch and tags`.
 
-This change delivers [BI-043](.openspec.yaml). It builds on [BI-042](../bi-042-write-to-real-inventree/) (`bi-042-write-to-real-inventree`) and coordinates with:
+This change delivers [BI-043](.openspec.yaml). It builds on [BI-042](../archive/2026-12-23-bi-042-write-to-real-inventree/) (`bi-042-write-to-real-inventree`) and coordinates with:
 
 - BI-005 (`bi-005-purchase-order-support`): orders and invoice scans;
 - BI-015 (`bi-015-complete-design-refresh-backend`): descriptions;

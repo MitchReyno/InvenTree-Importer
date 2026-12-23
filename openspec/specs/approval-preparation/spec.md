@@ -280,7 +280,7 @@ A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet",
 
 ### Requirement: Parameter fills create or update
 
-A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be `owned-fake-effects/3` effects, and each SHALL re-read its precondition just before the send.
+A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by `owned-fake-effects/3` and later and by every `inventree-effects/` capability, and each SHALL re-read its precondition just before the send.
 
 #### Scenario: Value row appears before the send
 
@@ -338,3 +338,13 @@ Preparation SHALL group more than 100 issues by lot and reason and let the opera
 
 - **WHEN** 110 issues block one preparation
 - **THEN** the operator sees counts by lot and reason, can open every message, and an exact retry returns the same groups and messages.
+
+### Requirement: Attachments within the server's upload limit
+
+Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part attachment, Part image, datasheet or new supplier's logo larger than 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses larger uploads.
+
+#### Scenario: Photo over the limit
+
+- **GIVEN** a lot with a confirmed 12 MiB stock photo and a `/4` deployment
+- **WHEN** the lot is prepared
+- **THEN** preparation is blocked with `attachment_exceeds_server_limit` naming the photo, and nothing is planned for the lot.

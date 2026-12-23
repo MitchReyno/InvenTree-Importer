@@ -49,6 +49,7 @@ export function approvalSentence(target: ApprovalTarget | undefined): string | u
 }
 
 /** What the approval action says it adds to: a designated target by its label. */
+// TODO(#1248): before the connection read answers, this reads "InvenTree" and Approve still works.
 export function approvalDestination(target: ApprovalTarget | undefined) {
   return designated(target) && target?.label ? target.label : 'InvenTree'
 }
