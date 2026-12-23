@@ -477,7 +477,9 @@ test('unknown results retain uncertainty without create retry', async () => {
     </>,
   )
   expect(
-    screen.getByText(/Stock may have been created, or the original physical owner/),
+    screen.getByText(
+      /InvenTree may have made a change this round hasn’t confirmed, or the original physical owner/,
+    ),
   ).toBeVisible()
   expect(screen.getByText(/Matched stock item 7101/)).toBeVisible()
   expect(

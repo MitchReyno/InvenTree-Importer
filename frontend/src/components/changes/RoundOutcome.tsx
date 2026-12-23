@@ -79,7 +79,7 @@ function recoveryNote(run: ManualRunDto) {
   const checked = checksByImportReference(run)
     ? 'each record is checked by its import reference first'
     : 'each line below says how its result is checked'
-  return `Stock may have been created, or the original physical owner may still be active. Nothing is created again; ${checked}.`
+  return `InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again; ${checked}.`
 }
 
 type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
@@ -255,6 +255,9 @@ function partStatus(
     output.verification === null
   ) {
     return 'Will be created once this round is queued'
+  }
+  if (output.certainty === 'none' && output.remote_pks.length === 0) {
+    return 'Not created yet'
   }
   return 'Its result isn’t known yet; it is never created again.'
 }

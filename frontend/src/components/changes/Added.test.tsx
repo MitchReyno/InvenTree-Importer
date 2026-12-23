@@ -427,7 +427,7 @@ describe('Added', () => {
       ...value,
     })
 
-  const UNKNOWN_WARNING = 'Stock may have been created'
+  const UNKNOWN_WARNING = 'InvenTree may have made a change this round hasn’t confirmed'
   /** Wording that would claim the request only reads. */
   const CHECK_WORDING = /Check queued|Checking/
 
@@ -444,12 +444,14 @@ describe('Added', () => {
       'a cancelled request',
       pending(7, 'check', { state: 'stopping', cancellation_requested: true }),
     ],
-  ])('the whole page never says %s is being checked', (_, snapshot) => {
+  ])('the whole page never says more than is known about %s', (_, snapshot) => {
     const { container } = setup([snapshot], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
     // Saying a result needs checking, or naming the writer check, is true; a check under way isn't.
     const text = (container.textContent ?? '').replace(/needs checking|writer check/gi, '')
     expect(text).not.toMatch(/being checked|Checking|Check queued/i)
+    // A Part create or a barcode link is unknown as often as a stock create.
+    expect(text).not.toMatch('Stock may have been created')
   })
 
   it('a request waiting for the writer says so, keeps its warning and can be cancelled', async () => {
@@ -511,6 +513,32 @@ describe('Added', () => {
       'Its result isn’t known yet; it is never created again.',
     )
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('1 uncertain')
+  })
+
+  it('a Part the runner has not sent yet says it is not created yet', () => {
+    // An apply under way before its Part create is sent: nothing is unknown.
+    setup(
+      [
+        run(7, {
+          capability: 'inventree-effects/1',
+          state: 'queued',
+          dispatch_state: 'running',
+          effect_certainty: 'none',
+          operations: [stockLine('none', null)],
+          part_outputs: [{ ...part('unknown', []), certainty: 'none' }],
+          supported_effects: [
+            effect('create_part', partKey, {}),
+            effect('create_stock', lotD, { part_subject_id: lotD, dependencies: [partKey] }),
+          ],
+        }),
+      ],
+      [],
+      WORKSHOP,
+    )
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).toHaveTextContent('Not created yet')
+    expect(round).not.toHaveTextContent('isn’t known yet')
+    expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
   })
 
   it('a cancelled request shows it stopping and keeps its warning', () => {
@@ -703,7 +731,7 @@ describe('Added', () => {
     setup([held])
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(round).toHaveTextContent('InvenTree refused a value in this round')
-    expect(round).not.toHaveTextContent('Stock may have been created')
+    expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
     expect(round).toHaveTextContent('InvenTree refused this stock item, so it was not created.')
     expect(
       within(round).getByRole('link', { name: 'See in Review: Create stock' }),

@@ -1062,6 +1062,7 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 | `frontend/src/components/agents/useCredentialCheck.ts:75` | No: a credential check that is under way |
 | `intake-server/src/agents/worker.md:97` | No: a token being checked by the credential process |
 | `docs/InvenTree API.yaml:38695` | No: InvenTree's own API text |
+| `openspec/changes/bi-077-move-agent-profiles-to-stage-inputs/notes.md:209` | No: another change's notes, about journals checked in its own flow test |
 
 `git grep -niE "checking|check queued"` in `frontend/src`:
 - In `components/changes`, the matches are "Needs checking" and "needs checking" (`RoundOutcome.tsx:74`, `:87`, `:107`, `:114`–`115`, `:193`, `:203`; `Added.test.tsx:359`, `:545`, `:876`), which the rule allows, and the test's own patterns.
@@ -1074,7 +1075,22 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 - The renamed strip pill is asserted only in `Added.test.tsx`.
 - The Part line text is also asserted in `ManualWorkflow.test.tsx`, and it was updated there.
 - Server code is unchanged.
-- Out of scope, noted for review: "Stock may have been created" still shows on an apply whose Part create is outstanding and on a resend whose stock is confirmed. The warning follows `recovery_required`, not the unknown effect's kind.
+
+**6. The round's warning (fixed, after the coordinator read `4c5448ee`).** The warning said "Stock may have been created" on every round that needs checking. That says more than the run knows: an apply whose Part create is outstanding, and a resend whose stock is confirmed, need checking too. It now reads "InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again; …", which is true for a stock create, a Part create and a barcode link. The whole-page test now also checks that no active snapshot says "Stock may have been created"; it failed on `4c5448ee`.
+
+`git grep -ni "may have been created"`, archive excluded:
+
+| Match | Applied? |
+| --- | --- |
+| `frontend/src/components/changes/RoundOutcome.tsx:82` | Yes |
+| `frontend/src/components/changes/Added.test.tsx:430` (`UNKNOWN_WARNING`), `:706` | Yes |
+| `frontend/src/ManualWorkflow.test.tsx:480` | Yes |
+| `frontend/src/components/changes/EffectOutcome.tsx:132`, `EffectOutcome.test.tsx:31` | No: "The new location may have been created" names the one effect that is unknown, which is true |
+
+**7. An unsent Part (fixed).** `partStatus` fell back to "Its result isn’t known yet" for every Part output that isn't refused, deleted, usable or still waiting for an unstarted round. These outputs reach that fallback:
+- `unknown`, in any state. The fallback is true here.
+- `none` once the round has started. This covers a queued or running dispatch before the Part create is sent, `stopping`, and `settled_incomplete`. Nothing is unknown, so it now says "Not created yet", with a test of a running apply before its Part is sent.
+- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). "Isn't known yet" says less than the run knows rather than more, so the rule doesn't apply. It is recorded here for review and is not changed.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
