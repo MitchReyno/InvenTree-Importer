@@ -67,7 +67,6 @@ import { CommandService } from './bridge/command-service.ts'
 export type {
   BridgeProviderStatuses,
   BridgeStatusUnknownReason,
-  ClaudeBridgeStatus,
   CodexBridgeStatus,
   StatusTiming,
 } from './bridge/status-service.ts'
