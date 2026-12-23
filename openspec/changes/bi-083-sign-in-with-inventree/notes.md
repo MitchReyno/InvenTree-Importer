@@ -1,0 +1,22 @@
+# Implementation notes
+
+Task 1 is implemented in PR-A. Nothing is delivered yet.
+
+## Changes to the plan
+
+- **2026-12-24T01:40+11:00, task 1 (PR-A):** The app now asks only for `openid g:read` and doesn't check token scopes. InvenTree 1.5.0 doesn't limit tokens to their scopes, and the app never uses the token for inventory, so asking for role scopes would add consent text and no protection. The design, proposal and `access-identity` delta were updated.
+- **2026-12-24T01:40+11:00, task 1 (PR-A):** An error answer from InvenTree no longer counts as an outage, because 1.5.0 answers 500 for a deactivated user. The design and `access-identity` delta were updated.
+
+## Unexpected challenges
+
+- **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
+- **2026-12-24T01:40+11:00, task 1:** Two refreshes sent together sometimes both succeed and sometimes one fails, so the check doesn't assert either. The design already allows one refresh at a time.
+
+## Decisions made during implementation
+
+- **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.
+
+## Open items
+
+- PM-5 and PM-6 await Mitch before task 2.
+- Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.

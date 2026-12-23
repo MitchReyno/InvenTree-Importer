@@ -80,7 +80,7 @@ The server SHALL create a session only when the ID token's subject, the user Inv
 
 ### Requirement: Permissions checked before workspace data
 
-In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when the user's InvenTree permissions cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
 
 #### Scenario: Signed out
 
@@ -93,12 +93,6 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 - **GIVEN** an owner with every needed permission except `stock` `change`, on a server whose approvals can write
 - **WHEN** they sign in
 - **THEN** access is refused, and no batch, media or setting is returned.
-
-#### Scenario: Scope missing
-
-- **GIVEN** an owner with every needed permission, and a token granted without a needed scope
-- **WHEN** access is checked
-- **THEN** it is not granted.
 
 ### Requirement: Access refusals name their cause
 
@@ -118,7 +112,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule, except where a requirement names another. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule, except where a requirement names another. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree doesn't answer at all, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -146,9 +140,15 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 
 #### Scenario: Approvals become able to write
 
-- **GIVEN** a session made while approvals couldn't write, so its token lacks the scopes for writing
+- **GIVEN** a session granted while approvals couldn't write, whose owner lacks `stock` `add`
 - **WHEN** the server restarts with approvals able to write
-- **THEN** the owner is asked to sign in again, and isn't told that a permission is missing.
+- **THEN** the earlier check isn't used, and access is refused with `access_denied`.
+
+#### Scenario: InvenTree answers with an error
+
+- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with an error, as it does for a deactivated owner
+- **WHEN** the owner opens a batch
+- **THEN** the request is refused with `access_unverified`, without the outage allowance.
 
 #### Scenario: Long InvenTree outage
 

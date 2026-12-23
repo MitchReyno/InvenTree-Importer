@@ -29,11 +29,12 @@ Checked in this repository at `5e66d861c`:
 - `intake-server/src/execution/server-identity.ts` already reads `/api/user/me/` and `/api/user/me/roles/`. `intake-server/src/operations/designate.service.ts` already lists the roles that writing needs (`REQUIRED_ROLES`).
 - `tooling/dev/tailnet.cjs` admits only the tailnet node's owner, then rewrites Host and Origin to loopback. The API therefore can't tell which origin the browser used.
 
-Read from InvenTree 1.5.0 source on 2026-12-24, not yet exercised:
+Read from InvenTree 1.5.0 source and confirmed on the local instance on 2026-12-24, except where noted:
 
 - The provider is django-oauth-toolkit 3.4.0, mounted at `/o/` behind the experimental `OIDC` flag. `INVENTREE_FLAGS` can turn it on.
 - The ID token's `sub` is the user's primary key as text, so it can be compared with `pk` from `/api/user/me/`. No username or email claim is added.
-- Default API endpoints require both the user's role and a matching token scope, such as `r:add:stock`. Some endpoints set their own permission classes.
+- Token scopes don't limit what a token can do. The source suggested they did, but the local instance showed otherwise. [GHSA-m4r7-7rrj-gfm2](https://github.com/inventree/InvenTree/security/advisories/GHSA-m4r7-7rrj-gfm2) describes this, and 1.7.0 fixes it.
+- A deactivated user's identity read fails with a 500 instead of a refusal.
 - `/api/user/me/roles/` accepts an OAuth token with `g:read`.
 - PKCE is accepted but not required. Access tokens last 10 hours. Refresh tokens rotate on use, with no expiry and no grace period.
 - RP-initiated logout is off, so Bench Intake can't end the InvenTree session.
@@ -45,7 +46,7 @@ In scope:
 
 - Sign-in with InvenTree through OAuth2/OIDC, for one configured owner.
 - Bench Intake sessions that expire and can be revoked, with sign-out.
-- A permission and scope check before workspace data, and again before approving and before starting or recovering a run.
+- A permission check before workspace data, and again before approving and before starting or recovering a run.
 - Sign-in, access-denied and access-unverified pages, and sign-in again after expiry without losing unsaved edits.
 - Local development InvenTree support, setup instructions and backup behavior.
 

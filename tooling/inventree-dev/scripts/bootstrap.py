@@ -15,6 +15,7 @@ import os
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import connection
+from oauth2_provider.models import get_application_model
 
 from users.models import ApiToken, RuleSet, UserProfile
 from users.ruleset import RULESET_NAMES
@@ -23,6 +24,7 @@ TOKEN_NAME = "bench-intake-dev"
 OUTPUT = "/tmp/bench-intake-tokens.json"
 READY_STAMP = "/home/inventree/data/.bench-intake-ready"
 User = get_user_model()
+SIGN_IN_CLIENT = "bench-intake-dev"
 
 
 def group(name, *, write):
@@ -65,6 +67,24 @@ def token(owner, stored):
     return ApiToken.objects.create(user=owner, name=TOKEN_NAME).key
 
 
+def sign_in_client(client_id, client_secret, redirect_uris):
+    """The confidential client the app signs in with. Saving hashes the secret."""
+    Application = get_application_model()
+    found = Application.objects.filter(name=SIGN_IN_CLIENT).first() or Application(
+        name=SIGN_IN_CLIENT
+    )
+    found.client_id = client_id
+    found.client_secret = client_secret
+    found.hash_client_secret = True
+    found.client_type = Application.CLIENT_CONFIDENTIAL
+    found.authorization_grant_type = Application.GRANT_AUTHORIZATION_CODE
+    found.algorithm = Application.RS256_ALGORITHM
+    found.redirect_uris = redirect_uris
+    found.skip_authorization = False
+    found.full_clean()
+    found.save()
+
+
 def write_ready_stamp():
     """Record what this init applied. The CLI compares it on the next start."""
     with open("/opt/bench-intake/bootstrap.py", "rb") as handle:
@@ -87,8 +107,31 @@ def write_ready_stamp():
 
 admin_password = os.environ["INVENTREE_ADMIN_PASSWORD"]
 user("admin", member_of=None, staff=True, superuser=True, password=admin_password)
-reader = user("intake-reader", member_of=group("intake-readers", write=False), staff=False)
-writer = user("intake-writer", member_of=group("intake-writers", write=True), staff=True)
+reader = user(
+    "intake-reader", member_of=group("intake-readers", write=False), staff=False
+)
+writer = user(
+    "intake-writer", member_of=group("intake-writers", write=True), staff=True
+)
+
+# Accounts for signing in to the app: one with the writer's permissions and one that can only view.
+user(
+    "intake-owner",
+    member_of=group("intake-writers", write=True),
+    staff=False,
+    password=os.environ["BENCH_INTAKE_OWNER_PASSWORD"],
+)
+user(
+    "intake-limited",
+    member_of=group("intake-readers", write=False),
+    staff=False,
+    password=os.environ["BENCH_INTAKE_LIMITED_PASSWORD"],
+)
+sign_in_client(
+    os.environ["BENCH_INTAKE_CLIENT_ID"],
+    os.environ["BENCH_INTAKE_CLIENT_SECRET"],
+    os.environ["BENCH_INTAKE_REDIRECT_URIS"],
+)
 
 result = {
     "reader": token(reader, os.environ.get("BENCH_INTAKE_READER_TOKEN", "")),

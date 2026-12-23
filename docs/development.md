@@ -168,6 +168,7 @@ pnpm inventree:dev up           # start, make ready and seed (idempotent)
 pnpm inventree:dev seed         # re-run seeding
 pnpm inventree:dev credentials  # admin password and API tokens
 pnpm inventree:dev env          # INVENTREE_URL / INVENTREE_TOKEN for the importer
+pnpm inventree:dev check-sign-in # check the OAuth2/OIDC provider
 pnpm inventree:dev status
 pnpm inventree:dev down         # stop InvenTree; inventree-db keeps running
 pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
@@ -176,6 +177,12 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+
+### Signing in with the local development InvenTree
+
+The stack turns on InvenTree's experimental OAuth2/OIDC provider and registers a client for the app. It also creates two accounts: `intake-owner`, with the writer's permissions, and `intake-limited`, which can only view. `pnpm inventree:dev credentials` prints their passwords and the client values.
+
+Before moving to another InvenTree version, run `pnpm inventree:dev check-sign-in`. It drives the whole sign-in and reports anything the app relies on that has changed. It changes only those two accounts and the client, and puts them back.
 
 ### Writing to the local development InvenTree
 

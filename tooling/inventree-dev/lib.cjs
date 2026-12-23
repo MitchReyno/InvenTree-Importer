@@ -18,6 +18,11 @@ const OWNER = 'inventree-dev'
 const IMAGE =
   'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53'
 const ORIGIN = 'http://127.0.0.1:4320'
+// Where the app receives sign-ins: `pnpm dev`'s default origin and the API's own.
+const REDIRECT_URIS = [
+  'http://127.0.0.1:4330/api/v1/session/callback',
+  'http://127.0.0.1:4310/api/v1/session/callback',
+]
 const DB_VOLUME = 'bench-inventree-dev-db'
 const DATA_VOLUME = 'bench-inventree-dev-data'
 // Caddy in front of gunicorn, as InvenTree's own deployment runs it, so `/media/` downloads work.
@@ -126,6 +131,24 @@ async function privateDirectory(path) {
 const HEX = (length) => new RegExp(`^[a-f0-9]{${length}}$`)
 const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
 
+function validSignIn(signIn) {
+  return (
+    HEX(40).test(signIn?.client_id ?? '') &&
+    HEX(64).test(signIn?.client_secret ?? '') &&
+    HEX(24).test(signIn?.owner_password ?? '') &&
+    HEX(24).test(signIn?.limited_password ?? '')
+  )
+}
+
+function newSignIn() {
+  return {
+    client_id: randomBytes(20).toString('hex'),
+    client_secret: randomBytes(32).toString('hex'),
+    owner_password: randomBytes(12).toString('hex'),
+    limited_password: randomBytes(12).toString('hex'),
+  }
+}
+
 function validState(state) {
   return (
     state &&
@@ -136,6 +159,8 @@ function validState(state) {
     HEX(64).test(state.secret_key) &&
     HEX(24).test(state.admin_password) &&
     typeof state.initialized === 'boolean' &&
+    // Absent from a state written before the sign-in client existed.
+    (state.sign_in === undefined || validSignIn(state.sign_in)) &&
     (state.tokens === null ||
       (TOKEN.test(state.tokens?.reader ?? '') && TOKEN.test(state.tokens?.writer ?? '')))
   )
@@ -186,6 +211,7 @@ async function ensureState(ctx) {
     admin_password: randomBytes(12).toString('hex'),
     initialized: false,
     tokens: null,
+    sign_in: newSignIn(),
   }
   await saveState(ctx, state)
   return state
@@ -198,6 +224,9 @@ function secretsOf(ctx, state) {
     state?.admin_password,
     state?.tokens?.reader,
     state?.tokens?.writer,
+    state?.sign_in?.client_secret,
+    state?.sign_in?.owner_password,
+    state?.sign_in?.limited_password,
     ...(ctx.extraSecrets ?? []),
   ].filter(Boolean)
 }
@@ -221,6 +250,11 @@ async function writeEnvFiles(ctx, state) {
       `BENCH_INTAKE_READER_TOKEN=${state.tokens?.reader ?? ''}`,
       `BENCH_INTAKE_WRITER_TOKEN=${state.tokens?.writer ?? ''}`,
       `BENCH_INTAKE_IMAGE=${IMAGE}`,
+      `BENCH_INTAKE_CLIENT_ID=${state.sign_in.client_id}`,
+      `BENCH_INTAKE_CLIENT_SECRET=${state.sign_in.client_secret}`,
+      `BENCH_INTAKE_OWNER_PASSWORD=${state.sign_in.owner_password}`,
+      `BENCH_INTAKE_LIMITED_PASSWORD=${state.sign_in.limited_password}`,
+      `BENCH_INTAKE_REDIRECT_URIS=${REDIRECT_URIS.join(' ')}`,
       '',
     ].join('\n'),
   )
@@ -501,13 +535,16 @@ async function upUnlocked(ctx, options = {}) {
   await assertCheckout(ctx)
   await ownedVolume(ctx, DATA_VOLUME)
   const state = await ensureState(ctx)
+  const signInMissing = !state.sign_in
+  // Saved only once init has created the client, so a failure before that runs init again.
+  state.sign_in ??= newSignIn()
   await writeEnvFiles(ctx, state)
   const database = await ensureDatabase(ctx, state)
   if (state.image !== IMAGE) {
     // The old image must not keep serving while init migrates the schema for the new one.
     await docker(ctx, composeArgs(ctx, 'rm', '-fsv', 'inventree-server', 'inventree-worker'))
   }
-  if (await needsInit(ctx, state, database)) {
+  if (signInMissing || (await needsInit(ctx, state, database))) {
     await runInit(ctx, state, { fresh: database.created })
     // The init run passed the tokens it reused or issued; keep init's env in step for next time.
     await writeEnvFiles(ctx, state)
@@ -637,6 +674,16 @@ async function credentials(ctx) {
       `Admin password: ${state.admin_password}`,
       `Reader token:  ${state.tokens.reader}`,
       `Writer token:  ${state.tokens.writer}`,
+      ...(state.sign_in
+        ? [
+            '',
+            'Signing in to the app:',
+            `Owner:         intake-owner / ${state.sign_in.owner_password}`,
+            `View only:     intake-limited / ${state.sign_in.limited_password}`,
+            `Client ID:     ${state.sign_in.client_id}`,
+            `Client secret: ${state.sign_in.client_secret}`,
+          ]
+        : []),
     ].join('\n'),
   )
 }
@@ -679,6 +726,7 @@ module.exports = {
   FILES,
   InventreeDevError,
   READY_STAMP,
+  REDIRECT_URIS,
   bootstrapSha256,
   composeArgs,
   composeSubcommand,
@@ -692,4 +740,5 @@ module.exports = {
   seedCommand,
   status,
   up,
+  withLock,
 }

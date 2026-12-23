@@ -52,16 +52,16 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: PM-5. If a needed behavior is missing, stop here.
 
-- [ ] 1.1 Enable the flag and create the client and test users idempotently, keeping existing data and tokens.
+- [x] 1.1 Enable the flag and create the client and test users idempotently, keeping existing data and tokens.
 
-- [ ] 1.2 Write the check script and record results for:
-  - [ ] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
-  - [ ] 1.2.2 An ordinary request with and without an InvenTree session, MFA, earlier consent and `skip_authorization`. Record where the user ends in each case, and that a second request after signing in there completes.
-  - [ ] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
-  - [ ] 1.2.4 Role and scope enforcement: a role without the scope, a scope without the role, and each endpoint the app reads.
-  - [ ] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
-  - [ ] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
-  - [ ] 1.2.7 Signing out in InvenTree and continuing as another user.
+- [x] 1.2 Write the check script and record results for:
+  - [x] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
+  - [x] 1.2.2 An ordinary request with and without an InvenTree session, MFA, earlier consent and `skip_authorization`. Record where the user ends in each case, and that a second request after signing in there completes.
+  - [x] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
+  - [x] 1.2.4 What the token can read and do with different scopes and roles, for each endpoint the app reads.
+  - [x] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
+  - [x] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
+  - [x] 1.2.7 Signing out in InvenTree and continuing as another user.
 
 - [ ] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
 
