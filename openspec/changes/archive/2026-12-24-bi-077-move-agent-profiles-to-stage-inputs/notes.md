@@ -10,7 +10,7 @@ Mitch decided these on 2026-12-22 and 2026-12-23, relayed by the planning sessio
 - **A2. Host Research runs without web; no per-profile stage gating.** Mitch accepted the quality limit: identify-mode Research mostly ends `unresolved` without a printed MPN and maker, and full and gaps Research fills values only from the batch's own PDFs. Design D4.
 - **A3. Host texts are `shared-vm-agent/4`'s minus web and guest-workspace lines, as own rows and digests.** "Go with the recommendations". Design D3, kept in step by a parity test.
 - **Plain provider route: BI-011's PR-F removes it, not this change.** BI-011's plan (draft PR #1148) has it as PR-F after this change's PR-D. BI-078 in #1143 is now only its three guest services (Mitch, 2026-12-23). Design D7.
-- **BI-010's blocker text.** [docs/openspec.md](../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
+- **BI-010's blocker text.** [docs/openspec.md](../../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
 - **Pack parity.** BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows when they change `/4`'s packs once `native-agent/3` exists. Their plans are not edited here (BI-071 is in implementation, #1138). Tasks 2.1, 2.2 and 2.8 cover either order (design "Effect on other changes").
 - **A4. Retire the synthetic bridge (2026-12-23).** Round 2's option B, recommended by the plan. Reason: the `controlled-provider` and `controlled-lifecycle` runner targets already drive the deployed VM path on `/4` without a provider, so moving a synthetic script that no deployment runs to `/7` was not worth an L-sized PR. Losing the VM test of an exception thrown inside the guest is accepted. Design D6.
 - **Codex's own tools, on `main` (2026-12-24).** The "Session tool boundary" delta takes the main spec's new text: Codex's two resource listings are allowed when they name no server, any other of its own tools or requests that Codex reports ends the turn, and admission requires the intake server to report no resources. It covers `native-agent/3` and the VM alike.
@@ -780,6 +780,18 @@ Review round 6 (Opus 5.6, on `dafe0f20`) found nothing. CI then failed one funct
 
 **Impact and adversarial pass.** `git grep` for every test that builds a path under `sessions`: the other host tests use the job and the VM tests use the lineage. After `release` the fixture's `hold` mode goes on as `normal`, which the host stage test already runs to the end.
 
+### 2026-12-24T07:35:28+11:00: PR-Z, sync and archive (task 6)
+
+PR-D merged as `de062065` (#1308). The four-session slot test passed on its second CI run, on `ea0d3066`.
+
+- **BI-040 had synced**, so its "Host profile API key" scenario is renamed to `native-agent/3` here, in a new `app-settings` delta (design "Spec ordering").
+- **BI-032 has not synced.** Its delta still holds the scenario "No relay for a route without tools or a subscription", which names a scripted session's VM route. Its owner drops it before syncing.
+- **`provider-runtime`'s "No default saved"** and the plain provider route's scenarios still name retired profiles. BI-011 removes them.
+- **Edited by hand after the sync**, as a delta cannot: `processing-coordination`'s Purpose, and the `development-launcher` scenario "Relays without tools", now "Relays always carry tools".
+- **The overlap check** reports no conflict. It warns that other active changes also change `processing-agent-sessions`, `processing-stage-pipeline` and `shared-vm-execution`. This change is complete and they are not, so it syncs first.
+
+**Impact and adversarial pass.** A sync replaces whole requirements, so each of the 14 modified ones was compared on `main` now and when this plan merged. One had changed ("Session tool boundary", #1311), and that change had updated this delta too, so nothing is lost. Links into this folder from five active plans now point at the archive.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
@@ -789,7 +801,5 @@ Review round 6 (Opus 5.6, on `dafe0f20`) found nothing. CI then failed one funct
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
-- **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) was not run. It needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
-- **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).
+- **Other changes' plans** (BI-011 PR-F, BI-032's delta, BI-034) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
