@@ -95,6 +95,256 @@
         }
       }
     },
+    "/api/v1/session/sign-in": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SignInStarted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/activity": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "SignInActivity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInActivity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/sign-out": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "SignedOut",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inbox": {
       "get": {
         "x-intake-client": {
@@ -7224,81 +7474,6 @@
           }
         }
       },
-      "Bootstrap": {
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "mode",
-          "banner",
-          "status",
-          "actor_id",
-          "target_id",
-          "target_context_id",
-          "mutation_enabled",
-          "permission_gate",
-          "csrf_token"
-        ],
-        "properties": {
-          "mode": {
-            "const": "development-key",
-            "type": "string"
-          },
-          "banner": {
-            "const": "Single-operator development mode — not a verified human session",
-            "type": "string"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "const": "configured",
-                "type": "string"
-              },
-              {
-                "const": "setup_required",
-                "type": "string"
-              }
-            ]
-          },
-          "actor_id": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          },
-          "target_id": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          },
-          "target_context_id": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          },
-          "mutation_enabled": {
-            "const": false,
-            "type": "boolean"
-          },
-          "media_enabled": {
-            "type": "boolean"
-          },
-          "permission_gate": {
-            "const": "deferred_T11",
-            "type": "string"
-          },
-          "csrf_token": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "history_id": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        }
-      },
       "Health": {
         "additionalProperties": false,
         "type": "object",
@@ -7313,6 +7488,208 @@
           },
           "api_version": {
             "const": "bench-intake-app/1",
+            "type": "string"
+          }
+        }
+      },
+      "Bootstrap": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "mode",
+              "banner",
+              "status",
+              "permission_gate",
+              "actor_id",
+              "target_id",
+              "target_context_id",
+              "mutation_enabled",
+              "csrf_token"
+            ],
+            "properties": {
+              "mode": {
+                "const": "development-key",
+                "type": "string"
+              },
+              "banner": {
+                "const": "Single-operator development mode — not a verified human session",
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "configured",
+                    "type": "string"
+                  },
+                  {
+                    "const": "setup_required",
+                    "type": "string"
+                  }
+                ]
+              },
+              "permission_gate": {
+                "const": "not_checked",
+                "type": "string"
+              },
+              "actor_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "target_context_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "mutation_enabled": {
+                "const": false,
+                "type": "boolean"
+              },
+              "media_enabled": {
+                "type": "boolean"
+              },
+              "csrf_token": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "history_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "mode",
+              "status",
+              "actor_id",
+              "target_id",
+              "target_context_id",
+              "mutation_enabled",
+              "csrf_token"
+            ],
+            "properties": {
+              "mode": {
+                "const": "inventree-login",
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "setup_required",
+                    "type": "string"
+                  },
+                  {
+                    "const": "sign_in_required",
+                    "type": "string"
+                  },
+                  {
+                    "const": "access_unverified",
+                    "type": "string"
+                  }
+                ]
+              },
+              "actor_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "target_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "target_context_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "mutation_enabled": {
+                "const": false,
+                "type": "boolean"
+              },
+              "media_enabled": {
+                "type": "boolean"
+              },
+              "csrf_token": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "history_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "SignInStart": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "return_path"
+        ],
+        "properties": {
+          "return_path": {
+            "pattern": "^/",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        }
+      },
+      "SignInStarted": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "authorization_url"
+        ],
+        "properties": {
+          "authorization_url": {
+            "pattern": "^https?://",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        }
+      },
+      "SignInActivity": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "active",
+            "type": "string"
+          }
+        }
+      },
+      "SignedOut": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "signed_out",
             "type": "string"
           }
         }

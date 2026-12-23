@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import {
   FLAG_TEXT_MAX_CHARACTERS,
@@ -11,7 +11,7 @@ import { useReportDirty } from '#/navigation/useReportDirty'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import { flagSource } from '#/processing/flag-words'
 import { space } from '#/theme/generated/tokens'
-import { LineKind, LineStrip } from './line-strip'
+import { clearOfFooter, LineKind, LineStrip } from './line-strip'
 
 type Props = {
   flag: LotFlagDto
@@ -57,6 +57,7 @@ export function FlagLine({
   const command = useRetainedCommand(send)
   const returning = useRef(false)
   const row = useRef<HTMLDivElement>(null)
+  const form = useRef<HTMLDivElement>(null)
   const textId = useId()
   const problem = flag.kind === 'problem'
   const unsent = reason !== '' || command.pending
@@ -75,6 +76,12 @@ export function FlagLine({
     },
     [onGoneWithFocus],
   )
+
+  // The sticky footer would cover the form's buttons as it opens, and as a failure adds a line.
+  const failed = command.failure !== null
+  useEffect(() => {
+    form.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [answering, failed])
 
   function type(value: string) {
     setReason(value)
@@ -145,7 +152,7 @@ export function FlagLine({
       busy={command.busy}
       reasonDisplay="quiet"
       disabledReason={command.pending || command.busy ? undefined : waitReason}
-      disabled={retrying ? command.boundary : problem && (!open || !reason.trim())}
+      disabled={command.pending ? command.boundary : problem && (!open || !reason.trim())}
       aria-describedby={problem ? undefined : textId}
       onClick={retrying ? () => void settle(() => command.retry()) : submit}
     >
@@ -176,7 +183,7 @@ export function FlagLine({
             Resolve
           </Button>
         )}
-        {!problem && (canSettle || retrying) && (
+        {!problem && (canSettle || command.pending) && (
           <Actions>
             {sender}
             {retrying && (
@@ -189,7 +196,7 @@ export function FlagLine({
       </Strip>
       {!problem && failure}
       {answering && (
-        <Answer>
+        <Answer ref={form}>
           <Label>
             How did you settle it?
             <TextArea
@@ -257,6 +264,7 @@ const Text = styled.span`
 `
 
 const Answer = styled.div`
+  ${clearOfFooter}
   display: grid;
   gap: ${space[3]};
   min-width: 0;

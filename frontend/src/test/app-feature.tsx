@@ -11,6 +11,7 @@ import {
   validate,
   type BatchAttentionDto,
   type BootstrapDto,
+  type DevelopmentKeyBootstrapDto,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type HeaderWorkDto,
@@ -347,7 +348,7 @@ export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
 /** The bootstrap a server of this identity sends: with its history, or none with no database. */
 export function bootstrapFor(
   history: string | null,
-  overrides: Partial<BootstrapDto> = {},
+  overrides: Partial<DevelopmentKeyBootstrapDto> = {},
 ): BootstrapDto {
   return history === null
     ? bootstrapReply({ ...identity, ...overrides }, { database: false })
@@ -512,6 +513,12 @@ export function appServer(
   on('GET /api/v1/batches/{id}/operator-review', () => operatorReviewOf(app.batch))
   on('GET /api/v1/batches/{id}/attention', () => attentionOf(app.batch))
   on('GET /api/v1/batches/{id}/processing', () => processingSnapshot(app.batch))
+  // `fieldQuestionsRead` in `processing/field-questions.service.ts`; no field is asked here.
+  on('GET /api/v1/batches/{id}/field-questions', () => ({
+    batch_id: app.batch.id,
+    capture_revision: app.batch.revision,
+    questions: [],
+  }))
   on('GET /api/v1/batches/{id}/processing/activity', () => ({ entries: [] }))
   on('GET /api/v1/batches/{id}/flags', () => ({ batch_id: batchId, flags: [] }))
   on('POST /api/v1/batches/{id}/edits', async (request) => {

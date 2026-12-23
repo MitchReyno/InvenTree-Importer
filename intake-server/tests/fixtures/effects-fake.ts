@@ -1,6 +1,14 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
+import { fullPart } from './inventory-match-lists.ts'
 import { ownRecordExists } from './inventree-1.5.0-fake.ts'
-import { FIRST_PKS, locationDeleted, missingPk, notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import {
+  FIRST_PKS,
+  locationDeleted,
+  missingPk,
+  notFound,
+  partDeleted,
+  type FakeBehaviour,
+} from './inventree-1.5.0-shared.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -131,11 +139,16 @@ export async function effectsFakeRequest(
       return false
     }
     const { tags, ...fields } = row.body
+    // `part_read.json`: 1.5.0 answers PKs as numbers, which Match's reads insist on.
+    const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
+    const whole =
+      behaviour === 'inventree-1.5.0' ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }) : {}
     response.end(
       JSON.stringify({
         pk: row.pk,
         image: null,
         ...fields,
+        ...whole,
         ...(tagsField ? { tags: tags ?? [] } : {}),
       }),
     )

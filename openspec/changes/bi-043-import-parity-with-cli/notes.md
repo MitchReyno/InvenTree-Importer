@@ -402,7 +402,7 @@ Made before round 1. Review round 2 replaced `followsInventree` and the routes t
 
 - Readers of the behaviour value (`grep -rn "'inventree-1.5.0'\|FakeBehaviour" intake-server/src intake-server/tests`): `inventory-fake.ts` and `effects-fake.ts` now ask `followsInventree`; `manual.ts` chooses it; `src/dev/fake-main.ts` stays on `/4`.
 - Importers of the moved helpers: `effects-fake.ts` and `part-attachment-fake.ts` took `notFound` and `partDeleted` from `inventree-1.5.0-fake.ts` and now import `inventree-1.5.0-shared.ts`. No test imported them.
-- Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so a list with a `limit` has its page links under `/5` and null ones under `/4`. Without a `limit` both answer a bare array. The stock list still leaves out created stock (`TODO(#1141)`).
+- Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so a list with a `limit` has its page links under `/5` and null ones under `/4`. Without a `limit` both answer a bare array. The stock list includes created stock under every behaviour (#1141).
 - Set and cleared: a deleted item takes its stored details and tags by foreign key; a held-back tags update for it lands nowhere. `parameter_changes_after_read` clears itself; every other fault stays until a test clears it.
 - Adversarial pass, found and fixed: a template search of several words also finds names holding those words in another order; stored templates ignored the owned fake's catalogue read faults; a refused attachment model with an oversized or empty file was answered as if only the model were wrong; attachment lists for supplier parts and companies answered an empty page despite stored uploads (now 501, as unrecorded), and a stock item's left out its uploads.
 

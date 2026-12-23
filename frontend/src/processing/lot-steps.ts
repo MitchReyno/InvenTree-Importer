@@ -8,12 +8,11 @@ type Job = ProcessingSnapshotDto['jobs'][number]
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /** The steps that run per lot; Examine runs once for the whole batch. */
-export type LotStage = 'research' | 'images' | 'inventory'
+export type LotStage = 'research' | 'images'
 
 export const LOT_STAGES: { step: LotStage; label: string }[] = [
   { step: 'research', label: 'Research' },
   { step: 'images', label: 'Images' },
-  { step: 'inventory', label: 'Inventory' },
 ]
 
 /** A lot's state at one step, from its own job or, failing that, its Part's. */
@@ -90,7 +89,6 @@ export function lotSteps(
       steps: {
         research: lotStep(jobs, lot, 'research', paused),
         images: lotStep(jobs, lot, 'images', paused),
-        inventory: lotStep(jobs, lot, 'inventory', paused),
       },
     }))
     .sort((a, b) => a.label.localeCompare(b.label))

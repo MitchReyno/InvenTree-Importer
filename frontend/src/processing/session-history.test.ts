@@ -394,12 +394,6 @@ describe('the brief a session started from', () => {
     )
     expect(whole.briefs).toBeUndefined()
   })
-
-  it('is absent for an earlier input, which had no brief', () => {
-    const held = mergeNewestPage(undefined, history([status(1, 2, 'Started')]))
-
-    expect(conversation(held).map((item) => item.kind)).toEqual(['attempt', 'entry'])
-  })
 })
 
 describe('who can message a session', () => {

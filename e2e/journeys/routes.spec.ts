@@ -14,11 +14,7 @@ type Route = {
   reads?: string
 }
 
-/**
- * Each route of the app.
- * TODO(#790): Processing's Match step is left out: it shows only for a batch on the
- * `/7` pipeline, and the seeded batch is on the Inventory one.
- */
+/** Each route of the app. */
 function routes(batch: string): Route[] {
   const heading = (name: string) => (page: Page) =>
     page.getByRole('main').getByRole('heading', { name, exact: true })
@@ -38,7 +34,11 @@ function routes(batch: string): Route[] {
       path: `${batch}/processing/images`,
       shows: (page) => page.getByRole('region', { name: 'Proposed crops' }),
     },
-    { path: `${batch}/processing/inventory`, shows: heading('Inventory') },
+    {
+      // The table follows a successful Match read.
+      path: `${batch}/processing/match`,
+      shows: (page) => page.getByRole('region', { name: 'Lots and their matches' }),
+    },
     { path: `${batch}/review/lots`, shows: heading('Review selected lots') },
     { path: `${batch}/review/map`, shows: heading('Lots') },
     {

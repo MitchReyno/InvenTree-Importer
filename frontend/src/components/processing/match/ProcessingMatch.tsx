@@ -48,7 +48,7 @@ type Props = {
 type Busy = { kind: 'lot'; lotId: string } | { kind: 'check' } | { kind: 'answer' } | null
 
 /**
- * Processing › Match for a batch on `/7`'s pipeline: each lot with what Match searched it by, its
+ * Processing › Match: each lot with what Match searched it by, its
  * result and what Research and Images run in which mode. Match has no sessions, so its question
  * and candidates show here, where other steps open a session drawer.
  */

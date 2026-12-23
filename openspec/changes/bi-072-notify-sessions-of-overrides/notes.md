@@ -829,7 +829,7 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 - **Session history doesn't list flags.** The design asks for none, and an outbox kind would be needed.
 - **The flow evidence is in `records-proposed.integration.test.ts`**, not `manual.functional.test.ts` as the plan had it. Only the former has a batch whose agent-made lot reaches approval through the real routes with its sessions still able to call tools.
 
-No stored row is incompatible with migration 0091. Existing questions read as not blocking.
+No stored row is incompatible with migration 0092. Existing questions read as not blocking.
 
 ### Who counts a lot's blocking issues
 
@@ -903,7 +903,7 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 ### Task 4: the packs
 
 - **One paragraph, "Telling the operator",** before each pack's guides line, in `/4` and in the host profile. The three stages differ only in the read they name and the example. It leaves out `override` and `value` items and `relies_on.values`, which later PRs build.
-- **Migration 0092** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
+- **Migration 0093** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
 - **Rows it makes incompatible:** `processing_input` rows sealed `/7` for those two profiles under the earlier pack digests. Their queued sessions are refused at claim (`agent_input_invalid`). Remove those test batches first.
 
 ### Task 4: the journey
@@ -946,7 +946,7 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 
 ### Merged with main
 
-- Main's 0090 replaced Examine's and Research's packs, so 0092 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
+- Main's 0090 replaced Examine's and Research's packs, so 0093 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
 - Main took read levels 6 and 7.
 
 ### Review round 1, server (Opus 5.6 subagent on `1ed591f0d`)
@@ -1019,6 +1019,15 @@ No blocking findings. The reviewer re-ran the re-render case with real component
 1. **Focus was lost when a send's outcome was unknown.** The retry button replaced the send button. One button now does both.
 2. **The note about another question asked for an answer to be discarded when none was typed.** It now shows only while there is one to lose.
 3. **An old refusal could come back as a new alert.** Only a refusal that says the flag has gone is kept once its line goes. `messageNow` became `failureNow`, which gives the code too.
+
+### Review round 3, frontend (Opus 5.6 subagent on `1a39e0335`)
+
+No blocking findings; the three fixes were confirmed. 1 non-blocking, fixed after the round: a retry lost again in a batch archived meanwhile still lost focus, since its buttons left the page while it sent.
+
+### Found while recording the demo
+
+- **The reason form opened with its buttons behind the sticky footer** at 1440 by 810. The form now scrolls into view when it opens, and when a failure makes it taller.
+- **Two 500 responses in one recording, not explained.** Which request failed wasn't logged. Three later recordings had none, nor did 1,667 parallel reads of the same pages' requests.
 
 ## Open items
 

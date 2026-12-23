@@ -13,7 +13,7 @@ type Entry = SessionHistoryEntryDto
 export type HeldHistory = {
   session: SessionHistoryDto['session']
   entries: Entry[]
-  /** Where the briefs of `/7` attempts the held pages carried sit, newest first. */
+  /** Where the briefs of attempts the held pages carried sit, newest first. */
   briefs?: SessionHistoryBriefRefDto[]
   before?: string
   /** The newest page's place in the history read order (`nextHistoryOrder`). */
@@ -31,7 +31,7 @@ type EntryRow = Exclude<HistoryItem, { kind: 'elided' }>
 
 /**
  * A row of the session page's conversation: the history's rows plus a divider per attempt, and
- * after a `/7` attempt's divider the brief it started from.
+ * after an attempt's divider the brief it started from.
  */
 export type ConversationItem =
   | HistoryItem
@@ -284,7 +284,7 @@ export function shownUnder(item: ConversationItem, filter: ConversationFilter) {
 
 /**
  * The session page's conversation, oldest first: grouped actions, chat, questions and inputs,
- * with a divider where each attempt was queued, and a `/7` attempt's brief straight after it.
+ * with a divider where each attempt was queued, and the attempt's brief straight after it.
  * Entries are grouped only between dividers, so an attempt's actions never sit above its own
  * divider. While older entries remain to load, an attempt gets its divider only when it was
  * queued within the loaded entries or owns one of them.

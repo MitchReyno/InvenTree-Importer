@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
-import type { CatalogueProposalDto, SessionHistoryEntryDto } from '@invimport/contracts'
+import type { ResearchV1Dto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import { drawerItems } from '#/processing/session-history'
@@ -10,7 +10,7 @@ import {
   agent,
   citedPhoto,
   history,
-  withCatalogue,
+  withValues,
   input,
   observation,
   photoView,
@@ -401,9 +401,7 @@ test('the drawer folds photo views and web reads into a line linking to the full
 
 test('a proposal’s structured values show with chips listing their own sources, and what it relies on', async () => {
   const user = userEvent.setup()
-  const entry = withCatalogue(proposal(1, 1)[0], {
-    category: null,
-    parameters: [],
+  const entry = withValues(proposal(1, 1)[0], {
     manufacturer: {
       company: {
         choice: 'proposed_new',
@@ -417,8 +415,6 @@ test('a proposal’s structured values show with chips listing their own sources
       source_kind: 'label',
       confidence: 'high',
     },
-    supplier: null,
-    description: null,
   })
   show(history([entry]).entries)
   const expanded = await expand('Proposed ATmega328P-AU')
@@ -427,7 +423,7 @@ test('a proposal’s structured values show with chips listing their own sources
   expect(expanded).toHaveTextContent('ATmega328P-AU')
   expect(expanded).toHaveTextContent('Relies on identity, from:')
   await user.click(
-    within(expanded).getByRole('button', { name: 'Source: Agent · Label, Sure. Show details.' }),
+    within(expanded).getByRole('button', { name: 'MPN: High confidence, 1 source. Show details.' }),
   )
   expect(
     screen.getAllByRole('link', { name: 'Open MCU close-up in Capture' }).length,
@@ -442,9 +438,8 @@ test('an existing company or category is named by its InvenTree record, a new ca
     pk,
   })
 
-  const catalogue = (category: CatalogueProposalDto['category']): CatalogueProposalDto => ({
+  const values = (category: ResearchV1Dto['category']): Partial<ResearchV1Dto> => ({
     category,
-    parameters: [],
     manufacturer: {
       company: {
         choice: 'existing',
@@ -456,14 +451,12 @@ test('an existing company or category is named by its InvenTree record, a new ca
       confidence: 'high',
       sources: [citedPhoto],
     },
-    supplier: null,
-    description: null,
   })
 
   const [base] = proposal(1, 1)
-  const existing = withCatalogue(
+  const existing = withValues(
     base,
-    catalogue({
+    values({
       choice: 'existing',
       reference: reference('category', '7'),
       confidence: 'high',
@@ -471,9 +464,9 @@ test('an existing company or category is named by its InvenTree record, a new ca
     }),
     { summary: 'Proposed with an existing category' },
   )
-  const created = withCatalogue(
+  const created = withValues(
     base,
-    catalogue({
+    values({
       choice: 'proposed_new',
       name: 'Microcontrollers',
       reason: 'None fits.',
@@ -499,9 +492,11 @@ test('an existing company or category is named by its InvenTree record, a new ca
   const shownExisting = await expand('Proposed with an existing category')
   expect(shownExisting).toHaveTextContent('Existing InvenTree company #42')
   expect(shownExisting).toHaveTextContent('Existing InvenTree category #7')
-  // Manufacturer, MPN and category each carry their own source chip.
+  // Manufacturer, MPN and category each carry their own chip.
   expect(
-    within(shownExisting).getAllByRole('button', { name: /^Source: Agent, Sure/ }),
+    within(shownExisting).getAllByRole('button', {
+      name: /^(Manufacturer|MPN|Category): High confidence, 1 source/,
+    }),
   ).toHaveLength(3)
   const shownCreated = await expand('Proposed with a new category')
   expect(shownCreated).toHaveTextContent('Microcontrollers (new)')

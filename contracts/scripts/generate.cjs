@@ -175,6 +175,10 @@ async function main() {
     },
     responses: commandResponses(output, status),
   })
+  const bodiless = (output) => ({
+    'x-intake-client': { timeoutMs: CAPTURE_TIMEOUT_MS, errorMode: 'typed' },
+    responses: commandResponses(output),
+  })
   const browserResource = (mediaTypes, description, extra = {}) => ({
     'x-intake-browser-resource': true,
     description,
@@ -210,6 +214,15 @@ async function main() {
       '/api/v1/readiness': { get: get('Readiness', SETUP_TIMEOUT_MS, 'setup') },
       '/api/v1/bootstrap': {
         get: get('Bootstrap', SETUP_TIMEOUT_MS, 'setup'),
+      },
+      '/api/v1/session/sign-in': {
+        post: post('SignInStart', 'SignInStarted', '200', CAPTURE_TIMEOUT_MS),
+      },
+      '/api/v1/session/activity': {
+        post: bodiless('SignInActivity'),
+      },
+      '/api/v1/session/sign-out': {
+        post: bodiless('SignedOut'),
       },
       '/api/v1/inbox': {
         get: {

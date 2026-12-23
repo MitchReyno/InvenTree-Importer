@@ -313,6 +313,29 @@ describe('LotFlags', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
+  it.each([
+    ['its batch is archived', suggestion],
+    ['the problem is settled elsewhere', problem],
+  ])('keeps focus on a retry lost again after %s', async (_what, flag) => {
+    const user = userEvent.setup()
+    const { client, held, report, rerender, refresh } = show([flag])
+    client.resolveFlag.mockRejectedValue(new Error('lost'))
+    if (flag === problem) {
+      await typeReason(user, 'Measured it.')
+      await user.click(save())
+      held.flags = []
+      await refresh()
+    } else {
+      await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+      await screen.findByRole('button', { name: 'Try again' })
+      rerender(<LotFlags batch={{ ...batch, archived: true }} lotId={lotId} report={report} />)
+    }
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(client.resolveFlag).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('button', { name: 'Try again' })).toHaveFocus()
+  })
+
   it('moves focus to the lot’s flags when the line holding it is settled elsewhere', async () => {
     const user = userEvent.setup()
     const { held, refresh } = show([problem])

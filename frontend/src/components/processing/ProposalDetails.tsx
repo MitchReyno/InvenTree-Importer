@@ -3,22 +3,14 @@ import type {
   SessionHistoryDetailsDto,
   SessionHistoryEntryDto,
   SessionHistoryLinkDto,
-  ConfidenceDto,
   MediaKinds,
-  SourceKindDto,
   RecordSourceEntryDto,
 } from '@invimport/contracts'
-import {
-  KeyValue,
-  SourceChip,
-  UndeterminedValue,
-  ValueChip,
-  type KeyValueRow,
-} from '#/components/ui'
+import { KeyValue, UndeterminedValue, ValueChip, type KeyValueRow } from '#/components/ui'
 import { ObservationSource } from '#/components/operator/ObservationSource'
-import { evidenceWords, knownObservation, sourcesCount } from '#/operator/value-evidence'
+import { knownObservation, sourcesCount } from '#/operator/value-evidence'
 import { examineFields, type ExamineField } from '#/processing/examine-fields'
-import { choiceName, researchFields } from '#/processing/research-fields'
+import { researchFields } from '#/processing/research-fields'
 import { DetailLabel, DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './history/HistoryLink'
 import { ProcessingSources } from './ProcessingSources'
@@ -32,13 +24,6 @@ type Naming = {
   context: HistoryContext
 }
 type Reliance = Details['proposal']['relies_on']['sources'][number]
-/** A retained catalogue value: its sources and its level. */
-type SaidValue = {
-  sources: readonly Reliance[]
-  source_kind?: SourceKindDto
-  confidence?: ConfidenceDto
-}
-
 const CURRENTNESS = {
   current: 'Current',
   provisional: 'Provisional until you answer the questions it relies on',
@@ -183,61 +168,19 @@ export function ProposalDetails({
   context: HistoryContext
 }) {
   const { proposal, currentness } = details
-  // A typed stage output carries no catalogue block; its values are listed after it.
-  const catalogue = 'catalogue' in proposal ? proposal.catalogue : undefined
-
   const naming: Naming = {
     links: entry.links,
     observations: details.cited_observations?.map(knownObservation),
     context,
   }
 
-  const row = (label: string, value: string, said: SaidValue): KeyValueRow => {
-    const words = evidenceWords({ source_kind: said.source_kind, confidence: said.confidence })
-    return {
-      label,
-      value,
-      state: 'plain',
-      source: (
-        <SourceChip
-          source={words.kind ? `Agent · ${words.kind}` : 'Agent'}
-          certainty={words.certainty ?? 'Proposed'}
-          tone={words.tone}
-          field={label}
-          value={value}
-          why="The value as the agent's proposal retained it."
-          evidence={sourceList(said.sources, naming)}
-        />
-      ),
-    }
-  }
-
-  const rows: KeyValueRow[] = []
-  if (catalogue?.manufacturer) {
-    const { company, mpn } = catalogue.manufacturer
-    rows.push(
-      row('Manufacturer', choiceName(company, 'company'), company),
-      row('MPN', mpn, catalogue.manufacturer),
-    )
-  }
-  if (catalogue?.category) {
-    rows.push(row('Category', choiceName(catalogue.category, 'category'), catalogue.category))
-  }
-  if (catalogue?.description) {
-    rows.push(row('Description', catalogue.description.text, catalogue.description))
-  }
-  for (const parameter of catalogue?.parameters ?? []) {
-    rows.push(row(parameter.name, parameter.value, parameter))
-  }
   // A photo or document's kind is not in the history; the compact chip shows only the count.
   const media: MediaKinds = new Map()
-  const typed =
+  const fields =
     examineFields(proposal, details.proposal_id, media) ??
     researchFields(proposal, details.proposal_id, media) ??
     []
-  for (const field of typed) {
-    rows.push(typedRow(field, naming))
-  }
+  const rows = fields.map((field) => typedRow(field, naming))
 
   return (
     <>

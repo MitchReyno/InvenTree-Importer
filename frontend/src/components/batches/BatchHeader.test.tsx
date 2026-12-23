@@ -246,7 +246,7 @@ describe('BatchHeader', () => {
     const { unmount } = header({ tab: 'processing', step: 'examine' })
     const steps = within(screen.getByRole('navigation', { name: 'Processing steps' }))
     expect(steps.getAllByRole('link').map((link) => link.textContent?.replace(/\d.*/, ''))).toEqual(
-      ['Overview', 'Examine', 'Research', 'Images', 'Inventory'],
+      ['Overview', 'Examine', 'Research', 'Images', 'Match'],
     )
     expect(steps.getByRole('link', { name: /^Examine/ })).toHaveAttribute('aria-current', 'page')
     unmount()
@@ -259,7 +259,7 @@ describe('BatchHeader', () => {
     expect(views.getByRole('link', { name: 'Ready to add, 6 ready to add' })).toBeInTheDocument()
   })
 
-  it('shows Match in place of Inventory for a batch whose attention read counts Match', () => {
+  it('counts Match’s questions and searches on its step', () => {
     render(
       <BatchHeader
         batch={batch}
@@ -274,9 +274,6 @@ describe('BatchHeader', () => {
       />,
     )
     const steps = within(screen.getByRole('navigation', { name: 'Processing steps' }))
-    expect(steps.getAllByRole('link').map((link) => link.textContent?.replace(/\d.*/, ''))).toEqual(
-      ['Overview', 'Examine', 'Research', 'Images', 'Match'],
-    )
     const step = steps.getByRole('link', { name: 'Match, working, 2 questions' })
     expect(step).toHaveAttribute('href', `#${batchId}/processing/match`)
     expect(step).toHaveAttribute('aria-current', 'page')

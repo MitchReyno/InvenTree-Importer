@@ -26,6 +26,31 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/session/sign-in",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInStarted",
+      "requestSchema": "SignInStart"
+    }
+  ],
+  [
+    "POST /api/v1/session/activity",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInActivity"
+    }
+  ],
+  [
+    "POST /api/v1/session/sign-out",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignedOut"
+    }
+  ],
+  [
     "GET /api/v1/inbox",
     {
       "timeoutMs": 45000,

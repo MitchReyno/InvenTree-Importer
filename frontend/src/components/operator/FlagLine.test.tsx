@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { problemFlag, refusedFlag, suggestionFlag } from '#/test/lot-flags'
 import { render } from '#/test/render'
 import { FlagLine } from './FlagLine'
@@ -81,4 +81,26 @@ describe('FlagLine', () => {
       expect(await screen.findByRole('button', { name: 'Try again' })).toHaveFocus()
     },
   )
+
+  it('brings the whole form into view when it opens, and again when a refusal makes it taller', async () => {
+    const user = userEvent.setup()
+    const scrolled: { of: Element; to: unknown }[] = []
+    Element.prototype.scrollIntoView = function (this: Element, to) {
+      scrolled.push({ of: this, to })
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    })
+    show({ send: vi.fn().mockRejectedValue(refusedFlag('batch_archived')) })
+    expect(scrolled).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Resolve' }))
+    const settle = screen.getByRole('button', { name: 'Resolve problem' })
+    expect(scrolled).toEqual([{ of: expect.any(Element), to: { block: 'nearest' } }])
+    expect(scrolled[0].of).toContainElement(settle)
+    await user.type(screen.getByRole('textbox'), 'Counted again.')
+    expect(scrolled).toHaveLength(1)
+    await user.click(settle)
+    await screen.findByRole('alert')
+    expect(scrolled).toHaveLength(2)
+  })
 })

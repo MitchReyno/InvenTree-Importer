@@ -72,8 +72,6 @@ type Props = {
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
-  /** Present for a `/7` batch: Match replaces the Inventory step, so there is no Inventory ask. */
-  pipeline?: 'match'
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
 }
@@ -193,7 +191,6 @@ export function RecordDetail({
   dirty = false,
   ask,
   existing,
-  pipeline,
   questions,
 }: Props) {
   // A value not supported yet shows at its field when the record lists that field. A proposed
@@ -259,14 +256,7 @@ export function RecordDetail({
       {existing && record.mapped && <ExistingValues record={record} query={existing} />}
       <RecordDescription batch={batch} record={record} existing={existing} />
       {record.type === 'location' && (
-        <LocationDetail
-          batch={batch}
-          record={record}
-          records={records}
-          existing={existing}
-          ask={pipeline === 'match' ? undefined : ask?.('inventory')}
-          report={reportFor('ask:location')}
-        />
+        <LocationDetail batch={batch} record={record} records={records} existing={existing} />
       )}
       {record.location_proposal && (
         <LocationProposal
