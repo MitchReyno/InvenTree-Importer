@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import {
   applyRecordChange,
   projectRecords,
@@ -470,9 +471,9 @@ const captureClient = {
 }
 /** The fixture's InvenTree: each mapped record's current values, as the target would return them. */
 const records = {
-  read: async () => projectRecords({ capture: current, processing, lotGroups: null }),
+  read: async () => projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }),
   existingLookup: async (_batchId: string, body: RecordExistingLookupRequestDto) => {
-    const mapped = projectRecords({ capture: current, processing, lotGroups: null }).records.filter(
+    const mapped = projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.filter(
       (record) => record.mapped && body.keys.includes(record.key),
     )
     return {
@@ -544,7 +545,7 @@ const attention: BatchAttentionDto = {
     changed_after_review: 0,
     needs_answer: 0,
     to_decide: 1,
-    records: projectRecords({ capture: current, processing, lotGroups: null }).records.length,
+    records: projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.length,
   },
   changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
   items: [],

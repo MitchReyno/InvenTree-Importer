@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
 import { assert, test, describe } from 'vitest'
@@ -381,7 +382,12 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(latest.rows[0].agent_session_id, leadAttempt)
     // Review shows it as Examine's estimate, for the operator to accept or replace.
-    const records = projectRecords({ capture: after, processing: undefined, lotGroups: null })
+    const records = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: after,
+      processing: undefined,
+      lotGroups: null,
+    })
     const stock = records.records.find((record) => record.key === `stock_item:${reel}`)!
     assert.deepEqual(stock.fields[0], {
       name: 'quantity',

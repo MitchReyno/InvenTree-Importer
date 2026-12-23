@@ -1,5 +1,6 @@
 import type { DevConfig } from '#/config.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { FieldQuestionDto } from '@invimport/contracts'
 
 /** An unexpected failure inside Capture's routes; the original error is its cause. */
 export class CaptureFailed extends IntakeError {
@@ -18,6 +19,13 @@ export class CaptureError extends IntakeError {
     options?: { cause?: unknown },
   ) {
     super(code, options)
+  }
+}
+
+/** A field answer or identity edit refused because its question changed; it carries the current ones. */
+export class FieldQuestionChangedError extends CaptureError {
+  constructor(public readonly questions: readonly FieldQuestionDto[]) {
+    super(409, 'field_question_changed')
   }
 }
 

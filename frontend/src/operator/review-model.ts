@@ -8,6 +8,7 @@ import {
   type OperatorIssueDto,
   type OperatorLotDto,
   type OperatorReviewDto,
+  type FieldQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
@@ -133,6 +134,25 @@ export function openQuestionsByLot(
     }
   }
   return byLot
+}
+
+/**
+ * Lots with something to answer: an asked field of their own, or an open Processing question on the
+ * lot or its Part.
+ */
+export function questionedLotIds(
+  processing: ProcessingSnapshotDto | undefined,
+  batch: { lots: readonly Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>[] },
+  fieldQuestions: readonly Pick<FieldQuestionDto, 'lot_id'>[] = [],
+): ReadonlySet<string> {
+  const ids = new Set(openQuestionsByLot(processing, batch).keys())
+  const lots = new Set(batch.lots.map((lot) => lot.id))
+  for (const question of fieldQuestions) {
+    if (lots.has(question.lot_id)) {
+      ids.add(question.lot_id)
+    }
+  }
+  return ids
 }
 
 export function matchesFilter(

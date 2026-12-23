@@ -158,6 +158,8 @@ function correct(args: JsonObject, issue: ValidationIssue, known: KnownSources):
     parent.splice(Number(last), 1)
   } else if (issue.rule === 'not_allowed') {
     delete holder[last]
+  } else if (issue.rule === 'question_material_required') {
+    holder[last] = { prompt: 'What does the label show?', free_text: true }
   } else {
     throw new Error(`no correction for ${issue.rule} at ${issue.path}: ${issue.reason}`)
   }

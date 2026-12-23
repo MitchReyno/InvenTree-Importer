@@ -1,5 +1,10 @@
 import type { AgentDecisionSettingsDto } from './agents.ts'
-import type { LotField, NotImportableReason } from './lot-fields.ts'
+import {
+  lotFields,
+  type LotField,
+  type LotFieldsInput,
+  type NotImportableReason,
+} from './lot-fields.ts'
 
 /**
  * How a value is used: accepted and provisional fill their field (provisional marked
@@ -76,4 +81,18 @@ export function valueOutcome(field: LotField, settings: AgentDecisionSettingsDto
     ...used(field, settings),
     asked: field.asks && doubtful && !field.operator,
   }
+}
+
+export interface FieldOutcome {
+  field: LotField
+  outcome: ValueOutcome
+}
+
+/** Each of the lot's fields with its outcome: the one rule Review's records and preparation share. */
+export function lotOutcomes(
+  input: LotFieldsInput,
+  lotId: string,
+  settings: AgentDecisionSettingsDto,
+): FieldOutcome[] {
+  return lotFields(input, lotId).map((field) => ({ field, outcome: valueOutcome(field, settings) }))
 }

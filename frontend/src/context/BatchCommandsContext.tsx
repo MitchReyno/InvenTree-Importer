@@ -1,9 +1,11 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import type { CaptureEdit, CaptureObserve } from '#/capture/types'
+import type { CaptureEdit, CaptureObserve, FieldAnswerCommand } from '#/capture/types'
 
 /** The open batch's capture commands, owned by `Batch`. */
 export interface BatchCommands {
   edit: CaptureEdit
+  /** Answers a quantity or stock-field question; resolves false when it was not saved. */
+  answerField: FieldAnswerCommand
   observe: CaptureObserve
   /** Reloads the saved batch for the open stage. */
   reload: () => Promise<void>

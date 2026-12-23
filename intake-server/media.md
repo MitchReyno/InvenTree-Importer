@@ -98,6 +98,12 @@ The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Remov
 On a deployment whose capability is `owned-fake-effects/3`, preparation seals a `/7` lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
 On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained `/6` lot keeps its single attachment. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
 
+### Field-question figures
+
+A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
+The sweep keeps such a view while a row names it, and queues it again after a removed photo comes back, as it does for a question's. A field question shows each stored figure with its render state and leaves out one whose photo was removed.
+`GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size` serves the `view` or `thumb` WebP under the batch's scope, 404 for an unknown field or figure or a removed photo and 409 while it is preparing or after it failed.
+
 ### Removed evidence
 
 Migration `0031` adds append-only `media_evidence_removal`: one row per remove or restore of an evidence item, under the media revision and actor.

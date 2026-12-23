@@ -27,6 +27,7 @@ import { readMediaStoreIdentity } from './media/blobs/store-identity.service.ts'
 import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
+import { fieldQuestionHooks } from './processing/field-questions.service.ts'
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
@@ -228,7 +229,10 @@ async function main() {
           })
         : undefined
       const processing = processingConfig(config, process.env)
-      registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
+      registerCapture(server, db.pool, config, read, catalogue, {
+        ...matchCaptureHooks(processing),
+        ...fieldQuestionHooks(processing),
+      })
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
         readOrigin: process.env.INTAKE_READ_ORIGIN,

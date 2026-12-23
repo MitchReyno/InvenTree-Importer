@@ -3,7 +3,13 @@ import type { PoolClient } from 'pg'
 import { updateReadyJobWaiting } from './jobs/lot-jobs.repository.ts'
 import { insertSessionMessage } from './messages.repository.ts'
 import { insertSupersededStale } from './proposal-staleness.repository.ts'
-import { insertProposal, insertProposalImage, insertProposalMatch } from './proposals.repository.ts'
+import {
+  insertProposal,
+  insertProposalFigure,
+  insertProposalImage,
+  insertProposalMatch,
+  type ProposalFigureRow,
+} from './proposals.repository.ts'
 import {
   insertQuestionBasis,
   insertQuestionFigure,
@@ -68,6 +74,10 @@ export function addProposalImage(
     imageRecipePage,
     figureRecipeDigest,
   )
+}
+
+export function addProposalFigure(client: PoolClient, row: ProposalFigureRow) {
+  return insertProposalFigure(client, row)
 }
 
 export function addQuestionReplacement(

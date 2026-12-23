@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
@@ -164,6 +165,7 @@ const processing = (jobs: object[]) =>
 
 function stockRecord(input: { capture: CaptureSnapshotDto; processing?: ProcessingSnapshotDto }) {
   const result: BatchRecordsDto = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: input.capture,
     processing: input.processing,
     lotGroups: null,
@@ -574,6 +576,18 @@ test('a date code with a control character is refused as such, not as too long',
   assert.match(batch?.blocked ?? '', /control character/)
 })
 
+test('packaging read over two lines is shown and refused, not dropped', () => {
+  const record = stockRecord({
+    capture: capture(),
+    processing: processing([
+      job(702, 'examine', examined(740, { packaging: { kind: 'Cut\ntape', seal: 'sealed' } })),
+    ]),
+  })
+  const packaging = record.proposed_values?.find((value) => value.field === 'packaging')
+  assert.strictEqual(packaging?.confirm, null)
+  assert.match(packaging?.blocked ?? '', /control character/)
+})
+
 test('the batch’s notes join the lot’s in the proposed stock notes', () => {
   const at = '2026-11-30T00:00:00.000Z'
   const record = stockRecord({
@@ -609,6 +623,7 @@ test('a stock item says its stock details are not applied until the deployment a
   const unapplied = stockRecord({ capture: capture() })
   assert.strictEqual(unapplied.stock_details_unapplied, true)
   const applied = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: capture(),
     processing: undefined,
     lotGroups: null,

@@ -13,6 +13,7 @@ import {
   selectSessionPhotoView,
 } from './previews.repository.ts'
 import {
+  selectProposalFigureRender,
   selectProposalImageRender,
   selectQuestionFigureRender,
 } from './figure-renders/figure-renders.repository.ts'
@@ -206,6 +207,31 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
         const rows = await selectProposalImageRender(client, batchId, crop, size)
+        const found = rows.rows[0]
+        if (!found || found.removed) {
+          fail('not_found', 404)
+        }
+        if (found!.state === 'queued') {
+          fail('figure_preparing', 409)
+        }
+        if (found!.state === 'failed' || found!.state === null) {
+          fail('figure_render_failed', 409)
+        }
+        return found!.digest!
+      })
+      return { bytes: await store.read(digest), mediaType: 'image/webp' as const }
+    },
+
+    /** The app's rendering of a field question's figure, under the batch's scope. */
+    async proposalFigure(
+      batchId: string,
+      figure: { proposalId: string; field: string; index: number },
+      size: 'view' | 'thumb',
+    ) {
+      const digest = await transaction(pool, async (client) => {
+        await prepareMediaTransaction(client)
+        await captureInTransaction(client, binding, batchId)
+        const rows = await selectProposalFigureRender(client, batchId, figure, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
           fail('not_found', 404)

@@ -54,6 +54,11 @@ function quantityEdit(expectedRevision: string, lotId: string, value: string): C
   }
 }
 
+/** Whether the lot has the operator's quantity, which takes precedence over a facts record's. */
+function quantityIsSet(snapshot: CaptureSnapshotDto, lotId: string | null) {
+  return snapshot.lots.find((lot) => lot.id === lotId)?.quantity.mode === 'set'
+}
+
 function noteEdit(
   expectedRevision: string,
   subjectId: string | null,
@@ -222,6 +227,7 @@ export async function answerSessionQuestion(
     key: `answer:${questionId}`,
     except: job.id,
     changes: answeredChanges(plan.inboxPayload, subjectId, before.snapshot, after.snapshot),
+    quantityUnset: !quantityIsSet(after.snapshot, subjectId),
     context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
   })
   // Under `/7` an answer about a Part is about the lots linked to it, so what relied on their
@@ -239,6 +245,7 @@ export async function answerSessionQuestion(
         key: `answer:${questionId}:${lot.id}`,
         except: job.id,
         changes: answeredChanges(plan.inboxPayload, lot.id, before.snapshot, after.snapshot),
+        quantityUnset: !quantityIsSet(after.snapshot, lot.id),
         context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
       })
     }

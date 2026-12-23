@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '../agents.ts'
 import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Type } from '@sinclair/typebox'
@@ -1105,7 +1106,15 @@ test('a step owns revisions and the cursor: a change that sets one, or a step na
 test('Records come from projectRecords, so an empty batch still counts each record type', () => {
   const capture = captureSnapshot()
   const records = batchRecords(capture)
-  assert.deepEqual(records, projectRecords({ capture, processing: undefined, lotGroups: null }))
+  assert.deepEqual(
+    records,
+    projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture,
+      processing: undefined,
+      lotGroups: null,
+    }),
+  )
   assert.ok(records.counts.length > 0)
 })
 

@@ -53,6 +53,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/raw-output-connection': 3,
     'intake/match-sweep-schedule': 400,
     'intake/facts-identity': 4,
+    'intake/field-outcomes': 4,
     'intake/check-list-sequence': 12,
     'intake/claude-turns': 400,
     'intake/dispatch-wait': 10,

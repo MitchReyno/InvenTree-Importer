@@ -1,0 +1,291 @@
+import type { MediaEditDto, RotatedMediaRecipeDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import { MediaEvidence } from '@invimport/contracts/media'
+import { randomUUID } from 'node:crypto'
+import { assert, describe, expect, test } from 'vitest'
+import {
+  fakeMediaBatch,
+  FAKE_BATCH,
+  PAGE,
+  photoDigest,
+  photoIds,
+  type FakeMediaBatch,
+} from '#test/support/fake-media-batch.ts'
+import { editMedia } from './edit.service.ts'
+
+const [LOT, RETIRED, PART] = [testId('a', 1), testId('a', 2), testId('a', 3)]
+const [BAG, GONE] = [testId('9', 1), testId('9', 2)]
+const [first, second] = [photoIds(1), photoIds(2)]
+
+/** Two photos, the first in a bag and the second removed, with an active and a retired lot. */
+const BATCH: FakeMediaBatch = {
+  photos: [
+    { n: 1, group: BAG },
+    { n: 2, group: BAG, removed: true },
+  ],
+  lots: [LOT, RETIRED],
+  retiredLots: [RETIRED],
+  parts: [PART],
+  groups: [
+    { id: BAG, label: 'Bag' },
+    { id: GONE, label: 'Gone', retired: true },
+  ],
+}
+
+async function edit(change: MediaEditDto['change'], batch: FakeMediaBatch = {}) {
+  const db = fakeMediaBatch({ ...BATCH, ...batch })
+  await editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), { expected_revision: '4', change })
+  return db
+}
+const refuses = (change: MediaEditDto['change'], code: string, batch?: FakeMediaBatch) =>
+  expect(edit(change, batch)).rejects.toMatchObject({ code })
+
+/** A 100 pixel square of the first photo, from its middle. */
+const recipe = (changes: Partial<RotatedMediaRecipeDto> = {}): RotatedMediaRecipeDto => ({
+  version: 'documentary-rotated-region/1',
+  source_version_id: first.original,
+  source_digest: photoDigest(1),
+  page: 1,
+  source_width: PAGE.width,
+  source_height: PAGE.height,
+  center_x_micro: '320000000',
+  center_y_micro: '240000000',
+  width_micro: '100000000',
+  height_micro: '100000000',
+  rotation_millidegrees: 0,
+  output_width: 100,
+  output_height: 100,
+  aspect_ratio: null,
+  ...changes,
+})
+
+describe('edit.service', () => {
+  test('an edit is recorded at the next revision, which its event names', async () => {
+    const { written, queries } = await edit({ kind: 'group', label: 'Reel' })
+
+    assert.deepInclude(written('media_group')[0], { batch_id: FAKE_BATCH, label: 'Reel' })
+    assert.lengthOf(
+      queries.filter(({ text }) => text.startsWith('update "media_batch"')),
+      1,
+    )
+    const [event] = written('ui_event')
+    assert.strictEqual(event!.kind, 'media_changed')
+    assert.deepEqual(JSON.parse(String(event!.public_bytes)), {
+      batch_id: FAKE_BATCH,
+      revision: '5',
+    })
+  })
+
+  test('removing and restoring have events of their own', async () => {
+    const kind = async (change: MediaEditDto['change']) =>
+      (await edit(change)).written('ui_event')[0]!.kind
+
+    assert.strictEqual(
+      await kind({ kind: 'remove', evidence_ids: [first.evidence] }),
+      'media_removed',
+    )
+    assert.strictEqual(
+      await kind({ kind: 'restore', evidence_ids: [second.evidence] }),
+      'media_restored',
+    )
+  })
+
+  describe('groups', () => {
+    test('ungrouping retires the group and takes out every member, removed ones too', async () => {
+      const { written } = await edit({ kind: 'ungroup', group_id: BAG })
+
+      assert.deepEqual(
+        written('media_group_selection').map((row) => [row.evidence_id, row.group_id]),
+        [
+          [first.evidence, null],
+          [second.evidence, null],
+        ],
+      )
+      assert.deepInclude(written('media_group_history')[0], { label: 'Bag', retired: true })
+    })
+
+    test('renaming keeps the group and its members', async () => {
+      const { written } = await edit({ kind: 'rename_group', group_id: BAG, label: 'Bag 1' })
+
+      assert.deepInclude(written('media_group_history')[0], { label: 'Bag 1', retired: false })
+      assert.lengthOf(written('media_group_selection'), 0)
+    })
+
+    test('a retired group is not found, and a batch holds 100', async () => {
+      const groups = Array.from({ length: 100 }, (_, index) => ({
+        id: testId('9', index + 1),
+        label: 'Bag',
+      }))
+
+      await refuses({ kind: 'rename_group', group_id: GONE, label: 'Back' }, 'not_found')
+      await refuses({ kind: 'move', evidence_id: first.evidence, group_id: GONE }, 'not_found')
+      await refuses({ kind: 'group', label: 'Reel' }, 'media_capacity', { groups })
+    })
+
+    test('moving several photos is refused whole for one that is removed', async () => {
+      const both = [first.evidence, second.evidence]
+      const moved = await edit(
+        { kind: 'move_many', evidence_ids: both, group_id: BAG },
+        { photos: [{ n: 1 }, { n: 2 }] },
+      )
+
+      assert.deepEqual(
+        moved.written('media_group_selection').map((row) => row.evidence_id),
+        both,
+      )
+      await refuses(
+        { kind: 'move_many', evidence_ids: both, group_id: null },
+        'media_evidence_removed',
+      )
+    })
+  })
+
+  test('a note is kept for a present photo only', async () => {
+    const note = (id: string) =>
+      ({ kind: 'evidence_note', evidence_id: id, text: 'Blurred.' }) as const
+
+    assert.deepInclude((await edit(note(first.evidence))).written('media_evidence_note')[0], {
+      evidence_id: first.evidence,
+      revision: '5',
+      text: 'Blurred.',
+    })
+    await refuses(note(second.evidence), 'media_evidence_removed')
+    await refuses(note(testId('d', 9)), 'not_found')
+  })
+
+  test('a photo is linked to a part or an active lot of the batch', async () => {
+    const link = (subject_id: string, evidence_id = first.evidence) =>
+      ({ kind: 'link', evidence_id, subject_id, linked: true }) as const
+
+    for (const subject of [LOT, PART]) {
+      const { written } = await edit(link(subject))
+      assert.deepInclude(written('media_subject_link')[0], { subject_id: subject, linked: true })
+    }
+    await refuses(link(RETIRED), 'lot_retired')
+    await refuses(link(testId('a', 9)), 'not_found')
+    await refuses(link(LOT, second.evidence), 'media_evidence_removed')
+  })
+
+  describe('attachments', () => {
+    const attach = (
+      subject_id: string,
+      version_id: string | null = first.original,
+      changes: object = {},
+    ) =>
+      ({
+        kind: 'select_attachment',
+        subject_id,
+        mode: version_id ? 'selected' : 'declined',
+        version_id,
+        destination: 'lot_attachment',
+        ...changes,
+      }) as Extract<MediaEditDto['change'], { kind: 'select_attachment' }>
+
+    test('a ready photo is attached to a lot or a part, and either can be declined', async () => {
+      const lot = await edit(attach(LOT))
+      const part = await edit(attach(PART, null, { destination: 'part_attachment' }))
+
+      assert.deepInclude(lot.written('media_attachment_selection')[0], {
+        subject_id: LOT,
+        subject_kind: 'lot',
+        mode: 'selected',
+        version_id: first.original,
+      })
+      assert.deepInclude(part.written('media_attachment_selection')[0], {
+        subject_id: PART,
+        subject_kind: 'part',
+        mode: 'declined',
+        version_id: null,
+      })
+    })
+
+    test('a choice that contradicts itself or its subject is refused', async () => {
+      await refuses(attach(LOT, null, { mode: 'selected' }), 'invalid_attachment_selection')
+      await refuses(
+        attach(LOT, first.original, { mode: 'declined' }),
+        'invalid_attachment_selection',
+      )
+      await refuses(attach(PART), 'not_found')
+      await refuses(attach(RETIRED), 'lot_retired')
+    })
+
+    test('a photo that is removed or still preparing cannot be attached', async () => {
+      await refuses(attach(LOT, second.original), 'media_evidence_removed')
+      await refuses(attach(LOT), 'media_not_ready', { photos: [{ n: 1, state: null }] })
+    })
+  })
+
+  describe('crops', () => {
+    const derive = (changes?: Partial<RotatedMediaRecipeDto>, id?: string) =>
+      ({
+        kind: 'derive',
+        evidence_id: first.evidence,
+        recipe: recipe(changes),
+        ...(id ? { derivation_id: id } : {}),
+      }) as const
+    /** The insert that keeps a derivation unless its ID is taken. */
+    const derived = (rows: string[][]) => ({
+      routes: [{ match: 'insert into "media_derivation"', reply: () => rows }],
+    })
+    const ID = testId('c', 11)
+
+    test('a crop is requested as a decode of its original', async () => {
+      const { written, queries } = await edit(derive({}, ID), derived([[ID]]))
+
+      assert.isTrue(queries.some(({ text }) => text.startsWith('insert into "media_derivation"')))
+      assert.deepInclude(written('media_decode_command')[0], {
+        version_id: first.original,
+        derivation_id: ID,
+      })
+    })
+
+    test('an ID already used is a conflict', async () => {
+      await refuses(derive({}, ID), 'media_resource_conflict', derived([]))
+    })
+
+    test('a recipe for another page, size or source is refused', async () => {
+      for (const changes of [
+        { source_digest: photoDigest(2) },
+        { page: 2 },
+        { source_width: 641 },
+        // The square would run off the page's left edge.
+        { center_x_micro: '10000000' },
+      ]) {
+        await refuses(derive(changes), 'invalid_recipe_source', derived([[ID]]))
+      }
+    })
+
+    test('a photo holds a limited number of versions, waiting ones included', async () => {
+      const limit = MediaEvidence.properties.versions.maxItems!
+      const crops = Array.from({ length: limit - 1 }, (_, index) => ({
+        id: testId('c', index + 20),
+        of: 1,
+        recipe: recipe({ rotation_millidegrees: index }),
+        state: null,
+      }))
+
+      await refuses(derive({}, ID), 'media_capacity', { ...derived([[ID]]), crops })
+      await edit(derive({}, ID), { ...derived([[ID]]), crops: crops.slice(1) })
+    })
+  })
+
+  test('a repeated command gives its first answer, and changes nothing', async () => {
+    const key = randomUUID()
+    const input: MediaEditDto = { expected_revision: '4', change: { kind: 'group', label: 'Reel' } }
+    const once = fakeMediaBatch(BATCH)
+    const answer = await editMedia(once.pool, once.binding, FAKE_BATCH, key, input)
+    const [kept] = once.written('idempotency_record')
+    const again = fakeMediaBatch({
+      ...BATCH,
+      routes: [
+        {
+          match: 'from "idempotency_record"',
+          reply: () => [[kept!.semantic_bytes, kept!.semantic_digest, kept!.response_bytes]],
+        },
+      ],
+    })
+
+    assert.deepEqual(await editMedia(again.pool, again.binding, FAKE_BATCH, key, input), answer)
+    assert.lengthOf(again.written('media_group'), 0)
+  })
+})

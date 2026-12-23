@@ -4,15 +4,19 @@ import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects
 import type { InventoryPartSpecDto } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
+  agentIssues,
+  type LotAgentUse,
   defaultLocationDraft as sharedDefaultLocationDraft,
   mappedPartSpec,
   resolveLotLocation,
   type LotLocationGroups,
   type LotLocationResolution,
+  type AgentValueSource,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
+import type { PartAgentUse } from '#/processing/field-questions.service.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
@@ -76,6 +80,13 @@ export interface LotStageInputs {
     recipe_sha256: string
   }[]
   fills: { part_pk: string; template_pk: string; value: string }[]
+  /** The agent values the lot uses and what blocks it (design D9); absent when there are none. */
+  agent?: LotAgentUse
+  /**
+   * The output behind each accepted stock value. The plan keeps it; the lot's review doesn't, so an
+   * output that gives the same value again keeps the review.
+   */
+  sources?: AgentValueSource[]
 }
 
 export interface ManualMaterial {
@@ -262,21 +273,65 @@ function locationSourceFact(resolution: LotLocationResolution) {
   return null
 }
 
-/** Fills are held by digest: a lot keeps those confirmed for every Part it was matched to. */
+const digestOf = (value: unknown) => sha256(Buffer.from(canonical(value))).toString('hex')
+
+/**
+ * Fills are held by digest: a lot keeps those confirmed for every Part it was matched to. So are
+ * the agent values the lot uses, whose texts come from outside the snapshot.
+ */
 function stageInputFacts(inputs: LotStageInputs | undefined) {
   if (!inputs) {
     return null
   }
-  const { images, fills } = inputs
+  const { images, fills, agent } = inputs
   return {
     images,
-    fillsSha256: fills.length ? sha256(Buffer.from(canonical(fills))).toString('hex') : null,
+    fillsSha256: fills.length ? digestOf(fills) : null,
+    ...(agent ? { agentSha256: digestOf(agent) } : {}),
   }
+}
+
+function withAgentSpecs(
+  snapshot: CaptureSnapshotDto,
+  uses: ReadonlyMap<string, PartAgentUse>,
+): CaptureSnapshotDto {
+  if (!uses.size) {
+    return snapshot
+  }
+  return {
+    ...snapshot,
+    parts: snapshot.parts.map((part) => {
+      const spec = uses.get(part.id)?.filled?.spec
+      return spec && part.choice.mode === 'create'
+        ? { ...part, choice: { ...part.choice, spec } }
+        : part
+    }),
+  }
+}
+
+/** Accepted agent values by the subject they fill and the output that gave them (design D9). */
+function valueSources(sources: ReadonlyMap<string, readonly AgentValueSource[]>) {
+  return [...sources]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .flatMap(([subjectId, values]) => {
+      const outputs = new Map<string, { stage: string; fields: string[] }>()
+      for (const { field, step, proposal_id: proposalId } of values) {
+        const output = outputs.get(proposalId) ?? { stage: step, fields: [] }
+        output.fields.push(field)
+        outputs.set(proposalId, output)
+      }
+      return [...outputs].map(([proposalId, { stage, fields }]) => ({
+        subjectId,
+        proposalId,
+        stage,
+        fields: fields.sort(),
+      }))
+    })
 }
 
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
-  snapshot: CaptureSnapshotDto,
+  captured: CaptureSnapshotDto,
   selectedIds: string[],
   mediaDigests: ReadonlyMap<string, string> = new Map(),
   context: CaptureReviewContext = EMPTY_REVIEW_CONTEXT,
@@ -286,7 +341,11 @@ export function materialize(
   lotGroups: LotLocationGroups | null = null,
   /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
+  /** What `/7` Parts take from their agent values (design D9); one with none has no entry. */
+  partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
 ): ManualMaterial {
+  // The plan, and the Part's review, use the spec with its accepted values.
+  const snapshot = withAgentSpecs(captured, partUses)
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
   const supplier = supplierDraft(snapshot)
@@ -367,7 +426,14 @@ export function materialize(
       continue
     }
     const part = snapshot.parts.find((value) => value.id === lot.part_subject_id)
-    const quantity = lot.quantity.mode === 'inherit' ? snapshot.defaults.quantity : lot.quantity
+    const agent = stageInputs.get(lotId)?.agent
+    // An accepted agent quantity is planned as given; the field model decides whose quantity it is.
+    const quantity: CaptureSnapshotDto['defaults']['quantity'] =
+      agent?.quantity !== undefined
+        ? { mode: 'set', value: agent.quantity }
+        : lot.quantity.mode === 'inherit'
+          ? snapshot.defaults.quantity
+          : lot.quantity
     const resolution = resolveLotLocation(snapshot, lot, lotGroups)
     const location = resolution.status === 'resolved' ? resolution.location : unresolvedLocation
     const draftLocation =
@@ -393,11 +459,18 @@ export function materialize(
         ),
       )
     }
+    const agentBlocks = agentIssues(agent)
+    issues.push(...agentBlocks.map(({ code, detail }) => issue(code, detail, lotId)))
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
       )
-    } else if (lot.origin === 'agent' && lot.quantity.mode === 'inherit') {
+    } else if (
+      lot.origin === 'agent' &&
+      lot.quantity.mode === 'inherit' &&
+      agent?.quantity === undefined &&
+      !agentBlocks.length
+    ) {
       // An AI lot's count is only an estimate: the operator accepts or replaces it on the lot,
       // never through the batch default.
       issues.push(
@@ -443,6 +516,7 @@ export function materialize(
       partDestinations.set(part.id, part.choice.value.pk)
     }
     if (part) {
+      const use = partUses.get(part.id)
       const partFacts = {
         version: 'manual-part-review/2',
         captureContext: captureContextRecords(snapshot, null),
@@ -450,7 +524,11 @@ export function materialize(
         batchId: snapshot.id,
         title: snapshot.title,
         targetContextId: snapshot.target_context_id,
-        part,
+        // The Part as captured; the agent values it uses, and any it is planned with, by digest.
+        part: captured.parts.find((value) => value.id === part.id),
+        ...(use
+          ? { agentSha256: digestOf({ values: use.values, spec: use.filled?.spec ?? null }) }
+          : {}),
         notes: snapshot.notes.filter(
           (value) => value.subject_id === null || value.subject_id === part.id,
         ),
@@ -672,6 +750,14 @@ export function materialize(
   const retainedSubjects = [...subjects.values()].sort((a, b) =>
     a.subjectId.localeCompare(b.subjectId),
   )
+  const agentValues = valueSources(
+    new Map([
+      ...selected.map((lotId) => [lotId, stageInputs.get(lotId)?.sources ?? []] as const),
+      ...[...newParts.keys()].map(
+        (partId) => [partId, partUses.get(partId)?.filled?.sources ?? []] as const,
+      ),
+    ]),
+  )
   const locations = [...usedLocationDrafts.values()]
   const company = effects.length ? supplier : null
   const companies = company ? [company] : []
@@ -687,6 +773,7 @@ export function materialize(
       })),
       effects,
       records: { locations, companies },
+      ...(agentValues.length ? { agentValues } : {}),
     }),
   )
   return {
