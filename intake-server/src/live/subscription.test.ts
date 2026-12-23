@@ -2,21 +2,21 @@ import { assert, describe, test, vi } from 'vitest'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { readSubscription } from './subscription.ts'
 
-const STREAM_A = '10000000-0000-4000-8000-000000000001'
-const STREAM_B = '10000000-0000-4000-8000-000000000002'
-const TOKEN = 'a'.repeat(64)
-const cursors = [
-  { stream_id: STREAM_A, sequence: '9007199254740993' },
-  { stream_id: STREAM_B, sequence: '1' },
-]
-const subscribe = { type: 'subscribe', protocol: LIVE_PROTOCOL, csrf_token: TOKEN, cursors }
-const knownToken = (token: string) => token === TOKEN
-
-const invalid = { accepted: false, code: 1008, reason: 'invalid_subscription' } as const
-const refused = { accepted: false, code: 1008, reason: 'subscription_refused' } as const
-const outdated = { accepted: false, code: 1002, reason: 'version_mismatch' } as const
-
 describe('subscription', () => {
+  const STREAM_A = '10000000-0000-4000-8000-000000000001'
+  const STREAM_B = '10000000-0000-4000-8000-000000000002'
+  const TOKEN = 'a'.repeat(64)
+  const cursors = [
+    { stream_id: STREAM_A, sequence: '9007199254740993' },
+    { stream_id: STREAM_B, sequence: '1' },
+  ]
+  const subscribe = { type: 'subscribe', protocol: LIVE_PROTOCOL, csrf_token: TOKEN, cursors }
+  const knownToken = (token: string) => token === TOKEN
+
+  const invalid = { accepted: false, code: 1008, reason: 'invalid_subscription' } as const
+  const refused = { accepted: false, code: 1008, reason: 'subscription_refused' } as const
+  const outdated = { accepted: false, code: 1002, reason: 'version_mismatch' } as const
+
   test('an authorized subscription is accepted with its exact cursors', () => {
     assert.deepStrictEqual(readSubscription(JSON.stringify(subscribe), knownToken), {
       accepted: true,

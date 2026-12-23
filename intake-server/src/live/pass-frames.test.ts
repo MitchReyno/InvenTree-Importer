@@ -1,84 +1,142 @@
 import { assert, describe, test } from 'vitest'
-import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type LiveFrameDto } from '@invimport/contracts'
+import {
+  LIVE_MAX_STREAMS,
+  LIVE_PROTOCOL,
+  LIVE_TOPICS,
+  validate,
+  type LiveFrameDto,
+} from '@invimport/contracts'
 import { passFrames, sentAfter, type SentState } from './pass-frames.ts'
 import type { LiveHead, LiveProjection } from './projection.service.ts'
-
-const STREAM_A = '10000000-0000-4000-8000-000000000001'
-const STREAM_B = '10000000-0000-4000-8000-000000000002'
-const BATCH_A = '20000000-0000-4000-8000-000000000001'
-const BATCH_B = '20000000-0000-4000-8000-000000000002'
-const HISTORY = '30000000-0000-4000-8000-000000000001'
-const SETTINGS = '4'
-const LATER_SETTINGS = '5'
-
-// Two consecutive sequences that are the same JavaScript number.
-const BEFORE = '9007199254740992'
-const AFTER = '9007199254740993'
-
-const headA: LiveHead = {
-  stream_id: STREAM_A,
-  batch_id: BATCH_A,
-  sequence: BEFORE,
-  reset: false,
-  topics: [],
-}
-const headB: LiveHead = {
-  stream_id: STREAM_B,
-  batch_id: BATCH_B,
-  sequence: '7',
-  reset: false,
-  topics: [],
-}
-const pass: LiveProjection = {
-  heads: [headA, headB],
-  truncated: false,
-  settingsRevision: SETTINGS,
-}
-const sent: SentState = {
-  cursors: [
-    { stream_id: STREAM_A, sequence: BEFORE },
-    { stream_id: STREAM_B, sequence: '7' },
-  ],
-  truncated: false,
-  settingsRevision: SETTINGS,
-}
-const ready: LiveFrameDto = {
-  type: 'ready',
-  protocol: LIVE_PROTOCOL,
-  cursors: [
-    { stream_id: STREAM_A, sequence: BEFORE, batch_id: BATCH_A },
-    { stream_id: STREAM_B, sequence: '7', batch_id: BATCH_B },
-  ],
-  truncated: false,
-  history_id: HISTORY,
-}
-
-function later(before: SentState, next: LiveProjection) {
-  const frames = passFrames(before, next, { initial: false, historyId: HISTORY })
-  for (const frame of frames) {
-    validate('LiveFrame', frame)
-  }
-  return frames
-}
+import type { LiveTopic } from './topics.ts'
 
 describe('pass-frames', () => {
-  test('an initial pass is one ready, even from cursors that already match', () => {
-    const subscribed: SentState = { ...sent, settingsRevision: undefined }
-    assert.deepStrictEqual(passFrames(subscribed, pass, { initial: true, historyId: HISTORY }), [
-      ready,
-    ])
-    const { history_id: _history, ...unnamed } = ready
-    assert.deepStrictEqual(passFrames(subscribed, pass, { initial: true, historyId: undefined }), [
-      unnamed,
-    ])
+  const STREAM_A = '10000000-0000-4000-8000-000000000001'
+  const STREAM_B = '10000000-0000-4000-8000-000000000002'
+  const BATCH_A = '20000000-0000-4000-8000-000000000001'
+  const BATCH_B = '20000000-0000-4000-8000-000000000002'
+  const HISTORY = '30000000-0000-4000-8000-000000000001'
+
+  // Two consecutive sequences that are the same JavaScript number.
+  const BEFORE = '9007199254740992'
+  const AFTER = '9007199254740993'
+
+  interface StoredStream {
+    stream_id: string
+    batch_id: string
+    sequence: string
+    /** The topics of the stream's last event. */
+    topics: LiveTopic[]
+  }
+
+  const streamA: StoredStream = {
+    stream_id: STREAM_A,
+    batch_id: BATCH_A,
+    sequence: BEFORE,
+    topics: ['capture'],
+  }
+  const streamB: StoredStream = {
+    stream_id: STREAM_B,
+    batch_id: BATCH_B,
+    sequence: '7',
+    topics: ['review'],
+  }
+
+  /**
+   * The pass the server would read for a socket at `before`, by the rules in
+   * `projection.service.ts`: `projectWindow` for each head's window, `projectHeads` for the limit
+   * on heads. A window here holds one event at most, so its topics are that event's.
+   */
+  function project(
+    before: SentState,
+    streams: StoredStream[],
+    settingsRevision = '4',
+  ): LiveProjection {
+    const heads = streams.slice(0, LIVE_MAX_STREAMS).map((stream): LiveHead => {
+      const { stream_id, batch_id, sequence } = stream
+      const cursor = before.cursors.find((known) => known.stream_id === stream_id)?.sequence
+      const distance = cursor === undefined ? -1n : BigInt(sequence) - BigInt(cursor)
+      if (distance > 1n) {
+        throw new Error('The model holds windows of one event')
+      }
+      if (distance < 0n) {
+        return { stream_id, batch_id, sequence, reset: true, topics: [...LIVE_TOPICS] }
+      }
+      const topics = distance === 0n ? [] : stream.topics
+      return { stream_id, batch_id, sequence, reset: false, topics }
+    })
+    return { heads, truncated: streams.length > LIVE_MAX_STREAMS, settingsRevision }
+  }
+
+  /** The state of a socket whose last pass read `streams`. */
+  function toldOf(streams: StoredStream[]): SentState {
+    const subscribed: SentState = { cursors: [], truncated: false, settingsRevision: undefined }
+    return sentAfter(project(subscribed, streams))
+  }
+
+  /** The frames of a pass after the socket's first. */
+  function next(before: SentState, streams: StoredStream[], settingsRevision?: string) {
+    const frames = passFrames(before, project(before, streams, settingsRevision), {
+      initial: false,
+      historyId: HISTORY,
+    })
+    for (const frame of frames) {
+      validate('LiveFrame', frame)
+    }
+    return frames
+  }
+
+  function readyFor(streams: StoredStream[], truncated = false): LiveFrameDto {
+    return {
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: streams.map(({ stream_id, sequence, batch_id }) => ({
+        stream_id,
+        sequence,
+        batch_id,
+      })),
+      truncated,
+      history_id: HISTORY,
+    }
+  }
+
+  const both = [streamA, streamB]
+  const movedA: StoredStream = { ...streamA, sequence: AFTER }
+
+  test('what a socket was told is the exact position of each head it was sent', () => {
+    assert.deepStrictEqual(toldOf(both), {
+      cursors: [
+        { stream_id: STREAM_A, sequence: BEFORE },
+        { stream_id: STREAM_B, sequence: '7' },
+      ],
+      truncated: false,
+      settingsRevision: '4',
+    })
   })
 
-  test('a pass that read nothing new sends nothing', () => {
-    assert.deepStrictEqual(later(sent, pass), [])
+  test('an initial pass is one ready, even from cursors that already match', () => {
+    const subscribed: SentState = { ...toldOf(both), settingsRevision: undefined }
+    const pass = project(subscribed, both)
+    const ready = {
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [
+        { stream_id: STREAM_A, sequence: BEFORE, batch_id: BATCH_A },
+        { stream_id: STREAM_B, sequence: '7', batch_id: BATCH_B },
+      ],
+      truncated: false,
+    }
+    assert.deepStrictEqual<unknown>(
+      passFrames(subscribed, pass, { initial: true, historyId: HISTORY }),
+      [{ ...ready, history_id: HISTORY }],
+    )
+    assert.deepStrictEqual<unknown>(
+      passFrames(subscribed, pass, { initial: true, historyId: undefined }),
+      [ready],
+    )
   })
 
   test('only the streams that moved are announced, then a settings save', () => {
-    const moved: LiveHead = { ...headA, sequence: AFTER, topics: ['capture', 'status'] }
     const changed: LiveFrameDto = {
       type: 'changed',
       protocol: LIVE_PROTOCOL,
@@ -86,31 +144,33 @@ describe('pass-frames', () => {
       stream_id: STREAM_A,
       sequence: AFTER,
       reset: false,
-      topics: ['capture', 'status'],
+      topics: ['capture'],
       progress_count: 0,
       status_covered: false,
     }
     const settings: LiveFrameDto = {
       type: 'agent_settings',
       protocol: LIVE_PROTOCOL,
-      revision: LATER_SETTINGS,
+      revision: '5',
     }
-    assert.deepStrictEqual(later(sent, { ...pass, heads: [moved, headB] }), [changed])
-    assert.deepStrictEqual(later(sent, { ...pass, settingsRevision: LATER_SETTINGS }), [settings])
-    assert.deepStrictEqual(
-      later(sent, { ...pass, heads: [moved, headB], settingsRevision: LATER_SETTINGS }),
-      [changed, settings],
-    )
+    const told = toldOf(both)
+    assert.deepStrictEqual(next(told, both), [])
+    assert.deepStrictEqual(next(told, [movedA, streamB]), [changed])
+    assert.deepStrictEqual(next(told, both, '5'), [settings])
+    assert.deepStrictEqual(next(told, [movedA, streamB], '5'), [changed, settings])
   })
 
-  test('a reset window is announced as a reset naming every topic', () => {
-    const reset: LiveHead = {
-      ...headA,
-      sequence: AFTER,
-      reset: true,
-      topics: ['capture', 'media', 'processing', 'review', 'sessions', 'status'],
-    }
-    assert.deepStrictEqual(later(sent, { ...pass, heads: [reset, headB] }), [
+  test('a window the server could not follow is announced as a reset naming every topic', () => {
+    const told = toldOf([streamA])
+    const pass = project(told, [movedA])
+    // `projectWindow` answers so for a kind it has no topics for.
+    const head: LiveHead = { ...pass.heads[0]!, reset: true, topics: [...LIVE_TOPICS] }
+    const frames = passFrames(
+      told,
+      { ...pass, heads: [head] },
+      { initial: false, historyId: HISTORY },
+    )
+    assert.deepStrictEqual(frames, [
       {
         type: 'changed',
         protocol: LIVE_PROTOCOL,
@@ -126,44 +186,28 @@ describe('pass-frames', () => {
   })
 
   test('a change no hint can describe is one ready, which stands in for a settings save too', () => {
-    const cases: [string, SentState, LiveProjection, LiveFrameDto][] = [
-      ['a stream joined', { ...sent, cursors: [sent.cursors[0]!] }, pass, ready],
-      [
-        'a stream left',
-        sent,
-        { ...pass, heads: [headB] },
-        { ...ready, cursors: [{ stream_id: STREAM_B, sequence: '7', batch_id: BATCH_B }] },
-      ],
-      [
-        'a head went backwards',
-        { ...sent, cursors: [{ stream_id: STREAM_A, sequence: AFTER }, sent.cursors[1]!] },
-        pass,
-        ready,
-      ],
-      ['the list was cut short', sent, { ...pass, truncated: true }, { ...ready, truncated: true }],
-      ['the list became whole', { ...sent, truncated: true }, pass, ready],
-    ]
-    for (const [name, before, next, expected] of cases) {
-      assert.deepStrictEqual(later(before, next), [expected], name)
-      assert.deepStrictEqual(
-        later(before, { ...next, settingsRevision: LATER_SETTINGS }),
-        [expected],
-        name,
-      )
-    }
-  })
-
-  test('what a socket was sent is the pass it was sent, so repeating that pass is silent', () => {
-    const next: LiveProjection = {
-      heads: [{ ...headA, sequence: AFTER, reset: true, topics: [...LIVE_TOPICS] }],
-      truncated: true,
-      settingsRevision: LATER_SETTINGS,
-    }
-    assert.deepStrictEqual(sentAfter(next), {
-      cursors: [{ stream_id: STREAM_A, sequence: AFTER }],
-      truncated: true,
-      settingsRevision: LATER_SETTINGS,
+    const full = Array.from({ length: LIVE_MAX_STREAMS }, (_, index): StoredStream => {
+      const suffix = String(index).padStart(12, '0')
+      return {
+        stream_id: `40000000-0000-4000-8000-${suffix}`,
+        batch_id: `50000000-0000-4000-8000-${suffix}`,
+        sequence: '1',
+        topics: ['capture'],
+      }
     })
-    assert.deepStrictEqual(later(sentAfter(next), next), [])
+    const cases: [string, StoredStream[], StoredStream[], LiveFrameDto][] = [
+      ['a stream joined', [streamA], both, readyFor(both)],
+      ['a stream left', both, [streamB], readyFor([streamB])],
+      ['a head went backwards', [movedA, streamB], both, readyFor(both)],
+      ['the list was cut short', full, [...full, streamB], readyFor(full, true)],
+      ['the list became whole', [...full, streamB], full, readyFor(full)],
+    ]
+    for (const [name, earlier, now, expected] of cases) {
+      const told = toldOf(earlier)
+      assert.deepStrictEqual(next(told, now), [expected], name)
+      assert.deepStrictEqual(next(told, now, '5'), [expected], name)
+      // Once told, the same state again is silent.
+      assert.deepStrictEqual(next(sentAfter(project(told, now)), now), [], name)
+    }
   })
 })
