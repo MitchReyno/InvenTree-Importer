@@ -407,7 +407,6 @@ intake-server/src/agents/session/session-runner.service.ts unit-test
 intake-server/src/agents/session/sessions.repository.ts integration-test
 intake-server/src/agents/session/sessions.service.ts integration-test
 intake-server/src/agents/session/slots.repository.ts integration-test
-intake-server/src/agents/session/synthetic-turn.ts unit-test
 intake-server/src/agents/session/turn/turn-runtime.ts unit-test
 intake-server/src/agents/settings.repository.ts integration-test
 intake-server/src/agents/shared-vm/catalog-main.ts unit-test
