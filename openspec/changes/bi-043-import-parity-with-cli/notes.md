@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds, as fixtures on the local stack. Tasks 2–9 remain.
+Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds, as fixtures on the local stack. Tasks 2 and 3 added stock details and catalogue drafts to Capture and Review. Task 4 models `/5` in the owned fake. Tasks 5–9 remain.
 
 ## Changes to the plan
 
@@ -366,3 +366,41 @@ Clean against the bar, with one minor finding, fixed in a new commit:
 Recording the demo showed that Batch settings, when it refused a supplier draft named like a manufacturer draft (`company_draft_name_taken`), said only "the server refused these values". It now names the draft and what to do, as Review does for the reverse clash: "<name> is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier." `supplierClash` in `records/catalogue-drafts.ts` finds the clash by `companyDraftKey`, as the server's `refuseManufacturerTwins` does. Test: `BatchSettingsPanel.test.tsx` (the named message, gone after a rename; confirmed by mutation).
 
 **Pre-review impact check.** `grep -rn "company_draft_name_taken" frontend/src intake-server/src contracts/src`: the server's settings refusal and `checkCatalogueDrafts` send it; `command-failure.ts` holds Review's message for a refused draft, unchanged. The settings message changes only while the settings lane is `rejected` with that code, so other refusals keep the generic text.
+
+## PR-D: the fake follows InvenTree 1.5.0 for `/5` (2026-12-23)
+
+### Decisions
+
+- **2026-12-23, provisioning:** the database refuses an `owned-fake-effects/5` deployment until task 5's migration. The fake's `/5` behaviour, `inventree-1.5.0-fifth`, is usable now: `manualFixture({ fourth: true, fifthFake: true })` runs it under an honest `/4` deployment, and refuses `fifthFake` without `fourth`. Task 5 replaces the option with a real `/5` deployment.
+- **2026-12-23, one superset behaviour:** the `/5` behaviour answers everything `/4`'s does. Running the `/4` replay test and the `/4` effects, sequence and deleted-Part tests on it changed one result, the check that a stock `PATCH` gets 501.
+- **2026-12-23, files:** the shared reply and paging helpers moved out of `inventree-1.5.0-fake.ts` into `inventree-1.5.0-shared.ts`, so the `/5` modules (catalogue, stock details, and parts with attachments) don't import it back. `/5` tables and views are created only for the `/5` behaviour, so a retained `/4` mock database is untouched.
+- **2026-12-23, derived lists:** the `/5` manufacturer and supplier part lists read a view over the seeded and created rows, rather than a second stored copy.
+- **2026-12-23, extra faults:** `stock_tags_deferred` holds a lost tags update until a test lands or drops it, since D3's resend rule rests on a late first update. `fake.holdTag` seeds a tag spelling another record holds.
+
+### Departures
+
+- **2026-12-23:** D10 said a detail `PATCH` also turns an unknown status into 10, rounds a price and refuses a currency. Task 1 recorded those only for a create, so the fake answers 501 for them in a `PATCH`. D10 now says so.
+- **2026-12-23:** the `/5` replay is a sibling test file, `inventree-1.5.0-fifth-fake.integration.test.ts`, rather than an extension of `/4`'s, whose tests must stay unchanged and include checks that `/5` requests get 501.
+- **2026-12-23:** replies leave out fields no recording gives a value for: `part_count`, `parts_supplied`, `parts_manufactured`, `in_stock` for a status other than 10, `tracking_items` after a `PATCH`, and a parameter's `data_numeric` and `updated_by`. The manufacturer and supplier part lists and the manufacturer part and stock item attachment lists keep the owned fake's subset of fields.
+
+### Not recorded, so refused with 501
+
+- A zero price, an exact half at the seventh decimal place, a currency without a price, statuses 60, 65, 70 and 85, two refused fields at once, and a partial detail `PATCH`.
+- Units other than `ohm` (accepted) and `bogons` (refused), and a template search that finds a name other than the whole one searched for.
+- A tag whose other spelling is only on a Part, or was only on an item that has since dropped it, and tags that repeat or hold a comma.
+- A repeated manufacturer or supplier part, an attachment on a missing record, an empty file, and a file name already taken on the record. Attachment lists for supplier parts and companies.
+- A value a template plainly doesn't take. A value starting with a number is accepted for a template with units, without checking that its unit converts.
+
+### Open items
+
+- **Zero unit price (task 5):** Capture allows it and InvenTree's answer is unrecorded. Listed in task 5.
+- **Order of a tags read:** task 1 recorded one pair only. The fake orders by name, which reproduces it. `/5` compares tags as a set, so nothing rests on it.
+- **Part create tags:** a Part's tag in another case than one the server holds is echoed as sent, as in `/4`. Only the stock tags `PATCH` was recorded to keep the existing spelling.
+
+### Pre-review impact check (2026-12-23)
+
+- Readers of the behaviour value (`grep -rn "'inventree-1.5.0'\|FakeBehaviour" intake-server/src intake-server/tests`): `inventory-fake.ts` and `effects-fake.ts` now ask `followsInventree`; `manual.ts` chooses it; `src/dev/fake-main.ts` stays on `/4`.
+- Importers of the moved helpers: `effects-fake.ts` and `part-attachment-fake.ts` took `notFound` and `partDeleted` from `inventree-1.5.0-fake.ts` and now import `inventree-1.5.0-shared.ts`. No test imported them.
+- Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so every one has `next` and `previous` under `/5` and none under `/4`. The stock list still leaves out created stock (`TODO(#1141)`).
+- Set and cleared: a deleted item takes its stored details and tags by foreign key; a held-back tags update for it lands nowhere. `parameter_changes_after_read` clears itself; every other fault stays until a test clears it.
+- Adversarial pass, found and fixed: a template search of several words also finds names holding those words in another order; stored templates ignored the owned fake's catalogue read faults; a refused attachment model with an oversized or empty file was answered as if only the model were wrong; attachment lists for supplier parts and companies answered an empty page despite stored uploads (now 501, as unrecorded), and a stock item's left out its uploads.

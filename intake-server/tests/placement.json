@@ -363,6 +363,12 @@
     "why": "cases send requests to the InvenTree 1.5.0 fake and assert its replies equal the recorded ones; the last two check the migration 0070 constraint and that manualFixture provisions the fake"
   },
   {
+    "file": "tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.5.0-fifth-fake.ts",
+    "why": "cases replay the recorded /5 requests against the fake's /5 behaviour, check its 501 refusals and faults, and the last checks that manualFixture provisions it; no src module is called directly"
+  },
+  {
     "file": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0",

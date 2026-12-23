@@ -12,8 +12,10 @@ import {
   deleteOwnRecord,
   changeOwnRecord,
   ownRecordExists,
-  type FakeBehaviour,
 } from './inventree-1.5.0-fake.ts'
+import { seedCatalogue, type CatalogueRecords } from './inventree-1.5.0-catalogue-fake.ts'
+import { followsInventree, pageLinks, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import { commitDeferredTags, dropDeferredTags, holdTag } from './inventree-1.5.0-stock-details.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
@@ -31,10 +33,14 @@ export async function inventoryFake(
   initialize = true,
   /** `loopbacks` also answers on `[::1]`, the listener a retained `[::1]` origin names; only loopback. */
   host: '127.0.0.1' | 'loopbacks' = '127.0.0.1',
-  /** `inventree-1.5.0` answers as the recorded server for `/4`; it needs `effects`. */
+  /**
+   * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
+   * `/5` as well; both need `effects`.
+   */
   behaviour: FakeBehaviour = 'owned-fake',
 ) {
-  const inventree = behaviour === 'inventree-1.5.0'
+  const inventree = followsInventree(behaviour)
+  const fifth = behaviour === 'inventree-1.5.0-fifth'
   if (inventree && !effects) {
     throw new Error('inventree_fake_needs_effects')
   }
@@ -51,7 +57,7 @@ export async function inventoryFake(
       await initializeAttachmentFake(pool)
     }
     if (inventree) {
-      await initializeInventreeFake(pool)
+      await initializeInventreeFake(pool, fifth)
     }
   }
   const handle = (request: IncomingMessage, response: ServerResponse) => {
@@ -86,11 +92,12 @@ export async function inventoryFake(
         return
       }
       const answered =
-        inventree && (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id))
+        inventree &&
+        (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id, fifth))
       if (answered) {
         return
       }
-      if (request.method === 'GET' && (await matchFakeRequest(pool, request, response, fault))) {
+      if (request.method === 'GET' && (await matchFakeRequest(pool, request, response, fault, fifth))) {
         return
       }
       if (
@@ -233,6 +240,10 @@ export async function inventoryFake(
     async seedMatch(records: MatchFakeRecords) {
       await seedMatchFake(pool, records)
     },
+    /** Inserts templates and companies InvenTree already holds, for the `/5` behaviour. */
+    async seedCatalogue(records: CatalogueRecords) {
+      await seedCatalogue(pool, records)
+    },
     async stocks() {
       return (
         await pool.query('SELECT pk,part,location,quantity,barcode FROM fake_stock ORDER BY pk')
@@ -245,6 +256,18 @@ export async function inventoryFake(
     /** Drops the links a `link_deferred` fault held back, so they never land; returns how many. */
     async dropDeferredLinks() {
       return dropDeferredLinks(pool)
+    },
+    /** Commits the tags updates a `stock_tags_deferred` fault held back; returns how many. */
+    async commitDeferredTags() {
+      return commitDeferredTags(pool)
+    },
+    /** Drops the tags updates a `stock_tags_deferred` fault held back; returns how many. */
+    async dropDeferredTags() {
+      return dropDeferredTags(pool)
+    },
+    /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
+    async holdTag(name: string) {
+      await holdTag(pool, name)
     },
     /** Changes an item's quantity, as someone taking stock would. */
     async takeFromItem(pk: string) {
@@ -577,10 +600,10 @@ function partSearch(query: URLSearchParams): MatchPage {
   }
 }
 
-function manufacturerParts(query: URLSearchParams): MatchPage {
+function manufacturerParts(query: URLSearchParams, fifth: boolean): MatchPage {
   return {
     sql: `
-      SELECT * FROM fake_match_manufacturer_part
+      SELECT * FROM ${fifth ? 'fake_listed_manufacturer_part' : 'fake_match_manufacturer_part'}
       WHERE ($1::text IS NULL OR mpn = $1)
         AND ($2::bigint IS NULL OR manufacturer = $2)
         AND ($3::bigint IS NULL OR part = $3)
@@ -595,10 +618,10 @@ function manufacturerParts(query: URLSearchParams): MatchPage {
   }
 }
 
-function supplierParts(query: URLSearchParams): MatchPage {
+function supplierParts(query: URLSearchParams, fifth: boolean): MatchPage {
   return {
     sql: `
-      SELECT * FROM fake_match_supplier_part
+      SELECT * FROM ${fifth ? 'fake_listed_supplier_part' : 'fake_match_supplier_part'}
       WHERE ($1::text IS NULL OR sku = $1)
         AND ($2::bigint IS NULL OR supplier = $2)
         AND ($3::bigint IS NULL OR part = $3)
@@ -661,7 +684,7 @@ function categoryParameters(query: URLSearchParams): MatchPage {
   }
 }
 
-const MATCH_LIST_ROUTES: Record<string, (query: URLSearchParams) => MatchPage> = {
+const MATCH_LIST_ROUTES: Record<string, (query: URLSearchParams, fifth: boolean) => MatchPage> = {
   '/api/part/': partSearch,
   '/api/company/part/manufacturer/': manufacturerParts,
   '/api/company/part/': supplierParts,
@@ -757,10 +780,17 @@ async function matchRows(
   }))
 }
 
-/** Parameters and Part attachments the effects created, listed beside the seeded rows. */
-async function createdListRows(pool: Pool, path: string, query: URLSearchParams) {
+/**
+ * Parameters and attachments the effects created, listed beside the seeded rows: a Part's, and
+ * under `/5` a manufacturer part's or stock item's attachments
+ * (`manufacturer_part_attachment_list.json`, `stock_attachment_list.json`).
+ */
+async function createdListRows(pool: Pool, path: string, query: URLSearchParams, fifth: boolean) {
   const modelId = idFilter(query, 'model_id')
-  if (query.get('model_type') !== 'part' || modelId === null) {
+  const modelType = query.get('model_type') ?? ''
+  const onRecordedModel =
+    fifth && path === '/api/attachment/' && ['manufacturerpart', 'stockitem'].includes(modelType)
+  if ((modelType !== 'part' && !onRecordedModel) || modelId === null) {
     return []
   }
   if (path === '/api/parameter/') {
@@ -788,14 +818,14 @@ async function createdListRows(pool: Pool, path: string, query: URLSearchParams)
     }
     const created = await pool.query(
       `SELECT pk, part, filename, comment FROM fake_part_attachment
-       WHERE model_type = 'part' AND part = $1 ORDER BY pk`,
-      [modelId],
+       WHERE model_type = $2 AND part = $1 ORDER BY pk`,
+      [modelId, modelType],
     )
     return created.rows.map((row) => ({
       pk: row.pk,
-      model_type: 'part',
+      model_type: modelType,
       model_id: row.part,
-      attachment: `/media/attachments/part/${row.part}/${row.filename}`,
+      attachment: `/media/attachments/${modelType}/${row.part}/${row.filename}`,
       link: null,
       comment: row.comment,
       upload_date: new Date(),
@@ -804,8 +834,14 @@ async function createdListRows(pool: Pool, path: string, query: URLSearchParams)
   return []
 }
 
-async function matchList(pool: Pool, path: string, query: URLSearchParams, fault: string) {
-  const page = MATCH_LIST_ROUTES[path](query)
+async function matchList(
+  pool: Pool,
+  request: IncomingMessage,
+  { pathname: path, searchParams: query }: URL,
+  fault: string,
+  fifth: boolean,
+) {
+  const page = MATCH_LIST_ROUTES[path](query, fifth)
   let rows: Record<string, unknown>[]
   try {
     rows = (await pool.query(page.sql, page.values)).rows
@@ -815,7 +851,7 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams, fault
     }
     rows = []
   }
-  rows = [...rows, ...(await createdListRows(pool, path, query))]
+  rows = [...rows, ...(await createdListRows(pool, path, query, fifth))]
   const listed = await matchRows(pool, path, query, rows)
   // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
   const results =
@@ -834,10 +870,12 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams, fault
   if (fault === 'list_duplicate_first' && results.length > 1) {
     return { count, next: null, previous: null, results: results.map(() => results[0]) }
   }
+  const links = fifth
+    ? pageLinks(request, count, Number(limit), offset)
+    : { next: null, previous: null }
   return {
     count,
-    next: null,
-    previous: null,
+    ...links,
     results: results.slice(offset, offset + Number(limit)),
   }
 }
@@ -883,6 +921,7 @@ async function matchFakeRequest(
   request: IncomingMessage,
   response: ServerResponse,
   fault: string,
+  fifth: boolean,
 ): Promise<boolean> {
   if (request.url === '/api/part/?limit=1') {
     return false
@@ -896,7 +935,7 @@ async function matchFakeRequest(
   let body: unknown
   try {
     body = listed
-      ? await matchList(pool, url.pathname, url.searchParams, fault)
+      ? await matchList(pool, request, url, fault, fifth)
       : await matchRecord(pool, request.url ?? '/')
   } catch (error) {
     if (!(error instanceof FakeBadRequest)) {

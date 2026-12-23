@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
-import { notFound } from './inventree-1.5.0-fake.ts'
+import { notFound } from './inventree-1.5.0-shared.ts'
 
 export async function initializePartAttachmentFake(pool: Pool) {
   await pool.query(
@@ -12,8 +12,28 @@ export async function initializePartAttachmentFake(pool: Pool) {
   )
 }
 
+/** The file names and types an upload may have, as regular expression sources. */
+interface UploadedFiles {
+  filename: string
+  mediaType: string
+}
+
+const BENCH_FILES: UploadedFiles = {
+  filename: 'bench-[a-f0-9-]+\\.(?:png|jpg|pdf)',
+  mediaType: 'image/png|image/jpeg|application/pdf',
+}
+
+/** `/5` names its files for people, such as `datasheet.pdf`, and adds JSON and ZIP files. */
+export const FIFTH_FILES: UploadedFiles = {
+  filename: '[A-Za-z0-9][A-Za-z0-9._-]{0,99}',
+  mediaType: `${BENCH_FILES.mediaType}|application/json|application/zip`,
+}
+
 /** The app's attachment multipart framing, whatever model type it names. */
-export function parseAttachmentMultipart(bytes: Buffer, contentType: string) {
+export function parseAttachmentMultipart(bytes: Buffer, contentType: string, files = BENCH_FILES) {
+  const fileHeader = new RegExp(
+    `^Content-Disposition: form-data; name="([a-z_]+)"(?:; filename="(${files.filename})")?(?:\\r\\nContent-Type: (${files.mediaType}))?$`,
+  )
   const boundary = /^multipart\/form-data; boundary=(bench-[a-f0-9-]+)$/.exec(contentType)?.[1]
   if (!boundary || bytes.length > 20979712) {
     throw new Error('invalid_fake_multipart')
@@ -42,10 +62,7 @@ export function parseAttachmentMultipart(bytes: Buffer, contentType: string) {
       throw new Error('invalid_fake_multipart')
     }
     const header = bytes.subarray(cursor, headerEnd).toString('utf8')
-    const disposition =
-      /^Content-Disposition: form-data; name="([a-z_]+)"(?:; filename="(bench-[a-f0-9-]+\.(?:png|jpg|pdf))")?(?:\r\nContent-Type: (image\/png|image\/jpeg|application\/pdf))?$/.exec(
-        header,
-      )
+    const disposition = fileHeader.exec(header)
     if (!disposition || fields.has(disposition[1])) {
       throw new Error('invalid_fake_multipart')
     }

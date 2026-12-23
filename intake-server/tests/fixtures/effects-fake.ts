@@ -1,5 +1,10 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
-import { notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-fake.ts'
+import {
+  followsInventree,
+  notFound,
+  partDeleted,
+  type FakeBehaviour,
+} from './inventree-1.5.0-shared.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -15,6 +20,16 @@ const CATEGORY_PARAMETERS: Record<string, { category: string; template: string }
 const COMPANY_ROLES: Record<string, { is_manufacturer: boolean; is_supplier: boolean }> = {
   '601': { is_manufacturer: true, is_supplier: false },
   '602': { is_manufacturer: false, is_supplier: true },
+}
+
+/**
+ * Names the detail reads give records no test seeded. The `/5` lists don't hold those records, so
+ * the `/5` creates refuse to say whether such a name is free.
+ */
+export const UNSEEDED_NAMES = {
+  category: ['Resistors', ...Object.values(CATEGORY_NAMES)],
+  template: ['Resistance', ...Object.values(TEMPLATE_NAMES)],
+  company: /^Company [1-9][0-9]*$/,
 }
 
 /** Created locations and companies start here; these PKs are served only from stored rows. */
@@ -147,10 +162,10 @@ export async function effectsFakeRequest(
     const { tags: _ignoredTags, ...withoutTags } = requested
     // `sequence_part_tag_writes.json`: 1.5.0 stores and echoes a Part's tags with or without
     // ?tags=true; the owned fake keeps them only when the request opts in.
-    const partTags = tagsField || behaviour === 'inventree-1.5.0'
+    const partTags = tagsField || followsInventree(behaviour)
     const sent = family === 'part' && !partTags ? withoutTags : requested
     // `parameter_create.json`: 1.5.0 reads a parameter's model back as its dotted content type.
-    const dotted = behaviour === 'inventree-1.5.0' && family === 'parameter'
+    const dotted = followsInventree(behaviour) && family === 'parameter'
     const body = dotted ? { ...sent, model_type: 'part.part' } : sent
     const row =
       family === 'part'
@@ -174,6 +189,11 @@ export async function effectsFakeRequest(
       return true
     }
     if (fault === 'parameter_fill_drop' && family === 'parameter') {
+      response.destroy()
+      return true
+    }
+    // `manufacturer_part_create_lost` and `supplier_part_create_lost`.
+    if (fault === `${family}_part_create_lost`) {
       response.destroy()
       return true
     }
@@ -251,6 +271,20 @@ async function seededParameter(pool: Pool, pk: string) {
     : null
 }
 
+/** A parameter's detail reply, whether a test seeded it or a create made it. */
+export async function storedParameter(pool: Pool, pk: string) {
+  const seeded = await seededParameter(pool, pk)
+  if (seeded) {
+    return seeded
+  }
+  const created = await pool.query(
+    "SELECT pk, body FROM fake_supported WHERE pk = $1 AND family = 'parameter'",
+    [pk],
+  )
+  const row = created.rows[0]
+  return row ? { pk: row.pk, ...row.body } : null
+}
+
 /**
  * PATCH of a Part's image (multipart, as InvenTree's Part detail accepts) or a parameter's value
  * (JSON). Seeded Match rows and rows the effects created are both updated in place.
@@ -315,7 +349,7 @@ async function updateFakeRequest(
            WHERE pk=$1 AND family='parameter' RETURNING pk,body`,
           [parameter[1], data],
         )
-    if (fault === 'parameter_fill_drop') {
+    if (fault === 'parameter_fill_drop' || fault === 'parameter_update_lost') {
       response.destroy()
       return true
     }
@@ -338,7 +372,7 @@ function onAnotherPart(row: Record<string, unknown>, fault: string) {
 }
 
 /** Minimal multipart reader for the owned fake: text fields plus one `image` file. */
-function multipartFields(contentType: string, bytes: Buffer) {
+export function multipartFields(contentType: string, bytes: Buffer) {
   const boundary = /boundary=(bench-[a-f0-9-]+)$/.exec(contentType)?.[1]
   if (!boundary) {
     throw new Error('fake_multipart_invalid')

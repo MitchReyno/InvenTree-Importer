@@ -2,31 +2,42 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
+import { sequenceNamed } from '../support/inventree-recordings.ts'
+import { storedParameter } from './effects-fake.ts'
+import {
+  FIFTH_ATTACHMENT_FILE,
+  FIFTH_ROUTES,
+  fifthFakeRequest,
+  fifthUpload,
+  fifthUploadRefusal,
+  initializeFifthFake,
+} from './inventree-1.5.0-fifth-fake.ts'
+import {
+  notFound,
+  objectBody,
+  partDeleted,
+  recorded,
+  recordedRow,
+  relatedPk,
+  reply,
+  routed,
+  unmodelled,
+  without,
+  type Json,
+  type Route,
+} from './inventree-1.5.0-shared.ts'
+import {
+  patchedStockDetails,
+  patchStockTags,
+  sentTags,
+  STOCK_DETAIL_FIELDS,
+  stockDetails,
+  stockTags,
+  storedStockDetails,
+  storeStockDetails,
+} from './inventree-1.5.0-stock-details.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
-
-/**
- * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
- * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses (design D10).
- */
-export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0'
-
-
-type Json = Record<string, unknown>
-
-/**
- * A recorded reply body from the task 1 fixtures. Replies are built from these rather than
- * retyped, so the fake answers what the server answered.
- */
-function recorded(name: string, step?: number): Json {
-  const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
-  return entry.response.body as Json
-}
-
-function recordedRow(name: string): Json {
-  return (recorded(name) as unknown as Json[])[0]!
-}
 
 /** `sequence_invalid_token.json`: an unknown token gets this 401 on every identity read. */
 const INVALID_TOKEN = recorded('sequence_invalid_token', 0)
@@ -101,21 +112,6 @@ const MEDIA_SERVED = MEDIA_DOWNLOAD[1]!.response
 const MEDIA_REFUSED = MEDIA_DOWNLOAD[3]!.response
 const MEDIA_MISSING = sequenceNamed('sequence_deleted_attachment_file').steps[1]!.response
 
-/** The recorded reads of a deleted record: DRF's 404 naming the model. */
-const NOT_FOUND = {
-  StockItem: recorded('stock_read_deleted'),
-  Part: recorded('part_read_deleted'),
-  Attachment: recorded('attachment_read_deleted'),
-  // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
-  // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
-  Parameter: { detail: 'No Parameter matches the given query.' },
-}
-
-interface Route {
-  method: 'GET' | 'POST' | 'PATCH'
-  path: RegExp
-}
-
 /** The routes this behaviour answers itself, each from its recording. */
 const RECORDED_ROUTES: Route[] = [
   { method: 'GET', path: /^\/api\/$/ },
@@ -161,24 +157,12 @@ const OWNED_FAKE_ROUTES: Route[] = [
   { method: 'PATCH', path: /^\/api\/(part|parameter)\/[1-9][0-9]*\/$/ },
 ]
 
-function routed(routes: Route[], method: string | undefined, path: string) {
-  return routes.some((route) => route.method === method && route.path.test(path))
-}
-
-function without(value: Json, keys: string[]): Json {
-  const copy = { ...value }
-  for (const key of keys) {
-    delete copy[key]
-  }
-  return copy
-}
-
 /** InvenTree stores a barcode as the MD5 of its data (`barcode_scan_miss.json`'s `barcode_hash`). */
 function barcodeHash(data: string) {
   return createHash('md5').update(data).digest('hex')
 }
 
-export async function initializeInventreeFake(pool: Pool) {
+export async function initializeInventreeFake(pool: Pool, fifth: boolean) {
   await pool.query(
     `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
      CREATE TABLE IF NOT EXISTS fake_deferred_link (
@@ -187,14 +171,9 @@ export async function initializeInventreeFake(pool: Pool) {
        hash text NOT NULL
      );`,
   )
-}
-
-/**
- * A detail request for a record that doesn't exist (`stock_read_deleted.json` and its siblings).
- * A `PATCH` looks its record up as a read does (`RetrieveUpdateDestroyAPI`'s `get_object`).
- */
-export function notFound(response: ServerResponse, model: keyof typeof NOT_FOUND) {
-  reply(response, 404, NOT_FOUND[model])
+  if (fifth) {
+    await initializeFifthFake(pool)
+  }
 }
 
 function mediaReply(response: ServerResponse, recording: typeof MEDIA_SERVED, bytes?: Buffer) {
@@ -374,59 +353,50 @@ export async function keyItem(pool: Pool, item: string, data: string) {
   ])
 }
 
-function reply(response: ServerResponse, status: number, body: unknown) {
-  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-}
-
-/**
- * A request the recordings don't cover. The fake refuses it with a status InvenTree never sends
- * for these routes, so a test can't come to rely on a guessed answer.
- */
-function unmodelled(response: ServerResponse, reason: string) {
-  reply(response, 501, { fake_unmodelled: reason })
-}
-
-function objectBody(bytes: Buffer): Json | null {
-  try {
-    const value: unknown = JSON.parse(bytes.toString('utf8'))
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? (value as Json)
-      : null
-  } catch {
-    return null
-  }
-}
-
-/** A related-record PK; DRF's PrimaryKeyRelatedField takes a number or its digits as text. */
-function relatedPk(value: unknown): string | null {
-  const text = typeof value === 'number' ? String(value) : value
-  return typeof text === 'string' && /^[1-9][0-9]{0,17}$/.test(text) ? text : null
-}
-
 interface StockRow {
   pk: string
   part: string
   location: string | null
   quantity: string
   barcode_hash: string
+  /** `/5` only: the details a create or `PATCH` stored, in the reply's own fields. */
+  details?: Json
+  /** `/5` only: whether a `PATCH` changed the item. */
+  edited?: boolean
 }
 
-/** `stock_read.json` / `stock_read_tags.json`: a create stores no tags, so a read shows none. */
-function stockRead(row: StockRow, tags: boolean): Json {
+/**
+ * `stock_read.json` / `stock_read_tags.json`: a create stores no tags, so a read shows none until
+ * a `/5` tags `PATCH`. How many tracking entries a `PATCH` adds is unrecorded, so an edited item
+ * leaves the count out.
+ */
+function stockRead(row: StockRow, tags: string[] | null): Json {
   return {
     ...STOCK_READ,
     ...stockFields(row),
-    ...(tags ? { tags: [] } : {}),
+    ...(row.edited ? { tracking_items: undefined } : {}),
+    ...(tags ? { tags } : {}),
   }
+}
+
+/** The item with its stored `/5` details; `/4` stores none. */
+async function detailed(pool: Pool, row: StockRow, fifth: boolean): Promise<StockRow> {
+  return fifth ? { ...row, ...(await storedStockDetails(pool, row.pk)) } : row
 }
 
 function barcodeInstance(row: StockRow): Json {
   return { ...BARCODE_INSTANCE, ...stockFields(row) }
 }
 
-/** The fields a stored item sets in every stock reply. */
+/**
+ * The fields a stored item sets in every stock reply. Whether an item whose status isn't 10 counts
+ * as in stock is unrecorded, so its replies leave `in_stock` out.
+ */
 function stockFields(row: StockRow) {
+  const status = row.details?.status ?? STOCK_READ.status
   return {
+    ...row.details,
+    ...(status === STOCK_READ.status ? {} : { in_stock: undefined }),
     pk: Number(row.pk),
     part: Number(row.part),
     quantity: Number(row.quantity),
@@ -477,7 +447,8 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `key_taken`: before a scan or link of a free key, another item takes the key;
  * - `link_lost`: the link is stored and its reply lost;
  * - `link_deferred`: the link's reply is lost and it commits only when a test commits it;
- * - `attachment_drop`: the upload is stored and its reply lost;
+ * - `attachment_drop`: the upload is stored and its reply lost; `attachment_drop_<model_type>`
+ *   loses only that model's, such as `attachment_drop_manufacturerpart`;
  * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
  * - `attachment_redirect`: a download answers a redirect to another host;
  * - `attachment_large_404`: a download answers 404 with a page over 64 KiB. Not recorded, and not
@@ -486,6 +457,13 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `read_unavailable`: a read answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
  *   (`detailReadFault` answers the Part's, with the `part_read_*` faults).
+ *
+ * Faults for the `/5` steps, beside `catalogueFakeRequest`'s and the effects fake's:
+ * - `stock_tags_lost`: a tags `PATCH` is stored and its reply lost;
+ * - `stock_tags_deferred`: its reply is lost and it commits only when a test commits it;
+ * - `stock_tags_partial`: a tags read leaves out the last tag;
+ * - `parameter_changes_after_read`: the next parameter detail read answers the stored value, and
+ *   someone edits it before any later read. The fault then clears itself.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -494,12 +472,14 @@ export async function inventreeFakeRequest(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  fifth = false,
 ): Promise<boolean> {
   const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
   const path = url.pathname
   const recordedRoute = routed(RECORDED_ROUTES, request.method, path)
   // TODO(#1140): the location and supplier list searches Capture's pickers send are unrecorded, so they get 501 here.
-  if (!recordedRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
+  const fifthRoute = fifth && routed(FIFTH_ROUTES, request.method, path)
+  if (!recordedRoute && !fifthRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
     unmodelled(response, 'route')
     return true
   }
@@ -551,8 +531,11 @@ export async function inventreeFakeRequest(
     unmodelled(response, 'reader_write')
     return true
   }
+  if (fifth && (await fifthFakeRequest(pool, request, response, url, bytes, fault))) {
+    return true
+  }
   if (request.method === 'POST' && path === '/api/stock/') {
-    await stockCreate(pool, response, url, bytes, fault, requestId)
+    await stockCreate(pool, response, url, bytes, fault, requestId, fifth)
     return true
   }
   if (
@@ -570,15 +553,19 @@ export async function inventreeFakeRequest(
   }
   const stock = /^\/api\/stock\/([1-9][0-9]*)\/$/.exec(path)
   if (request.method === 'GET' && stock) {
-    await stockReadRequest(pool, response, url, stock[1]!)
+    await stockReadRequest(pool, response, url, stock[1]!, fault, fifth)
+    return true
+  }
+  if (request.method === 'PATCH' && stock) {
+    await stockPatch(pool, response, url, stock[1]!, bytes, fault)
     return true
   }
   if (scan) {
-    await barcodeScan(pool, response, bytes, fault, requestId)
+    await barcodeScan(pool, response, bytes, fault, requestId, fifth)
     return true
   }
   if (request.method === 'POST' && request.url === '/api/barcode/link/') {
-    await barcodeLink(pool, response, bytes, fault, requestId)
+    await barcodeLink(pool, response, bytes, fault, requestId, fifth)
     return true
   }
   if (request.method === 'POST' && request.url === '/api/barcode/unlink/') {
@@ -591,7 +578,7 @@ export async function inventreeFakeRequest(
     return true
   }
   if (request.method === 'POST' && request.url === '/api/attachment/') {
-    await attachmentUpload(pool, request, response, bytes, fault, requestId)
+    await attachmentUpload(pool, request, response, bytes, fault, requestId, fifth)
     return true
   }
   const attachment = /^\/api\/attachment\/([1-9][0-9]*)\/$/.exec(path)
@@ -599,7 +586,7 @@ export async function inventreeFakeRequest(
     await attachmentRead(pool, response, attachment[1]!)
     return true
   }
-  const file = ATTACHMENT_FILE.exec(path)
+  const file = (fifth ? FIFTH_ATTACHMENT_FILE : ATTACHMENT_FILE).exec(path)
   if (request.method === 'GET' && file) {
     await attachmentFile(pool, response, fault, file[1]!, file[2]!, file[3]!)
     return true
@@ -617,7 +604,12 @@ export async function inventreeFakeRequest(
       return true
     }
   }
-  if (recordedRoute) {
+  const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
+  const changing = fifth && fault === 'parameter_changes_after_read'
+  if (request.method === 'GET' && parameter && changing) {
+    return parameterReadThenChanged(pool, response, parameter[1]!)
+  }
+  if (recordedRoute || fifthRoute) {
     unmodelled(response, 'recorded_route_request')
     return true
   }
@@ -667,11 +659,6 @@ function unknownRoute(request: IncomingMessage, response: ServerResponse) {
   reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
 }
 
-/** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
-export async function partDeleted(pool: { query: Pool['query'] }, pk: string) {
-  return (await pool.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
-}
-
 /** The GETs this behaviour answers itself; others keep the effects and Match fakes' answers. */
 function ownedRead(path: string) {
   return (
@@ -685,7 +672,8 @@ function ownedRead(path: string) {
  * `stock_create_*.json`: 201 with a one-element list, the quantity as a number, `barcode_hash`
  * empty however a `barcode` was sent, and `tags` echoed but not stored
  * (`sequence_stock_tag_writes.json`), with or without `?tags=true`. A deleted Part is refused with
- * 400 (`StockList.create`, stock/api.py; not recorded).
+ * 400 (`StockList.create`, stock/api.py; not recorded). `/5` also stores the item's details
+ * (`stockDetails`); a refused detail stores nothing.
  */
 async function stockCreate(
   pool: Pool,
@@ -694,10 +682,13 @@ async function stockCreate(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  fifth: boolean,
 ) {
   const body = objectBody(bytes)
+  const detailFields = new Set(fifth ? STOCK_DETAIL_FIELDS : [])
   const fieldsModelled =
-    body !== null && Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key))
+    body !== null &&
+    Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key) || detailFields.has(key))
   const queryModelled = url.search === '' || url.search === '?tags=true'
   if (!body || !fieldsModelled || !queryModelled) {
     unmodelled(response, 'stock_create_fields')
@@ -717,18 +708,39 @@ async function stockCreate(
     unmodelled(response, 'stock_create_values')
     return
   }
-  if (await partDeleted(pool, part)) {
+  const details = fifth ? stockDetails(body) : { stored: {} }
+  if ('unmodelled' in details) {
+    unmodelled(response, details.unmodelled)
+    return
+  }
+  const partGone = await partDeleted(pool, part)
+  if (partGone && 'refused' in details) {
+    unmodelled(response, 'stock_part_and_details_refused')
+    return
+  }
+  if (partGone) {
     reply(response, 400, { part: 'Valid part must be supplied' })
     return
   }
-  const row = await insertStock(pool, requestId, part, location, quantity)
+  if ('refused' in details) {
+    reply(response, 400, details.refused)
+    return
+  }
+  const create = async () => {
+    const created = await insertStock(pool, requestId, part, location, quantity)
+    if (fifth) {
+      await storeStockDetails(pool, created.pk, details.stored, false)
+    }
+    return detailed(pool, created, fifth)
+  }
+  const row = await create()
   if (fault === 'drop_response') {
     response.destroy()
     return
   }
   const rows = [{ ...STOCK_CREATE_ROW, ...stockFields(row), tags }]
   if (fault === 'stock_two_rows') {
-    const second = await insertStock(pool, requestId, part, location, quantity)
+    const second = await create()
     rows.push({ ...STOCK_CREATE_ROW, ...stockFields(second), tags })
   }
   reply(response, 201, rows)
@@ -751,7 +763,14 @@ async function insertStock(
   return stored.rows[0] as StockRow
 }
 
-async function stockReadRequest(pool: Pool, response: ServerResponse, url: URL, pk: string) {
+async function stockReadRequest(
+  pool: Pool,
+  response: ServerResponse,
+  url: URL,
+  pk: string,
+  fault: string,
+  fifth: boolean,
+) {
   if (url.search !== '' && url.search !== '?tags=true') {
     unmodelled(response, 'stock_read_query')
     return
@@ -761,7 +780,70 @@ async function stockReadRequest(pool: Pool, response: ServerResponse, url: URL, 
     notFound(response, 'StockItem')
     return
   }
-  reply(response, 200, stockRead(row, url.search === '?tags=true'))
+  const stored = fifth ? await stockTags(pool, pk) : []
+  const tags = fault === 'stock_tags_partial' ? stored.slice(0, -1) : stored
+  const item = await detailed(pool, row, fifth)
+  reply(response, 200, stockRead(item, url.search === '?tags=true' ? tags : null))
+}
+
+/**
+ * A `/5` stock `PATCH`: the tags alone, with or without `?tags=true`
+ * (`sequence_stock_tag_writes.json`, `sequence_stock_tags_replace.json`), or every detail at once
+ * (`sequence_stock_patch_details.json`). The tags reply lists them in the order sent.
+ */
+async function stockPatch(
+  pool: Pool,
+  response: ServerResponse,
+  url: URL,
+  pk: string,
+  bytes: Buffer,
+  fault: string,
+) {
+  const row = await stockRow(pool, pk)
+  if (!row) {
+    notFound(response, 'StockItem')
+    return
+  }
+  const body = objectBody(bytes)
+  if (!body || !['', '?tags=true'].includes(url.search)) {
+    unmodelled(response, 'stock_patch_request')
+    return
+  }
+  if (Object.keys(body).join(',') === 'tags') {
+    const sent = sentTags(body.tags)
+    const deferred = fault === 'stock_tags_deferred'
+    const tags = sent && (await patchStockTags(pool, pk, sent, deferred))
+    if (!tags) {
+      unmodelled(response, 'stock_patch_tags')
+      return
+    }
+    if (deferred || fault === 'stock_tags_lost') {
+      response.destroy()
+      return
+    }
+    reply(response, 200, stockRead(await detailed(pool, row, true), tags))
+    return
+  }
+  const details = url.search === '' ? patchedStockDetails(body) : null
+  if (!details) {
+    unmodelled(response, 'stock_patch_details')
+    return
+  }
+  await storeStockDetails(pool, pk, details, true)
+  reply(response, 200, stockRead(await detailed(pool, row, true), null))
+}
+
+/** Answers a parameter's stored value, then changes it as someone editing it would. */
+async function parameterReadThenChanged(pool: Pool, response: ServerResponse, pk: string) {
+  const row = await storedParameter(pool, pk)
+  if (!row) {
+    notFound(response, 'Parameter')
+    return true
+  }
+  await changeOwnRecord(pool, 'parameter', pk)
+  await pool.query("UPDATE fake_control SET fault = 'none' WHERE id = 1")
+  reply(response, 200, row)
+  return true
 }
 
 /** Scan and link bodies name only the run's own key: never InvenTree's JSON barcode. */
@@ -805,6 +887,7 @@ async function barcodeScan(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  fifth: boolean,
 ) {
   const body = objectBody(bytes)
   const data = barcodeData(body)
@@ -840,7 +923,7 @@ async function barcodeScan(
       ...item,
       pk: Number(owner.pk),
       api_url: `/api/stock/${owner.pk}/`,
-      instance: barcodeInstance(owner),
+      instance: barcodeInstance(await detailed(pool, owner, fifth)),
       web_url: `/web/stock/item/${owner.pk}`,
     },
     barcode_data: data,
@@ -860,6 +943,7 @@ async function barcodeLink(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  fifth: boolean,
 ) {
   const body = objectBody(bytes)
   const data = barcodeData(body)
@@ -901,7 +985,7 @@ async function barcodeLink(
     return
   }
   if (outcome.kind === 'taken') {
-    const owner = outcome.owner
+    const owner = await detailed(pool, outcome.owner, fifth)
     reply(response, 400, {
       ...LINK_TAKEN,
       stockitem: {
@@ -989,8 +1073,16 @@ async function attachmentUpload(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  fifth: boolean,
 ) {
-  const value = parseAttachmentMultipart(bytes, String(request.headers['content-type']))
+  const contentType = String(request.headers['content-type'])
+  const value = fifth
+    ? fifthUpload(bytes, contentType)
+    : parseAttachmentMultipart(bytes, contentType)
+  if (!value) {
+    unmodelled(response, 'attachment_multipart')
+    return
+  }
   const dotted = value.modelType.includes('.')
   const oversized = value.bytes.length > MAX_UPLOAD_BYTES
   if (dotted && oversized) {
@@ -1004,7 +1096,20 @@ async function attachmentUpload(
     })
     return
   }
-  if (!ATTACHMENT_MODELS.has(value.modelType)) {
+  const refusal = fifth ? await fifthUploadRefusal(pool, value) : null
+  if (refusal && 'refused' in refusal && oversized) {
+    unmodelled(response, 'attachment_model_and_oversized')
+    return
+  }
+  if (refusal && 'refused' in refusal) {
+    reply(response, 400, refusal.refused)
+    return
+  }
+  if (refusal) {
+    unmodelled(response, refusal.unmodelled)
+    return
+  }
+  if (!fifth && !ATTACHMENT_MODELS.has(value.modelType)) {
     unmodelled(response, 'attachment_model_type')
     return
   }
@@ -1031,7 +1136,7 @@ async function attachmentUpload(
       value.modelType,
     ],
   )
-  if (fault === 'attachment_drop') {
+  if (fault === 'attachment_drop' || fault === `attachment_drop_${value.modelType}`) {
     response.destroy()
     return
   }
