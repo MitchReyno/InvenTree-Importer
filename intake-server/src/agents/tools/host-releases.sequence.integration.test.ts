@@ -5,6 +5,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
 import { generator } from '#test/support/continuation.ts'
 import {
   cutReply,
@@ -17,6 +18,7 @@ import {
   type ReleaseFate,
   type ToolReply,
 } from '#test/support/host-releases.ts'
+import { grantMedia } from '#/media/grants.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 
 useSystemClock()
@@ -26,6 +28,7 @@ useSystemClock()
  * - `fetch`: one or two photos in one request, read by the client or cut off while written;
  * - `propose`: cites one photo for one lot, alone or beside another event in flight;
  * - `let_go`: releases held up reach the database;
+ * - `review`: the operator removes a photo, or restores one removed;
  * - `restart`: a new worker serves the same attempt; releases still held up are lost with the old.
  */
 type Event =
@@ -35,7 +38,13 @@ type Event =
       reply: 'read' | 'cut_none' | 'cut_some'
       fates: ReleaseFate[]
     }
-  | { kind: 'propose'; lot: number; photo: number; beside: 'nothing' | 'fetch' | 'let_go' }
+  | {
+      kind: 'propose'
+      lot: number
+      photo: number
+      beside: 'nothing' | 'fetch' | 'let_go' | 'review'
+    }
+  | { kind: 'review'; photo: number }
   | { kind: 'let_go' }
   | { kind: 'restart' }
 
@@ -49,6 +58,12 @@ const WAITING_MS = 200
 /** Two photos each: lot 0 has the first two, lot 1 the others. */
 const PHOTOS = [0, 1, 2, 3]
 const LOTS = ['16 mhz crystal', 'led 0603 red']
+/**
+ * Review touches only lot 1's photos. A removal makes that lot's identity stale for good, Undo or
+ * not (`evidenceRemoved` in `src/processing/currentness.service.ts`), so lot 0 stays clear of it
+ * and keeps testing accepted citations.
+ */
+const REVIEWED = [2, 3]
 const ownerOf = (photo: number) => (photo < 2 ? 0 : 1)
 
 function nextEvent(random: ReturnType<typeof generator>): Event {
@@ -60,6 +75,7 @@ function nextEvent(random: ReturnType<typeof generator>): Event {
     'propose',
     'let_go',
     'let_go',
+    'review',
     'restart',
   ])
   if (kind === 'fetch') {
@@ -76,12 +92,17 @@ function nextEvent(random: ReturnType<typeof generator>): Event {
   }
   if (kind === 'propose') {
     const photo = random.pick(PHOTOS)
+    const beside = random.pick(['nothing', 'nothing', 'fetch', 'let_go', 'review'] as const)
     return {
       kind,
       photo,
       lot: random.chance(0.8) ? ownerOf(photo) : 1 - ownerOf(photo),
-      beside: random.pick(['nothing', 'nothing', 'fetch', 'let_go']),
+      beside: beside === 'review' && !REVIEWED.includes(photo) ? 'nothing' : beside,
     }
+  }
+
+  if (kind === 'review') {
+    return { kind, photo: random.pick(REVIEWED) }
   }
   return { kind } as Event
 }
@@ -164,11 +185,28 @@ describe('host-releases-sequence', () => {
             )
           ).rows.map((row) => row.seq)
 
+        await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+        const media = mediaEditor(fixture.api.pool, fixture.config, batch.batchId)
+        const removed = new Set<number>()
+        let identityStale = false
+
+        /** Removes the photo in Review, or restores it. */
+        const review = async (photo: number) => {
+          const kind = removed.has(photo) ? 'restore' : 'remove'
+          await media.applied({ kind, evidence_ids: [photos[photo].evidence_id] })
+          if (!removed.delete(photo)) {
+            removed.add(photo)
+            identityStale = true
+          }
+        }
+
         /** The views whose reply's response finished: the only ones a release may name. */
         const finished: string[] = []
         const fetchPhotos = async (event: Extract<Event, { kind: 'fetch' }>) => {
           const before = new Set(await views())
-          releases.fates.push(...event.fates)
+          // A removed photo's fetch is refused, so it has no view to release.
+          const live = event.photos.map((photo) => !removed.has(photo))
+          releases.fates.push(...event.fates.filter((_, index) => live[index]))
           let done = false
           let closed: Promise<unknown> | undefined
           // A propose sent beside this one is a request too; only the first response is this one's.
@@ -194,7 +232,7 @@ describe('host-releases-sequence', () => {
           assert.strictEqual(replies !== undefined, event.reply === 'read')
           assert.strictEqual(done, event.reply === 'read')
           const recorded = (await views()).filter((seq) => !before.has(seq))
-          assert.strictEqual(recorded.length, event.photos.length)
+          assert.strictEqual(recorded.length, live.filter(Boolean).length)
           if (done) {
             finished.push(...recorded)
           } else {
@@ -206,6 +244,8 @@ describe('host-releases-sequence', () => {
           const { lot, manifest: input } = manifests[event.lot]
           const before = await releasedVersions(fixture, attemptId)
           const pending = releases.held()
+          const wasRemoved = removed.has(event.photo)
+          const wasStale = identityStale && event.lot === 1
           const asked = performance.now()
           let answeredAfter: number | undefined
           const call = post(server.url, token, [
@@ -231,8 +271,15 @@ describe('host-releases-sequence', () => {
               call,
               post(server.url, token, [
                 { name: 'fetch_evidence', args: { ...photos[event.photo] } },
-              ]).then(([reply]) => finished.push(reply.view_seq!)),
+              ]).then(([reply]) => {
+                assert.strictEqual(reply.ok, !wasRemoved, JSON.stringify(reply))
+                if (reply.view_seq) {
+                  finished.push(reply.view_seq)
+                }
+              }),
             ])
+          } else if (event.beside === 'review') {
+            await Promise.all([call, review(event.photo)])
           } else if (event.beside === 'let_go') {
             if (pending) {
               await sleep(WAITING_MS)
@@ -258,8 +305,16 @@ describe('host-releases-sequence', () => {
           const version = photos[event.photo].version_id
           const inScope = event.lot === ownerOf(event.photo)
           const shown = JSON.stringify({ reply, pending })
+          const isStale = identityStale && event.lot === 1
+
           if (!inScope || !after.has(version)) {
             assert.strictEqual(reply.error, 'source_not_delivered', shown)
+          } else if (isStale) {
+            // Accepted only when the removal landed beside the call.
+            const stale = ['media_evidence_removed', 'stale'].includes(reply.error!)
+            // Released while the call ran: its check may have come first.
+            const early = !before.has(version) && reply.error === 'source_not_delivered'
+            assert.ok(stale || early || (!wasStale && reply.ok), shown)
           } else if (before.has(version) || storedInTime) {
             assert.strictEqual(reply.ok, true, shown)
           } else {
@@ -280,6 +335,8 @@ describe('host-releases-sequence', () => {
               await propose(event)
             } else if (event.kind === 'let_go') {
               releases.letGo()
+            } else if (event.kind === 'review') {
+              await review(event.photo)
             } else {
               await server.close()
               releases.lose()

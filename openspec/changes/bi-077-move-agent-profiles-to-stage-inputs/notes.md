@@ -290,7 +290,7 @@ The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked ag
 
 - **Order.** Task 2 asked for failing tests before the contract, policy and migration. Those three were written first, so the contract, config, admission, parity and seal tests were never seen failing. The D5b refusals, the release cases and the sequence test were: each failed for its expected reason before the code they cover existed.
 - **Task 2.0's run also included the wiring of 2.3 to 2.5**, not the contract literal alone. Of the 40 files its search finds, 21 integration files ran with one failure: `tests/agents/session-schema.integration.test.ts`, whose profile list and row count the plan expected to change (updated). All 19 functional files passed, apart from their cases that need a VM, which skipped.
-- **D5b's call site.** `refuseHostWebSources` runs first in `publish` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`, so a host proposal with a web address gets this refusal whatever else is wrong with it. It uses `proposalCitations`, as planned.
+- **D5b's call site.** `refuseHostWebSources` runs in `publishedProposal` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`: after the proposal's shape is checked and before its stage, mode and sources are, so a well-formed host proposal with a web address always gets this refusal. `propose_images` needs no check, as `images/1` has no web source. It uses `proposalCitations`, as planned.
 - **An unlisted page a value cites** is refused the same way, before the listed-page check (`refuseUnlistedValuePages`). What the contract itself refuses, as `validation_failed`, is an address outside the URL rules.
 - **`recordRelease` and `releaseHoldMs`** are options of the tool server for tests. Holding a real release at its commit would hold the session row's lock and block the very call under test, so the tests delay the write itself.
 - **Admission needed no code.** `src/agents/session/host-stage-sessions.functional.test.ts` runs a lead, a two-lot Research group and an Images session on each provider's adapter against the real tool server, then one whose CLI reports a tool the server never offered. Built-in web search on Codex is refused by `requireCodexSessionConfig`, which `session-admission.test.ts` already covers for host sessions.
@@ -375,6 +375,23 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 - `git grep -n "sendGate" -- intake-server/src`: the coordinator, the runner and now the two adapters. The scripted driver waits only for its local MCP connection and sends nothing outside the process, so it needs none.
 - Tried a chat and a Match hold landing while each CLI was held in admission: nothing is sent, no thread is recorded, and the next claim sends a fresh opening.
 - The gate holds its locks while the opening is written. The CLI has just answered its admission, so it is reading, and a cancelled or expired turn kills it, which fails the write.
+
+### 2026-12-23T16:14:14+11:00: PR-B review round 4 (Codex gpt-6.2-sol, on `7ac1d69f`)
+
+2 blocking, 3 non-blocking, all fixed. The first run stopped early and said so; the same session was resumed to finish.
+
+- **Blocking: a sent effort could go unrecorded.** Round 3's gated Codex order reported the effort after `onStarted`, so a failure to record the start lost it. The effort is now reported as soon as the opening is written.
+- **Blocking: a mode refusal could hide the web address refusal.** In gaps mode a datasheet URL was refused as `validation_failed`. The address check now runs before the mode check.
+- **Review events in the sequence test.** The operator now removes and restores photos between calls and beside a proposal. The oracle learned a rule it had not known: a removal makes the lot's sealed identity stale for good, Undo or not, so that lot publishes nothing more. No fault was found in the code.
+- **A real Match change** replaces the bare revision bump: the operator checks both lots of a Research group again while its CLI starts.
+- **`session/README.md`** gives both Codex orders.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "onEffortSent\|onStarted" -- intake-server/src`: Claude already reported the effort first; the ungated Codex order, which the VM guest uses, is unchanged.
+- `git grep -n "publishedProposal\|publish(client" -- intake-server/src`: `propose` and `propose_images` are the only publishers. VM and scripted sessions return early from the address check, so their refusal order is unchanged.
+- Rounds 3 and 4 each found a fault in the gated send. The rule they share: what a host turn records must match what its CLI was sent. The gated path now has a test for each order of refusal and failure: gate refused, start not recorded, opening changed, Match changed.
+- Seeds 1 to 30 pass, and seed 3 fails when the server's hold is removed.
 
 ## Open items
 

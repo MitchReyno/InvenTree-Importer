@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
@@ -9,6 +10,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { leadSession } from '#test/support/sessions.ts'
 import { stageJob } from '#test/support/stage-outputs.ts'
+import { checkMatches } from '#/processing/match/match.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import {
@@ -193,12 +195,14 @@ describe('host-stage-sessions', () => {
         assert.ok(sentOpening(again.events), again.outcome)
         assert.ok(await threadOf(chatted.attemptId))
 
-        const held = await stageJob(batch, 'led 0603 red', 'images')
+        // A two-lot Research group, both of whose lots the operator checks again.
+        const held = await stageJob(batch, 'led 0603 red', 'research')
+        const peer = await stageJob(batch, '16 mhz crystal', 'research')
+        assert.strictEqual(peer.attemptId, held.attemptId)
         const stopped = await turn(held.attemptId, 'normal', async () => {
-          await fixture.db.pool.query(
-            'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
-            [held.lot.id],
-          )
+          await checkMatches(fixture.api.pool, fixture.config, batch.batchId, randomUUID(), {
+            lot_ids: [held.lot.id, peer.lot.id],
+          })
         })
         assert.strictEqual(stopped.outcome, 'queued', JSON.stringify(stopped.events))
         assert.ok(!sentOpening(stopped.events))

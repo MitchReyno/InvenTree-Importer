@@ -1172,6 +1172,7 @@ function publishedProposal(
   }
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
+  refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
@@ -2977,7 +2978,6 @@ export function sessionTools(context: SessionToolContext) {
     onWriter: boolean,
     proposal: RetainedSessionProposalDto,
   ) => {
-    refuseHostWebSources(principal, proposal)
     refuseUnacceptedWebPages(proposal)
     // The lead session proposes for any live lot of its batch; a lot session for its own lot.
     const lots = capture.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)

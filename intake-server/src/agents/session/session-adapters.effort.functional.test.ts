@@ -233,6 +233,30 @@ describe('session-effort', () => {
     assert.deepEqual(reported.order, ['started'])
   })
 
+  test('a gated Codex turn reports the effort it sent, whatever recording its start then does', async (t) => {
+    const h = await harness(t)
+    await h.useMode('normal')
+    const { turn, reported } = sessionTurn(h)
+    turn.onStarted = async () => {
+      reported.order.push('started')
+      throw new Error('start_not_recorded')
+    }
+    const sent = { ...turn, sendGate: (send: () => Promise<void>) => send() }
+    await expect(
+      runCodexSession(h.host, codex('high'), sent, h.cwd, h.env, signal()),
+    ).rejects.toThrow(/start_not_recorded/)
+    assert.deepEqual(reported.efforts, ['high'])
+
+    const refused = sessionTurn(h)
+    const held = { ...refused.turn, sendGate: () => Promise.reject(new Error('gate_refused')) }
+    await expect(
+      runCodexSession(h.host, codex('high'), held, h.cwd, h.env, signal()),
+    ).rejects.toThrow(/gate_refused/)
+    assert.deepEqual([refused.reported.efforts, refused.reported.order], [[], []])
+    const starts = (await h.events()).filter((event) => event.event === 'turn-start')
+    assert.strictEqual(starts.length, 1)
+  })
+
   test("an effort the model refuses is still sent as saved, and the provider's refusal ends the turn", async (t) => {
     const h = await harness(t)
     await h.useMode('refuse-effort')

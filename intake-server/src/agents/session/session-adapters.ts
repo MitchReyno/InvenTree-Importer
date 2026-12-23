@@ -624,17 +624,23 @@ export async function runCodexSession(
         }),
       )
 
+    const reportEffort = async () => {
+      if (selection.effort !== undefined) {
+        await turn.onEffortSent(selection.effort)
+      }
+    }
+
     let turnStart: Awaited<ReturnType<typeof start>>
     if (turn.sendGate) {
       turnStart = await gated(turn.sendGate, start)
+      // The CLI has the effort now, whatever becomes of the report below.
+      await reportEffort()
       // Only now: a turn the gate put back must not leave an empty thread to resume.
       await turn.onStarted(started)
     } else {
       await turn.onStarted(started)
       turnStart = await start()
-    }
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
+      await reportEffort()
     }
     let turnId: string
     try {
