@@ -364,38 +364,46 @@ describe('lot claim inputs', () => {
               },
             })
             await landing
-            await checkClaim(during)
-            selected = during ?? selected
+            // A pass with nothing queued never asks for a slot, so its edit is never sent.
+            const landed = landing ? during : undefined
+            await checkClaim(landed)
+            selected = landed ?? selected
           }
 
-          /** The lots the pass's first group takes; it has locked the batch, so an edit waits for it. */
-          function firstGroup() {
-            const free = [...waited.keys()].filter((id) => !selected || !linkedIds.includes(id))
-            const quiet = [...waited.values()].every((ms) => ms >= QUIET_MS)
+          /** The lots one round takes from the queue, none when it waits. */
+          function groupFrom(queue: readonly string[], attached: boolean) {
+            const free = queue.filter((id) => !attached || !linkedIds.includes(id))
+            const quiet = queue.every((id) => waited.get(id)! >= QUIET_MS)
             const overdue = free.some((id) => waited.get(id)! >= MAX_WAIT_MS)
             return free.length === CAP || quiet || overdue ? free : []
           }
 
-          /** `during` is the attachment choice that landed while the pass ran, if one did. */
-          async function checkClaim(during: boolean | undefined) {
-            const first = firstGroup()
+          /** `landed` is the attachment choice that landed while the pass ran, if one did. */
+          async function checkClaim(landed: boolean | undefined) {
             const now = new Map((await batch.research()).map((job) => [job.id, job]))
-            const taken = [...waited.keys()].filter((id) => now.get(id)!.state !== 'unclaimed')
-            assert.ok(
-              taken.every(
-                (id) => now.get(id)!.state === 'queued' && now.get(id)!.current_attempt_id,
-              ),
-            )
+            const queue = [...waited.keys()]
+            const taken = queue.filter((id) => now.get(id)!.state !== 'unclaimed')
+            assert.ok(taken.every((id) => now.get(id)!.state === 'queued'))
+            const attemptsOf = (ids: readonly string[]) => [
+              ...new Set(ids.map((id) => now.get(id)!.current_attempt_id)),
+            ]
+            // The first round holds the batch's lock, so an edit sent during it waits for its commit.
+            const first = groupFrom(queue, selected)
             assert.deepEqual(
               first.filter((id) => !taken.includes(id)),
               [],
               'the first group missed a lot',
             )
-            assert.isAtMost(new Set(first.map((id) => now.get(id)!.current_attempt_id)).size, 1)
-            // A round after the edit can take the lots it freed, and nothing else.
+            // The next round may run before or after the edit, so it takes what the edit freed or nothing.
             const later = taken.filter((id) => !first.includes(id))
-            const freed = first.length > 0 && selected && during === false
-            assert.ok(later.every((id) => freed && linkedIds.includes(id)))
+            if (later.length > 0) {
+              assert.ok(first.length > 0 && landed !== undefined, 'a lot was taken out of turn')
+              const rest = queue.filter((id) => !first.includes(id))
+              assert.deepEqual(later, groupFrom(rest, landed))
+              assert.lengthOf(attemptsOf(later), 1)
+            }
+            assert.isAtMost(attemptsOf(first).length, 1)
+            assert.lengthOf(attemptsOf(taken), (first.length ? 1 : 0) + (later.length ? 1 : 0))
             for (const id of taken) {
               waited.delete(id)
             }

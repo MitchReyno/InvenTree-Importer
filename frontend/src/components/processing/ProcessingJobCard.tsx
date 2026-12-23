@@ -53,7 +53,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
   unsupported_processing_input:
-    'A session can’t take the attachment chosen for this lot’s Part. In Review, set that attachment to Not chosen, and the lot joins the next session.',
+    'A session can’t take the attachment chosen for this lot’s Part. In Review, set that attachment to Not chosen. The lot then joins the next session if it still has a photo or note.',
   retained_evidence_required:
     'This lot has no photo or note left to work from. In Capture, write a note for it, or add a photo and choose this lot under “This evidence supports”. The lot then joins the next session.',
 }

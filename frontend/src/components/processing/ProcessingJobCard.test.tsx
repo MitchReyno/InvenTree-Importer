@@ -6,7 +6,13 @@ import type {
   ProcessingJobDto,
   ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
-import { captureSnapshot, processingJob } from '@invimport/contracts/testing'
+import {
+  captureLot,
+  captureSnapshot,
+  processingJob,
+  processingSnapshot,
+  testId,
+} from '@invimport/contracts/testing'
 import { ProcessingJobCard } from './ProcessingJobCard'
 
 const batch = { lots: [{ id: 'l1', label: 'Reels' }], parts: [] } as unknown as CaptureSnapshotDto
@@ -273,18 +279,36 @@ it.each([
 )
 
 it.each([
-  ['unsupported_processing_input', /In Review, set that attachment to Not chosen/],
+  [
+    'unsupported_processing_input',
+    /set that attachment to Not chosen. The lot then joins the next session if it still has a photo or note/,
+  ],
   ['retained_evidence_required', /write a note for it, or add a photo and choose this lot/],
 ] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
+  const part = {
+    id: testId('3', 1),
+    label: 'Crystal',
+    revision: '1',
+    choice: { mode: 'unset' as const },
+  }
+  const capture = captureSnapshot({
+    revision: '3',
+    parts: [part],
+    lots: [captureLot({ part_subject_id: part.id })],
+  })
+  const { jobs } = processingSnapshot(capture, {
+    jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],
+  })
   render(
     <ProcessingJobCard
-      job={processingJob({ state: 'unclaimed', blocked_code: code })}
-      batch={captureSnapshot()}
+      job={jobs[0]}
+      batch={capture}
       disabled={false}
       cancel={vi.fn()}
       chooseQuestion={vi.fn()}
     />,
   )
+  expect(screen.getByRole('heading', { name: 'Packet A · research' })).toBeVisible()
   expect(screen.getByText('Waiting for a session.')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent(advice)
 })
