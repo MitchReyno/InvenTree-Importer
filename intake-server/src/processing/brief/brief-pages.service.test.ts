@@ -146,6 +146,7 @@ describe('brief-pages.service', () => {
   test('a brief with nothing in it still has one page', () => {
     const [only, ...others] = briefPages(brief())
 
+    assert.strictEqual(only!.page.index, 1)
     assert.deepEqual(only!.page.entries, [])
     assert.deepEqual(others, [])
   })
@@ -300,9 +301,10 @@ describe('brief-pages.service', () => {
     const multi = brief(...Array.from({ length: 8 }, (_, index) => note(index, 8192)))
     const multiPages = briefPages(multi)
     assert.isAtLeast(multiPages.length, 3)
+    const sealedTwo = sealBrief(multi, multiPages, 2)
     const inlineEntries = [...multiPages[0]!.page.entries, ...multiPages[1]!.page.entries]
     const acrossTwo = openingBrief(
-      sealBrief(multi, multiPages, 2),
+      sealedTwo,
       (page, shown, total) => ({ page, shown, total }),
       1024 * 1024,
     )
@@ -312,5 +314,40 @@ describe('brief-pages.service', () => {
       shown: inlineEntries.length,
       total: multi.entries.length,
     })
+
+    // Tight budget truncates inside the inline pages of a multi-page brief; one more entry exceeds budget.
+    const tightBudget =
+      Buffer.byteLength(
+        JSON.stringify({
+          ...acrossTwo,
+          entries: [multi.entries[0]!],
+          rest: { page: 1, shown: 1, total: multi.entries.length },
+        }),
+        'utf8',
+      ) + 100
+    const tight = openingBrief(
+      sealedTwo,
+      (page, shown, total) => ({ page, shown, total }),
+      tightBudget,
+    )
+    assert.deepEqual(tight.entries, [multi.entries[0]!])
+    assert.deepEqual(tight.rest, { page: 1, shown: 1, total: multi.entries.length })
+    assert.isAtMost(Buffer.byteLength(JSON.stringify(tight), 'utf8'), tightBudget)
+    const withOneMore = {
+      ...tight,
+      entries: multi.entries.slice(0, 2),
+      rest: { page: 1, shown: 2, total: multi.entries.length },
+    }
+    assert.isAbove(Buffer.byteLength(JSON.stringify(withOneMore), 'utf8'), tightBudget)
+
+    // When every page of a multi-page brief is inline and fits, rest is null.
+    const fullMulti = sealBrief(multi, multiPages, multiPages.length)
+    const fitsAll = openingBrief(
+      fullMulti,
+      (page, shown, total) => ({ page, shown, total }),
+      1024 * 1024,
+    )
+    assert.deepEqual(fitsAll.entries, multi.entries)
+    assert.isNull(fitsAll.rest)
   })
 })

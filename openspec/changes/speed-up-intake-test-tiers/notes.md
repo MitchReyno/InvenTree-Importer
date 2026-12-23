@@ -302,3 +302,12 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Finding 3 (blocking) — Multi-inline-page `openingBrief` traversal dropped (`brief-pages.service.test.ts:284`):**
   - **Fix:** Added a 3-page brief with 2 inline pages and 1 stored page, asserting exact leading entries across both inline pages and `rest: { page: 3, shown, total }`.
 - **Pre-round-8 impact check:** Verified `brief-pages.service.test.ts` (11/11), `typecheck:intake`, Prettier, and `remark`.
+
+### Round 8 — Codex (`gpt-6.2-sol`) on `d766e1ee9` (2026-12-23T23:25+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 0`. All Round 7 fixes verified; two remaining assertions from pre-merge `599327ca0` remained to restore in `brief-pages.service.test.ts`.
+- **Finding 1 (blocking) — Empty-brief test did not assert `page.index === 1` (`brief-pages.service.test.ts:149`):**
+  - **Fix:** Added `assert.strictEqual(only!.page.index, 1)`.
+- **Finding 2 (blocking) — Multi-page `openingBrief` test covered generous-budget traversal but dropped tight-budget truncation and fully-inlined multi-page assertions (`brief-pages.service.test.ts:304`):**
+  - **Fix:** Added both assertions to the multi-page `openingBrief` test: tight-budget truncation (exact prefix, exact `rest`, `<= tightBudget`, and adding one more entry exceeds `tightBudget`) and fully-inlined multi-page brief (`sealBrief(multi, multiPages, multiPages.length)` returns all `multi.entries` with `rest === null`).
+- **Pre-round-9 impact check:** Compared the full pre-merge `599327ca0:intake-server/src/processing/brief/brief-pages.service.test.ts` against the updated file to verify zero remaining assertions from `599327ca0` are missing. Verified `brief-pages.service.test.ts` (11/11), `typecheck:intake`, `lint:readability`, Prettier, and `remark`.
