@@ -983,19 +983,23 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
   const partId = testId('3', 1)
-  // `add_part`, one `lot` edit linking each lot, the attachment's upload, preparation and choice, then the queueing.
+  // What queues one lot: Check again for both, a settlement each, then its Match decision.
+  const matched = 4
+  // `add_part`, one `lot` edit linking each lot, then the attachment's upload, preparation and choice.
   const linked = nextCapture(
     lots,
-    { events: 7, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
+    { events: 6 + matched, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
     (read) => ({
       ...read,
       parts: [{ id: partId, label: 'Shared', revision: '1', choice: { mode: 'unset' as const } }],
       lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
     }),
   )
-  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked] }))
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked], pipeline: 'match' }))
   const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
-  assert.doesNotThrow(() => processingSnapshot(nextCapture(lots, { events: 1 }), { jobs: [bare] }))
+  assert.doesNotThrow(() =>
+    processingSnapshot(nextCapture(lots, { events: matched }), { jobs: [bare], pipeline: 'match' }),
+  )
   assert.throws(
     () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
     /is inventory but unclaimed/,

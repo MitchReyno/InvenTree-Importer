@@ -284,12 +284,12 @@ it.each([
   // The attachment's upload, preparation and choice publish three more events.
   [
     'unsupported_processing_input',
-    '7',
+    '9',
     /waits until that attachment is set to Not chosen in Review/,
   ],
   [
     'retained_evidence_required',
-    '4',
+    '6',
     /add a photo in Capture and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
   ],
 ] as const)(
@@ -302,7 +302,8 @@ it.each([
       choice: { mode: 'unset' as const },
     }
     const lot = captureLot({ part_subject_id: part.id })
-    // The batch, its Part, its lot and its queueing, with the empty notes Capture writes for the batch and the lot.
+    // The batch, its Part and its lot, then Check again, its settlement and the decision that queues
+    // the lot, with the empty notes Capture writes for the batch and the lot.
     const capture = captureSnapshot({
       revision: '3',
       parts: [part],
@@ -312,6 +313,7 @@ it.each([
     })
     const { jobs } = processingSnapshot(capture, {
       jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],
+      pipeline: 'match',
     })
     render(
       <ProcessingJobCard

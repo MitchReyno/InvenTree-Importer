@@ -604,7 +604,6 @@ intake-server/src/media/image-selections/image-selection-edit.service.ts unit-te
 intake-server/src/media/image-selections/image-selections.repository.ts integration-test
 intake-server/src/media/image-selections/image-selections.service.ts unit-test
 intake-server/src/media/input-manifest.ts unit-test
-intake-server/src/media/inputs.service.ts unit-test
 intake-server/src/media/local-launcher.ts functional-test
 intake-server/src/media/locked-inputs.service.ts unit-test
 intake-server/src/media/locks.repository.ts integration-test
