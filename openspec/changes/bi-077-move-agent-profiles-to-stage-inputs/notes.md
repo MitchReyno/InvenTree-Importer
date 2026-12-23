@@ -739,9 +739,20 @@ One blocking finding, two others. No code defect.
 
 **Impact and adversarial pass.** Searched every Markdown file, script, compose file and env example outside `openspec/` for `relay.mjs` and the three route flags. Each command that starts a relay now sets the tool flag, or runs under a script that exports it (`smoke.sh`, `live-tools.sh`). `personal-codex.sh` sets a route flag on a management container, not a relay.
 
+### 2026-12-24T01:45:16+11:00: Review round 3 (Opus 5.6, on `75878a87`) and the VM runs
+
+0 blocking, 1 non-blocking. No code defect.
+
+- **Fixed:** both subscription sections of `credentials.md` start a tool relay but did not say to install the browser policy and guest memory first. They also said the long-lived egress service carries inference. Each turn has its own sidecar; that service carries credential checks and model lists.
+
+**VM runs on `bee04e40`'s code**, on a dedicated VM with no provider services. The default mode (O1) passes six times out of six, with the host's load average between 14 and 22. `controlled` (O2) and `greeting-cancel` pass. The guard found a record for every guest that started. The commits since change only Markdown and one comment.
+
+**#1293 is closed by this change.** Every selectable VM profile now runs tool turns, which wait 45 s for a guest. The 15 s wait serves only the plain lane, which only tests use. The original cause was never confirmed.
+
+**Impact and adversarial pass.** Read the mounts in `container-specs.mjs`: a tool turn mounts its own egress directory, never the long-lived one. `personal-claude.sh` mounts the long-lived one into the management and catalogue containers. No reader depends on the removed comment.
+
 ## Open items
 
-- **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
 - **#1276** (Medium): an undetermined identity can be published without the lot's observation set. In #1138's code.
 - **#1278** (Medium): `field-outcomes-sequence` fails when its random sequences publish no doubtful identity.
@@ -750,6 +761,6 @@ One blocking finding, two others. No code defect.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
-- **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
+- **Live host run** (task 5.8) was not run. It needs Mitch's authorisation for provider use.
 - **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
 - **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).

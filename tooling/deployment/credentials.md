@@ -29,7 +29,7 @@ The dialog checks the token's shape first, then the VM checks it with Anthropic 
 The card shows configuration status only. **Remove token**, in the same dialog, is also applied by Save, which refuses it while Claude is on with Subscription.
 Removing the credential blocks future launches. An already running provider process retains its environment until exit.
 
-Start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
 
 ```sh
 INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
@@ -37,9 +37,9 @@ INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
 
-Choose **Claude**, **Subscription**, and a model in the existing defaults form, then start a new Processing session. The guest egress service must be running during inference.
-It accepts CONNECT to `api.anthropic.com:443` over a guest Unix socket and pins each outgoing connection to a resolved public IPv4 address.
-Other session containers receive neither this socket nor the credential volume.
+Choose **Claude**, **Subscription**, and a model in the existing defaults form, then start a new Processing session. Each turn gets its own egress sidecar.
+The guest egress service that the script starts carries credential checks and model lists. It accepts CONNECT to `api.anthropic.com:443` over a guest Unix socket and pins each outgoing connection to a resolved public IPv4 address.
+Tool turns never mount this socket.
 
 ## Sign in with ChatGPT
 
@@ -55,7 +55,7 @@ If you enabled the setting after a code was shown, choose **Cancel sign-in** and
 Closing the dialog earlier makes one final check, releases a sign-in that check finds completed, and cancels a login still pending.
 **Sign out**, on the card, is applied by Save too. [Codex app-server authentication](https://developers.openai.com/codex/app-server#authentication)
 
-Start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-state` directory holds Codex credentials and session data.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-state` directory holds Codex credentials and session data.
 Keep it private and exclude it from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
