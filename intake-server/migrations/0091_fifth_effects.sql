@@ -69,12 +69,12 @@ BEGIN
   RETURN NEW;
 END $$;
 -- A stock line's tags are their own step after its barcode link. An item that holds other tags
--- settles it as `tags_conflict`, one that reads as deleted as `tags_item_missing`, and an update
+-- settles it as `tags_conflict`, one that reads as deleted as `own_record_missing`, and an update
 -- whose read-back shows no tags may be sent again as `resend_tags`.
 ALTER TABLE executor_supported_operation DROP CONSTRAINT executor_supported_operation_kind_check;
 ALTER TABLE executor_supported_operation ADD CONSTRAINT executor_supported_operation_kind_check CHECK(kind IN ('create_part','parameter','manufacturer','supplier','part_attachment','create_stock','create_location','create_company','part_image','datasheet_fill','parameter_fill','link_stock_barcode','stock_attachment','stock_tags'));
 ALTER TABLE executor_supported_conflict DROP CONSTRAINT executor_supported_conflict_reason_check;
-ALTER TABLE executor_supported_conflict ADD CONSTRAINT executor_supported_conflict_reason_check CHECK(reason IN ('image_present','datasheet_present','parameter_present','parameter_filled','parameter_missing','attribution_key_taken','attribution_conflict','attribution_key_unlinked','link_not_attributed','attachment_parent_missing','link_item_missing','part_missing','tags_conflict','tags_item_missing'));
+ALTER TABLE executor_supported_conflict ADD CONSTRAINT executor_supported_conflict_reason_check CHECK(reason IN ('image_present','datasheet_present','parameter_present','parameter_filled','parameter_missing','attribution_key_taken','attribution_conflict','attribution_key_unlinked','link_not_attributed','attachment_parent_missing','link_item_missing','part_missing','own_record_missing','tags_conflict'));
 ALTER TABLE executor_supported_recovery DROP CONSTRAINT executor_supported_recovery_kind_check;
 ALTER TABLE executor_supported_recovery ADD CONSTRAINT executor_supported_recovery_kind_check CHECK(kind IN ('resume_effect','verify_effect','resend_link','settle_without_link','resend_tags'));
 -- A stock line and its create carry notes of up to 8 Ki characters, up to 32 KiB of UTF-8.

@@ -589,7 +589,7 @@ The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open:
 
 - **Read before every tags update.** D3 and the CLI update the tags without reading first. An update replaces every tag, and the app can resume the step long after the create, so each update now follows its own read. Any tag found before this run's first update is someone else's, the planned set included, and settles as `tags_conflict`.
 - **Resends aren't counted.** A link has one resend. A tags update sets the same values each time, so `resend_tags` needs only a newer read-back showing no tags.
-- **A deleted item** after an update was sent settles as `tags_item_missing`. Before one, `targetDeleted` already covers it.
+- **A deleted item** after an update was sent settles the step. Before one, `targetDeleted` already covers it. The reason was `tags_item_missing` until the merge of #1330 (below).
 - **Tags compare without case for every letter,** not only ASCII, as InvenTree does.
 - **Text is sealed as InvenTree stores it:** trimmed, without control characters or direction marks, with a tab turned into spaces. Notes that no longer fit after that block with `stock_notes_too_long`.
 - **Undecided details** are named in the preview (`not_set`) but not bound in the review, since they write nothing.
@@ -600,7 +600,7 @@ The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open:
 ### Departures
 
 - **`/4` now blocks stock details.** A lot with a date code, packaging, condition, price, stock notes or tags, its own, a default or an accepted agent value, gets `stock_details_unavailable`. Before, `/4` left them out, and only a note in the UI said so. `pnpm dev` runs `/4` until task 8, so such lots can't be prepared there until then.
-- **Byte limits.** Migration `0089` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
+- **Byte limits.** Migration `0091` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
 - **Refused creates.** The design called an unoffered currency "a known refusal". The executor keeps any 400 on a create as unknown (#1244), so `XAU` leaves the run `recovery_required` with nothing created. An integration test shows it, and the design now says so.
 - **`fifthFake` is gone.** `manualFixture({ fifth: true })` runs a real `/5` deployment. The fake gained `tagItem` and `itemTags`.
 
@@ -649,13 +649,53 @@ What can land between the tags step's calls:
 
 Also tried:
 
-- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0089`.
+- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0091`.
 - **Notes full of tabs.** Grew past InvenTree's limit; now blocked.
 - **An update proven never sent.** Doesn't make tags found later count as this run's.
 - **`resend_tags` chosen, then no longer offered.** The runner withdraws it.
 - **`/5` plan bytes with an unknown field, a number, an unlisted status, a price without a currency, or tags on a `/4` line.** The decoder refuses each.
 
 The sequence test ran on seeds 101 to 265 in three parts. Its fixed seeds, 210 to 221, reach each kind of outcome twice. Seeds 149 and 156 failed on the test's own model: a partial read of a one-tag item read as untagged, which InvenTree never does, and a step with a conflict was taken for unwritten. Both are fixed in the test. Seeds 156 to 265 then passed in one run, reaching an update confirmed at once, one confirmed after resends, a conflict before any update and one after.
+
+### Merge of #1330 (2026-12-24)
+
+PR #1330 settles an unknown write whose own record InvenTree has deleted, re-reads a new Part before each write to it, and reports a confirmed write whose Part or stock item went later.
+
+**Decisions.**
+
+- **One outcome for a deleted item.** `tags_item_missing` is gone. Tags are a field of their item, so the item's deleted-record 404 proves an unknown update gone, and `settleDeletedCreate` settles it as `own_record_missing`, as it does a create. Both of the step's reads use that rule, so neither read's order matters.
+- **An update never sent** gets no conflict, in either read. Before the merge, a stop that proved the update unsent, then a deletion, then the read-back recorded `tags_item_missing`, while the same deletion before the first read recorded nothing. A unit test failed on it.
+- **Confirmed tags** stay confirmed and get `parentDeleted`.
+- **A stock create with details** follows the create rule unchanged. Its details name no other record, so nothing more can rule it out. When it settles, its tags and photos are ruled out, and its link has no create to follow.
+- **The re-read before each write.** A stock create already read its new Part. A tags update already followed its own read of the item, which is the record it is written to.
+- **Changes** says "stock item #7101 was deleted, with any tags this run set on it", since an update may not have landed. An unsent tags step names "its stock item", where it would have said "the Part".
+
+**Migration.** Main has `0089` (#1330) and `0090` (#1334), so this change's is `0091`. Compared with the latest version of each on main, its conflict check adds `tags_conflict` to `0089`'s list, and its capability, kind and recovery checks add only `/5`'s values. Nothing on main since `0069` changes the two functions or the trigger it rebuilds.
+
+**Version checks and kind lists.** #1330 compares no plan version. Its lists by kind are `OWN_MODELS`, which now has `stock_tags`; `READ_MODELS`, which already had the read with tags; `CREATED_MODELS` and `alsoNamed`, which need nothing; and `inspectionTarget` in the frontend, which now has `stock_tags`.
+
+**The `/5` fake** has its own location, company and company part handlers, so #1330's changes to the `/4` fake didn't reach it. A deleted location that no test seeded still read as existing. It now answers each missing record's 404 and refuses a create that names a missing Part, manufacturer part or location, as `/4`'s does. A location's parent is one more related field (`LocationSerializer.parent`, stock/serializers.py). A location moved to a deleted one's parent keeps that PK as a number.
+
+**Tests.** Main's four deleted-record files now also run under `/5`, its created stock line carrying every detail. The `/5` sequence test can leave the create unknown and checks each outcome of a deleted item after every step. Four seeds in seven plan a deletion around the update, after the tags are confirmed or after a misread create, since random events alone reached one of the four outcomes.
+
+Two of main's fixtures failed under `/5` because its fake is stricter: parameters whose templates weren't seeded, and a Part image without a PNG signature. The refused image left its effect unknown for the wrong reason, so its other cases passed from a state no real upload was in. The sequence tests now also fail on any 501 the fake gave the run, but for a link or photo sent to an item deleted after its last read, which nobody has recorded.
+
+**Seeds run on the merge**, all passing: `/5` tags sequence 1–14, 200–259 and 300–389, with the fixed twelve moved from 210 to 339, where they reach every outcome; created records 400–429 and Part writes 400–439, each under `/3`, `/4` and `/5`.
+
+**Adversarial pass: when the item is deleted.**
+
+| When                                                    | The tags step                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Its create is unknown                                   | Ruled out once the create settles                                            |
+| Before the first read                                   | Ruled out, no conflict                                                       |
+| Between the read and the update                         | InvenTree answers 404, which leaves it unknown; the read-back settles it     |
+| After the update, before the read-back                  | Settled                                                                      |
+| After a stop proved the update unsent                   | Ruled out, no conflict                                                       |
+| After a crash that may have sent it                     | Unknown until a check settles it                                             |
+| After a read-back found no tags                         | The resend's own read settles it, and nothing is sent                        |
+| While unknown, and another step's check finds it gone   | Unknown until its own check settles it                                       |
+| After the read-back's receipt, before the settle        | A resend is offered; its own read settles it, and nothing is sent            |
+| After the tags were confirmed, or settled as a conflict | Unchanged; confirmed tags also say their item went, once a read has shown it |
 
 ### Open items
 

@@ -266,8 +266,67 @@ describe('fifth-effects', () => {
     await after.f.fixture.fake.fault('')
     await after.f.fixture.fake.deleteItem(await after.item())
     assert.notStrictEqual((await after.recover('resend_tags')).state, 'recovery_required')
-    assert.strictEqual((await after.state(after.key)).conflict, 'tags_item_missing')
+    assert.strictEqual((await after.state(after.key)).conflict, 'own_record_missing')
     assert.lengthOf(await after.patches(), 1)
+    // Nothing holds the source any longer.
+    await after.f.reserve({ operations: [after.f.stock('b')] })
+  })
+
+  test('confirmed tags stay confirmed once their item is deleted, and say that it went', async (t) => {
+    const { f, runId, state, key, offer, recover, item, patches } = await tagged(t)
+    assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
+    await f.fixture.fake.deleteItem(await item())
+
+    await recover('verify_effect')
+    const found = await state(key)
+    assert.deepEqual(
+      [found.certainty, found.conflict, found.parentDeleted, found.targetDeleted],
+      ['confirmed', null, true, false],
+    )
+    assert.strictEqual((await offer()).parent_deleted, true)
+    assert.lengthOf(await patches(), 1)
+  })
+
+  test('a create whose details were not read back settles once its item is deleted, with its line', async (t) => {
+    const f = await fifthEffectsFixture()
+    testCleanup(t).after(() => f.dispose())
+    const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
+    const upload = f.attachment('a', photo)
+    const line = f.stock('a', { details: DETAILS, tags: TAGS })
+    const plan = { operations: [line], evidence: [photo], attachments: [upload] }
+    const { runId } = await f.reserve(plan)
+    await f.fixture.fake.fault('malformed')
+    assert.strictEqual((await f.apply(runId)).state, 'recovery_required')
+    await f.fixture.fake.fault('')
+    const state = async (key: string) =>
+      (await f.states(runId)).find((each) => each.operationKey === key)!
+    const create = await state(line.operationKey)
+    assert.deepEqual([create.certainty, create.remotePks.length], ['unknown', 1])
+    await f.fixture.fake.deleteItem(create.remotePks[0])
+
+    const check = await f.recover(runId, line.operationKey, 'verify_effect')
+    const result = await f.apply(runId, { recoveryIds: [check] })
+
+    assert.strictEqual(result.state, 'settled_incomplete')
+    assert.strictEqual((await state(line.operationKey)).conflict, 'own_record_missing')
+    for (const key of [
+      linkEffectKey(line.operationKey),
+      tagsEffectKey(line.operationKey),
+      stockAttachmentKey(upload.artifactKey),
+    ]) {
+      await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow(
+        /effect_create_not_recoverable/,
+      )
+    }
+    const writes = (await f.requests()).filter(({ method, path }) => {
+      return method !== 'GET' && path !== '/api/barcode/'
+    })
+    assert.deepEqual(
+      writes.map(({ path }) => path),
+      ['/api/stock/'],
+    )
+    // Nothing holds the source any longer.
+    await f.reserve({ operations: [f.stock('b')] })
   })
 
   test('an update sent just before a crash is closed as lost, then confirmed by its read-back', async (t) => {

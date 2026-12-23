@@ -8,7 +8,8 @@ import {
 } from './effects-journal.service.ts'
 import type { EffectOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import type { SupportedState } from './effects-state.service.ts'
+import { settleDeletedCreate, type OwnRecordRead } from './deleted-parent.service.ts'
+import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { closeInterruptedSends, latestSend } from './interrupted-sends.service.ts'
 import { dependencyMet } from './state-rules.ts'
 import { classifyTags, type TagsReadSpecification } from './stock-tags.ts'
@@ -86,15 +87,12 @@ async function setTags(work: TagsStep, pk: string): Promise<'continue' | 'stop'>
     return 'continue'
   }
   if (read.found === 'gone') {
-    // An update never sent needs no conflict: its item now reads as deleted (`targetDeleted`).
-    if (sentBefore) {
-      await settle(work, read.intentId, 'tags_item_missing')
-    }
+    await settleGone(work, read)
     return 'continue'
   }
   // Before any update of this run, even the planned tags are someone else's.
   if (read.found === 'other' || (read.found === 'planned' && !sentBefore)) {
-    await settle(work, read.intentId, 'tags_conflict')
+    await settleOtherTags(work, read.intentId)
     return 'continue'
   }
   if (read.found === 'none') {
@@ -130,19 +128,24 @@ async function readTags(
     work.recovery,
   )
   return read
-    ? {
-        intentId: read.intentId,
-        found: classifyTags(read.status, read.bytes, pk, plannedTags(work)),
-      }
+    ? { ...read, found: classifyTags(read.status, read.bytes, pk, plannedTags(work)) }
     : null
 }
 
-function settle(
-  { context, step }: TagsStep,
-  intentId: string,
-  reason: 'tags_conflict' | 'tags_item_missing',
-) {
-  return recordSupportedConflict(context.pool, context.runId, step.operationKey, intentId, reason)
+function settleOtherTags({ context, step }: TagsStep, intentId: string) {
+  const { pool, runId } = context
+  return recordSupportedConflict(pool, runId, step.operationKey, intentId, 'tags_conflict')
+}
+
+/**
+ * The item's deletion settles only an update left unknown. One never sent needs no conflict: its
+ * item now reads as deleted (`targetDeleted`). The step's state is read again, since this attempt
+ * may have sent its first update.
+ */
+async function settleGone({ deps, context, step }: TagsStep, read: OwnRecordRead) {
+  const states = await supportedStates(context.pool, context.runId, context.plan)
+  const state = states.find((item) => item.operationKey === step.operationKey)!
+  await settleDeletedCreate(deps, context, state, read)
 }
 
 async function readBack(work: TagsStep, pk: string) {
@@ -155,13 +158,8 @@ async function readBack(work: TagsStep, pk: string) {
     return
   }
   // Tags once confirmed stay confirmed; a later change is only reported.
-  if (current.certainty !== 'confirmed') {
-    if (read.found === 'other') {
-      return settle(work, read.intentId, 'tags_conflict')
-    }
-    if (read.found === 'gone') {
-      return settle(work, read.intentId, 'tags_item_missing')
-    }
+  if (current.certainty !== 'confirmed' && read.found === 'other') {
+    return settleOtherTags(work, read.intentId)
   }
   const createIntentId = await latestSend(context, step)
   if (!createIntentId) {
@@ -180,4 +178,7 @@ async function readBack(work: TagsStep, pk: string) {
         : 'missing_or_changed',
     pk,
   )
+  if (read.found === 'gone') {
+    await settleGone(work, read)
+  }
 }

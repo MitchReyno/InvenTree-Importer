@@ -56,12 +56,20 @@ export function responseObject(bytes: Buffer): Record<string, unknown> {
 }
 
 /** The records apply reads to learn whether InvenTree deleted them. */
-export type GoneModel = 'StockItem' | 'Part' | 'Attachment' | 'Parameter'
+export type GoneModel =
+  | 'StockItem'
+  | 'Part'
+  | 'Attachment'
+  | 'Parameter'
+  | 'ManufacturerPart'
+  | 'SupplierPart'
+  | 'StockLocation'
+  | 'Company'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one
- * (`stock_read_deleted.json`, `part_read_deleted.json`, `attachment_read_deleted.json`; a
- * parameter's is read from its source, not recorded). Any other 404, such as the unknown-route
+ * (`stock_read_deleted.json`, `part_read_deleted.json`, `attachment_read_deleted.json`; the
+ * others are read from its source, not recorded). Any other 404, such as the unknown-route
  * one, a proxy's page or another model's, leaves the record's state unknown.
  */
 export function recordGone(status: number, bytes: Buffer, model: GoneModel) {

@@ -7,7 +7,7 @@ import { migrate } from '#/operations/migrate.service.ts'
 import { isolatedDatabase, migrateBefore, seedAuthority } from '#test/support/database.ts'
 
 describe('fifth-effects-migration', () => {
-  const MIGRATION = '0089_fifth_effects.sql'
+  const MIGRATION = '0091_fifth_effects.sql'
   const EXTERNAL = 'https://inventory.example'
   const OWNED = 'http://127.0.0.1:4399'
 

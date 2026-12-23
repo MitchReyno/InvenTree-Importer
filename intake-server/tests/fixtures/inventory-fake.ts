@@ -12,12 +12,13 @@ import {
   deleteOwnRecord,
   changeOwnRecord,
   ownRecordExists,
+  type OwnRecordModel,
 } from './inventree-1.5.0-fake.ts'
 import { seedCatalogue, type CatalogueRecords } from './inventree-1.5.0-catalogue-fake.ts'
 import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
 import { editParameter } from './inventree-1.5.0-parameters.ts'
 import { initializeFifthFake } from './inventree-1.5.0-records.ts'
-import { FIRST_PKS, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import { FIRST_PKS, notFound, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
 import {
   commitDeferredTags,
   dropDeferredTags,
@@ -172,8 +173,11 @@ export async function inventoryFake(
               [stockMatch[1]],
             )
           ).rows[0]
-          response.statusCode = stored ? 200 : 404
-          response.end(JSON.stringify(stored ?? {}))
+          if (!stored) {
+            notFound(response, 'StockItem')
+            return
+          }
+          response.end(JSON.stringify(stored))
           return
         }
         const url = new URL(request.url!, 'http://inventory-fake.invalid')
@@ -321,8 +325,8 @@ export async function inventoryFake(
     async deletePart(pk: string) {
       await change(() => deletePart(pool, pk))
     },
-    /** Deletes one attachment or parameter, leaving the record it is on. */
-    async deleteOwnRecord(model: 'attachment' | 'parameter', pk: string) {
+    /** Deletes one record a run made, leaving the Part or stock item it is on. */
+    async deleteOwnRecord(model: OwnRecordModel, pk: string) {
       await change(() => deleteOwnRecord(pool, model, pk))
     },
     /** Edits an attachment's comment or a parameter's value. */
@@ -330,7 +334,7 @@ export async function inventoryFake(
       const parameter = fifth && model === 'parameter'
       await change(() => (parameter ? editParameter(pool, pk) : changeOwnRecord(pool, model, pk)))
     },
-    async ownRecordExists(model: 'attachment' | 'parameter', pk: string) {
+    async ownRecordExists(model: OwnRecordModel, pk: string) {
       return ownRecordExists(pool, model, pk)
     },
     /** Puts another writer's barcode on an item. */

@@ -887,7 +887,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['POST', '/api/company/', { name: 'Both', is_manufacturer: true, is_supplier: true }],
       ['GET', '/api/company/?limit=100&ordering=name'],
       ['GET', '/api/company/?name=Refusals&is_supplier=true&limit=100'],
-      ['GET', '/api/company/part/manufacturer/99999/'],
       ['GET', '/api/build/'],
     ])
     const reader = await send('POST', '/api/part/category/', { name: 'Read' }, FAKE_READER_TOKEN)
@@ -1332,7 +1331,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       maker({ MPN: null }),
       maker({ manufacturer: 3944 }),
       maker({ manufacturer: 99999 }),
-      maker({ part: 99999 }),
       maker({ link: 'https://example.invalid' }),
       ['POST', '/api/company/part/manufacturer/', { part: 3940, manufacturer: 3943 }],
       supplier({ SKU: 'x'.repeat(101) }),
@@ -1363,7 +1361,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['POST', '/api/company/', { name: 'New checked', is_manufacturer: true }],
       company({ description: null }),
       location({ description: null }),
-      location({ parent: 12999 }),
       location({ name: '' }),
       location({ structural: true }),
       ['PATCH', '/api/part/3940/', { image: 'x' }],
@@ -1379,6 +1376,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['PATCH', '/api/stock/99999999999999999999/', { tags: ['a'] }],
       ['GET', '/api/company/part/99999999999999999999/'],
     ])
+    // A related record InvenTree doesn't have is refused in words read from its source.
+    for (const [method, path, body] of [maker({ part: 99999 }), location({ parent: 12999 })]) {
+      assert.strictEqual((await send(method, path, body)).status, 400, path)
+    }
     assert.strictEqual(await rows(), before)
     // Valid controls: the same requests with nothing wrong, up to each limit.
     for (const [method, path, body] of [
@@ -1910,6 +1911,100 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const sent = { ...inside, parent: String(top.pk) }
     await create('/api/stock/location/', sent, ['pk', ...Object.keys(inside)], inside)
     await refuses([['POST', '/api/stock/location/', sent]])
+  })
+
+  test('a deleted location, company or company part is gone, and nothing new may name it', async () => {
+    await fake.seedCatalogue({
+      companies: [
+        { pk: 4103, name: 'Deleting maker', is_manufacturer: true, is_supplier: false },
+        { pk: 4104, name: 'Deleting seller', is_manufacturer: false, is_supplier: true },
+      ],
+    })
+    await fake.seedMatch({ parts: [{ pk: 4113, name: 'Losing its records' }] })
+    const made = async (path: string, body: Json) => {
+      const reply = await send('POST', path, body)
+      assert.strictEqual(reply.status, 201, JSON.stringify(reply.body))
+      return String((Array.isArray(reply.body) ? reply.body[0] : (reply.body as Json)).pk)
+    }
+    const read = async (path: string) => (await send('GET', path)).body as Json
+    const missing = (model: string) => ({
+      status: 404,
+      body: { detail: `No ${model} matches the given query.` },
+    })
+    const refusal = (field: string, pk: string) => ({
+      status: 400,
+      body: { [field]: [`Invalid pk "${pk}" - object does not exist.`] },
+    })
+
+    const location = { name: 'Emptied', description: '', parent: '4143' }
+    const outer = await made('/api/stock/location/', location)
+    const inner = await made('/api/stock/location/', { ...location, parent: outer })
+    const item = await made('/api/stock/', { ...STOCK_BODY, location: Number(outer) })
+    await fake.deleteOwnRecord('location', outer)
+    assert.deepEqual(await send('GET', `/api/stock/location/${outer}/`), missing('StockLocation'))
+    // What it held moves to its parent, whose PK stays a number.
+    assert.strictEqual((await read(`/api/stock/location/${inner}/`)).parent, 4143)
+    assert.strictEqual((await read(`/api/stock/${item}/`)).location, 4143)
+    // A location no test seeded reads as existing until it is deleted.
+    await fake.deleteOwnRecord('location', '4143')
+    assert.deepEqual(await send('GET', '/api/stock/location/4143/'), missing('StockLocation'))
+    assert.strictEqual((await read(`/api/stock/location/${inner}/`)).parent, null)
+    assert.deepEqual(
+      await send('POST', '/api/stock/', { ...STOCK_BODY, location: 4143 }),
+      refusal('location', '4143'),
+    )
+    assert.deepEqual(
+      await send('POST', '/api/stock/location/', { ...location, name: 'Orphaned' }),
+      refusal('parent', '4143'),
+    )
+
+    const seller = { name: 'Leaving seller', description: '', is_supplier: true }
+    const company = await made('/api/company/', { ...seller, is_manufacturer: false })
+    await fake.deleteOwnRecord('company', company)
+    assert.deepEqual(await send('GET', `/api/company/${company}/`), missing('Company'))
+
+    const makerPart = { part: '4113', manufacturer: '4103', MPN: 'GONE-M' }
+    const maker = await made('/api/company/part/manufacturer/', makerPart)
+    const supplierPart = { part: '4113', supplier: '4104', SKU: 'GONE-S', manufacturer_part: maker }
+    const supplier = await made('/api/company/part/', supplierPart)
+    await fake.deleteOwnRecord('manufacturer', maker)
+    assert.deepEqual(
+      await send('GET', `/api/company/part/manufacturer/${maker}/`),
+      missing('ManufacturerPart'),
+    )
+    assert.deepEqual(await send('GET', `/api/company/part/${supplier}/`), missing('SupplierPart'))
+    assert.deepEqual(
+      await send('POST', '/api/company/part/', supplierPart),
+      refusal('manufacturer_part', maker),
+    )
+    await fake.deletePart('4113')
+    for (const [path, body] of [
+      ['/api/company/part/manufacturer/', makerPart],
+      ['/api/company/part/', { part: '4113', supplier: '4104', SKU: 'GONE-S' }],
+    ] as const) {
+      assert.deepEqual(await send('POST', path, body), refusal('part', '4113'))
+    }
+  })
+
+  test('faults: a manufacturer or supplier part’s reply can hold its PK alone', async () => {
+    await fake.seedCatalogue({
+      companies: [
+        { pk: 4203, name: 'Terse maker', is_manufacturer: true, is_supplier: false },
+        { pk: 4204, name: 'Terse seller', is_manufacturer: false, is_supplier: true },
+      ],
+    })
+    await fake.seedMatch({ parts: [{ pk: 4213, name: 'Tersely answered' }] })
+    for (const [family, path, body] of [
+      ['manufacturer', '/api/company/part/manufacturer/', { manufacturer: '4203', MPN: 'T-M' }],
+      ['supplier', '/api/company/part/', { supplier: '4204', SKU: 'T-S' }],
+    ] as const) {
+      await fake.fault(`${family}_malformed`)
+      const reply = await send('POST', path, { ...body, part: '4213' })
+      await fake.fault('none')
+      assert.deepEqual([reply.status, Object.keys(reply.body as Json)], [201, ['pk']])
+      const stored = await send('GET', `${path}${(reply.body as Json).pk}/`)
+      assert.strictEqual(stored.status, 200)
+    }
   })
 
   test('a supplier company reads back in the recorded shape, with or without a logo', async () => {

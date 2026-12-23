@@ -85,5 +85,5 @@ A run's supported effect carries `rejected: true` when its latest create got a v
 Certainty is unchanged (still unknown), so recovery and the run's state are as before: the round stays `recovery_required` and holds its source, and the flag only lets Added say what InvenTree refused.
 Settling a refused create so a corrected value can be sent is future executor work.
 
-An effect never sent carries `target_deleted: true` once InvenTree has told the run that the Part or stock item it was for is deleted, and a Part output then carries `deleted: true` and isn't `usable`.
+An effect never sent carries `target_deleted: true` once InvenTree has told the run that a record it needs is deleted (its Part or stock item, a supplier's manufacturer Part, a stock line's location or a new location's parent), and a Part output then carries `deleted: true` and isn't `usable`.
 Neither offers a resume. [Effects on a deleted record](src/execution/effects.md#effects-on-a-deleted-record) gives the rule.

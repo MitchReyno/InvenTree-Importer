@@ -55,15 +55,20 @@ describe('state-rules', () => {
       .sort()
   }
 
-  test('a Part or stock create made its one record, and no other effect made one', () => {
-    assert.deepEqual(createdRecord({ kind: 'create_part', remotePks: ['900'] }), PART)
-    assert.deepEqual(createdRecord({ kind: 'create_stock', remotePks: ['7101'] }), ITEM)
+  const MAKER: TargetRecord = { model: 'ManufacturerPart', pk: '9102' }
+  const DRAWER: TargetRecord = { model: 'StockLocation', pk: '12001' }
+
+  test('a create later effects need made its one record, and no other effect made one', () => {
+    const records = { create_part: PART, create_stock: ITEM, manufacturer: MAKER }
+    for (const [kind, record] of Object.entries({ ...records, create_location: DRAWER })) {
+      assert.deepEqual(createdRecord({ kind, remotePks: [record.pk] }), record)
+    }
     for (const remotePks of [[], ['900', '901']]) {
       assert.strictEqual(createdRecord({ kind: 'create_part', remotePks }), null)
       assert.strictEqual(createdRecord({ kind: 'create_stock', remotePks }), null)
     }
     for (const kind of new Set(plan.effects.map((effect) => effect.kind))) {
-      if (kind !== 'create_part') {
+      if (!['create_part', 'manufacturer', 'create_location'].includes(kind)) {
         assert.strictEqual(createdRecord({ kind, remotePks: ['900'] }), null, kind)
       }
     }
@@ -146,6 +151,35 @@ describe('state-rules', () => {
     assert.deepEqual(marked(states, { model: 'Part', pk: ITEM.pk }), [])
   })
 
+  test('a deleted manufacturer Part stops the supplier Part that names it', () => {
+    const made = { [keys.createPart]: madePart }
+    for (const certainty of ['confirmed', 'none'] as const) {
+      const settled = certainty === 'none' ? { conflict: 'own_record_missing' as const } : {}
+      const manufacturer = { certainty, remotePks: [MAKER.pk], ...settled }
+      const states = run({ ...made, [keys.manufacturer]: manufacturer })
+      assert.deepEqual(marked(states, MAKER), [keys.supplier])
+    }
+    assert.deepEqual(marked(run(made), MAKER), [])
+  })
+
+  test('a deleted location stops the stock lines placed in it', () => {
+    const drawer: Partial<SupportedState> = { certainty: 'confirmed', remotePks: [DRAWER.pk] }
+    const made = { [keys.createLocation]: drawer }
+    assert.deepEqual(marked(run(made), DRAWER), [keys.createdStock])
+    assert.deepEqual(marked(run(), DRAWER), [])
+    const placed = {
+      ...plan,
+      operations: plan.operations.map((line) =>
+        line.operationKey === keys.existingStock ? { ...line, location: '43' } : line,
+      ),
+    }
+    const barred = withDeletedTargets(placed, run(), deleted({ model: 'StockLocation', pk: '43' }))
+    assert.deepEqual(
+      barred.filter((state) => state.targetDeleted).map((state) => state.operationKey),
+      [keys.existingStock],
+    )
+  })
+
   test('nothing is marked while no record is proven deleted', () => {
     const states = run({ [keys.createPart]: madePart, [keys.createdStock]: madeItem })
     assert.deepEqual(withDeletedTargets(plan, states, deleted()), states)
@@ -158,6 +192,19 @@ describe('state-rules', () => {
       [keys.parameterFill]: { conflict: 'parameter_present' },
     })
     assert.deepEqual(marked(states, existing), [keys.existingStock])
+  })
+
+  test('only a confirmed effect written to a deleted record says its parent went', () => {
+    const states = run({
+      [keys.createPart]: madePart,
+      [keys.parameter]: { certainty: 'confirmed', remotePks: ['5001'] },
+      [keys.manufacturer]: { certainty: 'unknown', remotePks: ['5002'] },
+      [keys.datasheetFill]: { certainty: 'confirmed', remotePks: ['13001'] },
+    })
+    const parentless = withDeletedTargets(plan, states, deleted(PART))
+      .filter((state) => state.parentDeleted)
+      .map((state) => state.operationKey)
+    assert.deepEqual(parentless, [keys.parameter])
   })
 
   test('only an unsent effect with nothing against it may be resumed', () => {

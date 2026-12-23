@@ -32,6 +32,19 @@ describe('supported-effect-result', () => {
     }
   })
 
+  test('a confirmed effect whose Part was found deleted says so and keeps its check', () => {
+    const confirmed: Partial<SupportedState> = {
+      certainty: 'confirmed',
+      remotePks: ['5501'],
+      parentDeleted: true,
+    }
+    assert.deepEqual(result(confirmed), { recovery_action: 'verify_effect', parent_deleted: true })
+    assert.deepEqual(result(confirmed, { inactive: false, recoveryRequired: false }), {
+      recovery_action: null,
+      parent_deleted: true,
+    })
+  })
+
   test('an effect waiting on another offers no resume', () => {
     assert.deepEqual(result({ kind: 'stock_attachment', dependencyUnconfirmed: true }), {
       recovery_action: null,

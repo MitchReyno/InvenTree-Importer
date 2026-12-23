@@ -20553,11 +20553,11 @@
             "type": "string"
           },
           {
-            "const": "tags_conflict",
+            "const": "own_record_missing",
             "type": "string"
           },
           {
-            "const": "tags_item_missing",
+            "const": "tags_conflict",
             "type": "string"
           }
         ]
@@ -20838,6 +20838,10 @@
             "type": "boolean"
           },
           "target_deleted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "parent_deleted": {
             "const": true,
             "type": "boolean"
           },

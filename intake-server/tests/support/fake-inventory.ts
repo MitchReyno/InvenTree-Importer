@@ -31,6 +31,21 @@ const gone = (model: 'part' | 'stock' | 'attachment'): Reply =>
 const price = ({ purchase_price: amount }: Fields) =>
   amount === undefined ? {} : { purchase_price: Number(amount) }
 
+/** The 404 for a deleted record of each kind; those not recorded are read from 1.5.0's source. */
+export function deletedReply(kind: string): Reply {
+  if (kind === 'create_part' || kind === 'create_stock') {
+    return gone(kind === 'create_part' ? 'part' : 'stock')
+  }
+  const model = {
+    create_location: 'StockLocation',
+    create_company: 'Company',
+    parameter: 'Parameter',
+    manufacturer: 'ManufacturerPart',
+    supplier: 'SupplierPart',
+  }[kind]
+  return { status: 404, body: { detail: `No ${model} matches the given query.` } }
+}
+
 /** The catalogue the plans' Parts name, as `effectsFakeRequest` answers for it. */
 const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_category: (pk) => ({ pk, name: 'Resistors', structural: false }),
@@ -102,8 +117,7 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     matchList: () => ({ status: 503, body: {} }),
     readSupported: (kind: string, pk: string) => {
       const row = records.get(`${family(kind)}:${pk}`)
-      const missing: Reply = kind === 'create_stock' ? gone('stock') : { status: 404, body: {} }
-      return row ? found(row) : missing
+      return row ? found(row) : deletedReply(kind)
     },
     sendSupported: (kind: string, sent: string) => {
       const body = JSON.parse(sent) as Fields

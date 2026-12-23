@@ -8,7 +8,8 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
  * intake barcode belonged to another item, a link was settled without the barcode, a stock item
- * held other tags, or the record it was written to was deleted before the write was confirmed.
+ * held other tags, or the record it was written to, or made, was deleted before the write was
+ * confirmed.
  */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -28,8 +29,8 @@ const CONFLICTS: Record<Conflict, string> = {
   attachment_parent_missing: 'the record was deleted in InvenTree, and this upload is gone too',
   link_item_missing: 'the stock item was deleted in InvenTree before it could be linked',
   part_missing: 'the Part was deleted in InvenTree, with any change this run made to it',
+  own_record_missing: 'the record it was written as was deleted in InvenTree',
   tags_conflict: 'the stock item already had tags',
-  tags_item_missing: 'the stock item was deleted in InvenTree before its tags were confirmed',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -54,7 +55,25 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
   }
+  // The run names a photo's or tags step's item only while that item's create is confirmed.
+  if (effect.kind === 'stock_attachment' || effect.kind === 'stock_tags') {
+    return 'its stock item'
+  }
   return 'the Part'
+}
+
+/** What an unsent effect needed that was deleted; one of two for an effect that needs both. */
+function deletedTarget(effect: SupportedEffectResultDto) {
+  if (effect.kind === 'supplier') {
+    return 'the Part, or the manufacturer part it names,'
+  }
+  if (effect.kind === 'create_stock') {
+    return 'its Part, or a location it needs,'
+  }
+  if (effect.kind === 'create_location') {
+    return 'the location it was to go in'
+  }
+  return inspectionTarget(effect)
 }
 
 /** The new record kind a create names, if it creates one the operator chose to add. */
@@ -91,8 +110,11 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
   if (conflict === 'part_missing') {
     return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
   }
-  if (conflict === 'tags_item_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted before its tags were confirmed. They aren’t sent again.`
+  if (conflict === 'own_record_missing') {
+    if (effect.kind === 'stock_tags') {
+      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. They aren’t sent again.`
+    }
+    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted. It isn’t sent again.`
   }
   // The item is attributed only once an update was sent, and one that was lost may still land.
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
@@ -121,6 +143,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
   let status = 'No effect confirmed'
   if (planned) {
     status = 'Planned effect · not queued'
+  } else if (effect.parent_deleted) {
+    status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = record
       ? `Created new ${record} #${effect.remote_pks[0]}`
@@ -128,7 +152,7 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict)
   } else if (effect.target_deleted) {
-    status = `Not sent, and never will be: ${inspectionTarget(effect)} was deleted in InvenTree.`
+    status = `Not sent, and never will be: ${deletedTarget(effect)} was deleted in InvenTree.`
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'

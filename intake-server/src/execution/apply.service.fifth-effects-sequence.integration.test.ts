@@ -4,10 +4,11 @@ import { lotStockSelections } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
 import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
+import { STOCK_DETAILS } from '#test/support/created-part.ts'
 import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { assertModelled } from '#test/support/part-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 
@@ -18,8 +19,8 @@ useSystemClock()
  * before the run, between attempts, and between any two calls an attempt makes.
  */
 describe('fifth-effects-sequence', () => {
-  // Twelve seeds from here reach every kind of outcome, each more than once.
-  const FIXED_SEED = 210
+  // Twelve seeds from here reach every kind of outcome.
+  const FIXED_SEED = 339
   const SEEDS = Number(process.env.FIFTH_SEQUENCE_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.FIFTH_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
@@ -27,14 +28,6 @@ describe('fifth-effects-sequence', () => {
   const DRAIN_ROUNDS = 14
 
   const TAGS = ['NOS', 'shelf 3']
-  const DETAILS: StockLineDetails = {
-    batch: '9402',
-    packaging: 'Tube, sealed',
-    status: '50',
-    notes: 'Bent lead',
-    purchase_price: '0.35',
-    purchase_price_currency: 'AUD',
-  }
   const FAULTS = [
     '',
     'stock_tags_lost',
@@ -48,6 +41,26 @@ describe('fifth-effects-sequence', () => {
     'link_lost',
     'link_deferred',
     'attachment_drop',
+    // The create is stored and its reply names the item alone, so its details are unproven.
+    'malformed',
+    'malformed',
+  ] as const
+  /** The fake's 501 for a link or photo whose item went after its last read: nobody recorded it. */
+  const UNRECORDED = ['link_item_missing', 'attachment_item_missing']
+  /** What a deleted item leaves the run with (`assertDeletion`). */
+  const DELETED_OUTCOMES = ['confirmed', 'create settled', 'own_record_missing', 'ruled out']
+  /**
+   * When someone deletes the item, by seed: at random, straight before or after an update is sent,
+   * once the tags are confirmed, or after the create's reply was misread.
+   */
+  const DELETIONS = [
+    'random',
+    'before update',
+    'random',
+    'confirmed',
+    'after update',
+    'random',
+    'unread create',
   ] as const
   /** Every other seed loses each tags update until a late one lands, so seeds reach a resend. */
   const restingFault = (seed: number) => (seed % 2 ? 'stock_tags_deferred' : '')
@@ -82,10 +95,16 @@ describe('fifth-effects-sequence', () => {
     taggedAt: number | null
     partialReads: boolean
     deleted: boolean
+    /** Someone changed the item's quantity, so a check of its create can never match again. */
+    taken: boolean
     edits: number
+    /** How the tags step ended, which no later step may change. */
+    ended: string | null
+    reached: Set<string>
     stopping: boolean
     /** The fault left in place between attempts. */
     resting: string
+    deletion: (typeof DELETIONS)[number]
   }
 
   type Capture = FourthEffects['capture']
@@ -97,6 +116,27 @@ describe('fifth-effects-sequence', () => {
       return { kind: 'stop' }
     }
     return next() < 0.88 ? null : anyEvent(next)
+  }
+
+  /** The seed's own event at this checkpoint, once each: the item's deletion or its lead-up. */
+  async function plannedEvent(
+    f: FourthEffects,
+    runId: string,
+    world: World,
+    phase: string,
+    intentId: string | undefined,
+  ): Promise<Event | null> {
+    const at = phase === 'intent_committed' ? 'before' : phase === 'response_received' && 'after'
+    if (!at || world.deleted) {
+      return null
+    }
+    const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
+    if (world.deletion === 'unread create') {
+      const creating = sending?.kind === 'create_stock' && at === 'before'
+      return creating ? { kind: 'fault', value: 'malformed' } : null
+    }
+    const updating = sending?.kind === 'stock_tags' && world.deletion === `${at} update`
+    return updating ? { kind: 'delete_stock' } : null
   }
 
   function anyEvent(next: () => number): Event {
@@ -159,6 +199,7 @@ describe('fifth-effects-sequence', () => {
         }
         return
       case 'take_stock':
+        world.taken ||= Boolean(item)
         return item && fake.takeFromItem(item.pk)
       case 'delete_stock':
         world.deleted ||= Boolean(item)
@@ -188,6 +229,9 @@ describe('fifth-effects-sequence', () => {
    * - without anyone else tagging it, the item holds no tags or the approved ones, and a step
    *   shown as unwritten, with no conflict, has left none there;
    * - a tags step is confirmed only by a read-back of its own, and its conflict has a cause;
+   * - a deleted item has one outcome, whichever read finds it: an update that may have been sent
+   *   settles as `own_record_missing`, one never sent is ruled out with no conflict and no offer, and
+   *   confirmed tags stay confirmed and say their item went. None of these changes later;
    * - a run holds at most one unknown effect, which leaves it requiring recovery.
    */
   async function invariants(f: FourthEffects, runId: string, world: World) {
@@ -199,7 +243,7 @@ describe('fifth-effects-sequence', () => {
         part: '144',
         location: '43',
         quantity: '17',
-        ...DETAILS,
+        ...STOCK_DETAILS,
         status: 50,
       })
     }
@@ -246,9 +290,7 @@ describe('fifth-effects-sequence', () => {
     if (tags.conflict === 'tags_conflict') {
       assert.ok(world.taggedAt !== null || world.partialReads, 'other tags were read')
     }
-    if (tags.conflict === 'tags_item_missing') {
-      assert.ok(world.deleted, 'the item was deleted')
-    }
+    assertDeletion(states, stock, tags, world)
     const unknowns = states.filter((item) => item.certainty === 'unknown')
     assert.ok(unknowns.length <= 1, 'a run holds at most one unknown effect')
     if (unknowns.length) {
@@ -258,6 +300,43 @@ describe('fifth-effects-sequence', () => {
       (row) => row.barcode_hash === keyHash(f.stock('a').barcode),
     )
     assert.ok(keyed.length <= 1, 'one key names at most one item')
+  }
+
+  /** What the run says of the tags step once InvenTree has said its item is deleted. */
+  function assertDeletion(
+    states: SupportedState[],
+    stock: SupportedState,
+    tags: SupportedState,
+    world: World,
+  ) {
+    const offers = offered(states, true).filter((choice) => choice.key === tags.operationKey)
+    const settled = tags.conflict === 'own_record_missing'
+    assert.ok(world.deleted || !stock.recordDeleted, 'the item was deleted')
+    if (settled) {
+      assert.ok(stock.recordDeleted && tags.createIntentId, 'an update may have been sent')
+      assert.deepEqual(tags.remotePks, stock.remotePks)
+    }
+    if (tags.targetDeleted) {
+      assert.ok(stock.recordDeleted && !tags.createIntentId, 'no update was sent')
+    }
+    if (settled || tags.targetDeleted) {
+      assert.deepEqual([tags.certainty, offers], ['none', []])
+    } else if (stock.recordDeleted) {
+      assert.ok(tags.conflict || tags.certainty !== 'none', 'an unsent step is ruled out')
+      assert.strictEqual(tags.parentDeleted, tags.certainty === 'confirmed')
+    }
+    if (stock.conflict) {
+      assert.strictEqual(stock.conflict, 'own_record_missing')
+      assert.ok(tags.targetDeleted, 'the line’s tags are ruled out with it')
+      world.reached.add('create settled')
+    }
+    const now = tags.conflict ?? (tags.targetDeleted ? 'ruled out' : tags.certainty)
+    const ends = tags.conflict !== null || tags.targetDeleted || tags.certainty === 'confirmed'
+    assert.ok(world.ended === null || world.ended === now, `the tags step stays ${world.ended}`)
+    world.ended = ends ? now : null
+    if (stock.recordDeleted && ends) {
+      world.reached.add(now)
+    }
   }
 
   /** The step's read-backs of its own item that answered 200 and were assessed as a match. */
@@ -316,6 +395,12 @@ describe('fifth-effects-sequence', () => {
   ) {
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const states = await f.states(runId)
+      // TODO(#1328): an unknown create whose item was changed settles only once the item is deleted.
+      const create = states.find((state) => state.kind === 'create_stock')!
+      if (world.taken && !world.deleted && create.certainty === 'unknown') {
+        log.push(`drain ${round}: delete_stock`)
+        await land(f, runId, { kind: 'delete_stock' }, world)
+      }
       if ((await f.snapshot(runId)).state !== 'recovery_required') {
         return
       }
@@ -344,7 +429,13 @@ describe('fifth-effects-sequence', () => {
   }
 
   /** Chooses an offered recovery, or ends the run's attempts when there is none. */
-  async function choose(f: FourthEffects, runId: string, next: () => number, log: string[]) {
+  async function choose(
+    f: FourthEffects,
+    runId: string,
+    world: World,
+    next: () => number,
+    log: string[],
+  ) {
     const states = await f.states(runId)
     const { state } = await f.snapshot(runId)
     const choices = offered(states, state === 'recovery_required')
@@ -358,7 +449,8 @@ describe('fifth-effects-sequence', () => {
     }
     const unsettled = choices.filter((choice) => choice.certainty !== 'confirmed')
     // Checking confirmed steps again changes little, so a settled run mostly ends here.
-    if (!unsettled.length && next() < 0.7) {
+    const unseen = world.deleted && !states.some((state) => state.recordDeleted)
+    if (!unsettled.length && !unseen && next() < 0.7) {
       return null
     }
     // The tags step is chosen first most of the time: its recoveries are what this test is about.
@@ -389,12 +481,16 @@ describe('fifth-effects-sequence', () => {
       if (next() < 0.6) {
         await logged(anyEvent(next), 'idle')
       }
+      if (world.deletion === 'unread create' && recoveryIds.length > 0 && next() < 0.5) {
+        await logged({ kind: 'delete_stock' }, 'idle')
+      }
       world.stopping = false
       await f.apply(runId, {
         recoveryIds,
         stopped: () => world.stopping,
-        checkpoint: async (phase, kind) => {
-          const step = checkpointEvent(next, phase)
+        checkpoint: async (phase, kind, intentId) => {
+          const planned = await plannedEvent(f, runId, world, phase, intentId)
+          const step = planned ?? checkpointEvent(next, phase)
           if (step) {
             await logged(step, `${phase}/${kind}`)
           }
@@ -418,7 +514,7 @@ describe('fifth-effects-sequence', () => {
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       const { runId } = await f.reserve({
-        operations: [f.stock('a', { details: DETAILS, tags: TAGS })],
+        operations: [f.stock('a', { details: STOCK_DETAILS, tags: TAGS })],
         evidence: [photo],
         attachments: [f.attachment('a', photo)],
       })
@@ -426,24 +522,34 @@ describe('fifth-effects-sequence', () => {
         taggedAt: null,
         partialReads: false,
         deleted: false,
+        taken: false,
         edits: 0,
+        ended: null,
+        reached: new Set(),
         stopping: false,
         resting: restingFault(seed),
+        deletion: DELETIONS[seed % DELETIONS.length]!,
       }
       await f.fixture.fake.fault(world.resting)
       let recoveryIds: string[] | null = []
       for (let index = 0; index < ATTEMPTS && recoveryIds; index += 1) {
         await attempt(f, runId, recoveryIds, world, next, log)
-        recoveryIds = index + 1 < ATTEMPTS ? await choose(f, runId, next, log) : null
+        if (world.deletion === 'confirmed' && world.ended === 'confirmed' && !world.deleted) {
+          log.push('  delete_stock')
+          await land(f, runId, { kind: 'delete_stock' }, world)
+        }
+        recoveryIds = index + 1 < ATTEMPTS ? await choose(f, runId, world, next, log) : null
       }
       await f.fixture.fake.fault('')
       await land(f, runId, { kind: next() < 0.5 ? 'commit_late_tags' : 'drop_late_tags' }, world)
       await land(f, runId, { kind: next() < 0.5 ? 'commit_late_link' : 'drop_late_link' }, world)
       await invariants(f, runId, world)
       await drain(f, runId, world, next, log)
+      await assertModelled(f, runId, UNRECORDED)
       const tags = (await f.states(runId)).find((item) => item.kind === 'stock_tags')!
       const updates = (await f.requests('PATCH')).length
-      const outcome = { certainty: tags.certainty, conflict: tags.conflict, updates }
+      const reached = [...world.reached].sort()
+      const outcome = { certainty: tags.certainty, conflict: tags.conflict, updates, reached }
       if (process.env.FIFTH_SEQUENCE_TRACE) {
         console.log(`seed ${seed}: ${JSON.stringify(outcome)}\n${log.join('\n')}`)
       }
@@ -468,8 +574,17 @@ describe('fifth-effects-sequence', () => {
         assert.ok(
           outcomes.some((outcome) => outcome.updates > 1 && outcome.certainty === 'confirmed'),
         )
-        assert.ok(outcomes.some((outcome) => outcome.updates > 0 && outcome.conflict !== null))
-        assert.ok(outcomes.some((outcome) => outcome.updates === 0 && outcome.conflict !== null))
+        assert.ok(
+          outcomes.some((outcome) => outcome.updates > 0 && outcome.conflict === 'tags_conflict'),
+        )
+        assert.ok(
+          outcomes.some((outcome) => outcome.updates === 0 && outcome.conflict === 'tags_conflict'),
+        )
+        assert.deepEqual(
+          DELETED_OUTCOMES.filter((each) => outcomes.some(({ reached }) => reached.includes(each))),
+          DELETED_OUTCOMES,
+          'the default seeds reach every outcome of a deleted item',
+        )
       }
     },
   )

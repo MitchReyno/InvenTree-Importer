@@ -91,9 +91,10 @@ export const MAX_SUPPORTED_EFFECTS = 410
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
  * link the operator settled without the intake barcode, a `/4` link never sent whose item was
- * deleted, a `/5` stock item that held other tags or was deleted before its tags were set, an
- * attachment left unknown that InvenTree has since deleted with its stock item or
- * Part, or a Part image or parameter fill left unknown that it has since deleted with its Part.
+ * deleted, a `/5` stock item that held other tags than the ones planned, an attachment left unknown
+ * that InvenTree has since deleted with its stock item or Part, a Part image or parameter fill left
+ * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
+ * whose own record it has since deleted.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -110,8 +111,8 @@ export const SupportedEffectConflict = Type.Union(
       'attachment_parent_missing',
       'link_item_missing',
       'part_missing',
+      'own_record_missing',
       'tags_conflict',
-      'tags_item_missing',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -175,8 +176,13 @@ export const SupportedEffectResult = object({
   key_owner: Type.Optional(PositivePk),
   /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
   attribution_unreadable: Type.Optional(Type.Literal(true)),
-  /** Never sent, and the Part or stock item it was for is deleted, so it never will be. */
+  /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
+  /**
+   * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
+   * wrote may have gone too, or be left on no record.
+   */
+  parent_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
 })

@@ -91,7 +91,7 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
 /**
  * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
- * 0089 adds `resend_tags`, another send of a lost tags update.
+ * 0091 adds `resend_tags`, another send of a lost tags update.
  */
 export type SupportedRecoveryKind =
   'resume_effect' | 'verify_effect' | 'resend_link' | 'settle_without_link' | 'resend_tags'
@@ -145,8 +145,9 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // Migration 0072 adds a `/4` stock line's key owned before its create, or a link's conflict;
 // 0073 adds the run's own key found on an item it never linked, a link settled unlinked, a link
 // never sent whose item is gone, and an unknown attachment whose record is gone.
-// 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 a `/5` stock item
-// that held other tags, or was deleted after a tags update was sent.
+// 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
+// upload whose own record is gone, which `/5` tags use too; 0091 a `/5` stock item that held other
+// tags.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -160,8 +161,8 @@ export type SupportedConflictReason =
   | 'attachment_parent_missing'
   | 'link_item_missing'
   | 'part_missing'
+  | 'own_record_missing'
   | 'tags_conflict'
-  | 'tags_item_missing'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

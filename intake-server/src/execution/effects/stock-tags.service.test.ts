@@ -11,6 +11,11 @@ const PLANNED = ['NOS', 'nsn:5961-00-123-4567']
 const { plan, keys } = newRecordsPlan({ version: 5, makes: 'stock', stockTags: PLANNED })
 const ITEM = '7101'
 const UNREADABLE = { status: 503, body: {} }
+const GONE: Partial<SupportedState> = {
+  certainty: 'none',
+  conflict: 'own_record_missing',
+  remotePks: [ITEM],
+}
 const NOTHING_SENT: Partial<SupportedState> = { certainty: 'none', conflict: null, remotePks: [] }
 
 /** Runs the plan, letting a test change replies as it goes. */
@@ -141,7 +146,27 @@ describe('stock-tags.service', () => {
       const run = await start()
       onRead(run, 2, { status: 404, body: { detail: 'No StockItem matches the given query.' } })
       await run.apply()
-      assert.strictEqual((await run.tags()).conflict, 'tags_item_missing')
+      assert.deepInclude(await run.tags(), GONE)
+    })
+
+    test('of a deleted item settles nothing when its update was never sent', async () => {
+      const run = await start()
+      let halted = false
+      // A stop between an intent's commit and its send proves the request unsent.
+      const checkpoint = async (phase: string, kind?: string) => {
+        if (phase === 'intent_committed' && kind === 'create' && run.reads() === 1) {
+          halted = true
+          run.inventory.records.delete(`create_stock:${ITEM}`)
+        }
+      }
+      await run.applyRun(run.context.runId, plan, [], { checkpoint }, async () => {
+        if (halted) {
+          halted = false
+          throw new Error('stopped')
+        }
+      })
+      assert.deepEqual([run.updates(), run.reads()], [0, 2])
+      assert.deepInclude(await run.tags(), { ...NOTHING_SENT, targetDeleted: true })
     })
 
     test('that proves nothing leaves the step unknown and stops the next line', async () => {
@@ -206,7 +231,21 @@ describe('stock-tags.service', () => {
       await run.choose('verify_effect')
       run.inventory.records.delete(`create_stock:${ITEM}`)
       await run.choose('resend_tags')
-      assert.strictEqual((await run.tags()).conflict, 'tags_item_missing')
+      assert.deepInclude(await run.tags(), GONE)
+      assert.strictEqual(run.updates(), 1)
+    })
+  })
+
+  test('confirmed tags stay confirmed when their item is deleted, and say it went', async () => {
+    const run = await start()
+    await run.apply()
+    run.inventory.records.delete(`create_stock:${ITEM}`)
+    await run.choose('verify_effect')
+    assert.deepInclude(await run.tags(), {
+      certainty: 'confirmed',
+      conflict: null,
+      verification: 'missing_or_changed',
+      parentDeleted: true,
     })
   })
 

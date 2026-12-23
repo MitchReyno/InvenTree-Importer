@@ -37,9 +37,10 @@ export interface SupportedState {
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
-   * or key another barcode holds. Under `/5`, tags whose item held others or is deleted. Also an unknown Part attachment (`/1`–`/4`), Part image or gaps
-   * fill (`/3`, `/4`) or stock attachment (`/4`) that InvenTree said is deleted, with its Part or
-   * stock item.
+   * or key another barcode holds. Under `/5`, tags whose item held others. Also an unknown Part
+   * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
+   * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
+   * tags update whose own record it said is deleted.
    */
   conflict: SupportedConflictReason | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
@@ -56,12 +57,14 @@ export interface SupportedState {
    */
   dependencyUnconfirmed: boolean
   /**
-   * The one Part or stock item this create made is proven deleted (`deletedRecords`). The create
-   * stays confirmed, since it happened, but nothing more may use its record.
+   * The one record this create made is proven deleted (`deletedRecords`). A confirmed create stays
+   * confirmed, since it happened, but nothing more may use its record.
    */
   recordDeleted: boolean
-  /** Never sent, and the Part or stock item it would be written to is proven deleted. */
+  /** Never sent, and a record it would be written to or name is proven deleted. */
   targetDeleted: boolean
+  /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
+  parentDeleted: boolean
 }
 
 /** Verification never deletes attribution or makes a historical create repeatable. */
@@ -147,11 +150,13 @@ export async function supportedStates(
     const settledLink =
       recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
     const conflict = link && !settledLink ? undefined : recorded
-    // Recorded only once InvenTree said the effect and its record are both gone (`settleDeletedParent`).
-    const parentMissing =
-      conflict?.reason === 'attachment_parent_missing' || conflict?.reason === 'part_missing'
+    // Recorded only once InvenTree said what the effect wrote is gone (`deleted-parent.service.ts`).
+    const provenGone =
+      conflict?.reason === 'attachment_parent_missing' ||
+      conflict?.reason === 'part_missing' ||
+      conflict?.reason === 'own_record_missing'
     // A tags conflict is recorded only by a read that settles the step, sent or not.
-    const settled = ((link || tags) && conflict !== undefined) || parentMissing
+    const settled = ((link || tags) && conflict !== undefined) || provenGone
     const unresolved =
       !settled &&
       rows.some(
@@ -195,13 +200,14 @@ export async function supportedStates(
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       targetDeleted: false,
+      parentDeleted: false,
     }
   })
   const linked = withDeletedTargets(plan, withLinkedItems(plan, states), deleted)
   return withUnconfirmedDependencies(plan, linked)
 }
 
-/** The Parts and stock items this run's journal proves deleted, from its own retained replies. */
+/** The records this run's journal proves deleted, from its own retained replies. */
 export async function provenDeleted(client: Pool | PoolClient, runId: string) {
   const replies = await selectMissingReplies(client, runId)
   for (const reply of replies) {

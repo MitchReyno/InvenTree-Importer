@@ -1,6 +1,6 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import type { DeletedRecords, TargetRecord } from './deleted-records.ts'
-import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
+import { locationCreateKey, logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
@@ -55,18 +55,27 @@ export function fileExpectation(
   return undefined
 }
 
-/** The one Part or stock item a create made, or null for any other effect. */
+const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
+  create_part: 'Part',
+  create_stock: 'StockItem',
+  manufacturer: 'ManufacturerPart',
+  create_location: 'StockLocation',
+}
+
+/** The one record a create made that later effects need, or null for any other effect. */
 export function createdRecord(
   state: Pick<SupportedState, 'kind' | 'remotePks'>,
 ): TargetRecord | null {
   if (state.remotePks.length !== 1) {
     return null
   }
-  const [pk] = state.remotePks
-  if (state.kind === 'create_part') {
-    return { model: 'Part', pk }
-  }
-  return state.kind === 'create_stock' ? { model: 'StockItem', pk } : null
+  const model = Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind] : null
+  return model ? { model, pk: state.remotePks[0] } : null
+}
+
+function madeBy(states: readonly SupportedState[], key: string | null | undefined) {
+  const create = states.find((item) => item.operationKey === key)
+  return create ? createdRecord(create) : null
 }
 
 /**
@@ -79,13 +88,8 @@ export function writtenTo(
   state: SupportedState,
   states: readonly SupportedState[],
 ): TargetRecord | null {
-  const made = (key: string | null | undefined) => {
-    const create = states.find((item) => item.operationKey === key)
-    return create ? createdRecord(create) : null
-  }
-
   const part = (pk: string | null, key: string | null): TargetRecord | null =>
-    pk === null ? made(key) : { model: 'Part', pk }
+    pk === null ? madeBy(states, key) : { model: 'Part', pk }
 
   if (state.kind === 'create_stock') {
     const line = plan.operations.find((item) => item.operationKey === state.operationKey)
@@ -104,24 +108,75 @@ export function writtenTo(
   }
   if (state.kind === 'stock_tags') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
-    return made(step?.dependencies[0])
+    return madeBy(states, step?.dependencies[0])
   }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
 }
 
-/** Marks each effect never sent whose Part or stock item is proven deleted. */
+/**
+ * The record an effect's body names besides the one it is written to: a supplier Part's
+ * manufacturer Part, a stock line's location, or a new location's parent.
+ */
+function alsoNamed(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+): TargetRecord | null {
+  if (state.kind === 'supplier') {
+    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+    const manufacturer = states.find(
+      (item) => item.kind === 'manufacturer' && effect?.dependencies.includes(item.operationKey),
+    )
+    return madeBy(states, manufacturer?.operationKey)
+  }
+  if (state.kind === 'create_location') {
+    const location = plan.locations?.find(
+      (item) => locationCreateKey(item.draftId) === state.operationKey,
+    )
+    return location?.spec.parent ? { model: 'StockLocation', pk: location.spec.parent } : null
+  }
+  if (state.kind !== 'create_stock') {
+    return null
+  }
+  const line = plan.operations.find((item) => item.operationKey === state.operationKey)
+  return line?.location
+    ? { model: 'StockLocation', pk: line.location }
+    : madeBy(states, line?.locationOperationKey)
+}
+
+/**
+ * Marks each effect never sent that needs a record proven deleted, and each stock line whose new
+ * location is so marked, since that location will never be made. A confirmed effect whose Part or
+ * stock item is proven deleted is marked apart: it happened, but its record may now be on nothing.
+ */
 export function withDeletedTargets(
   plan: EffectsPlan,
   states: SupportedState[],
   deleted: DeletedRecords,
 ) {
-  return states.map((state) => {
+  const marked = states.map((state) => {
+    const parent = writtenTo(plan, state, states)
+    if (state.certainty === 'confirmed') {
+      return deleted.has(parent) ? { ...state, parentDeleted: true } : state
+    }
     const waiting = state.certainty === 'none' && !state.conflict
-    return waiting && deleted.has(writtenTo(plan, state, states))
+    const needs = [parent, alsoNamed(plan, state, states)]
+    return waiting && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state
   })
+  const neverMade = marked.flatMap((state) =>
+    state.kind === 'create_location' && state.targetDeleted ? state.operationKey : [],
+  )
+  const unplaced = plan.operations.flatMap((line) =>
+    line.locationOperationKey && neverMade.includes(line.locationOperationKey)
+      ? line.operationKey
+      : [],
+  )
+  return marked.map((state) =>
+    unplaced.includes(state.operationKey) ? { ...state, targetDeleted: true } : state,
+  )
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */

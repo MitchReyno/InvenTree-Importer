@@ -475,7 +475,12 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 ### Requirement: An effect on a deleted record settles
 
-When the Part or stock item of an unknown effect with one known primary key was deleted, a verification SHALL confirm the effect if its own record reads back as sent. InvenTree's deleted-record 404 for both SHALL settle a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill or Part image (`/3`, `/4`; an image needs only the Part's 404) as `part_missing`. Any other answer SHALL leave it unknown and verifiable. No outcome SHALL send anything.
+A verification of an unknown effect with one known primary key SHALL confirm it if its own record reads back as sent, whatever happened to its Part or stock item. InvenTree's deleted-record 404 for its own record SHALL settle it:
+
+- a location, company, Part, parameter, manufacturer, supplier or stock create as `own_record_missing`;
+- a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill (`/3`, `/4`) as `part_missing`, if its Part or stock item answers its deleted-record 404 too, and otherwise as `own_record_missing`.
+
+A Part image (`/3`, `/4`) has no record of its own, and the Part's 404 SHALL settle it as `part_missing`. Any other answer to these proving reads SHALL leave the effect unknown and verifiable. No outcome SHALL send anything, and a confirmed effect SHALL stay confirmed.
 
 #### Scenario: Stock item deleted
 
@@ -489,11 +494,17 @@ When the Part or stock item of an unknown effect with one known primary key was 
 - **WHEN** the operator verifies it
 - **THEN** it settles as `part_missing` or `attachment_parent_missing`, nothing is sent again, and a later round of the same source is accepted.
 
+#### Scenario: Only the effect's own record deleted
+
+- **GIVEN** a record create, attachment, datasheet or parameter fill left unknown with its PK, whose own record someone deletes while its Part or stock item remains
+- **WHEN** the operator verifies it
+- **THEN** it settles as `own_record_missing`, nothing is sent again, the run's writes that don't need that record can still be resumed, and a later round of the same source is accepted.
+
 #### Scenario: Own record unreadable
 
 - **GIVEN** an attachment, datasheet or parameter fill left unknown with its PK, whose Part or stock item someone deletes
 - **WHEN** the operator verifies it and the read of its own record answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name that deleted record
-- **THEN** it stays unknown with `verify_effect` offered, and settles on a later verification whose reads both answer their deleted-record 404.
+- **THEN** it stays unknown with `verify_effect` offered, and settles on a later verification whose read of its own record answers its deleted-record 404.
 
 #### Scenario: Own record reads back as sent
 
@@ -521,13 +532,37 @@ When the Part or stock item of an unknown effect with one known primary key was 
 
 ### Requirement: A record proven deleted takes no more writes
 
-Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part or stock item, the run SHALL send no unsent effect to that record, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict.
+Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part, stock item, manufacturer Part or location, the run SHALL send no unsent effect that is written to that record or names it, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict. A confirmed effect written to a Part or stock item so proven deleted SHALL stay confirmed, and be shown as written to a record since found deleted. Each parameter, manufacturer, supplier and stock create on a Part this run created SHALL be sent only after a read, made since the run's previous write, finds that Part, and a supplier only after such a read also finds its manufacturer Part on it.
 
 #### Scenario: Created Part deleted with effects unsent
 
 - **GIVEN** a run that created a Part and left its attachment unknown, with the Part's parameter, image and stock never sent, and someone deletes the Part
 - **WHEN** the operator verifies the attachment and it settles as `attachment_parent_missing`
 - **THEN** the parameter, image and stock are never sent and offer no resume, the Part reads as deleted rather than ready, the run settles `settled_incomplete`, and a later round of the source on another Part is accepted.
+
+#### Scenario: Created Part deleted before its next record
+
+- **GIVEN** a run that created a Part, whose parameter, manufacturer, supplier or stock create is next
+- **WHEN** someone deletes the Part before the read that precedes that create
+- **THEN** neither that create nor any later write to the Part is sent, and the run settles `settled_incomplete`.
+
+#### Scenario: Parent of a new location deleted
+
+- **GIVEN** a run that is to make a location inside an existing one, with stock placed in it, and someone deletes the existing location
+- **WHEN** the read before that create answers the deleted-record 404
+- **THEN** neither the location nor its stock is ever sent, neither offers a resume, and the run's other writes can still be resumed.
+
+#### Scenario: Part deleted between the last read and a parameter's create
+
+- **GIVEN** a run whose read has just found its new Part, and someone deletes that Part before the parameter is sent
+- **WHEN** InvenTree stores the parameter, and the next read answers the deleted-record 404
+- **THEN** the parameter stays confirmed, is shown as written to a Part since found deleted, and nothing more is sent to that Part.
+
+#### Scenario: Manufacturer Part deleted before its supplier
+
+- **GIVEN** a run that created a Part and its manufacturer Part, and someone deletes the manufacturer Part
+- **WHEN** the supplier Part that names it is next
+- **THEN** the supplier Part is never sent, and the stock on the Part can still be resumed.
 
 #### Scenario: One of two Parts deleted
 

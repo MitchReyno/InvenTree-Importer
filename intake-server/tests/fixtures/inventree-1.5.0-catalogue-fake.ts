@@ -7,6 +7,7 @@ import {
   generated,
   hasFields,
   pageLinks,
+  notFoundAnswer,
   optionalText,
   plainName,
   plainText,
@@ -560,7 +561,7 @@ const DETAILS = {
 
 /**
  * A detail read. A record below the generated range that no test seeded gets the owned fake's
- * placeholder, with its PKs as numbers. The 404 of a missing record is unrecorded. Faults from
+ * placeholder, with its PKs as numbers. Only a missing company's 404 is known. Faults from
  * `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
  * `mapping_incomplete`.
  */
@@ -575,7 +576,9 @@ export function catalogueDetail(family: keyof typeof DETAILS) {
     }
     const held = await DETAILS[family](client, pk)
     if (!held && generated(pk, family === 'company' ? 'record' : 'catalogue')) {
-      return unmodelledAnswer('catalogue_record_missing')
+      return family === 'company'
+        ? notFoundAnswer('Company')
+        : unmodelledAnswer('catalogue_record_missing')
     }
     const body = held ?? unseededCatalogue(family, pk)
     const pks = Object.entries(body).filter(([name]) =>

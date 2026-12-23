@@ -2,7 +2,11 @@ import { assert, test, describe, vi } from 'vitest'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { supportedState } from '#test/support/effects-run-plan.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { settleDeletedParent, type EffectParent } from './deleted-parent.service.ts'
+import {
+  settleDeletedCreate,
+  settleDeletedParent,
+  type EffectParent,
+} from './deleted-parent.service.ts'
 import type { SupportedJournalContext } from './effects-journal.service.ts'
 import type { EffectOperation } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
@@ -51,7 +55,7 @@ describe('deleted-parent', () => {
       { runId: 'run' } as unknown as SupportedJournalContext,
       { operationKey: KEY, kind: effect.kind } as EffectOperation,
       undefined,
-      own,
+      own && { ...own, intentId: 'own' },
       { kind, pk: '144', read: () => Promise.reject(new Error('sent outside the journal')) },
       { states: async () => [effect], request, record },
     )
@@ -95,12 +99,56 @@ describe('deleted-parent', () => {
     ] as never)
   })
 
-  test('any other answer about the parent settles nothing', async () => {
+  test('with any other answer about the parent, only a record of its own settles', async () => {
     for (const answer of [...unproving(recorded('part_read_deleted')), ATTACHMENT_GONE]) {
-      const { reads, recorded: conflicts } = await settle(state(), ATTACHMENT_GONE, answer)
-      assert.strictEqual(reads, 1)
-      assert.deepEqual(conflicts, [], `${answer?.status} ${answer?.bytes}`)
+      for (const [kind, own] of [
+        ['part_attachment', ATTACHMENT_GONE],
+        ['datasheet_fill', ATTACHMENT_GONE],
+        ['stock_attachment', ATTACHMENT_GONE],
+        ['parameter_fill', PARAMETER_GONE],
+      ] as const) {
+        const { reads, recorded: conflicts } = await settle(state({ kind }), own, answer)
+        assert.strictEqual(reads, 1)
+        assert.deepEqual(conflicts, [['apply', 'run', KEY, 'own', 'own_record_missing']] as never)
+      }
+      const image = await settle(state({ kind: 'part_image' }), null, answer)
+      assert.deepEqual([image.reads, image.recorded], [1, []], `${answer?.status}`)
     }
+  })
+
+  test('a create or tags update settles on its own model’s 404 alone, and only while unknown', async () => {
+    const gone = (model: string) => ({
+      intentId: 'own',
+      status: 404,
+      bytes: Buffer.from(`{"detail":"No ${model} matches the given query."}`),
+    })
+    const settled = async (effect: SupportedState, own: ReturnType<typeof gone>) => {
+      const record = vi.fn(async () => {})
+      const deps = { pool: 'apply' } as unknown as ApplyDependencies
+      await settleDeletedCreate(deps, { runId: 'run' }, effect, own, record)
+      return record.mock.calls
+    }
+    const models = {
+      create_part: 'Part',
+      create_stock: 'StockItem',
+      create_location: 'StockLocation',
+      create_company: 'Company',
+      parameter: 'Parameter',
+      manufacturer: 'ManufacturerPart',
+      supplier: 'SupplierPart',
+      stock_tags: 'StockItem',
+    }
+    for (const [kind, model] of Object.entries(models)) {
+      assert.deepEqual(
+        await settled(state({ kind }), gone(model)),
+        [['apply', 'run', KEY, 'own', 'own_record_missing']] as never,
+        kind,
+      )
+      assert.lengthOf(await settled(state({ kind, certainty: 'confirmed' }), gone(model)), 0)
+      assert.lengthOf(await settled(state({ kind }), gone('Attachment')), 0)
+      assert.lengthOf(await settled(state({ kind }), { ...gone(model), status: 403 }), 0)
+    }
+    assert.lengthOf(await settled(state({ kind: 'part_image' }), gone('Part')), 0)
   })
 
   test('any other answer about the effect’s own record settles nothing, its parent deleted', async () => {
