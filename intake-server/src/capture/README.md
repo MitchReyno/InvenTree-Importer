@@ -13,7 +13,7 @@ Lots gain `origin`, `agent_session_id`, `operator_edited`, `estimated_quantity` 
 `capture_revision` and `capture_subject` record the agent session beside the unchanged operator `actor_id`.
 
 The Examine lead session writes through `capture/evidence-observations.service.ts` (`record_observation`, `propose_lot`, `regroup`) on its own `agent_writer` role, which inherits nothing from the runner and is granted by `grantAgentWriter`.
-Those writes lock only the rows they touch: a row changed after the agent's `base_revision`, missing or retired makes the call `stale`, while an unrelated operator edit does not.
+Those writes lock only the rows they touch: a row changed after the agent's `base_revision`, missing, retired or on a photo removed from the batch makes the call `stale`, while an unrelated operator edit does not.
 Rows the operator has edited only receive suggestions. Database guards refuse an agent principal that inserts operator rows or a subject without its session, or flips edit state.
 They also refuse it when it updates or relinks an edited or operator lot or observation except through a suggested row, renames a subject it did not create or a lot the operator edited (operator Part renames are not tracked, and the application never renames Parts as the agent), records a capture revision without its session or under another actor, or queues a non-`process` command.
 The role has no selection or note insert, so counted quantities and approvals stay human. Agent principals are the members of `intake_agent_writer_marker`, excluding superusers.

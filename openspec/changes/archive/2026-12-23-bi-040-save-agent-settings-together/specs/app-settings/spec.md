@@ -411,7 +411,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 **Tag suggestions.** SHALL hold "Suggest tags for new batches", the initial Auto tags value of each batch created after saving.
 
-**Web research.** SHALL hold "Allow public web pages" and "Prefer manufacturer datasheets", both on until the operator changes them. "Allow public web pages" SHALL say that it applies to sessions in the VM, that it controls reading pages, and that provider web search stays on either way, sending queries to the session's provider. Both SHALL be disabled with a one-line explanation when the processing profile gives sessions no web access.
+**Web research.** SHALL hold "Allow public web pages" and "Prefer manufacturer datasheets", both on until the operator changes them. "Allow public web pages" SHALL say that it applies to sessions in the VM, that it controls reading pages, and that provider web search stays on either way, sending queries to the session's provider. Both SHALL be available under `shared-vm-agent/4`. Both SHALL be disabled with a one-line explanation when the processing profile gives sessions no web access.
 
 #### Scenario: Change sessions at once
 
@@ -514,7 +514,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 Each provider card SHALL show the status of its selected sign-in method as a state pill read from the agent VM when the section opens, after a save that changes a credential, and on "Check again", with no key needed. The pill SHALL say only what the VM can report:
 
 - Claude subscription: "Token saved" or "No token".
-- Codex subscription: "Signed in", "Signing in" or "Not signed in".
+- Codex subscription: "Signed in" or "Not signed in". A sign-in in progress shows in its dialog, not here.
 - An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider; "No key chosen" where no key was ever chosen for the method, so there is no version to ask the VM about.
 - Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
 

@@ -1,3 +1,4 @@
+import { Value } from '@sinclair/typebox/value'
 import { SessionFailureSummary } from './session-failures.ts'
 import { SessionContinuation } from './session-continuation.ts'
 import { StageMode } from './match-outcome.ts'
@@ -625,6 +626,29 @@ export const SessionInboxItem = Type.Union([
 ])
 const guideTitle = Type.String({ minLength: 1, maxLength: 200 })
 
+/** The image a `fetch_evidence` reply carries. */
+export const SessionDeliveredImage = object({
+  page: Type.Integer({ minimum: 1, maximum: 10000 }),
+  width: Type.Integer({ minimum: 1 }),
+  height: Type.Integer({ minimum: 1 }),
+  scale: Type.Number({ exclusiveMinimum: 0, maximum: 1 }),
+  region: Type.Optional(
+    object({
+      x: Type.Integer({ minimum: 0 }),
+      y: Type.Integer({ minimum: 0 }),
+      width: Type.Integer({ minimum: 1 }),
+      height: Type.Integer({ minimum: 1 }),
+    }),
+  ),
+  media_type: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg')]),
+  sha256: Digest,
+})
+export type SessionDeliveredImageDto = Static<typeof SessionDeliveredImage>
+
+export function isSessionDeliveredImage(value: unknown): value is SessionDeliveredImageDto {
+  return Value.Check(SessionDeliveredImage, value)
+}
+
 /** Every response carries the pending inbox count, so agents notice input without polling. */
 export const SessionToolResult = Type.Union([
   object({
@@ -653,24 +677,7 @@ export const SessionToolResult = Type.Union([
      * fetch_evidence: the image actually sent, cut from a page preview. `scale` is delivered
      * pixels per page-preview pixel; regions are always requested in page-preview pixels.
      */
-    delivered: Type.Optional(
-      object({
-        page: Type.Integer({ minimum: 1, maximum: 10000 }),
-        width: Type.Integer({ minimum: 1 }),
-        height: Type.Integer({ minimum: 1 }),
-        scale: Type.Number({ exclusiveMinimum: 0, maximum: 1 }),
-        region: Type.Optional(
-          object({
-            x: Type.Integer({ minimum: 0 }),
-            y: Type.Integer({ minimum: 0 }),
-            width: Type.Integer({ minimum: 1 }),
-            height: Type.Integer({ minimum: 1 }),
-          }),
-        ),
-        media_type: Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg')]),
-        sha256: Digest,
-      }),
-    ),
+    delivered: Type.Optional(SessionDeliveredImage),
     /**
      * ask with `preview: true`: each figure rendered with its marks, in order, as the images that
      * follow. A preview posts no question and grants no citation.

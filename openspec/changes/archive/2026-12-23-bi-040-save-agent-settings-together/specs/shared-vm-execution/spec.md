@@ -32,7 +32,7 @@ The guest SHALL keep each checked Claude token, API key, or ChatGPT sign-in as a
 
 - **GIVEN** a held Claude token and a held ChatGPT sign-in
 - **WHEN** any Claude or Codex turn runs
-- **THEN** its container mounts only the version its manifest names, and neither hold
+- **THEN** its container mounts only the version its start line selected, and neither hold
 
 ### Requirement: Credentials are checked before they are held
 
@@ -106,11 +106,11 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 - **GIVEN** a Codex subscription turn running with the ChatGPT sign-in in use
 - **WHEN** a save puts a sign-in for another account in use
-- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and the old sign-in is logged out and deleted once no turn uses it
+- **THEN** the running turn keeps its sign-in until it ends, later turns use the new one, and once no turn uses the old one, clean-up logs it out and deletes it, unless it is the guest's shared default, which stays
 
 #### Scenario: Delete while a turn uses the version
 
-- **GIVEN** a replaced Claude token version that a running turn still uses
+- **GIVEN** a replaced Claude token version that this database owns and a running turn still uses
 - **WHEN** the server's clean-up asks the guest to delete it
 - **THEN** the guest refuses, and a later clean-up deletes it after the turn ends
 
@@ -136,7 +136,7 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 - **GIVEN** Codex on and the default provider, Claude off with its token in use, and the agent VM stopped
 - **WHEN** the operator removes Claude's token and saves
-- **THEN** the save succeeds without calling the guest, no new turn uses the token, and clean-up deletes its version once the VM is back
+- **THEN** the save succeeds without calling the guest, no new turn uses the token, and once the VM is back, clean-up deletes its version, unless it is the guest's shared default, which stays
 
 #### Scenario: Two scopes change one credential
 
@@ -222,7 +222,7 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in (`start_sign_in_hold`) while a held sign-in's login that this database started is still pending SHALL ask the provider to cancel that login, abandon it and its staging home whether or not the provider answers, and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a live login another database started; it is refused, and that login is unchanged. A start that finds another database's login expired SHALL clean that login up and start nothing. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in (`start_sign_in_hold`) while a held sign-in's login that this database started is still pending SHALL ask the provider to cancel that login, abandon it and its staging home whether or not the provider answers, and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in. A start SHALL NOT end a live login another database started; it is refused, and that login is unchanged. A start that finds another database's login expired SHALL clean that login up and start nothing. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -274,7 +274,7 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** Codex signed in and a draft holding a sign-out
 - **WHEN** the page saves
-- **THEN** new turns stop using the sign-in, turns already running keep it, and it is logged out and deleted once none uses it
+- **THEN** new turns stop using the sign-in, turns already running keep it, and once none uses it, clean-up logs it out and deletes it, unless it is the guest's shared default, which stays
 
 ### Requirement: Model lists read without a provider turn
 
@@ -383,8 +383,8 @@ The intake server SHALL be the only component that asks a guest to check, confir
 #### Scenario: Older guest image
 
 - **GIVEN** a paired guest image that doesn't advertise held credentials
-- **WHEN** the operator checks a token or saves a credential change
-- **THEN** the server sends it no command, the stored token is unchanged, and the dialog or Save bar says the agent VM needs an update
+- **WHEN** the operator checks a token or key, or starts a ChatGPT sign-in
+- **THEN** the server sends it no command, nothing is held, the credentials in place are unchanged, and the dialog says the agent VM needs an update
 
 #### Scenario: Not the paired worker
 
@@ -494,8 +494,8 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 #### Scenario: Unclaimed started guest
 
-- **GIVEN** a guest the coordinator asked for whose waiter has gone
-- **WHEN** no turn or probe takes its connection within 30 s
+- **GIVEN** a guest that has greeted and that its waiter has not used
+- **WHEN** its waiter stops waiting, or 30 s pass after it greeted, whichever is first
 - **THEN** the coordinator closes it and the guest's containers are removed
 
 #### Scenario: Full relay

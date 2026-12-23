@@ -15,6 +15,7 @@ import {
   insertInputPage,
   selectBriefView,
   selectInputPage,
+  selectLatestBriefView,
 } from './brief-pages.repository.ts'
 
 /** Entries are packed into pages of about this; an entry larger than it has a page of its own. */
@@ -179,13 +180,37 @@ export async function keptCurrentView(
   digestHex: string,
 ): Promise<SessionBriefDto | null> {
   const rows = await selectBriefView(client, attemptId, Buffer.from(digestHex, 'hex'))
-  const row = rows.rows[0]
+  return storedView(rows.rows[0])
+}
+
+function storedView(row: { brief_bytes: Buffer; brief_digest: Buffer } | undefined) {
   if (!row) {
     return null
   }
   const value = unseal(row.brief_bytes, row.brief_digest, BRIEF_VIEW_MAX_BYTES)
   validate('SessionBrief', value)
   return value as SessionBriefDto
+}
+
+/**
+ * The entries of the brief the attempt read last: its latest current view, or its sealed brief when
+ * it has read no other.
+ */
+export async function lastReadEntries(
+  client: PoolClient,
+  attemptId: string,
+  inputId: string,
+  brief: SealedBriefDto,
+): Promise<BriefEntryDto[]> {
+  const latest = storedView((await selectLatestBriefView(client, attemptId)).rows[0])
+  if (latest) {
+    return latest.entries
+  }
+  const entries: BriefEntryDto[] = []
+  for (const page of brief.pages) {
+    entries.push(...(await sealedBriefPage(client, inputId, brief, page.index)))
+  }
+  return entries
 }
 
 /** What a page token names: an attempt's sealed or kept current view, and the page to read. */

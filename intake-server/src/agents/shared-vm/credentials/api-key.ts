@@ -374,6 +374,7 @@ export function keyRunner(
             model_count: count,
             checked_at,
             checked: 'provider',
+            // TODO(#1230): an OpenAI key's check reads only IDs, so it has no list to show before Save.
             models_pages: listed.pages ? listedPages(listed.pages) : null,
           }
         } catch (error) {
