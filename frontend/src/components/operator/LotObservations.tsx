@@ -136,7 +136,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
           </Small>
           <HelpButton
             label="About the estimate"
-            explanation="An estimate is not the lot's quantity. Set the quantity yourself to use it."
+            explanation="An estimate Examine is sure of is used as the quantity. Any other waits for you to confirm or replace it."
           />
         </Estimate>
       )}

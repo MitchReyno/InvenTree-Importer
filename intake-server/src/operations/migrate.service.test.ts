@@ -85,6 +85,7 @@ describe('migrate.service', () => {
 
     await expect(migrate(pool)).rejects.toThrow('migration_failed')
 
+    assert.isAtLeast(position(/^BEGIN/), 0)
     assert.isTrue(position(/^BEGIN/) < position(/advisory_xact_lock/))
     assert.isTrue(position(/advisory_xact_lock/) < position(/^CREATE TABLE IF NOT EXISTS/))
     assert.isAtLeast(position(/^ROLLBACK/), 0)

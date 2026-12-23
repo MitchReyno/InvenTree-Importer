@@ -139,7 +139,7 @@ Five blocking findings and one non-blocking one, all plan precision:
 Five blocking findings and one non-blocking one:
 
 1. The Codex scenario mixed two wire formats: pinned 0.166.0 app-server reasoning items are `{ type, id, summary: string[], content: string[] }`, and `encrypted_content` exists only on raw response items, whose notification is opt-in and not requested. Codex leaves the opaque registry; Claude's positions are named exactly (`message.content[]`, `event.content_block`, `event.delta`).
-2. The real-VM test asserts the final store read redacts a token saved during the turn, but that read sees only the mounted version. Filed as #720 (Medium); task 2.5 drops that assertion with `TODO(#720)` and moves a known canary inside the reasoning text.
+2. The real-VM test asserts the final store read redacts a token saved during the turn, but that read sees only the mounted version. Filed as #720 (Medium); task 2.5 drops that assertion with a TODO for #720 and moves a known canary inside the reasoning text.
 3. The embedded-JSON sentence now names the bounded candidate scan and separates a withheld string from a whole frame refused for budget.
 4. "A long turn keeps its start and end" now uses plain tool output text that no rule shortens.
 5. Task 1.3 lists RED cases and controls separately.
@@ -159,7 +159,7 @@ Five blocking findings and two non-blocking ones:
 4. The stderr cutoff is the child's refusal, not any turn failure: stderr printed while a reaped child exits is still kept, with the early-end cut.
 5. A candidate the remaining work budget can't parse or re-serialize replaces only its string; only a refused walk sizes the whole frame.
 6. (non-blocking) Rollback: the list still shows a row over the old limits as saved; opening it reads as unavailable.
-7. (non-blocking) Task 1.4 corrects every comment that says the final read sees the current token, with `TODO(#720)`.
+7. (non-blocking) Task 1.4 corrects every comment that says the final read sees the current token, with a TODO for #720.
 
 **Pre-review impact check.** Findings 1, 2 and 3 change fixtures and a task, not behaviour; the matrix rows and scenarios were updated together. Findings 4 and 5 change only spec wording to match the merged code (`child-lifecycle.ts` reap and failure paths; `toolText`'s `skipped` and `WalkRefused`). Searched the delta for every "fails" and "work budget" sentence (`grep -n "fails\|work budget" spec.md`): the capture body and the redaction body were the only ones stating a stderr or budget boundary.
 
@@ -247,7 +247,7 @@ On the working tree over `e6e3c45ed`, before the first commit:
 - Task 2.3 GREEN: the three files, 148/148 passed. Intake typecheck passed; `eslint` on the changed source and readability lint clean.
 - Task 2.6, same harness and machine as tasks 1.2 and 1.6, 6 runs each: finalize medians (max) 159.6 (172.2), 100.5 (101.2), 174.1 (225.1) and 112.2 (114.7) ms for Claude small, Claude mixed, Codex small and Codex mixed, none incomplete; the three-hop Claude VM path 158.8 (177.1) ms with the full record (512,459 bytes in the tail) accepted, against 263 ms for today's build. The gate is met.
 - Task 2.7: `pnpm test:intake` passed (2,242 tests); `pnpm lint:readability` clean; `pnpm test:known-issues` 19 passed; the changed process files: `shared-vm-raw-output.test.ts` passed, and `shared-vm-raw-output-vm.test.ts` skips off the VM (smoke mode `raw-output`), so its edits run only on a real VM turn.
-- Task 2.8: every PR-B row of the acceptance matrix has its test: "Claude thinking is kept…", "Codex reasoning items are kept…", "a known value or a Bearer token inside reasoning…", the nested-JSON probes beside "embedded JSON with escaped secrets…", "reasoning shapes outside the provider protocol positions…", "reasoning in tool output and replies is kept…" (rollout lines whole and cut, transcript lines, a reasoning-shaped file), "encrypted reasoning quoted in tool output…", the `TODO(#720)` change in the VM test, and the capture test's kept thinking beside its sized signature. The plan review left no other non-blocking item for PR-B.
+- Task 2.8: every PR-B row of the acceptance matrix has its test: "Claude thinking is kept…", "Codex reasoning items are kept…", "a known value or a Bearer token inside reasoning…", the nested-JSON probes beside "embedded JSON with escaped secrets…", "reasoning shapes outside the provider protocol positions…", "reasoning in tool output and replies is kept…" (rollout lines whole and cut, transcript lines, a reasoning-shaped file), "encrypted reasoning quoted in tool output…", the change marked with #720's TODO in the VM test, and the capture test's kept thinking beside its sized signature. The plan review left no other non-blocking item for PR-B.
 - Task 3.2: searched `docs/**/*.md`, every `ARCHITECTURE.md` and `README.md` for `reasoning`, `224 KiB`, `256 KiB` and `768 KiB`. Matches: BI-058's entry (current); the raw output section of `intake-server/src/agents/ARCHITECTURE.md` (now matches the code); `intake-server/src/research/ARCHITECTURE.md`'s 256 KiB research frame and `contracts/README.md`'s 256 KiB strict JSON limit (other limits, unchanged); effort settings (unrelated). The main spec's old sentences change in PR-Z's sync.
 
 ## PR-B review

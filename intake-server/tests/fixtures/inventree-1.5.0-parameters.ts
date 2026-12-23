@@ -1,0 +1,181 @@
+import type { Pool } from 'pg'
+import { transaction } from '#/db/database.ts'
+import { templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
+import { recordReply } from './inventree-1.5.0-records.ts'
+import {
+  hasFields,
+  modelId,
+  notFoundAnswer,
+  plainName,
+  relatedPk,
+  unmodelledAnswer,
+  type Answer,
+  type Client,
+  type Json,
+  type Turn,
+} from './inventree-1.5.0-shared.ts'
+
+// A Part's parameters under `/5`: which values InvenTree would store, and another person's edit.
+
+/** `docs/InvenTree API.yaml`: `Parameter.data`. */
+const MAX_DATA_LENGTH = 500
+
+/** `template_create_units.json`: the one unit InvenTree was recorded to accept. */
+const RECORDED_UNIT = 'ohm'
+
+/**
+ * Whether InvenTree stores a value for this template as sent. `sequence_parameter_update.json` and
+ * `parameter_create.json` record a template that restricts nothing. The rest isn't recorded, and is
+ * read from 1.5.0's source (common/models.py): `Parameter.clean` takes a listed choice, or a value
+ * `convert_physical_value` (InvenTree/conversion.py) converts, such as a plain number alone or with
+ * the template's own unit; `Parameter.save` rewrites a checkbox's value to `True` or `False`.
+ */
+function valueTaken(template: TemplateRow, data: unknown): data is string {
+  if (!plainName(data, MAX_DATA_LENGTH)) {
+    return false
+  }
+  if (template.checkbox) {
+    return data === 'True' || data === 'False'
+  }
+  if (template.choices !== '') {
+    return choicesOf(template).includes(data)
+  }
+  if (template.units !== '') {
+    return template.units === RECORDED_UNIT && /^[0-9]{1,9}(\.[0-9]{1,9})?( ?ohm)?$/.test(data)
+  }
+  return true
+}
+
+/** `ParameterTemplate.get_choices` (common/models.py). */
+function choicesOf(template: TemplateRow) {
+  return template.choices
+    .split(',')
+    .map((choice) => choice.trim())
+    .filter((choice) => choice !== '')
+}
+
+async function valueRefusal(client: Client, template: string, data: unknown) {
+  const row = await templateRow(client, template)
+  if (!row) {
+    return 'parameter_template_unseeded'
+  }
+  return valueTaken(row, data) ? null : 'parameter_value'
+}
+
+const parameterReply = (client: Client, pk: string) => recordReply(client, '/api/parameter/', pk)
+
+/** `parameter_wrong_part` answers a parameter as if it belonged to Part 145. */
+function onAnotherPart(row: Json, fault: string): Json {
+  return fault === 'parameter_wrong_part' ? { ...row, model_id: 145 } : row
+}
+
+/**
+ * `parameter_create.json`'s fields. A second value for one template on a record is unrecorded. The
+ * Part isn't looked up, as `ParameterSerializer.save` (common/serializers.py) doesn't.
+ * `reject_parameter` and `forbid_parameter` refuse the create.
+ */
+export async function createParameter({ client, body, fault, requestId }: Turn): Promise<Answer> {
+  if (fault === 'reject_parameter') {
+    return { status: 400, body: { data: ['Enter a valid value.'] } }
+  }
+  if (fault === 'forbid_parameter') {
+    return { status: 403, body: { detail: 'You do not have permission.' } }
+  }
+  const template = relatedPk(body.template)
+  const model = modelId(body.model_id)
+  const fields = hasFields(body, ['template', 'data', 'model_type', 'model_id'])
+  if (!fields || !template || !model || body.model_type !== 'part') {
+    return unmodelledAnswer('parameter_create_fields')
+  }
+  const twin = await client.query(
+    `SELECT 1 FROM fake_listed_parameter
+     WHERE model_type = 'part' AND model_id = $1 AND template = $2`,
+    [model, template],
+  )
+  const refusal = twin.rowCount
+    ? 'parameter_repeated'
+    : await valueRefusal(client, template, body.data)
+  if (refusal) {
+    return unmodelledAnswer(refusal)
+  }
+  const made = await client.query(
+    `INSERT INTO fake_supported (family, request_id, body)
+     VALUES ('parameter', $1, $2) RETURNING pk`,
+    [requestId, { model_id: model, template, data: body.data }],
+  )
+  const reply = await parameterReply(client, made.rows[0].pk as string)
+  return { status: 201, body: reply, stored: 'parameter_create' }
+}
+
+async function storeValue(client: Client, pk: string, data: string) {
+  await client.query('UPDATE fake_match_parameter SET data = $2 WHERE pk = $1', [pk, data])
+  await client.query(
+    `UPDATE fake_supported SET body = body || jsonb_build_object('data', $2::text)
+     WHERE pk = $1 AND family = 'parameter'`,
+    [pk, data],
+  )
+}
+
+/** `sequence_parameter_update.json` sent the value alone. */
+export async function patchParameter({ client, pk, body, fault }: Turn): Promise<Answer> {
+  const held = await parameterReply(client, pk)
+  if (!held) {
+    return notFoundAnswer('Parameter')
+  }
+  const refusal = hasFields(body, ['data'])
+    ? await valueRefusal(client, String(held.template), body.data)
+    : 'parameter_update_fields'
+  if (refusal) {
+    return unmodelledAnswer(refusal)
+  }
+  await storeValue(client, pk, body.data as string)
+  const reply = onAnotherPart((await parameterReply(client, pk))!, fault)
+  return { status: 200, body: reply, stored: 'parameter_update' }
+}
+
+/**
+ * A detail read. Under `parameter_changes_after_read` the next one answers the stored value, and
+ * someone changes it, to another value its template takes, before any later read. The fault then
+ * clears itself. A parameter with no such value gets 501 and the fault stays.
+ */
+export async function parameterDetail({ client, pk, fault }: Turn): Promise<Answer> {
+  const held = await parameterReply(client, pk)
+  if (!held) {
+    return notFoundAnswer('Parameter')
+  }
+  if (fault === 'parameter_changes_after_read') {
+    if (!(await changeParameter(client, pk))) {
+      return unmodelledAnswer('parameter_change')
+    }
+    await client.query("UPDATE fake_control SET fault = 'none' WHERE id = 1")
+  }
+  return { status: 200, body: onAnotherPart(held, fault) }
+}
+
+/** A value the template takes that isn't the one stored, or null when none is known. */
+function otherValue(template: TemplateRow, data: unknown) {
+  const candidates = [...choicesOf(template), 'edited', 'edited again', '1', '2', 'True', 'False']
+  return candidates.find((value) => value !== data && valueTaken(template, value)) ?? null
+}
+
+/**
+ * Someone changes a parameter to another value its template takes. Returns false, changing nothing,
+ * when the parameter or its template isn't held here, or the template takes no other value.
+ */
+async function changeParameter(client: Client, pk: string): Promise<boolean> {
+  const held = await parameterReply(client, pk)
+  const template = held && (await templateRow(client, String(held.template)))
+  const value = template ? otherValue(template, held.data) : null
+  if (value === null) {
+    return false
+  }
+  await storeValue(client, pk, value)
+  return true
+}
+
+/** The same edit as a test asks for it, which fails loudly when it can't be made. */
+export async function editParameter(pool: Pool, pk: string) {
+  if (!(await transaction(pool, (client) => changeParameter(client, pk)))) {
+    throw new Error('fake_unmodelled_parameter_change')
+  }
+}

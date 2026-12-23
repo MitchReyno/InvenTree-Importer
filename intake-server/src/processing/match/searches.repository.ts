@@ -1,5 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+import type { MatchIdentityDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { processingMatchSearches } from './schema.ts'
 
@@ -7,6 +8,16 @@ export function selectRequestBytes(client: PoolClient, lotId: string, generation
   return client.query<{ request_bytes: Buffer }>(
     'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
     [lotId, generation],
+  )
+}
+
+/** The lot's latest request for exactly this identity, with nothing merged into it. */
+export function selectRequestOf(client: PoolClient, lotId: string, identity: MatchIdentityDto) {
+  return client.query<{ request_bytes: Buffer }>(
+    `SELECT request_bytes FROM public.processing_match_search
+     WHERE lot_id=$1 AND convert_from(request_bytes,'UTF8')::jsonb->'identity'=$2::jsonb
+     ORDER BY generation DESC LIMIT 1`,
+    [lotId, JSON.stringify(identity)],
   )
 }
 

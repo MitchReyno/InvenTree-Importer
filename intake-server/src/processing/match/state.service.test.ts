@@ -11,6 +11,7 @@ import {
   decodeRequest,
   keysDigest,
   nextIdentityRevision,
+  operatorKeysOf,
   outcomePinned,
   requestSearch,
   sameBinding,
@@ -118,6 +119,27 @@ describe('state.service', () => {
     const client = fakePool([{ match: 'processing_match_binding', reply: () => [] }]).pool
 
     assert.deepEqual(await currentBinding(client as unknown as PoolClient, LOT), UNBOUND)
+  })
+
+  test('the operator’s identifiers are those searched before Research added any', async () => {
+    const own: MatchIdentityDto = { kind: 'operator', revision: '2' }
+    const { pool, queries } = fakePool([
+      {
+        match: 'SELECT request_bytes FROM public.processing_match_search',
+        reply: ([lot, identity]) =>
+          lot === LOT && identity === JSON.stringify(own)
+            ? [{ request_bytes: bytes({ ...request, identity: own, keys: [strong] }) }]
+            : [],
+      },
+    ])
+    const client = pool as unknown as PoolClient
+    const grown = { ...own, amendments: [AMENDMENT], notes: [testId('b', 3)] }
+
+    assert.deepEqual(await operatorKeysOf(client, LOT, grown), [strong])
+    assert.deepEqual(await operatorKeysOf(client, LOT, { ...own, revision: '3' }), [])
+    const asked = queries.length
+    assert.deepEqual(await operatorKeysOf(client, LOT, examine), [])
+    assert.strictEqual(queries.length, asked)
   })
 
   describe('a search request', () => {

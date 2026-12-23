@@ -63,6 +63,7 @@ function routes(batch: string): Route[] {
         ['models', 'Provider and model per step'],
         ['instructions', 'Instructions'],
         ['descriptions', 'Descriptions and naming'],
+        ['confidence', 'Unsure values'],
         ['tags', 'Tag suggestions'],
       ] as const
     ).map(([id, name]) => ({
