@@ -9,7 +9,7 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { leadSession } from '#test/support/sessions.ts'
-import { stageJob } from '#test/support/stage-outputs.ts'
+import { citations, inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
 import { checkMatches } from '#/processing/match/match.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -74,9 +74,10 @@ describe('host-stage-sessions', () => {
     /** Runs one queued session on the host's own driver; its outcome and what its CLI logged. */
     const turn = async (
       attemptId: string,
-      mode: 'normal' | 'image-echo' | 'extra-tool',
+      mode: 'normal' | 'image-echo' | 'extra-tool' | 'resource-listings',
       /** Lands once the CLI has started and is being admitted, before it is sent anything. */
       duringAdmission?: () => Promise<void>,
+      settings: Record<string, unknown> = {},
     ) => {
       const session = await fixture.db.pool.query<{ job: string }>(
         'SELECT job_id AS job FROM processing_attempt WHERE id=$1',
@@ -88,6 +89,7 @@ describe('host-stage-sessions', () => {
       await writeFile(
         join(directory, 'fake-session.json'),
         JSON.stringify({
+          ...settings,
           mode,
           log,
           ...(duringAdmission ? { admission: { subtype: 'mcp_status', release: 'admit' } } : {}),
@@ -126,6 +128,29 @@ describe('host-stage-sessions', () => {
     }
     return { batch, agent, turn }
   }
+
+  test(
+    "codex: a turn that lists MCP resources with Codex's own tools goes on to publish",
+    { timeout: 120_000 },
+    async (t) => {
+      const { batch, turn } = await hostBatch(t, 'codex')
+      const research = await stageJob(batch, '16 mhz crystal', 'research')
+      const { manifest } = await inputOf(batch.fixture, research.attemptId)
+      const { note } = citations(manifest)
+      const proposal = researchOutput(research.lot.id, manifest, {
+        description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },
+      })
+      const { outcome, events } = await turn(research.attemptId, 'resource-listings', undefined, {
+        proposal,
+      })
+      assert.strictEqual(outcome, 'finished', JSON.stringify(events))
+      const published = await batch.fixture.db.pool.query(
+        "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='proposal'",
+        [research.attemptId],
+      )
+      assert.strictEqual(published.rowCount, 1, JSON.stringify(events))
+    },
+  )
 
   for (const provider of ['claude', 'codex'] as const) {
     test(

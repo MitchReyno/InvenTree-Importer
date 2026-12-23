@@ -177,7 +177,7 @@ export function registerAgents(
           response: { 200: schemas.SessionFailure },
         },
       },
-      (request) => {
+      async (request) => {
         if (
           ![request.params.attemptId, request.params.failureId].every((value) =>
             new RegExp(Id.pattern!).test(value),
@@ -189,13 +189,14 @@ export function registerAgents(
         if (jobId !== undefined && !new RegExp(Id.pattern!).test(jobId)) {
           throw new ProcessingError('invalid_session_failure_id', 400)
         }
-        return readSessionFailure(
+        const failure = await readSessionFailure(
           pool,
           config,
           request.params.attemptId,
           request.params.failureId,
           jobId,
         )
+        return forReadLevel(request.headers, failure)
       },
     )
     scope.get<{ Params: { attemptId: string } }>(

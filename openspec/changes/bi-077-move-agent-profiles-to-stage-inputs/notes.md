@@ -7,12 +7,20 @@ PR-B (tasks 2 and 3) is implemented; PR-C, PR-D and PR-Z are not started. This f
 Mitch decided these on 2026-12-22 and 2026-12-23, relayed by the planning session. None is open.
 
 - **A1. Name: `native-agent/3`.** "Go with the recommendations". Design D1. Keeps the `native-agent/*` family that `runsOn` and "Host sessions keep no built-in tools" already use.
+
 - **A2. Host Research runs without web; no per-profile stage gating.** Mitch accepted the quality limit: identify-mode Research mostly ends `unresolved` without a printed MPN and maker, and full and gaps Research fills values only from the batch's own PDFs. Design D4.
+
 - **A3. Host texts are `shared-vm-agent/4`'s minus web and guest-workspace lines, as own rows and digests.** "Go with the recommendations". Design D3, kept in step by a parity test.
+
 - **Plain provider route: BI-011's PR-F removes it, not this change.** BI-011's plan (draft PR #1148) has it as PR-F after this change's PR-D. BI-078 in #1143 is now only its three guest services (Mitch, 2026-12-23). Design D7.
+
 - **BI-010's blocker text.** [docs/openspec.md](../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
+
 - **Pack parity.** BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows when they change `/4`'s packs once `native-agent/3` exists. Their plans are not edited here (BI-071 is in implementation, #1138). Tasks 2.1, 2.2 and 2.8 cover either order (design "Effect on other changes").
+
 - **A4. Retire the synthetic bridge (2026-12-23).** Round 2's option B, recommended by the plan. Reason: the `controlled-provider` and `controlled-lifecycle` runner targets already drive the deployed VM path on `/4` without a provider, so moving a synthetic script that no deployment runs to `/7` was not worth an L-sized PR. Losing the VM test of an exception thrown inside the guest is accepted. Design D6.
+
+- **Codex's own tools, on `main` (2026-12-24).** The "Session tool boundary" delta takes the main spec's new text: Codex's two resource listings are allowed when they name no server, `read_mcp_resource` and `request_user_input` end the turn, and admission requires the intake server to report no resources. It covers `native-agent/3` and the VM alike.
 
 ## Departures from the brief
 

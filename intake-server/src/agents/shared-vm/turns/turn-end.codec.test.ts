@@ -5,7 +5,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
 import { assert, test, describe } from 'vitest'
-import { NativeSessionError, type ProviderErrorDto } from '#/agents/failures/failure-model.ts'
+import {
+  NativeSessionError,
+  type ProviderErrorDto,
+  type RefusedToolDto,
+} from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,
@@ -437,6 +441,97 @@ describe('shared-vm-turn-end-codec', () => {
       { outcome: 'done' },
     )
     assert.deepEqual(drops, refused('final'))
+  })
+
+  describe('a refused tool', () => {
+    // As requireCodexItem builds it (session/codex-items.ts).
+    const refusedTool: RefusedToolDto = {
+      event: 'item',
+      type: 'mcpToolCall',
+      server: 'intake',
+      tool: 'read_mcp_resource',
+    }
+    const end: TurnEnd = { outcome: 'agent_tool_refused', refusedTool }
+
+    // produced: a refusal in the tool worker, rebuilt by its supervisor and by the coordinator.
+    test('crosses both hops and is rebuilt on the error', () => {
+      const error = nse('agent_tool_refused', { refusedTool })
+      const worker = workerFailure(error)
+      assert.deepEqual(worker, { outcome: 'agent_tool_refused', refused_tool: refusedTool })
+      const drops: FieldDrop[] = []
+      const report = (drop: FieldDrop) => drops.push(drop)
+
+      const supervised = readWorkerFrame(worker, 'codex', report)
+      assert.deepEqual(supervised, end)
+      const final = finalFrame(turnEndOf(turnEndError(supervised!)))
+      assert.deepEqual(final, { failure: 'agent_tool_refused', refused_tool: refusedTool })
+      const settled = readFinalFrame(final, 'codex', report)
+      assert.deepEqual(settled, end)
+      const rebuilt = turnEndError(settled!)
+      assert.ok(rebuilt instanceof NativeSessionError)
+      assert.deepEqual(rebuilt.refusedTool, refusedTool)
+      assert.deepEqual(drops, [])
+    })
+
+    // injected: only a refusal holds one.
+    test('is sent with a tool refusal only', () => {
+      const failed: TurnEnd = { outcome: 'agent_turn_failed', refusedTool }
+      assert.deepEqual(workerFrame(failed), { outcome: 'agent_turn_failed' })
+      assert.deepEqual(finalFrame(failed), { failure: 'agent_turn_failed' })
+    })
+
+    // injected: a forged or newer peer.
+    test('is checked against the lists by each reader, and dropped with its reason', () => {
+      for (const [hop, key, reader] of [
+        ['worker', 'outcome', readWorkerFrame],
+        ['final', 'failure', readFinalFrame],
+      ] as const) {
+        const receive = (provider: 'claude' | 'codex', outcome: string, value: unknown) => {
+          const drops: FieldDrop[] = []
+          const read = reader({ [key]: outcome, refused_tool: value }, provider, (drop) =>
+            drops.push(drop),
+          )
+          return { read, drops }
+        }
+        const forged = { event: 'item', type: 'mcpToolCall', server: 'secret', tool: 'secret' }
+        assert.deepEqual(
+          receive('codex', 'agent_tool_refused', { ...forged, arguments: 'secret' }),
+          {
+            read: {
+              outcome: 'agent_tool_refused',
+              refusedTool: {
+                event: 'item',
+                type: 'mcpToolCall',
+                server: 'unknown',
+                tool: 'unknown',
+              },
+            },
+            drops: [],
+          },
+        )
+        for (const [provider, value] of [
+          ['claude', refusedTool],
+          ['codex', 'secret'],
+          ['codex', { ...refusedTool, event: 'secret' }],
+        ] as const) {
+          assert.deepEqual(receive(provider, 'agent_tool_refused', value), {
+            read: { outcome: 'agent_tool_refused' },
+            drops: [{ hop, field: 'refused_tool', reason: 'not_readable' }],
+          })
+        }
+        assert.deepEqual(receive('codex', 'agent_turn_failed', refusedTool), {
+          read: { outcome: 'agent_turn_failed' },
+          drops: [{ hop, field: 'refused_tool', reason: 'not_accepted' }],
+        })
+      }
+      const drops: FieldDrop[] = []
+      const probed = readProbeAnswer(
+        { terminalOutcome: 'agent_tool_refused', refused_tool: refusedTool },
+        (drop) => drops.push(drop),
+      )
+      assert.deepEqual(probed, { outcome: 'agent_tool_refused' })
+      assert.deepEqual(drops, [{ hop: 'probe', field: 'refused_tool', reason: 'not_accepted' }])
+    })
   })
 
   test('a frame that is not a turn end reads as none, with nothing dropped', () => {

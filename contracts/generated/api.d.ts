@@ -14832,6 +14832,12 @@ export interface components {
                 result: ("success" | "error_during_execution" | "error_max_turns") | null;
                 http_status: number | null;
             };
+            refused_tool?: {
+                event: "item" | "request";
+                type: "unknown" | "userMessage" | "hookPrompt" | "agentMessage" | "functionCallOutput" | "plan" | "reasoning" | "commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "subAgentActivity" | "webSearch" | "imageView" | "sleep" | "imageGeneration" | "enteredReviewMode" | "exitedReviewMode" | "contextCompaction" | "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" | "item/tool/requestUserInput" | "mcpServer/elicitation/request" | "item/permissions/requestApproval" | "item/tool/call" | "account/chatgptAuthTokens/refresh" | "attestation/generate" | "applyPatchApproval" | "execCommandApproval";
+                server: ("unknown" | "intake" | "codex") | null;
+                tool: ("unknown" | "list_mcp_resources" | "list_mcp_resource_templates" | "read_mcp_resource") | null;
+            };
         };
         SessionFailureSummary: {
             id: string;

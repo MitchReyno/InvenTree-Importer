@@ -55802,6 +55802,204 @@
                 ]
               }
             }
+          },
+          "refused_tool": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "event",
+              "type",
+              "server",
+              "tool"
+            ],
+            "properties": {
+              "event": {
+                "anyOf": [
+                  {
+                    "const": "item",
+                    "type": "string"
+                  },
+                  {
+                    "const": "request",
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "const": "unknown",
+                    "type": "string"
+                  },
+                  {
+                    "const": "userMessage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hookPrompt",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agentMessage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "functionCallOutput",
+                    "type": "string"
+                  },
+                  {
+                    "const": "plan",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reasoning",
+                    "type": "string"
+                  },
+                  {
+                    "const": "commandExecution",
+                    "type": "string"
+                  },
+                  {
+                    "const": "fileChange",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mcpToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "dynamicToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "collabAgentToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "subAgentActivity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "webSearch",
+                    "type": "string"
+                  },
+                  {
+                    "const": "imageView",
+                    "type": "string"
+                  },
+                  {
+                    "const": "sleep",
+                    "type": "string"
+                  },
+                  {
+                    "const": "imageGeneration",
+                    "type": "string"
+                  },
+                  {
+                    "const": "enteredReviewMode",
+                    "type": "string"
+                  },
+                  {
+                    "const": "exitedReviewMode",
+                    "type": "string"
+                  },
+                  {
+                    "const": "contextCompaction",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/commandExecution/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/fileChange/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/tool/requestUserInput",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mcpServer/elicitation/request",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/permissions/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/tool/call",
+                    "type": "string"
+                  },
+                  {
+                    "const": "account/chatgptAuthTokens/refresh",
+                    "type": "string"
+                  },
+                  {
+                    "const": "attestation/generate",
+                    "type": "string"
+                  },
+                  {
+                    "const": "applyPatchApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "execCommandApproval",
+                    "type": "string"
+                  }
+                ]
+              },
+              "server": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "const": "unknown",
+                        "type": "string"
+                      },
+                      {
+                        "const": "intake",
+                        "type": "string"
+                      },
+                      {
+                        "const": "codex",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tool": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "const": "unknown",
+                        "type": "string"
+                      },
+                      {
+                        "const": "list_mcp_resources",
+                        "type": "string"
+                      },
+                      {
+                        "const": "list_mcp_resource_templates",
+                        "type": "string"
+                      },
+                      {
+                        "const": "read_mcp_resource",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
