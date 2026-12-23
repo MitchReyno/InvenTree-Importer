@@ -137,7 +137,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
 - Invariants: D6's PR-G row.
 - Traps: design "Known traps", PR-G.
-- Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
+- Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412, #1043 and #1165 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
 - Wipe: batches, the two profile rows.
 
 - [ ] 7.1 Derive.

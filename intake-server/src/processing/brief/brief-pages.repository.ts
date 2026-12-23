@@ -48,6 +48,15 @@ export function deleteOlderBriefViews(
   )
 }
 
+/** The view the attempt read most recently, in the order `deleteOlderBriefViews` keeps them. */
+export function selectLatestBriefView(client: PoolClient, attemptId: string) {
+  return client.query<{ brief_bytes: Buffer; brief_digest: Buffer }>(
+    `SELECT brief_bytes,brief_digest FROM public.processing_brief_view
+     WHERE attempt_id=$1 ORDER BY read_at DESC, brief_digest LIMIT 1`,
+    [attemptId],
+  )
+}
+
 export function selectBriefView(client: PoolClient, attemptId: string, from: Buffer<ArrayBuffer>) {
   return client.query<{ brief_bytes: Buffer; brief_digest: Buffer }>(
     `SELECT brief_bytes,brief_digest FROM public.processing_brief_view

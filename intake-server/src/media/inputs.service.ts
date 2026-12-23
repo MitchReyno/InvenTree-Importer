@@ -1,6 +1,10 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  MediaInputContextDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import {
   MEDIA_INPUT_MAX_BYTES,
   MEDIA_INPUT_MAX_SUBJECTS,
@@ -160,6 +164,17 @@ export async function readBatchMediaInputResult(
   }
 }
 
+/** The notes of the batch scope as a read, also when the scope is over the input limits. */
+export async function readBatchMediaContext(
+  client: PoolClient,
+  binding: CaptureBinding,
+  batchId: string,
+): Promise<MediaInputContextDto> {
+  await prepareMediaTransaction(client)
+  const snapshot = await mediaSnapshot(client, binding, batchId)
+  return mediaContext(snapshot, readyEvidence(snapshot))
+}
+
 /** Compatible single-scope resolver; pin-capable consumers use lockMediaInputs instead. */
 export async function resolveMediaInputs(
   client: PoolClient,
@@ -173,6 +188,27 @@ export async function resolveMediaInputs(
 
 /** Every evidence item of the batch whose originals are ready, for the Examine lead session. */
 export const BATCH_MEDIA_SCOPE = Symbol('batch media scope')
+
+type Evidence = MediaSnapshotDto['evidence']
+
+/** The batch scope skips evidence still preparing; it arrives later as new evidence. */
+function readyEvidence(snapshot: MediaSnapshotDto): Evidence {
+  return snapshot.evidence.filter((evidence) => {
+    const originals = evidence.versions.filter((version) => version.kind === 'original')
+    return originals.length > 0 && originals.every((version) => version.state === 'ready')
+  })
+}
+
+/** The evidence's notes, and the groups it is in with theirs. */
+function mediaContext(snapshot: MediaSnapshotDto, evidence: Evidence): MediaInputContextDto {
+  const groups = new Set(evidence.flatMap((item) => (item.group_id ? [item.group_id] : [])))
+  return {
+    groups: snapshot.groups.filter((group) => groups.has(group.id)),
+    evidenceNotes: evidence.flatMap((item) =>
+      item.note ? [{ evidenceId: item.id, note: item.note }] : [],
+    ),
+  }
+}
 
 /** Pure selected closure over an already authorized, validated media snapshot. */
 export function scopeMediaInputs(
@@ -195,12 +231,8 @@ export function scopeMediaInputs(
       attachment.version_id ? [attachment.version_id] : [],
     ),
   )
-  // The batch scope skips evidence still preparing; it arrives later as new evidence.
   const relevantEvidence = batchScope
-    ? snapshot.evidence.filter((evidence) => {
-        const originals = evidence.versions.filter((version) => version.kind === 'original')
-        return originals.length > 0 && originals.every((version) => version.state === 'ready')
-      })
+    ? readyEvidence(snapshot)
     : snapshot.evidence.filter(
         (evidence) =>
           evidence.linked_subject_ids.some((subjectId) => selectedSubjects.includes(subjectId)) ||
@@ -231,15 +263,7 @@ export function scopeMediaInputs(
     throw new MediaInputUnavailableError('capacity')
   }
   versions.sort((left, right) => left.versionId.localeCompare(right.versionId))
-  const relevantGroups = new Set(
-    relevantEvidence.flatMap((item) => (item.group_id ? [item.group_id] : [])),
-  )
-  const context = {
-    groups: snapshot.groups.filter((group) => relevantGroups.has(group.id)),
-    evidenceNotes: relevantEvidence.flatMap((item) =>
-      item.note ? [{ evidenceId: item.id, note: item.note }] : [],
-    ),
-  }
+  const context = mediaContext(snapshot, relevantEvidence)
   const bytes = Buffer.from(
     canonicalMedia({
       version: 'media-inputs/3',

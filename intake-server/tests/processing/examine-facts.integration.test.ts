@@ -341,6 +341,7 @@ describe('examine-facts', () => {
     assert.strictEqual(await staleReason(batch, identity), null)
 
     // The operator setting the quantity stales the next record too, and only it.
+    assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
     const recounted = await result(
       session.propose(lead, facts(await ledLot(batch), { quantity: counted(led, '480') })),
     )

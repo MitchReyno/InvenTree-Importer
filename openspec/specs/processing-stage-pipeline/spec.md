@@ -350,7 +350,7 @@ For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's 
 
 ### Requirement: Facts and identities do not rely on each other
 
-An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` SHALL NOT rely on a facts record. The server SHALL refuse either. A facts record whose reliance is not current when it is published SHALL be refused as stale: it SHALL NOT be stored, supersede the earlier record or change the lot's estimate.
+An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` SHALL NOT rely on a facts record. The server SHALL refuse either. A facts record whose reliance is not current when it is published SHALL be refused as stale: it SHALL NOT be stored, supersede the earlier record or change the lot's estimate. One that gives a quantity value SHALL also be refused as stale when what its count could rest on differs from the latest current brief the session read (its sealed brief when it has read no other), whether or not the record cites it: the lot's observations at their revisions and their photos, the photos and observations it read that no lot has yet, the operator's notes on any of those photos, on photo groups, on the batch, on the lot and on its Part, the operator's answers about the lot, its Part or the batch, and the operator's instructions. Another lot's photos, observations, notes and answers SHALL NOT refuse it.
 
 #### Scenario: An identity resting on the facts
 
@@ -363,6 +363,13 @@ An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` S
 - **GIVEN** a lot whose facts give a quantity of 500, and whose observation set the operator has changed since the lead last read it
 - **WHEN** the lead publishes the lot's facts with a quantity of 400, citing the observation set it read
 - **THEN** the publish is refused as stale, no record with 400 is stored, and the session is told to read its brief again.
+
+#### Scenario: Count read from a photo removed or a note corrected since
+
+- **GIVEN** a lot on two photos, whose facts the lead is about to publish citing only the first
+- **WHEN** the operator removes the second photo, or corrects its note, after the lead last read its brief
+- **THEN** facts with a quantity value are refused as stale and the lot's estimate is unchanged
+- **AND** once the lead has read its brief again, the lot's facts are accepted.
 
 ### Requirement: Quantity questions and corrections reach the facts
 
