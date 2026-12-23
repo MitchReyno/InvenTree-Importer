@@ -48,7 +48,7 @@ export function AgentSessionCell({
   const failed = needsRecovery(session)
   // A retained failure shows whatever the row offers, a cancelled turn's included.
   const showFailure = failed || session.failure !== undefined
-  // An earlier profile's attempt has no session history, so it has no page to open.
+  // TODO(#1296): every listed attempt has a session, so this is always true.
   const hasPage = session.session_state !== null
   const notes = [
     session.state === 'waiting_for_user' && 'holds no slot',
