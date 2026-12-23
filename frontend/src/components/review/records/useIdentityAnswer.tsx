@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
@@ -28,8 +28,6 @@ type Props = {
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
-  /** Told when the open form holds an unsaved answer. */
-  onUnsaved: (unsaved: boolean) => void
   /** Told once the answer is saved or discarded. */
   onAnswered: () => void
 }
@@ -49,9 +47,10 @@ function choicesOf(question: FieldQuestionDto | undefined) {
 
 /**
  * Answers a lot's MPN and manufacturer together, as Review's identity edit does (design D6): a
- * candidate or Answer opens the edit prefilled, and nothing changes until it is confirmed.
+ * candidate or Answer opens the edit prefilled, and nothing changes until it is confirmed. The
+ * answer is held here, not in the form, so the form can move to another row without losing it.
  */
-export function IdentityAnswer({
+export function useIdentityAnswer({
   batch,
   lotId,
   questions,
@@ -59,9 +58,8 @@ export function IdentityAnswer({
   save,
   disabled,
   report,
-  onUnsaved,
   onAnswered,
-}: Props) {
+}: Props): { unsaved: boolean; form: ReactNode } {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
   const question = mpnQuestion ?? makerQuestion
@@ -159,21 +157,20 @@ export function IdentityAnswer({
 
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
   const unsaved = open && dirty
-  const tellUnsaved = useEffectEvent(onUnsaved)
-  useEffect(() => tellUnsaved(unsaved), [unsaved])
 
   const held = unsaved || refused !== undefined
   if (!current && !held) {
-    return null
+    return { unsaved, form: null }
   }
 
   if (!kind && !held) {
-    return (
+    const elsewhere = (
       <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
     )
+    return { unsaved, form: elsewhere }
   }
 
-  return (
+  const form = (
     <Form role="group" aria-label="Answer: identity">
       {[mpnQuestion, makerQuestion].map(
         (item) =>
@@ -293,6 +290,7 @@ export function IdentityAnswer({
       )}
     </Form>
   )
+  return { unsaved, form }
 }
 
 const Form = styled.div`

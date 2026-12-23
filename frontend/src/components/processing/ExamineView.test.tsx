@@ -36,6 +36,8 @@ const observation = (id: string, version: string, marking: string, lot: string |
 const batch = {
   id: 'b',
   notes: [],
+  parts: [],
+  observations: [],
   lots: [
     {
       id: 'led',

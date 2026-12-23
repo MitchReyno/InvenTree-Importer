@@ -84,7 +84,12 @@ function show(
   lockedFor: (source: string) => boolean = () => false,
 ) {
   const answerField = vi.fn<FieldAnswerCommand>(async () => identityBatch())
-  render(
+
+  const at = (
+    records: ExamineRecord[],
+    batchRecords?: BatchRecordDto[],
+    questions?: FieldQuestionDto[],
+  ) => (
     <BatchCommandsProvider value={batchCommands({ answerField })}>
       <LotFields
         known={known}
@@ -99,9 +104,14 @@ function show(
           reportFor: () => () => undefined,
         }}
       />
-    </BatchCommandsProvider>,
+    </BatchCommandsProvider>
   )
-  return { answerField }
+
+  const view = render(at(records, batchRecords, questions))
+
+  const rerender = (...next: Parameters<typeof at>) => view.rerender(at(...next))
+
+  return { answerField, rerender }
 }
 
 describe('LotFields', () => {
@@ -215,12 +225,77 @@ describe('LotFields', () => {
     expect(screen.getByText('ST')).toHaveAttribute('data-used', 'held')
   })
 
+  it('marks a candidate for the manufacturer the lot kept when Research replaced its MPN', () => {
+    const identity = {
+      mpn: { value: 'LM337KTT', step: 'research', proposal_id: 'r', used: 'accepted' },
+      manufacturer: { value: 'ST', step: 'examine', proposal_id: 'i', used: 'provisional' },
+    }
+    const picks = { mpn: 'LM337T', manufacturer: 'ST' }
+    show(
+      [
+        {
+          kind: 'identity',
+          proposalId: 'i',
+          fields: [value('candidate:0', 'Candidate', 'ST · LM337T', { picks })],
+        },
+      ],
+      [stock({ identity })],
+    )
+    expect(screen.getByText('ST · LM337T')).toHaveAttribute('data-used', 'provisional')
+  })
+
+  it('opens the identity form under its question, and keeps what is typed when the rows change', async () => {
+    const user = userEvent.setup()
+
+    const candidate = (picks: object) => value('candidate:0', 'Candidate', 'Read', { picks })
+
+    const maker = value('maker', 'Manufacturer', 'ST', { picks: { manufacturer: 'ST' } })
+    const asked = ['mpn', 'manufacturer'] as const
+    const questions = asked.map((field) => ({
+      ...question(field, 'Which?'),
+      identity: { options: [], mpn: 'LM337T', manufacturer: 'ST' },
+    }))
+    const lot = [stock({ asked: asked.map((field) => ({ field, line: 'question' })) })]
+
+    const identity = (...fields: ExamineField[]): ExamineRecord[] => [
+      { kind: 'identity', proposalId: 'i', fields },
+    ]
+
+    const { rerender } = show(
+      identity(candidate({ mpn: 'LM337T', manufacturer: 'ST' }), value('nsn', 'NSN', '5962')),
+      lot,
+      questions,
+    )
+    await user.click(screen.getByRole('button', { name: 'Answer Manufacturer' }))
+    const form = screen.getByRole('group', { name: 'Answer: identity' })
+    const following = Node.DOCUMENT_POSITION_FOLLOWING
+    expect(form.compareDocumentPosition(screen.getByText('NSN')) & following).toBeTruthy()
+    await user.click(within(form).getByRole('button', { name: 'Check and answer' }))
+    await user.type(within(form).getByRole('textbox', { name: 'Manufacturer' }), 'M')
+    // A newer record gives the maker a row of its own.
+    rerender(identity(candidate({ mpn: 'LM337T' }), maker), lot, questions)
+    expect(screen.getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('STM')
+  })
+
   it('shows no outcome for a value the lot no longer uses from this record', () => {
     show(
       [facts(value('quantity', 'Quantity', '500'))],
       [stock(quantityUsed('provisional', 'facts-2'))],
     )
     expect(screen.getByText('500')).not.toHaveAttribute('data-used')
+  })
+
+  it('keeps a typed quantity when a newer record no longer gives one', async () => {
+    const user = userEvent.setup()
+    const { rerender } = show(
+      [facts(value('quantity', 'Quantity', '500'), value('packaging', 'Packaging', 'Reel'))],
+      [stock({ asked: [{ field: 'quantity', line: 'question' }] })],
+      [question('quantity', 'How many?')],
+    )
+    await user.click(screen.getByRole('button', { name: 'Answer Quantity' }))
+    await user.type(screen.getByRole('textbox', { name: 'Your answer' }), '480')
+    rerender([facts(value('packaging', 'Packaging', 'Reel'))], [stock()], [])
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue('480')
   })
 
   it('takes no answer while another draft would be lost to its save', async () => {

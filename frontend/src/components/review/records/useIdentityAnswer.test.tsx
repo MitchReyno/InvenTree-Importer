@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -6,11 +7,19 @@ import { render } from '#/test/render'
 import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
 import { pickOption } from '#/test/picker'
 import type { Save } from './draft'
-import { IdentityAnswer } from './IdentityAnswer'
+import { useIdentityAnswer } from './useIdentityAnswer'
 
 const lotId = IDENTITY_IDS.lot
 
-describe('IdentityAnswer', () => {
+type Options = Parameters<typeof useIdentityAnswer>[0]
+
+function Answer({ onUnsaved, ...options }: Options & { onUnsaved: (unsaved: boolean) => void }) {
+  const { form, unsaved } = useIdentityAnswer(options)
+  useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved])
+  return form
+}
+
+describe('useIdentityAnswer', () => {
   const identityBasis = 'c'.repeat(64)
 
   const asked = (field: 'mpn' | 'manufacturer', options: string[]): FieldQuestionDto => ({
@@ -60,7 +69,7 @@ describe('IdentityAnswer', () => {
     const onAnswered = vi.fn()
 
     const at = (next: CaptureSnapshotDto, asking = shown) => (
-      <IdentityAnswer
+      <Answer
         batch={next}
         lotId={lotId}
         questions={asking}

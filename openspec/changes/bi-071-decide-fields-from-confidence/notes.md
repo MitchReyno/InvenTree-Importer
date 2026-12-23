@@ -1166,7 +1166,7 @@ Two findings, both blocking and both fixed.
 
 Two findings, both blocking and both fixed.
 
-1. **An edited refused answer was lost when its form moved to another row.** With MPN no longer asked, the form moved under Manufacturer and took the refused answer again without the edits. The form is now pinned to its row while it holds an answer, and sending an answer again drops the earlier refusal first. The test renders the form in rows, as Records does, which the round 2 test did not.
+1. **An edited refused answer was lost when its form moved to another row.** With MPN no longer asked, the form moved under Manufacturer and took the refused answer again without the edits. The form was pinned to its row while it holds an answer (round 5 replaced this with a better fix), and sending an answer again drops the earlier refusal first. The test renders the form in rows, as Records does, which the round 2 test did not.
 2. **An Examine MPN on a Part said "Not imported unless confirmed", though it blocks approval.** The screen guessed from the record's type. The projection now sets `blocks` on the value, by the same function that raises Review's issue, and no screen decides it.
 
 **Found while recording the demo:** Examine could show a superseded identity instead of the current one, because the Processing read orders proposals by random ID while the screen took the first as newest. It now takes the current record. The server's order is #1290 (Low): it only matters between two stale records.
@@ -1191,6 +1191,21 @@ The projection now puts the identity on the lot's stock item, from the same fiel
 - **Readers of a lot's identity:** `fieldRows` and `outcomeOf`, both moved. The Part's own proposed values are unchanged, for Confirm and Confirm all.
 - **The question's basis** names the value and proposal only, so the evidence now carried beside them changes no basis.
 - **An operator's identity** gives no agent outcome, so nothing is listed.
+
+### PR-C: review round 5 (GPT-6.2 Sol, `46433d77a`)
+
+Two findings, both blocking and both fixed.
+
+1. **A candidate lost its mark when Research replaced its MPN but the lot kept its manufacturer.** Examine looked only at the MPN of a candidate that gives both. Each is now looked up by its own proposal and value.
+2. **Examine opened the identity form below all the identity's rows,** not under its question. It was kept there because moving it would lose what was typed, which is the cause behind the first finding of rounds 1, 2 and 3 as well: the answer lived in the form. The answer now lives in `useIdentityAnswer`, called by the list of fields, so the form is only a view of it and can sit under any row. A test moves it between rows with an answer typed.
+
+Seen in the demo and fixed: "Confirm it on the lot’s Part" also showed beside a question that confirms both fields. It shows only when neither is asked.
+
+**Impact check of the fixes**
+
+- **What still remounts the list of fields:** opening another record or discarding, which the unsaved-changes guard covers, and Processing's reload after a save, which `refused-answers.ts` covers.
+- **Readers of `picks`:** `askedBy`, for where to ask, and `outcomeOf`, which no longer goes through it for identity.
+- **`FieldQuestion`,** checked for the same cause: a quantity a newer record no longer gives moved to a second list of rows, which would have dropped a typed answer. Examine's rows are now one list keyed by field, as Records' already were.
 
 ## Open items
 

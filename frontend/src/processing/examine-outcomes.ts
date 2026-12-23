@@ -45,16 +45,23 @@ export function outcomeOf(
   examined: ExamineRecord,
   field: ExamineField,
 ): Outcome | undefined {
-  // A candidate giving both shows its MPN's: the two are used together.
-  const [asks] = askedBy(field)
-  if (!lot || !asks || examined.stale || field.kind !== 'value') {
+  if (!lot || examined.stale || field.kind !== 'value') {
     return undefined
   }
   const { record } = lot
-  if (asks === 'mpn' || asks === 'manufacturer') {
-    const value = record.identity?.[asks]
-    const same = value?.proposal_id === examined.proposalId
-    return same && field.picks?.[asks] === value.value ? value : undefined
+  if (field.picks) {
+    // A candidate can give both, of which the lot may still use only one.
+    return (['mpn', 'manufacturer'] as const)
+      .filter((asks) => field.picks?.[asks] !== undefined)
+      .map((asks) => ({ given: field.picks?.[asks], used: record.identity?.[asks] }))
+      .find(
+        ({ given: value, used }) =>
+          used?.proposal_id === examined.proposalId && used.value === value,
+      )?.used
+  }
+  const [asks] = askedBy(field)
+  if (!asks) {
+    return undefined
   }
   const name = ROW_OF[asks]
   const filled = record.fields

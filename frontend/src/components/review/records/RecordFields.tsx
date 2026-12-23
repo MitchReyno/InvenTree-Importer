@@ -65,6 +65,10 @@ export function RecordFields({
   })
 
   const rows = fieldRows(record, kept)
+  // Answering the question confirms both, so the link is for an identity nobody is asked about.
+  const identityAsked = record.asked?.some(
+    ({ field }) => field === 'mpn' || field === 'manufacturer',
+  )
   const partRecord = partRecordOf(record, records)
   const part =
     partRecord &&
@@ -86,7 +90,7 @@ export function RecordFields({
       return (
         <Under>
           {identity.line(row.asks)}
-          {row.waiting?.blocks && !row.asked && part && (
+          {row.waiting?.blocks && !identityAsked && part && (
             <Small>
               <a href={part}>Confirm it on the lot’s Part</a>
             </Small>

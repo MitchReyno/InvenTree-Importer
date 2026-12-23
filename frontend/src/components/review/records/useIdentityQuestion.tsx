@@ -4,7 +4,7 @@ import { QuestionLine } from '#/components/operator/QuestionLine'
 import type { Asked } from '#/records/field-rows'
 import { forgetRefused, refusedKey, useRefusedAnswer } from '#/records/refused-answers'
 import type { Save } from './draft'
-import { IdentityAnswer } from './IdentityAnswer'
+import { useIdentityAnswer } from './useIdentityAnswer'
 
 const NAMES = { mpn: 'MPN', manufacturer: 'Manufacturer' }
 
@@ -46,7 +46,6 @@ export function useIdentityQuestion({
 }: Props) {
   // The line that opened the form: the form stays under it until it closes.
   const [opened, setOpened] = useState<IdentityField>()
-  const [unsaved, setUnsaved] = useState(false)
   const panel = useId()
   const key = refusedKey(batch.id, lotId)
   const refused = useRefusedAnswer(key) !== undefined
@@ -56,12 +55,23 @@ export function useIdentityQuestion({
   // Both while either is asked: the record and the questions are read apart, and one form answers.
   const own =
     askedOn('mpn') || askedOn('manufacturer') ? questions.filter((item) => item.field in NAMES) : []
+  const answer = useIdentityAnswer({
+    batch,
+    lotId: lotId ?? '',
+    questions: own,
+    proposedCategoryId,
+    save,
+    disabled,
+    report,
+    onAnswered: () => setOpened(undefined),
+  })
+  const { unsaved } = answer
   // Whatever holds an answer not yet saved keeps its rows and form, open, asked or not.
   const held = unsaved || refused
   const expanded = opened !== undefined || held
   const under =
     opened && (askedOn(opened) || held) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
-  // Moving the form would remount it and lose the answer, so it is pinned while it holds one.
+  // The form stays where the operator is working while it holds an answer.
   if (held && !opened) {
     setOpened(under)
   }
@@ -95,17 +105,7 @@ export function useIdentityQuestion({
 
   const form = lotId && (askedOn('mpn') || askedOn('manufacturer') || held) && (
     <div id={panel} hidden={!expanded}>
-      <IdentityAnswer
-        batch={batch}
-        lotId={lotId}
-        questions={own}
-        proposedCategoryId={proposedCategoryId}
-        save={save}
-        disabled={disabled}
-        report={report}
-        onUnsaved={setUnsaved}
-        onAnswered={() => setOpened(undefined)}
-      />
+      {answer.form}
     </div>
   )
 

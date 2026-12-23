@@ -30,7 +30,11 @@ const FACT_LABELS = {
   condition: 'Condition',
 }
 
+const IDENTITY = ['mpn', 'manufacturer'] as const
+
 const sentence = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}.`
+
+type Listed = { key: string; label: string; field?: ExamineField; asks: readonly AskingField[] }
 
 /** What the lot's questions and outcomes come from, and how an answer is saved. */
 export type LotReview = {
@@ -73,7 +77,12 @@ export function LotFields({ known, records, review }: Props) {
   /** The question under a field, or under the row a field without one gets while it is asked. */
   function question(asks: AskingField): ReactNode {
     if (asks === 'mpn' || asks === 'manufacturer') {
-      return identity.line(asks)
+      return (
+        <>
+          {identity.line(asks)}
+          {identity.under === asks && identity.form}
+        </>
+      )
     }
     const asked = factsAsked.find((item) => item.field === asks)
     return asked || kept.has(asks) ? (
@@ -95,9 +104,10 @@ export function LotFields({ known, records, review }: Props) {
     // A question whose field this record doesn't list still shows, on a row of its own.
     const unlisted =
       record.kind === 'identity'
-        ? asked
-            .filter((item) => !shown.has(item.field))
-            .map((item) => identity.line(item.field as 'mpn' | 'manufacturer'))
+        ? IDENTITY.filter(
+            (field) =>
+              !shown.has(field) && (asked.some((item) => item.field === field) || kept.has(field)),
+          )
         : []
     const extra =
       record.kind === 'facts'
@@ -106,6 +116,14 @@ export function LotFields({ known, records, review }: Props) {
               !shown.has(field) && (asked.some((item) => item.field === field) || kept.has(field)),
           )
         : []
+    // One list keyed by field, so a field that leaves the record keeps an answer being typed.
+    const rows: Listed[] = [
+      ...record.fields.map((field) => {
+        const asks = askedBy(field)
+        return { key: asks[0] ?? field.key, label: field.label, field, asks }
+      }),
+      ...extra.map((field) => ({ key: field, label: FACT_LABELS[field], asks: [field] })),
+    ]
     const open = record.provisional || asked.length > 0
 
     return (
@@ -118,33 +136,27 @@ export function LotFields({ known, records, review }: Props) {
         {record.stale && <Note>{sentence(STALE_REASON[record.stale])}</Note>}
         {record.provisional && !asked.length && <Note>A question about it is open.</Note>}
         <Fields $dim={record.stale !== undefined}>
-          {record.fields.map((field) => (
-            <Row key={askedBy(field)[0] ?? field.key}>
-              <dt>{field.label}</dt>
+          {rows.map(({ key, label, field, asks }) => (
+            <Row key={key}>
+              <dt>{label}</dt>
               <dd>
-                <FieldValue known={known} field={field} outcome={outcomeOf(lot, record, field)} />
+                {field ? (
+                  <FieldValue known={known} field={field} outcome={outcomeOf(lot, record, field)} />
+                ) : (
+                  '—'
+                )}
               </dd>
               <Under>
-                {askedBy(field).map((asks) => (
-                  <Fragment key={asks}>{question(asks)}</Fragment>
+                {asks.map((item) => (
+                  <Fragment key={item}>{question(item)}</Fragment>
                 ))}
               </Under>
             </Row>
           ))}
-          {extra.map((field) => (
-            <Row key={field}>
-              <dt>{FACT_LABELS[field]}</dt>
-              <dd>—</dd>
-              <Under>{question(field)}</Under>
-            </Row>
-          ))}
         </Fields>
-        {record.kind === 'identity' && (
-          <>
-            {unlisted}
-            {identity.form}
-          </>
-        )}
+        {unlisted.map((field) => (
+          <Fragment key={field}>{question(field)}</Fragment>
+        ))}
       </Group>
     )
   })
