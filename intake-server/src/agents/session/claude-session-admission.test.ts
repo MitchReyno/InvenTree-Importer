@@ -139,9 +139,16 @@ describe('claude-session-admission', () => {
     const pending = [server({ status: 'pending', tools: undefined })]
     const { admit, stop, time } = world(t, { servers: [pending] })
 
-    const admitted = expect(admit()).rejects.toThrow('agent_admission_timeout')
+    let ended = false
+    const admitting = admit().finally(() => {
+      ended = true
+    })
+    const admitted = expect(admitting).rejects.toThrow('agent_admission_timeout')
     await settle()
-    time.advance(45_000)
+    time.advance(44_999)
+    await settle()
+    assert.isFalse(ended)
+    time.advance(1)
     await admitted
     stop.abort()
   })

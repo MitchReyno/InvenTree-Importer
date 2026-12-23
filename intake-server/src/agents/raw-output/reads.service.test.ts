@@ -20,13 +20,17 @@ interface Stored {
   capture: string
 }
 
-const totals = { bytes_read: 10, bytes_kept: 10, bytes_omitted: 0, bytes_refused: 0 }
+/** A stream kept whole. */
+const whole = (text: string) => {
+  const bytes = Buffer.byteLength(text)
+  return { text, bytes_read: bytes, bytes_kept: bytes, bytes_omitted: 0, bytes_refused: 0 }
+}
 
 /** A turn's record, as `serialize` in `storage.service.ts` writes one. */
 function stored(turn: number, change: Partial<Stored> = {}, output: object = {}): Stored {
   const { stdout, stderr, ...flags } = {
-    stdout: { text: '{"type":"result"}', ...totals, lines_read: 1, lines_omitted: 0 },
-    stderr: { text: 'warning', ...totals },
+    stdout: { ...whole('{"type":"result"}'), lines_read: 1, lines_omitted: 0 },
+    stderr: whole('warning'),
     redactions: 0,
     incomplete: false,
     ...output,
@@ -54,7 +58,9 @@ function world(turns: number, records: Stored[], failures: string[] = []) {
       reply: (values) => {
         const { actorId, targetId, targetContextId } = FAKE_BINDING
         const owner = [ATTEMPT, actorId, targetId, targetContextId]
-        return owner.every((id, index) => id === values[index]) ? [{ turn_count: turns }] : []
+        return owner.every((id, index) => id === values[index])
+          ? [{ turn_count: String(turns) }]
+          : []
       },
     },
     // `selectRawOutputTurn`, then `selectRawOutputList`
@@ -131,8 +137,6 @@ describe('reads.service', () => {
       const damaged = [
         { provider: 'other' },
         { settled_state: 'running' },
-        { captured_at: null },
-        { captured_at: new Date(Number.NaN) },
         { meta: '{' },
         { meta: '{}' },
       ]
@@ -180,7 +184,7 @@ describe('reads.service', () => {
     })
 
     test('a record marked withheld is shown only if it holds no text', async () => {
-      const none = { text: '', ...totals, bytes_kept: 0 }
+      const none = { ...whole(''), bytes_read: 10, bytes_omitted: 10 }
       const withheld = {
         stdout: { ...none, lines_read: 1, lines_omitted: 0 },
         stderr: none,

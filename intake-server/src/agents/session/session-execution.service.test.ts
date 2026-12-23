@@ -97,7 +97,9 @@ describe('session-execution.service', () => {
       await expect(run(ROW, { ...DELIVERED, handler_version: 'processing/4' })).rejects.toThrow(
         'invalid_contract',
       )
-      await expect(run({ ...ROW, digest: sha256('other') })).rejects.toThrow()
+      await expect(run({ ...ROW, digest: sha256('other') })).rejects.toThrow(
+        'retained_bytes_corrupt',
+      )
     })
   })
 

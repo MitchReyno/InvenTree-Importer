@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { attempt, BATCH, GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
 import { fakeLotWork, lotInput, outcomeRow } from '#test/support/fake-lot-work.ts'
 import {
   claimGroupLots,
@@ -127,8 +127,8 @@ async function world() {
 
 describe('group-turn.service', () => {
   test('a group’s work is each active lot with the input sealed for it', async () => {
-    const { client, find } = await world()
-    find('processing_attempt_lot', { job_id: SECOND.job })[0]!.state = 'released'
+    const { client, leave } = await world()
+    leave(SECOND.job, 'released')
 
     const work = await memberWork(client, GROUP.attempt)
 
@@ -237,7 +237,7 @@ describe('group-turn.service', () => {
   })
 
   test('its open questions are those of the lots still in it', async () => {
-    const { client, find, tables } = await world()
+    const { client, leave, tables } = await world()
     assert.isFalse(await groupOpenQuestions(client, GROUP.attempt))
 
     tables.processing_question!.push({
@@ -249,18 +249,24 @@ describe('group-turn.service', () => {
     })
     assert.isTrue(await groupOpenQuestions(client, GROUP.attempt))
 
-    find('processing_attempt_lot', { job_id: FIRST.job })[0]!.state = 'released'
+    leave(FIRST.job, 'released')
     assert.isFalse(await groupOpenQuestions(client, GROUP.attempt))
   })
 
   test('it is live while one of its lots names it as current', async () => {
-    const { client, find } = await world()
+    const { client, find, tables } = await world()
     for (const { job } of [FIRST, SECOND]) {
-      find('processing_job', { id: job })[0]!.current_attempt_id = null
+      Object.assign(find('processing_job', { id: job })[0]!, {
+        state: 'superseded',
+        current_attempt_id: null,
+      })
     }
     assert.isTrue(await groupLive(client, GROUP.attempt))
 
-    find('processing_job', { id: THIRD.job })[0]!.current_attempt_id = testId('a', 2)
+    const next = testId('a', 2)
+    tables.processing_attempt!.push(attempt(next, THIRD.job, { number: '2' }))
+    tables.processing_attempt_lot!.push(membership(next, THIRD.job, THIRD.input))
+    find('processing_job', { id: THIRD.job })[0]!.current_attempt_id = next
     assert.isFalse(await groupLive(client, GROUP.attempt))
   })
 

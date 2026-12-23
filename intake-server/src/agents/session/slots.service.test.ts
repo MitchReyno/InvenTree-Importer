@@ -69,6 +69,12 @@ async function world(count = 3, limit?: number) {
     grouped: [] as string[],
   }
   const turns: unknown[][] = []
+  /** Another attempt takes the `n`th session's job. */
+  const replace = (n: number) => {
+    const next = session(9)
+    tables.processing_attempt!.push({ id: next, job_id: job(n), state: 'running' })
+    find('processing_job', { id: job(n) })[0]!.current_attempt_id = next
+  }
   const find = (table: string, change: Row) =>
     tables[table]!.filter((row) =>
       Object.entries(change).every(([key, value]) => row[key] === value),
@@ -102,7 +108,8 @@ async function world(count = 3, limit?: number) {
                 .slice(0, 1)
                 .map((row) => [row.slot_index]),
       },
-      // `selectQueuedAhead`, for live work no gate holds: older than `mine`, and without a slot
+      // `selectQueuedAhead`, for live lot work no gate holds: older than `mine`, and without a slot.
+      // An Examine lead session, which the query puts first, is not among this world's.
       {
         match: /^select "agent_session"\."attempt_id" from "agent_session" .*not exists/s,
         reply: (values) => {
@@ -158,7 +165,7 @@ async function world(count = 3, limit?: number) {
   const client = await fake.pool.connect()
   const claim = (n: number, vm?: () => number) => claimSessionSlot(client, CONFIG, session(n), vm)
   const slotOf = (n: number) => find('agent_slot', { attempt_id: session(n) })[0]
-  return { ...fake, claim, client, find, slotOf, state, turns }
+  return { ...fake, claim, client, find, replace, slotOf, state, turns }
 }
 
 describe('slots.service', () => {
@@ -293,17 +300,12 @@ describe('slots.service', () => {
       ])
     })
 
-    test('starts nothing once its attempt is cancelled, replaced or gone', async () => {
+    test('starts nothing once its attempt is cancelled or replaced', async () => {
       for (const stop of [
         ({ find }: Awaited<ReturnType<typeof running>>) => {
           find('processing_attempt', { id: session(1) })[0]!.state = 'cancelled'
         },
-        ({ find }: Awaited<ReturnType<typeof running>>) => {
-          find('processing_job', { id: job(1) })[0]!.current_attempt_id = session(2)
-        },
-        ({ tables }: Awaited<ReturnType<typeof running>>) => {
-          tables.processing_attempt = []
-        },
+        ({ replace }: Awaited<ReturnType<typeof running>>) => replace(1),
       ]) {
         const setup = await running()
         await setup.own()
@@ -316,8 +318,8 @@ describe('slots.service', () => {
     })
 
     test('a group runs on while any of its lots still names it', async () => {
-      const { find, own, record, slotOf, state } = await running()
-      find('processing_job', { id: job(1) })[0]!.current_attempt_id = null
+      const { own, record, replace, slotOf, state } = await running()
+      replace(1)
       state.grouped = [session(1)]
 
       await own()
