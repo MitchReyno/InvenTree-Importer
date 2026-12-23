@@ -206,6 +206,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     },
     {
       match: 'from "capture_subject"',
+      // By ID, as `selectSubjects` orders them (`capture/subjects.repository.ts`).
       reply: () =>
         [
           ...parts.map((id) => [id, 'Part', '1', 'part']),
@@ -389,6 +390,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     },
     {
       match: 'FROM public.media_image_selection s',
+      // By lot, then position (`image-selections/image-selections.repository.ts`).
       reply: () =>
         [...(batch.images ?? [])]
           .sort((left, right) => (left.lot < right.lot ? -1 : 1))

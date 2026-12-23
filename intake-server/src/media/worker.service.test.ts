@@ -45,11 +45,13 @@ interface Waiting {
   /** Whether another worker took the command between its read and its claim. */
   overtaken?: boolean
   read?: () => Promise<Buffer>
+  upload?: Buffer
 }
 
 /** A batch with one command waiting, unless there is none. */
 function worker(waiting: Waiting | null = {}) {
-  const blobs = fakeBlobStore(waiting?.read ?? (() => UPLOAD))
+  const upload = waiting?.upload ?? UPLOAD
+  const blobs = fakeBlobStore(waiting?.read ?? (() => upload))
   const taken = () => (waiting?.overtaken ? [] : [[COMMAND]])
   const derived = waiting?.recipe
   const routes: Route[] = [
@@ -64,7 +66,7 @@ function worker(waiting: Waiting | null = {}) {
                 original,
                 waiting.derivation ?? null,
                 evidence,
-                Buffer.from(sha256Hex(UPLOAD), 'hex'),
+                Buffer.from(sha256Hex(upload), 'hex'),
                 FAKE_BINDING.actorId,
                 derived ?? null,
                 derived ? sha256(derived) : null,
@@ -123,7 +125,8 @@ describe('worker.service', () => {
 
   test('a file the decoder rejects is settled with its reason and no page', async (t) => {
     await decoding(t, decoderReply({ state: 'malformed', pages: [] }))
-    const { run, written } = worker()
+    // A JPEG without its end marker (`truncated_jpeg` in `media-decoder/src/decode.ts`).
+    const { run, written } = worker({ upload: Buffer.from([255, 216, 255, 224]) })
 
     await run()
 
