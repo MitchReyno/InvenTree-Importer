@@ -291,8 +291,15 @@ export function dispatchRow({
   }
 }
 
-const ABSENT =
-  /\b(processing|media|capture_evidence|capture_lot_evidence|capture_fill|manual_match|manual_list)_\w+/
+const ABSENT = '(processing|media|capture_fill|manual_match|manual_list)'
+const WITHOUT_PHOTOS =
+  '(processing|media|capture_evidence|capture_lot_evidence|capture_fill|manual_match|manual_list)'
+/** Any table under these prefixes, but for the Processing ones a test gives rows. */
+function absent(prefixes: string, given: Tables) {
+  const kept = Object.keys(given).filter((name) => name.startsWith('processing_'))
+  const but = kept.length ? `(?!(${kept.join('|')})\\b)` : ''
+  return new RegExp(`\\b${but}${prefixes}_\\w+`)
+}
 
 /**
  * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
@@ -435,7 +442,7 @@ export function fakeManualRun({
       { match: 'FOR SHARE OF d', reply: () => [] },
       // No agent ran, nor was a photo added unless `tables` holds some, so reading them finds nothing.
       {
-        match: photos ? /\b(processing|media|capture_fill|manual_match|manual_list)_\w+/ : ABSENT,
+        match: absent(photos ? ABSENT : WITHOUT_PHOTOS, tables),
         reply: () => [],
       },
     ] satisfies Route[],

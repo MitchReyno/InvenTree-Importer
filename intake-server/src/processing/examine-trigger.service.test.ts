@@ -12,6 +12,7 @@ import {
   insertsInto,
   photoIds,
 } from '#test/support/fake-media-batch.ts'
+import { inboxRoutes } from '#test/support/fake-inbox.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
 
@@ -68,36 +69,22 @@ function world(t: TestContext, { lead = true, archived = false } = {}) {
       match: 'SELECT v.evidence_id, v.id AS version_id',
       reply: () => PHOTOS.filter(({ version_id }) => !told.includes(version_id)),
     },
-    // The lead's inbox: `selectLineageBatchId`, its locks, `selectLineageBatch` and the append
-    {
-      match: 'SELECT batch_id FROM public.agent_session_lineage',
-      reply: () => [{ batch_id: FAKE_BATCH }],
-    },
-    { match: /^SELECT 1 FROM public\.\S+( l)? WHERE (l\.)?id=\$1.*FOR UPDATE$/, reply: () => [] },
-    {
-      match: 'SELECT b.id AS batch_id, b.stream_id',
-      reply: () => [
-        {
-          batch_id: FAKE_BATCH,
-          stream_id: FAKE_STREAM,
-          actor_id: config.actorId,
-          target_id: config.targetId,
-          target_context_id: config.targetContextId,
-          archived: false,
-        },
-      ],
-    },
-    { match: 'SELECT 1 FROM public.agent_session s', reply: () => [{}] },
-    { match: 'from "agent_session_inbox"', reply: () => [] },
-    {
-      match: 'INSERT INTO public.agent_session_inbox(',
-      reply: ([, lineage, , kind, payload, key]) => {
+    ...inboxRoutes({
+      batch: () => ({
+        batch_id: FAKE_BATCH,
+        stream_id: FAKE_STREAM,
+        actor_id: config.actorId,
+        target_id: config.targetId,
+        target_context_id: config.targetContextId,
+        archived: false,
+      }),
+      append: ({ key, kind, lineage, payload }) => {
         assert.deepEqual([lineage, kind], [LEAD, 'evidence'])
         assert.strictEqual((payload as { version_id: string }).version_id, key)
         told.push(key)
-        return []
       },
-    },
+    }),
+    { match: 'from "agent_session_inbox"', reply: () => [] },
     // `selectSettings`: nothing is saved, so no provider is on
     { match: 'from "agent_settings"', reply: () => [] },
   ]

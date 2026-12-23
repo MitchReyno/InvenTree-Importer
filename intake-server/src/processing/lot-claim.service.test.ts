@@ -5,6 +5,7 @@ import {
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
+import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
@@ -247,27 +248,33 @@ describe('lot-claim.service', () => {
 
     test('a retry keeps the mode it was working in while its decision stands', async (t) => {
       const mode = { stage: 'research', mode: 'identify' }
-      const retried = (identity_revision: string) => ({
+      const retry = {
         outcome: { revision: '1', basis: { kind: 'clear' } },
         binding: UNBOUND,
-        identity_revision,
+        identity_revision: '1',
         mode,
-      })
-      const { claim, conclude, groups, job, searchAgain } = world(t)
-      job(FIRST.job)!.retry_match = retried('1')
-      job(SECOND.job)!.retry_match = retried('1')
-      // The second lot was identified again since it failed, to the same end
-      searchAgain(SECOND.lot, { identity_revision: '2' })
-      conclude(
-        outcomeRecord(SECOND.lot, 2n, { kind: 'clear' }, decisionModes('new_part', undefined)),
+      }
+      const cleared = outcomeRecord(
+        SECOND.lot,
+        2n,
+        { kind: 'clear' },
+        decisionModes('new_part', undefined),
       )
+      // The second lot was searched again since it failed: for new keys, then a new identity
+      for (const change of [{ keys: sha256('new keys') }, { identity_revision: '2' }]) {
+        const { claim, conclude, groups, job, searchAgain } = world(t)
+        job(FIRST.job)!.retry_match = retry
+        job(SECOND.job)!.retry_match = retry
+        searchAgain(SECOND.lot, change)
+        conclude(cleared)
 
-      assert.strictEqual(await claim(), 2)
+        assert.strictEqual(await claim(), 2)
 
-      const [kept, fresh] = groups()
-      assert.deepEqual(lots([kept!, fresh!]), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
-      assert.deepEqual(modeOf(kept![0]!), mode)
-      assert.deepEqual(modeOf(fresh![0]!), { stage: 'research', mode: 'full' })
+        const [kept, fresh] = groups()
+        assert.deepEqual(lots([kept!, fresh!]), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
+        assert.deepEqual(modeOf(kept![0]!), mode)
+        assert.deepEqual(modeOf(fresh![0]!), { stage: 'research', mode: 'full' })
+      }
     })
   })
 
