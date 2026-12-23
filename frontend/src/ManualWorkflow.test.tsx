@@ -327,6 +327,7 @@ function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
   }
 }
 
+// TODO(#1279): the cursor stays the same after a review or preparation; the server advances it.
 function fakeClient(revision = batch.revision, previews: readonly ManualPreviewDto[] = [preview]) {
   let workspace: ManualWorkspaceDto = {
     batch_id: batchId,

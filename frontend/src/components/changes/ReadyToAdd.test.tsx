@@ -73,6 +73,7 @@ const node = (value: Partial<PreparationNodeDto> & Pick<PreparationNodeDto, 'key
     ...value,
   }) as PreparationNodeDto
 
+// TODO(#1279): the default preview has three lots on an existing Part; this shows one, on a new Part.
 const treeNodes = [
   node({ key: 'category:81', kind: 'category', label: 'Resistors', state: 'exists' }),
   node({
