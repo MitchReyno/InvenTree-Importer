@@ -148,8 +148,8 @@ Sessions of earlier inputs keep every group's latest instruction.
 
 ## Correctable tool results and citation references
 
-Tool contract failures retain validation_failed and include bounded copied Ajv issues with schema-owned JSON Pointer paths, stable rules and fixed reasons.
-A call checks its arguments with `conforms` inside its transaction and lists the issues only when it answers the refusal, after the transaction has ended, because for a contract checked by a shared validator, the first listing compiles its original, inlined validator (a contract with no shared form compiles the original on its first check, as before); submitted values and unknown field names are excluded.
+Tool contract failures retain validation_failed and include bounded copied Ajv issues with schema-owned JSON Pointer paths, stable rules and reasons that name only schema-owned fields, types and values.
+A call checks its arguments with `conforms` inside its transaction and lists the issues only when it answers the refusal, after the transaction has ended, because a contract's first listing compiles another validator. Issues answer only for the output kind and source kind the call itself names ([contracts](../../../contracts/README.md)); submitted values and unknown field names are excluded.
 Existing contracts validate callers retain their error behavior. Validation refusals publish no result and permit a corrected call under the same authority checks.
 
 Successful fetch_evidence byte delivery includes the complete media-version source reference accepted by proposal validation.

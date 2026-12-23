@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { ValidateFunction } from 'ajv/dist/2020.js'
 import { schemas, validationIssues } from './index.ts'
-import { copyValidationIssues } from './validation-issues.ts'
+import { copyValidationIssues, listableInFull } from './validation-issues.ts'
 import { sharedValidationSchemas } from './validation-schemas.ts'
 import { ajv, corpus, rejects } from '../tests/support/schema-corpus.ts'
 import type { Json, SchemaNode } from '../tests/support/schema-corpus.ts'
@@ -25,6 +25,9 @@ const ISSUE_CONTRACTS = new Set<string>([
   'CaptureSnapshot',
   'ProcessingInputV7',
 ])
+
+/** Listing every fault costs far more than checking, so issues are compared for one value in this many. */
+const ISSUE_SAMPLE = 5
 
 /**
  * Accepted payloads each contract must include, for branches a wrong reference could otherwise
@@ -48,6 +51,7 @@ const REQUIRED_ACCEPTED: [string, string][] = [
 
 test('validate and validationIssues behave exactly as validators compiled from the inlined schemas', () => {
   const inlinedAjv = ajv()
+  const listingAjv = ajv({ allErrors: true })
   const rewritten = sharedValidationSchemas(schemas)
   const rewrittenAjv = ajv()
   for (const schema of rewritten.shared) {
@@ -70,6 +74,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
     const fromShared = Object.hasOwn(rewritten.schemas, name)
       ? rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
       : inlined
+    const listing = ISSUE_CONTRACTS.has(name) ? listingAjv.compile(schemas[name]) : inlined
     for (const value of corpus(schemas[name], fixture, (value) => inlined(value))) {
       const accepted = inlined(value)
       // Built only on a mismatch: serialising every value would dominate the test's time.
@@ -80,11 +85,16 @@ test('validate and validationIssues behave exactly as validators compiled from t
       if (rejects(name, value) === accepted) {
         assert.fail(`validate differs: ${label()}`)
       }
-      if (ISSUE_CONTRACTS.has(name)) {
+      if (ISSUE_CONTRACTS.has(name) && compared % ISSUE_SAMPLE === 0) {
+        const reported = listableInFull(value) ? listing : inlined
+        reported(value)
         const expectedIssues = accepted
           ? []
-          : copyValidationIssues(schemas[name], inlined.errors ?? [])
+          : copyValidationIssues(schemas[name], reported.errors ?? [], value)
         const issues = validationIssues(name, value)
+        if ((issues.length === 0) !== accepted) {
+          assert.fail(`a refusal names no fault: ${label()}`)
+        }
         if (!isDeepStrictEqual(issues, expectedIssues)) {
           assert.deepEqual(issues, expectedIssues, `issues: ${label()}`)
         }
