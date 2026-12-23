@@ -93,7 +93,7 @@ test('bootstrap decodes with or without the history a later server names', () =>
     target_id: id(10),
     target_context_id: id(11),
     mutation_enabled: false,
-    permission_gate: 'deferred_T11',
+    permission_gate: 'not_checked',
     csrf_token: 'a'.repeat(64),
   }
   validate('Bootstrap', bootstrap)

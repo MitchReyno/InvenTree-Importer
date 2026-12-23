@@ -3,7 +3,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { forReadLevel } from '#/api/read-level.ts'
-import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
+import { SESSION_ROUTES, type SignInGate } from '#/access/gate.ts'
+import { bootstrap, signInBootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { log } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { requestLogging } from '#/events/log-controller.ts'
@@ -107,6 +108,8 @@ const apiMiss = (request: FastifyRequest) =>
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
+  /** Sign-in mode. Its sessions replace the development key's per-start token. */
+  signIn?: SignInGate,
 ) {
   const app = Fastify({
     ...requestLogging(),
@@ -118,13 +121,15 @@ export function createServer(
   // Registered, so a logged request's headers never carry it.
   const csrfToken = registerSecret(randomBytes(32).toString('hex'), 'command token')
   const configured = bootstrap(config).status === 'configured'
-  liveAuthorities.set(
-    app,
-    (token) =>
-      configured &&
-      /^[a-f0-9]{64}$/.test(token) &&
-      timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken)),
-  )
+
+  const developmentToken = (token: unknown) =>
+    configured &&
+    typeof token === 'string' &&
+    /^[a-f0-9]{64}$/.test(token) &&
+    timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken))
+
+  // Live updates wait for the permission check, so sign-in mode has none yet.
+  liveAuthorities.set(app, (token) => !signIn && developmentToken(token))
   installContracts(app)
   // First, so a request the guards below refuse is still recorded.
   installRequestRecorder(app, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
@@ -141,23 +146,30 @@ export function createServer(
         correlation_id: req.id,
       })
     }
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      const token = req.headers['x-intake-csrf']
-      if (
-        !configured ||
-        req.headers.origin !== config.origin ||
-        typeof token !== 'string' ||
-        token.length !== 64 ||
-        !/^[0-9a-f]{64}$/.test(token) ||
-        !timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken))
-      ) {
-        return reply.code(403).send({
-          code: 'access_denied',
-          message: 'Development command authorization refused.',
+    const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+    if (signIn) {
+      const refusal = await signIn.check(req, config.origin)
+      if (refusal) {
+        return reply.code(refusal.status).send({
+          code: refusal.code,
+          message: refusal.message,
           recovery: 'none',
           correlation_id: req.id,
         })
       }
+    } else if (
+      writes &&
+      (req.headers.origin !== config.origin || !developmentToken(req.headers['x-intake-csrf']))
+    ) {
+      return reply.code(403).send({
+        code: 'access_denied',
+        message: 'Development command authorization refused.',
+        recovery: 'none',
+        correlation_id: req.id,
+      })
+    }
+    // Signing in and out saves no work, and an outdated tab must still be able to do both.
+    if (writes && !req.routeOptions.url?.startsWith(SESSION_ROUTES)) {
       // Legacy operator chat with no history header replays an exact receipt; an explicit history
       // mismatch is always refused here.
       if (!writeCurrent(req.headers, features.historyId) && !readsOnly(req.url)) {
@@ -217,8 +229,10 @@ export function createServer(
     status: 'ok',
     api_version: 'bench-intake-app/1',
   }))
-  app.get('/api/v1/bootstrap', { schema: { response: { 200: schemas.Bootstrap } } }, async () =>
-    bootstrap(config, configured ? csrfToken : null, features),
+  app.get('/api/v1/bootstrap', { schema: { response: { 200: schemas.Bootstrap } } }, async (req) =>
+    signIn
+      ? signInBootstrap(config, await signIn.access(req), features)
+      : bootstrap(config, configured ? csrfToken : null, features),
   )
   return app
 }

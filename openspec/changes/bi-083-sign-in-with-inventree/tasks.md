@@ -5,7 +5,7 @@
 - Change name: `bi-083-sign-in-with-inventree` (appears in every delivering branch and commit/PR subject).
 - Related changes: follows [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/proposal.md) on the live channel.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
-- Reuse decision: `openid-client` for the protocol, and `@fastify/cookie` with an application-owned session row.
+- Reuse decision: `openid-client` for the protocol, and `cookie` with an application-owned session row.
 - Review scope: one owner on a loopback or tailnet origin. A finding blocks when someone can see workspace data or approve without a granted check, when a secret leaks, or when the owner loses saved work in normal use.
 
 ## Completion and commit ordering
@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
   - [x] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
   - [x] 1.2.7 Signing out in InvenTree and continuing as another user.
 
-- [ ] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
+- [x] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
 
 ## 2. Create sessions from InvenTree sign-in
 
@@ -88,17 +88,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: update the table ownership, database grants and module architecture with the migration. No transaction or pooled connection may be held during a call to InvenTree, because the API has only two for HTTP.
 
-- [ ] 2.1 Confirm that `openid-client` and `@fastify/cookie` work with the pinned Node and Fastify, and review their advisories.
+- [x] 2.1 Confirm that `openid-client` and `cookie` work with the pinned Node and Fastify, and review their advisories.
 
-- [ ] 2.2 RED: protocol, sign-in start, owner, binding mismatch, cookie, return address, expiry and log-redaction tests.
+- [x] 2.2 RED: protocol, sign-in start, owner, binding mismatch, cookie, return address, expiry and log-redaction tests.
 
-- [ ] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, activity, sign-out and token encryption.
+- [x] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, activity, sign-out and token encryption.
 
-- [ ] 2.4 RED then GREEN: refresh, with tests for concurrent requests, a request never sent, an unknown outcome, a crash after sending, and sign-out during a refresh.
+- [x] 2.4 RED then GREEN: refresh, with tests for concurrent requests, a request never sent, an unknown outcome, a crash after sending, and sign-out during a refresh.
 
-- [ ] 2.5 RED then GREEN: backup and restore of the new tables.
+- [x] 2.5 RED then GREEN: backup and restore of the new tables.
 
-- [ ] 2.6 Confirm that logs and errors carry no code, token, session ID or callback query.
+- [x] 2.6 Confirm that logs and errors carry no code, token, session ID or callback query.
 
 ## 3. Require permissions everywhere
 

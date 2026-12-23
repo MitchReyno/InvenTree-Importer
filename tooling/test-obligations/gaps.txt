@@ -517,7 +517,6 @@ intake-server/src/header/work.service.ts unit-test
 intake-server/src/inbox/projection.service.ts integration-test
 intake-server/src/inbox/projection.service.ts unit-test
 intake-server/src/inventory/credential-routes.ts integration-test
-intake-server/src/inventory/credential-store.ts functional-test
 intake-server/src/live/projection-gate.service.ts integration-test
 intake-server/src/live/projection.repository.ts integration-test
 intake-server/src/live/projection.service.ts integration-test

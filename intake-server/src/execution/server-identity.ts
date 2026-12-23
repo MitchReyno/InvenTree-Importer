@@ -52,7 +52,7 @@ export async function readApiVersion(reads: IdentityReads, binding: TargetBindin
 }
 
 export async function readCurrentUser(
-  reads: IdentityReads,
+  reads: Pick<IdentityReads, 'currentUser'>,
   binding: TargetBinding,
 ): Promise<InventoryUser> {
   const user = await okObject(await reads.currentUser(binding))

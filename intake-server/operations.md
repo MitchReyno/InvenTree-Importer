@@ -112,5 +112,6 @@ Start the web process only after the restore finishes, since it reads the identi
 Lost attribution may remain permanently blocked; do not delete witnesses or replace sources/epochs to bypass it.
 
 Preserve database/blobs/external evidence. Once unknown/new schema is present, older code quarantines rather than rewriting it, so a build can't be rolled back past a migration in place.
+An archive keeps the sign-in tables without their rows, so everyone signs in again after a restore. It never holds `session-key` or the sign-in client secret.
 From migration `0067` (the history identity) on, take an archive just before deploying, run the migration, then provision the restricted roles' grants again (the web role needs read access to `history_identity`).
 To roll back past it, restore that archive into a fresh database and run the earlier build against it.

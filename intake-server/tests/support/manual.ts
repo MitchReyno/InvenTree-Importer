@@ -44,6 +44,7 @@ import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -258,6 +259,7 @@ export async function manualFixture(
     own?.(() => dropRole(name))
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
+      await grantAccess(db.pool, name)
       await grantCapture(db.pool, name)
       // What the web's reads take without Processing served: a batch's jobs and questions, and
       // its lead's sealed input, which says whether the Match gate applies.
