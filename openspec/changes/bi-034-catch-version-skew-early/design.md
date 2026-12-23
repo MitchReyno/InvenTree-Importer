@@ -123,7 +123,7 @@ Alternatives rejected:
 A guest's revision is unknown until it greets, and the session worker never sees it. The check lives in the coordinator's claim:
 
 1. `runTurn` computes the turn's required revision. `unsupported` fails at once with `agent_input_invalid`.
-2. The steps between that and the failure are to be designed at the start of task 6. The first version chose between idle connections, which BI-040 removed: a guest is now started for one waiter, a turn or a probe, and is closed when that waiter stops waiting (`leaveLane` in `coordinator.ts`). The design must keep these rules:
+2. The steps between that and the failure are to be designed at the start of task 6. The first version chose between idle connections, which BI-040 removed: a guest is now started for one waiter, a turn or a probe, and, if unused, is closed when that waiter stops waiting or 30 s after it greeted, whichever is first (`leaveLane` and `closeIfUnclaimed` in `coordinator.ts`). The design must keep these rules:
    - A turn uses only its own guest, and only when that guest's manifest revision reads the turn's manifest.
    - Nothing is cached across turns. A turn asks for its own guest, so a relay restarted on a refreshed image serves it without a coordinator restart.
    - Once a guest started for this wait has greeted with a lower revision, the wait asks for no other. The recorded greeting is the evidence, whether or not that guest is still connected.

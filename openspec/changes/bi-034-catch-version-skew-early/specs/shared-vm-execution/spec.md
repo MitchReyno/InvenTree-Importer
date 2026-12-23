@@ -134,8 +134,8 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 #### Scenario: Unclaimed started guest
 
-- **GIVEN** a guest the coordinator asked for whose waiter has gone
-- **WHEN** no turn or probe takes its connection within 30 s
+- **GIVEN** a guest that has greeted and that its waiter has not used
+- **WHEN** its waiter stops waiting, or 30 s pass after it greeted, whichever is first
 - **THEN** the coordinator closes it and the guest's containers are removed
 
 #### Scenario: Full relay
@@ -194,4 +194,4 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 - **GIVEN** a turn needing manifest revision 2, and a relay whose image advertises revision 1
 - **WHEN** the guest started for that turn greets
-- **THEN** the turn does not use it, no other guest is started during that turn's wait, and the unused guest is closed when the wait ends
+- **THEN** the turn does not use it, no other guest is started during that turn's wait, and the unused guest is closed by the time the wait ends

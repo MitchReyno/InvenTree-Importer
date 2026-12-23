@@ -222,7 +222,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.8 A revision-2 connection that is busy, and one idle for another turn's or probe's waiter, each with a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
   - [ ] 6.2.7 Probes: a capable no-map peer returns the removal proof for a recorded revision-2 command; an incompatible peer refuses and the outcome stays unconfirmed.
-  - [ ] 6.2.10 A relay still on an old image, on a 45 s tool-worker wait, whose guest greets early: no guest starts after the greeting, the guest is closed when the wait ends, and the turn fails with `agent_vm_outdated`.
+  - [ ] 6.2.10 A relay still on an old image, on a 45 s tool-worker wait, whose guest greets early: no guest starts after the greeting, the guest closes 30 s after greeting, within the wait, its greeting still counts, and the turn fails with `agent_vm_outdated`.
   - [ ] 6.2.11 A plain-route no-map guest using the 21e8eb19 validator and a manifest with `part_description_style` or `web`: `recordChild` is never called and the guest receives nothing.
 
 - [ ] 6.3 GREEN: the claim's eligibility, the per-wait evidence that stops `demand`, and the failure code.

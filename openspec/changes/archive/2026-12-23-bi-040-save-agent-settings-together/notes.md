@@ -3662,6 +3662,8 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 
 **Review round 2 (Codex, `bc3d1a6bb`).** Two blocking findings, both in BI-034's claim design: how long an unused guest lives, and a flowchart missing the capacity check. Round 1 had found one there too, so patching stopped. That design now states only the rules it must keep, checked against `turnConnection` and `leaveLane`, and its task 6.1 does the redesign.
 
+**Review round 3 (Codex, `9fb324594`).** Two blocking findings, one fact: when an unused guest closes. The rule from the code, now used in every live mention: when its waiter stops waiting, or 30 s after it greeted, whichever is first. "Unclaimed started guest" had kept the older "30 s after the waiter has gone" in the main spec and both deltas.
+
 **Departures.**
 
 - Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.
