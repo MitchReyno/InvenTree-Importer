@@ -28,10 +28,10 @@ import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { RUN, type SentWrite } from './fake-supported-journal.ts'
 
-const SOURCE = '00000000-0000-4000-8000-000000000031'
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+export const SOURCE = '00000000-0000-4000-8000-000000000031'
+export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-const SCOPE = {
+export const SCOPE = {
   deploymentId: id(1),
   targetId: id(2),
   contextId: id(3),
@@ -48,9 +48,9 @@ export const EXISTING_PART = '144'
 export const REUSED_PART = '155'
 
 /** The file of evidence `n`; a store that serves it serves the approved bytes. */
-const fileBytes = (n: number) => Buffer.from(`evidence file ${n}`)
+export const fileBytes = (n: number) => Buffer.from(`evidence file ${n}`)
 
-function evidence(n: number, mediaType: MediaPlanEvidence['mediaType']): MediaPlanEvidence {
+export function evidence(n: number, mediaType: MediaPlanEvidence['mediaType']): MediaPlanEvidence {
   const digest = sha256(fileBytes(n)).toString('hex')
   return {
     versionId: id(n),
@@ -65,7 +65,7 @@ function evidence(n: number, mediaType: MediaPlanEvidence['mediaType']): MediaPl
   }
 }
 
-function part(subjectId: string, name: string, prior: PartBinding['prior']): PartBinding {
+export function part(subjectId: string, name: string, prior: PartBinding['prior']): PartBinding {
   const reference = <M extends string>(model: M, pk: string) => ({
     observation_id: id(Number(pk)),
     target_context_id: id(3),
