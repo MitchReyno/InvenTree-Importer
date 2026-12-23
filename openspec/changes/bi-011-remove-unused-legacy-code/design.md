@@ -347,7 +347,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 
 ## Effect on other changes
 
-- **BI-077:** PR-E, PR-F, PR-G and PR-O follow its PR-D (cutover and wipe). It retires the synthetic bridge (its D6, decided 2026-12-23), so no lane without a provider remains: PR-F refuses every plain lane offer. PR-G removes the test-only `bridge` value of `ProcessingConfig.syntheticRoute` and the claim's `bridge` wait, and moves `processingFixture` and `manualFixture` to `/7`. The deferred rows naming the synthetic route are gone with its PR-C.
+- **BI-077:** PR-E, PR-F, PR-G and PR-O follow its PR-D (cutover and wipe). It retires the synthetic bridge (its D6, decided 2026-12-23), so no lane without a provider remains: PR-F refuses every plain lane offer. PR-G removes the test-only `bridge` value of `ProcessingConfig.syntheticRoute`, the claim's `bridge` wait and `tests/fixtures/web-bridge.ts`, and moves `processingFixture` and `manualFixture` to `/7`. The deferred rows naming the synthetic route are gone with its PR-C.
 - **BI-078:** only the three guest services ([#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143), merged). It waits for nothing beyond PR-A, and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`, so PR-C and PR-F do not conflict with it (Q6).
 - **BI-079:** its later bundles wait for PR-G (and PR-F for `requirePreviewRelay`). `TODO(#386)` goes with PR-G.
 - **BI-031 task 9** (formerly BI-080): PR-G removes the `/6` opening branches in the runner; whichever lands second rebases.

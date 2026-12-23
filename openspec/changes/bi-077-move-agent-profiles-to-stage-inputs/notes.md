@@ -651,7 +651,11 @@ It also noted that qualification row O3 has never listed `raw-output`, which has
 
 0 blocking, 1 non-blocking, fixed. The design's state table left `tests/fixtures/web-bridge.ts` out of what sets the `bridge` value.
 
-As three rounds found lines of this kind, every mention of the fixtures, the entry module and the test-only value was searched in this change and in BI-011's plan. Two more lists of what BI-011 removes lacked the entry module, one in each design. Both name it now.
+As three rounds found lines of this kind, every mention of the fixtures, the entry module and the test-only value was searched in this change and in BI-011's plan. Three more lists of what BI-011 removes lacked the entry module: one in this design and two in BI-011's. All name it now.
+
+### 2026-12-24T00:07:28+11:00: PR-C review round 8 (Claude Opus 5.6 subagent, on `c020a32a`)
+
+0 blocking, 2 non-blocking, both plan text. One of the three lists above had been missed and is fixed. The other was that the commit padded every table in BI-011's design. The commit hook does that whenever the file is edited, so it stays.
 
 ## Open items
 
