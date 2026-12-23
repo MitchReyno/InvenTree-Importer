@@ -1,7 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { BATCH, fakeLotGroup, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { attempt, BATCH, fakeLotGroup, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { FAKE_BINDING, FAKE_STREAM } from '#test/support/fake-media-batch.ts'
 import type { Row } from '#test/support/fake-tables.ts'
 import {
@@ -15,24 +15,36 @@ import {
 useSystemClock()
 
 const [FIRST, SECOND, THIRD] = LOTS.map(({ job }) => job) as [string, string, string]
+/** The third lot's session, which is its own. */
+const SOLO = testId('a', 3)
 const [KEPT, RETIRED] = [testId('d', 1), testId('d', 2)]
 const saved = (n: number) => testId('8', n)
 
 /**
- * A batch whose lot group's three lots each read their own inbox. It has one photo group in use
- * and one that was ungrouped.
+ * A batch whose first two lots share a lot group's session and whose third has its own; each lot
+ * reads its own inbox. It has one photo group in use and one that was ungrouped.
  */
 async function world() {
   const state = {
-    /** Each lot's session, by its lineage. */
-    sessions: new Map([FIRST, SECOND, THIRD].map((lineage) => [lineage, 'running'])),
     /** The lineages whose input is an earlier one's, which is given every instruction. */
     earlier: new Set<unknown>(),
-    /** The instructions given but not yet read. */
-    pending: [] as string[],
+    /** How far each lineage's inbox has been read. */
+    read: new Map<unknown, bigint>(),
     processing: true,
   }
   const withdrawn: unknown[][] = []
+  /** `liveInstructions`: each active lot of a session that can still be told. */
+  const live = () =>
+    fake.tables
+      .agent_session!.filter(
+        ({ session_state }) =>
+          !['cancelling', 'cancelled', 'failed'].includes(String(session_state)),
+      )
+      .flatMap(({ attempt_id, session_state }) =>
+        fake
+          .find('processing_attempt_lot', { attempt_id, state: 'active' })
+          .map(({ job_id }) => ({ attempt_id, session_state, lineage_id: job_id })),
+      )
   const instruction = (n: number, group: string | null, version = 1): Row => ({
     id: saved(n),
     batch_id: BATCH,
@@ -76,17 +88,10 @@ async function world() {
       ui_event: [],
     },
     [
-      // `selectInstructionDestinations`: the sessions that can still be told
+      // `selectInstructionDestinations`
       {
         match: /^SELECT \* FROM \(SELECT s\.attempt_id, s\.session_state, w\.batch_id/,
-        reply: () =>
-          [...state.sessions]
-            .filter(([, now]) => !['cancelling', 'cancelled', 'failed'].includes(now))
-            .map(([lineage_id, session_state]) => ({
-              attempt_id: lineage_id === FIRST ? GROUP.attempt : `${GROUP.attempt} ${lineage_id}`,
-              session_state,
-              lineage_id,
-            })),
+        reply: live,
       },
       // `selectIsStageLineage`
       {
@@ -104,7 +109,11 @@ async function world() {
       // `selectPendingInstructionIds`
       {
         match: "SELECT i.payload->>'instruction_id' AS id",
-        reply: () => state.pending.map((id) => ({ id })),
+        reply: ([lineage]) =>
+          fake
+            .find('agent_session_inbox', { session_lineage_id: lineage, kind: 'instruction' })
+            .filter(({ seq }) => BigInt(String(seq)) > (state.read.get(lineage) ?? 0n))
+            .map(({ payload }) => ({ id: (payload as { instruction_id: string }).instruction_id })),
       },
       // `selectInstructedBatchIds` and `shareLiveBatches`
       {
@@ -120,7 +129,7 @@ async function world() {
         match: 'WITH latest AS',
         reply: ([batches]) =>
           (batches as string[]).length
-            ? [...state.sessions.keys()].flatMap((lineage_id) =>
+            ? live().flatMap(({ lineage_id }) =>
                 fake.tables
                   .capture_instruction!.filter(({ id }) => !given(lineage_id).includes(id))
                   .map(({ group_id, id, text }) => ({
@@ -145,6 +154,17 @@ async function world() {
       },
     ],
   )
+  fake.find('processing_attempt_lot', { job_id: THIRD })[0]!.attempt_id = SOLO
+  fake.find('processing_job', { id: THIRD })[0]!.current_attempt_id = SOLO
+  fake.tables.processing_attempt!.push(attempt(SOLO, THIRD))
+  fake.tables.agent_session!.push({
+    id: testId('f', 3),
+    attempt_id: SOLO,
+    session_lineage_id: THIRD,
+    session_state: 'running',
+  })
+  const session = (id: string, session_state: string) =>
+    Object.assign(fake.find('agent_session', { attempt_id: id })[0]!, { session_state })
   const inbox = (lineage: unknown) =>
     fake
       .find('agent_session_inbox', { session_lineage_id: lineage, kind: 'instruction' })
@@ -167,6 +187,7 @@ async function world() {
     inbox,
     instruction,
     save,
+    session,
     state,
     withdrawn,
   }
@@ -174,11 +195,11 @@ async function world() {
 
 describe('instructions.service', () => {
   describe('delivering what was saved', () => {
-    test('gives each session the latest version once, as one event', async () => {
+    test('gives each lot’s inbox the latest version once, as one event', async () => {
       const { deliver, events, inbox, instruction, save } = await world()
       save(instruction(1, null), instruction(2, null, 2))
 
-      assert.deepEqual(await deliver(), { sessions: 3, woken: 0 })
+      assert.deepEqual(await deliver(), { sessions: 2, woken: 0 })
 
       for (const lineage of [FIRST, SECOND, THIRD]) {
         assert.deepEqual(inbox(lineage), [
@@ -197,47 +218,55 @@ describe('instructions.service', () => {
     })
 
     test('says how many sessions it wakes, and leaves ended ones alone', async () => {
-      const { deliver, given, instruction, save, state } = await world()
+      const { deliver, given, instruction, save, session } = await world()
       save(instruction(1, null))
-      state.sessions.set(FIRST, 'waiting_input')
-      state.sessions.set(SECOND, 'cancelled')
+      session(GROUP.attempt, 'waiting_input')
+      assert.deepEqual(await deliver(), { sessions: 2, woken: 1 }, 'the group is one session')
 
-      assert.deepEqual(await deliver(), { sessions: 2, woken: 1 })
-      assert.deepEqual(given(SECOND), [])
+      save(instruction(2, null, 2))
+      session(GROUP.attempt, 'cancelled')
+      assert.deepEqual(await deliver(), { sessions: 1, woken: 0 })
+      assert.deepEqual(given(FIRST), [saved(1)])
+      assert.deepEqual(given(THIRD), [saved(1), saved(2)])
     })
 
     test('a group’s instruction goes with the group, but for an earlier input’s session', async () => {
       const { deliver, given, instruction, save, state } = await world()
       save(instruction(1, null), instruction(2, KEPT), instruction(3, RETIRED))
-      state.earlier.add(SECOND)
+      state.earlier.add(THIRD)
 
       await deliver()
 
       assert.sameMembers(given(FIRST), [saved(1), saved(2)])
-      assert.sameMembers(given(SECOND), [saved(1), saved(2), saved(3)])
+      assert.sameMembers(given(THIRD), [saved(1), saved(2), saved(3)])
     })
 
     test('a batch with nothing saved, or no session, tells nobody', async () => {
-      const { deliver, events, instruction, save, state } = await world()
-      assert.deepEqual(await deliver(), { sessions: 3, woken: 0 })
+      const { deliver, events, instruction, save, session } = await world()
+      assert.deepEqual(await deliver(), { sessions: 2, woken: 0 })
 
       save(instruction(1, null))
-      state.sessions.clear()
+      session(GROUP.attempt, 'cancelled')
+      session(SOLO, 'failed')
       assert.deepEqual(await deliver(), { sessions: 0, woken: 0 })
       assert.strictEqual(events(), 0)
     })
 
     test('is refused for an archived batch, or one not the operator’s', async () => {
-      const { deliver, find, given, instruction, save, state } = await world()
+      const { deliver, find, given, instruction, pool, save, session } = await world()
       save(instruction(1, null))
 
-      await expect(deliver(testId('b', 9))).rejects.toMatchObject({
-        code: 'not_found',
-        statusCode: 404,
-      })
+      for (const key of ['actorId', 'targetId', 'targetContextId']) {
+        const other = { ...FAKE_BINDING, [key]: testId('9', 9) }
+        await expect(deliverInstructions(pool, other, BATCH), key).rejects.toMatchObject({
+          code: 'not_found',
+          statusCode: 404,
+        })
+      }
       find('capture_batch', { id: BATCH })[0]!.archived = true
       await expect(deliver()).rejects.toMatchObject({ code: 'batch_archived', statusCode: 409 })
-      state.sessions.clear()
+      session(GROUP.attempt, 'cancelled')
+      session(SOLO, 'cancelled')
       await expect(deliver(), 'with nobody to tell').rejects.toMatchObject({
         code: 'batch_archived',
       })
@@ -258,25 +287,26 @@ describe('instructions.service', () => {
     test('afresh is given again what was read, but not what still waits to be', async () => {
       const { client, inbox, instruction, save, state } = await world()
       save(instruction(1, null), instruction(2, KEPT))
-      state.pending = [saved(2)]
-      const attempt = testId('a', 2)
+      await instructNewSession(client, FAKE_BINDING, BATCH, THIRD)
+      state.read.set(THIRD, 1n)
+      const next = testId('a', 4)
 
-      await instructNewSession(client, FAKE_BINDING, BATCH, FIRST, attempt)
+      await instructNewSession(client, FAKE_BINDING, BATCH, THIRD, next)
 
       assert.deepEqual(
-        inbox(FIRST).map(({ key }) => key),
-        [`instruction:${saved(1)}:${attempt}`],
+        inbox(THIRD).map(({ key }) => key),
+        [`instruction:${saved(2)}`, `instruction:${saved(1)}`, `instruction:${saved(2)}:${next}`],
       )
     })
   })
 
   describe('the supervisor’s pass', () => {
     test('relays what a session missed, and then nothing', async () => {
-      const { deliver, events, given, instruction, pool, save, state } = await world()
+      const { deliver, events, given, instruction, pool, save, tables } = await world()
       save(instruction(1, null))
-      state.sessions.delete(THIRD)
+      const late = tables.agent_session!.pop()!
       await deliver()
-      state.sessions.set(THIRD, 'running')
+      tables.agent_session!.push(late)
 
       const relay = () => deliverMissingInstructions(pool, FAKE_BINDING)
       const from = events()

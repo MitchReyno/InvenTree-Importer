@@ -63,12 +63,18 @@ async function world(count = 3, limit?: number) {
   const state = {
     /** The slot rows another transaction holds. */
     locked: false,
-    /** This worker holds its supervisor lock. */
-    fenced: true,
+    /** The connections holding the supervisor lock: this worker's own. */
+    holders: [{ pid: FENCE.backendPid, started: FENCE.backendStartMicros }],
     /** The attempts a lot group's other lots still name. */
     grouped: [] as string[],
   }
   const turns: unknown[][] = []
+  /** Another attempt takes the `n`th session's job. */
+  const replace = (n: number) => {
+    const next = session(9)
+    tables.processing_attempt!.push({ id: next, job_id: job(n), state: 'running' })
+    find('processing_job', { id: job(n) })[0]!.current_attempt_id = next
+  }
   const find = (table: string, change: Row) =>
     tables[table]!.filter((row) =>
       Object.entries(change).every(([key, value]) => row[key] === value),
@@ -80,11 +86,11 @@ async function world(count = 3, limit?: number) {
       { match: 'SELECT pg_advisory_xact_lock', reply: () => [] },
       {
         match: 'SELECT pg_try_advisory_xact_lock_shared',
-        reply: () => [{ taken: state.fenced }],
+        reply: () => [{ taken: true }],
       },
       {
         match: 'FROM pg_locks held',
-        reply: () => [{ pid: FENCE.backendPid, started: FENCE.backendStartMicros }],
+        reply: () => state.holders,
       },
       // `selectClaimedSlotCount`
       {
@@ -102,7 +108,8 @@ async function world(count = 3, limit?: number) {
                 .slice(0, 1)
                 .map((row) => [row.slot_index]),
       },
-      // `selectQueuedAhead`, for live work no gate holds: older than `mine`, and without a slot
+      // `selectQueuedAhead`, for live lot work no gate holds: older than `mine`, and without a slot.
+      // An Examine lead session, which the query puts first, is not among this world's.
       {
         match: /^select "agent_session"\."attempt_id" from "agent_session" .*not exists/s,
         reply: (values) => {
@@ -158,7 +165,7 @@ async function world(count = 3, limit?: number) {
   const client = await fake.pool.connect()
   const claim = (n: number, vm?: () => number) => claimSessionSlot(client, CONFIG, session(n), vm)
   const slotOf = (n: number) => find('agent_slot', { attempt_id: session(n) })[0]
-  return { ...fake, claim, client, find, slotOf, state, turns }
+  return { ...fake, claim, client, find, replace, slotOf, state, turns }
 }
 
 describe('slots.service', () => {
@@ -293,17 +300,12 @@ describe('slots.service', () => {
       ])
     })
 
-    test('starts nothing once its attempt is cancelled, replaced or gone', async () => {
+    test('starts nothing once its attempt is cancelled or replaced', async () => {
       for (const stop of [
         ({ find }: Awaited<ReturnType<typeof running>>) => {
           find('processing_attempt', { id: session(1) })[0]!.state = 'cancelled'
         },
-        ({ find }: Awaited<ReturnType<typeof running>>) => {
-          find('processing_job', { id: job(1) })[0]!.current_attempt_id = session(2)
-        },
-        ({ tables }: Awaited<ReturnType<typeof running>>) => {
-          tables.processing_attempt = []
-        },
+        ({ replace }: Awaited<ReturnType<typeof running>>) => replace(1),
       ]) {
         const setup = await running()
         await setup.own()
@@ -316,8 +318,8 @@ describe('slots.service', () => {
     })
 
     test('a group runs on while any of its lots still names it', async () => {
-      const { find, own, record, slotOf, state } = await running()
-      find('processing_job', { id: job(1) })[0]!.current_attempt_id = null
+      const { own, record, replace, slotOf, state } = await running()
+      replace(1)
       state.grouped = [session(1)]
 
       await own()
@@ -334,14 +336,15 @@ describe('slots.service', () => {
     })
 
     test('a worker that lost its supervisor lock starts nothing', async () => {
-      const { own, record, slotOf, state } = await running()
-      state.fenced = false
+      const lost = { code: 'agent_supervisor_lock_lost' }
+      for (const holders of [[], [{ pid: FENCE.backendPid + 1, started: '1795592604243999' }]]) {
+        const { own, record, slotOf, state } = await running()
+        state.holders = holders
 
-      await expect(own()).rejects.toMatchObject({ code: 'agent_supervisor_lock_lost' })
-      await expect(record({ kind: 'host' })).rejects.toMatchObject({
-        code: 'agent_supervisor_lock_lost',
-      })
-      assert.strictEqual(slotOf(1)!.turn_child, 'none')
+        await expect(own()).rejects.toMatchObject(lost)
+        await expect(record({ kind: 'host' })).rejects.toMatchObject(lost)
+        assert.strictEqual(slotOf(1)!.turn_child, 'none')
+      }
     })
 
     test('a slot another change holds is told apart, so the turn is tried again', async () => {

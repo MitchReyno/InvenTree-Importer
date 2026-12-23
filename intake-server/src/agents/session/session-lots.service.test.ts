@@ -22,27 +22,23 @@ describe('session-lots.service', () => {
           [GROUP, SECOND, OTHER_LOT, 'ready', 'released', false, false],
         ],
       },
-      // `selectContinuationFacts`, but for a job deleted since
+      // `selectContinuationFacts`: another attempt took the second lot's job
       {
         match: 'SELECT v.attempt_id, v.job_id, a.batch_id',
         reply: ([attempts, jobs]) =>
-          (attempts as string[]).flatMap((attempt_id, index) => {
+          (attempts as string[]).map((attempt_id, index) => {
             const job_id = (jobs as string[])[index]
-            return job_id === FIRST
-              ? [
-                  {
-                    attempt_id,
-                    job_id,
-                    batch_id: FAKE_BATCH,
-                    session_state: 'running',
-                    turn_count: '1',
-                    attempt_state: 'running',
-                    current_attempt_id: attempt_id,
-                    paused: false,
-                    archived: false,
-                  },
-                ]
-              : []
+            return {
+              attempt_id,
+              job_id,
+              batch_id: FAKE_BATCH,
+              session_state: 'running',
+              turn_count: '1',
+              attempt_state: 'running',
+              current_attempt_id: job_id === FIRST ? attempt_id : PLAIN,
+              paused: false,
+              archived: false,
+            }
           }),
       },
     ])
@@ -60,7 +56,9 @@ describe('session-lots.service', () => {
       held: true,
     })
     assert.strictEqual(continuation!.action, 'running')
-    assert.deepEqual(second, {
+    const { continuation: gone, ...released } = second!
+    assert.strictEqual(gone!.action, 'replaced')
+    assert.deepEqual(released, {
       job_id: SECOND,
       lot_id: OTHER_LOT,
       state: 'ready',

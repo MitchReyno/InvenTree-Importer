@@ -102,19 +102,21 @@ function world(failures: SessionFailureDto[] = [], status?: string) {
           archived: false,
         })),
     },
-    // `selectLotGroupMembers`
+    // `selectLotGroupMembers`: the jobs run on, in this attempt or the one that replaced it
     {
       match: /^select .* from "processing_attempt_lot" inner join "processing_job"/s,
-      reply: () =>
-        [JOB, GROUPED].map((job, index) => [
+      reply: () => {
+        const current = state.current === ATTEMPT
+        return [JOB, GROUPED].map((job, index) => [
           ATTEMPT,
           job,
           testId('1', index + 1),
-          'failed',
-          'active',
+          'running',
+          current ? 'active' : 'released',
           false,
-          true,
-        ]),
+          current,
+        ])
+      },
     },
     // `selectLatestStatuses`
     {

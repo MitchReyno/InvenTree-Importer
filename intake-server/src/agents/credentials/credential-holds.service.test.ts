@@ -1,4 +1,4 @@
-import type { CredentialCheckDto, CredentialHoldDto } from '@invimport/contracts'
+import type { AgentCatalogModelDto, CredentialCheckDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -28,7 +28,17 @@ const OWNER = testId('0', 1)
 const LOGIN = testId('1', 1)
 const DEADLINE = 60_000
 const HOUR = 3_600_000
-const MODELS = [{ id: 'claude-opus-5' }]
+const MODELS: AgentCatalogModelDto[] = [
+  {
+    id: 'claude-opus-5',
+    name: 'Claude Opus 5',
+    older: false,
+    default: true,
+    efforts: [],
+    default_effort: null,
+    usable: null,
+  },
+]
 const START = new Date(MANUAL_WALL_START)
 const key = (n: number) => testId('4', n)
 
@@ -44,23 +54,30 @@ const API_KEY: CredentialCheckDto = {
 }
 
 /** What the guest answers a check it accepted, by the kind it checked. */
-const heldToken = (n = 1, listed = false) =>
-  ({
-    provider: 'claude',
-    outcome: 'held',
-    version_id: version(n),
-    checked: 'provider',
-    model_count: 1,
-    listed,
-  }) as WorkerCommandAnswer
+const heldToken = (n = 1, listed = false): WorkerCommandAnswer => ({
+  provider: 'claude',
+  outcome: 'held',
+  version_id: version(n),
+  checked: 'provider',
+  model_count: 1,
+  listed,
+})
 /** A sign-in cancelled, with the guest's own default, which is none. */
 const SIGNED_OUT = {
   provider: 'codex',
   outcome: 'disconnected',
   default: { version_id: null, epoch: 'e'.repeat(32), generation: 1 },
 } as unknown as WorkerCommandAnswer
-const heldKey = (n = 1) =>
-  ({ ...heldToken(n), provider: 'codex', kind: 'key' }) as WorkerCommandAnswer
+const heldKey = (n = 1): WorkerCommandAnswer => ({
+  provider: 'codex',
+  kind: 'key',
+  outcome: 'held',
+  version_id: version(n),
+  checked_at: START.toISOString(),
+  checked: 'provider',
+  model_count: 1,
+  listed: false,
+})
 
 /** An operator's paired guest, and the credentials this database holds in it for an hour. */
 async function world(t: Parameters<typeof useClock>[0]) {
@@ -194,7 +211,7 @@ describe('credential-holds.service', () => {
         checked: 'provider',
         checked_at: START.toISOString(),
         expires_at: new Date(START.getTime() + HOUR).toISOString(),
-      } as CredentialHoldDto)
+      })
       assert.lengthOf(rows(), 1)
       assert.deepEqual(sent, [
         {
@@ -278,8 +295,7 @@ describe('credential-holds.service', () => {
           refused('credential_version_limit', 409),
         ],
         [{ provider: 'claude', outcome: 'busy' }, refused('credential_busy', 409)],
-        [{ ...heldToken(), kind: 'key' }, unavailable],
-        [{ ...heldToken(), provider: 'codex' }, unavailable],
+        [{ ...heldKey(), provider: 'claude' }, unavailable],
         [undefined, unknown],
       ] as const) {
         const { context, rows, state } = await world(t)
@@ -449,7 +465,7 @@ describe('credential-holds.service', () => {
       }
 
       const limited = { provider: 'codex', outcome: 'version_limit' } as const
-      for (const answer of [undefined, heldToken(), heldKey(), limited]) {
+      for (const answer of [undefined, heldKey(), limited]) {
         state.answer = answer
         await expect(pollCodexHold(context, poll, DEADLINE)).rejects.toMatchObject(unavailable)
       }

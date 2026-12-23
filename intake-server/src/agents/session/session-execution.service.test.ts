@@ -97,7 +97,9 @@ describe('session-execution.service', () => {
       await expect(run(ROW, { ...DELIVERED, handler_version: 'processing/4' })).rejects.toThrow(
         'invalid_contract',
       )
-      await expect(run({ ...ROW, digest: sha256('other') })).rejects.toThrow()
+      await expect(run({ ...ROW, digest: sha256('other') })).rejects.toThrow(
+        'retained_bytes_corrupt',
+      )
     })
   })
 
@@ -116,7 +118,7 @@ describe('session-execution.service', () => {
         { match: 'FROM public.processing_attempt_mode m', reply: () => [] },
         { match: 'JOIN public.processing_lot_group g', reply: () => [] },
         // `selectPendingLineages` and `selectCancelledIdleSessions`: nor a message or a cancellation
-        { match: /^select distinct "session_lineage_id"/, reply: () => [] },
+        { match: /^select distinct "agent_session"\."session_lineage_id"/, reply: () => [] },
         { match: /'?"agent_session"\."session_state" in \(/, reply: () => [] },
         // `selectWakeCandidates`, oldest first
         {

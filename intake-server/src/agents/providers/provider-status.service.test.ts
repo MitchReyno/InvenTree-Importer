@@ -19,11 +19,12 @@ const SAVED: DisplayProviderStatuses['claude'] = {
   saved_at: '2025-12-31T00:00:00.000Z',
   checked_at: CHECKED,
 }
-const SIGNED_IN = {
+const SIGNED_IN: DisplayProviderStatuses['codex'] = {
   state: 'signed_in',
+  version_id: 'b'.repeat(32),
   checked_at: CHECKED,
   refreshing: true,
-} as DisplayProviderStatuses['codex']
+}
 
 /** Claude's latest subscription session, which the provider refused to sign in. */
 const REFUSED = {
