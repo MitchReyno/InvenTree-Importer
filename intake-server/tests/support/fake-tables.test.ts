@@ -88,11 +88,24 @@ describe('fake-tables', () => {
     const gone = await db.delete(lots).where(eq(lots.id, 2)).returning({ id: lots.id })
 
     assert.deepEqual(gone, [{ id: 2 }])
+    assert.strictEqual((await db.update(lots).set({ bag: 1 }).where(eq(lots.id, 9))).rowCount, 0)
+    assert.strictEqual((await db.update(lots).set({ bag: 1 }).where(eq(lots.id, 1))).rowCount, 1)
     assert.deepEqual(tables.lot, [
       { id: 1, label: 'z', bag: 1 },
       { id: 10, label: 'c', bag: 2 },
       { id: 3, label: 'd', bag: null },
     ])
+  })
+
+  test('an update works every value out from the row as it was', async () => {
+    const { db, tables } = world()
+
+    await db
+      .update(lots)
+      .set({ id: sql`${lots.id} + 1`, bag: sql`${lots.id} + ${lots.bag}` })
+      .where(eq(lots.id, 10))
+
+    assert.deepInclude(tables.lot!, { id: 11, label: 'c', bag: 12 })
   })
 
   test('a key already taken is refused, or passed over when the insert says so', async () => {

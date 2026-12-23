@@ -121,7 +121,8 @@ describe('cutover.service', () => {
     test('must be located for a deployment that never registered it', async (t) => {
       const retained = [MEDIA_PLAN.deploymentId]
       const unbound = await fenced(t, DONE, { claimRoot: null, retained })
-      const never = await fenced(t, DONE, { claimRoot: null })
+      // A writer registers its directory before it sends, so this one never ran.
+      const never = await fenced(t, [], { claimRoot: null, approved: false })
 
       assert.deepEqual(await unbound.blockers(), about('claim_location_unbound', null))
       assert.strictEqual((await never.run()).cutoverId, CUTOVER)

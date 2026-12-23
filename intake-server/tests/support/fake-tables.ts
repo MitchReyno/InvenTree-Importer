@@ -59,11 +59,15 @@ export interface Schema {
   keys?: Record<string, readonly string[]>
   /** The columns the database fills in for a row that leaves them out. */
   defaults?: (table: string) => Row
+  /** What `now()` answers. */
+  now?: () => string
 }
 
 /** Reads one statement; anything outside the few forms below is refused, never guessed at. */
 class Statement {
   private at = 0
+  /** How many rows a write changed, which its result reports; unset for a select. */
+  changed: number | undefined
   private readonly words: string[]
 
   constructor(
@@ -142,6 +146,16 @@ class Statement {
     return (found: unknown) => ((found ?? null) === null ? null : convert(found))
   }
 
+  /** A value, or a sum of values. */
+  private sum(): Read {
+    let read = this.operand()
+    while (this.take('+')) {
+      const [left, right] = [read, this.operand()]
+      read = (scope, values) => Number(left(scope, values)) + Number(right(scope, values))
+    }
+    return read
+  }
+
   /** A column, parameter or literal, with its cast. */
   private operand(): Read {
     const word = this.words[this.at] ?? this.refuse()
@@ -158,6 +172,8 @@ class Statement {
       read = () => Number(word)
     } else if (this.take('null')) {
       read = () => null
+    } else if (this.schema.now && this.take('now', '(', ')')) {
+      read = this.schema.now
     } else if (this.take('true')) {
       read = () => true
     } else if (this.take('false')) {
@@ -350,6 +366,7 @@ class Statement {
   }
 
   private returning(rows: Row[], table: string) {
+    this.changed = rows.length
     if (!this.take('returning')) {
       this.end()
       return []
@@ -400,14 +417,14 @@ class Statement {
     const changes = this.list(() => {
       const column = this.name()
       this.need('=')
-      return { column, read: this.operand() }
+      return { column, read: this.sum() }
     })
     const kept = this.where()
     const rows = this.rows(table).filter((row) => kept({ [table]: row }, this.values) === true)
     for (const row of rows) {
-      for (const { column, read } of changes) {
-        row[column] = read({ [table]: row }, this.values)
-      }
+      // Every value is worked out from the row as it was.
+      const set = changes.map(({ column, read }) => [column, read({ [table]: row }, this.values)])
+      Object.assign(row, Object.fromEntries(set))
     }
     return this.returning(rows, table)
   }
@@ -461,7 +478,11 @@ export function fakeTables(tables: Tables, routes: readonly Route[] = [], schema
     { match: /^(BEGIN|COMMIT|ROLLBACK|SET )/, reply: () => [] },
     {
       match: /^(\(*select|insert into|update|delete from) /,
-      reply: (values, text) => new Statement(text, tables, values, schema).run(),
+      reply: (values, text) => {
+        const statement = new Statement(text, tables, values, schema)
+        const rows = statement.run()
+        return { rows, rowCount: statement.changed ?? rows.length }
+      },
     },
   ])
   return { ...fake, tables }

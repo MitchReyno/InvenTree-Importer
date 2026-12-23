@@ -1,6 +1,5 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { sha256 } from '#/digest.ts'
 import {
   fakeExecutor,
   journalCheck,
@@ -18,7 +17,7 @@ const ITEM = {
   remotePk: '7101',
 }
 
-/** What the checks of the first upload found; an empty one found the approved file. */
+/** What a check of the first upload found; an empty one found the approved file. */
 type Check = Parameters<typeof journalCheck>[3]
 
 /** What the journal says of the photo after `uploads` and `checks`. */
@@ -31,9 +30,10 @@ async function photo(
   uploads.forEach((upload, index) => {
     journalUpload(tables, [UPLOAD, RETRY][index]!, { attempt: index + 1, ...upload })
   })
-  checks.forEach((check, index) => {
+  // Kept newest first, so only the journal's own order puts them right.
+  for (const [index, check] of [...checks.entries()].reverse()) {
     journalCheck(tables, UPLOAD, index + 1, check)
-  })
+  }
   const [state] = await attachmentStates(client, RUN.runId, MEDIA_PLAN, [item])
   return state!
 }
@@ -55,11 +55,7 @@ describe('attachment-state.service', () => {
   })
 
   test('a check proves only the same file, attachment and item', async () => {
-    for (const change of [
-      { verified_digest: sha256('another photo') },
-      { observed_stock_pk: '7102' },
-      { outcome: 'missing_or_changed' },
-    ]) {
+    for (const change of [{ bytes: 'another photo' }, { stock: '7102' }, { missing: true }]) {
       const { certainty } = await photo(SENT, [change])
       assert.strictEqual(certainty, 'unknown', JSON.stringify(change))
     }
@@ -70,7 +66,7 @@ describe('attachment-state.service', () => {
   })
 
   test('a file gone later was still stored, and the latest check says it is gone', async () => {
-    assert.deepInclude(await photo(SENT, [{}, { outcome: 'missing_or_changed' }]), {
+    assert.deepInclude(await photo(SENT, [{}, { missing: true }]), {
       certainty: 'confirmed',
       verification: 'missing_or_changed',
     })

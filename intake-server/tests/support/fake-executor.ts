@@ -147,6 +147,18 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
         conflict_code: null,
       },
     ],
+    // The versions pinned for the plan's evidence, each with its own version's columns.
+    media_approval_pin: ('evidence' in plan ? plan.evidence : []).map((version) => ({
+      approval_id: ids.approvalId,
+      id: version.versionId,
+      evidence_id: version.evidenceId,
+      kind: version.kind,
+      blob_digest: Buffer.from(version.blobDigest, 'hex'),
+      byte_size: version.byteSize,
+      media_type: version.mediaType,
+      source_version_id: version.kind === 'original' ? null : version.originalVersionId,
+      recipe_digest: version.recipeDigest && Buffer.from(version.recipeDigest, 'hex'),
+    })),
     executor_operation: plan.operations.map((operation) => {
       const request = stockBytes(operation as StockPlan['operations'][number])
       return {
@@ -185,11 +197,6 @@ const PRIMARY_KEYS = {
   executor_effects_switch: ['cutover_id'],
   executor_run_retirement: ['run_id'],
   outbox: ['command_id'],
-}
-
-/** The files an approval's own plan names, each of which its approval pinned. */
-function evidenceOf(approval: Row | undefined): MediaPlanEvidence[] {
-  return approval ? (JSON.parse(String(approval.plan_bytes)).evidence ?? []) : []
 }
 
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
@@ -265,6 +272,7 @@ export function fakeExecutor({
       'executor_run',
       'command',
       'outbox',
+      'media_approval_pin',
       'executor_operation',
       'executor_attachment',
       'executor_intent',
@@ -310,18 +318,6 @@ export function fakeExecutor({
   const deploymentsOf = (targetId: unknown) => find('executor_deployment', 'target_id', targetId)
 
   const raw: Route[] = [
-    // `updateDeliveryAcked`: only a delivery with no conflict.
-    {
-      match: /^update "outbox" set .*"acked_at" = now\(\).*"conflict_code" is null/,
-      reply: ([commandId]) => {
-        const waiting = find('outbox', 'command_id', commandId).filter((row) => !row.conflict_code)
-        for (const row of waiting) {
-          row.delivery_attempts = Number(row.delivery_attempts) + 1
-          row.acked_at = '2026-01-01T00:02:00.000Z'
-        }
-        return waiting
-      },
-    },
     // `selectDeploymentBinding`
     {
       match: 'SELECT d.*, t.current_context_id,t.profile',
@@ -409,25 +405,16 @@ export function fakeExecutor({
             .map((create) => ({ ...create, deployment_id: row.id })),
         ),
     },
-    // `selectApprovalPinVersions`: the pins its approval wrote for the plan's evidence.
+    // `selectApprovalPinVersions`
     {
       match: 'FROM public.media_approval_pin p JOIN public.media_version v',
-      reply: ([approvalId]) =>
-        evidenceOf(find('executor_approval', 'id', approvalId)[0]).map((version) => ({
-          id: version.versionId,
-          evidence_id: version.evidenceId,
-          kind: version.kind,
-          blob_digest: Buffer.from(version.blobDigest, 'hex'),
-          byte_size: version.byteSize,
-          media_type: version.mediaType,
-          source_version_id: version.kind === 'original' ? null : version.originalVersionId,
-          recipe_digest: version.recipeDigest && Buffer.from(version.recipeDigest, 'hex'),
-        })),
+      reply: ([approvalId]) => find('media_approval_pin', 'approval_id', approvalId),
     },
   ]
   let written = 0
   const fake = fakeTables(tables, [...routes, ...raw], {
     keys: PRIMARY_KEYS,
+    now: () => '2026-01-01T00:02:00.000Z',
     defaults: (table) => {
       written += 1
       const at = new Date(MANUAL_WALL_START + written).toISOString()
@@ -503,6 +490,20 @@ export function journalCreate(
   })
 }
 
+/** The owned server's receipt for the media plan's photo, as an upload or a download gives it. */
+export function photoReceipt(pk = '8101', stock = '7101') {
+  const { artifactKey, blobDigest, byteSize, mediaType } = MEDIA_PLAN.attachments[0]!
+  return {
+    capability: 'owned-fake-media/1',
+    pk,
+    artifact: artifactKey,
+    stock,
+    sha256: blobDigest,
+    byte_size: byteSize,
+    media_type: mediaType,
+  }
+}
+
 /** One upload of the media plan's photo, as the journal keeps it (`attachment-journal.service.ts`). */
 export function journalUpload(
   tables: Tables,
@@ -528,17 +529,7 @@ export function journalUpload(
     created_at: `2026-01-01T00:00:0${attempt}.000Z`,
   })
   // A receipt names the attachment; only downloading it proves the file (`verifyAttachment`).
-  const { blobDigest, byteSize, mediaType } = MEDIA_PLAN.attachments[0]!
-  const receipt = {
-    capability: 'owned-fake-media/1',
-    pk: remotePk,
-    artifact: artifact_key,
-    stock: '7101',
-    sha256: blobDigest,
-    byte_size: byteSize,
-    media_type: mediaType,
-  }
-  const reply = remotePk ? Buffer.from(canonical(receipt)) : null
+  const reply = remotePk ? Buffer.from(canonical(photoReceipt(remotePk))) : null
   tables.executor_attachment_result!.push({
     intent_id: id,
     outcome: reply ? 'response' : outcome,
@@ -584,20 +575,22 @@ export function fenceTarget(tables: Tables, { switched = false } = {}) {
   }
 }
 
-/** One download of the photo, as a check of the upload `createId` journals it. */
+/**
+ * The `attempt`th download of the photo, as a check of the upload `createId` journals it: found as
+ * `bytes` on the item `stock`, or `missing`.
+ */
 export function journalCheck(
   tables: Tables,
   createId: string,
   attempt: number,
-  verification: Row = {},
+  { bytes = 'photo', stock = '7101', missing = false } = {},
 ) {
   const { artifact_key } = tables.executor_attachment![0]!
-  const { blobDigest } = MEDIA_PLAN.attachments[0]!
   const intent_id = testId('5', attempt)
   const created_at = `2026-01-01T00:01:0${attempt}.000Z`
   const request = Buffer.from(canonical({ kind: 'download_attachment', pk: '8101' }))
-  const matches = (verification.outcome ?? 'matches') === 'matches'
-  const reply = Buffer.from(matches ? 'photo' : '{}')
+  const frame = `${JSON.stringify(photoReceipt('8101', stock))}\n${bytes}`
+  const reply = Buffer.from(missing ? '{}' : frame)
   tables.executor_attachment_intent!.push({
     id: intent_id,
     run_id: RUN.runId,
@@ -612,7 +605,7 @@ export function journalCheck(
   tables.executor_attachment_result!.push({
     intent_id,
     outcome: 'response',
-    status: matches ? 200 : 404,
+    status: missing ? 404 : 200,
     response_bytes: reply,
     response_digest: sha256(reply),
     response_size: BigInt(reply.length),
@@ -624,12 +617,11 @@ export function journalCheck(
     create_intent_id: createId,
     run_id: RUN.runId,
     artifact_key,
-    outcome: 'matches',
+    outcome: missing ? 'missing_or_changed' : 'matches',
     remote_pk: '8101',
-    verified_digest: matches ? Buffer.from(blobDigest, 'hex') : null,
-    observed_stock_pk: matches ? '7101' : null,
-    observed_artifact_key: matches ? artifact_key : null,
+    verified_digest: missing ? null : sha256(bytes),
+    observed_stock_pk: missing ? null : stock,
+    observed_artifact_key: missing ? null : artifact_key,
     created_at,
-    ...verification,
   })
 }

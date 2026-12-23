@@ -10,6 +10,7 @@ import {
   journalCreate,
   journalUpload,
   MEDIA_PLAN,
+  photoReceipt,
   RUN,
   STOCK_PLAN,
 } from '#test/support/fake-executor.ts'
@@ -32,19 +33,7 @@ async function earlier(t: TestHooks, { switched = true, stored = true } = {}) {
   journalCreate(tables, plan.operations[0]!.operationKey, { id: testId('9', 1) })
   journalUpload(tables, testId('8', 1))
   if (stored) {
-    const [{ blobDigest, byteSize, mediaType }] = MEDIA_PLAN.attachments
-    server.attachments.set('8101', {
-      receipt: {
-        capability: 'owned-fake-media/1',
-        pk: '8101',
-        artifact: ARTIFACT,
-        stock: '7101',
-        sha256: blobDigest,
-        byte_size: byteSize,
-        media_type: mediaType,
-      },
-      bytes: PHOTO_BYTES,
-    })
+    server.attachments.set('8101', { receipt: photoReceipt(), bytes: PHOTO_BYTES })
   }
   fenceTarget(tables, { switched })
   const look = await selectAttachmentRecovery(client, RUN.runId, ARTIFACT, RUN.actorId)

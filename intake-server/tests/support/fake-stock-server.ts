@@ -55,10 +55,13 @@ export async function fakeStockServer(
       attachments.set(pk, { receipt, bytes: sent })
       return { status: 201, body: receipt }
     }
+    if (method !== 'GET') {
+      return { status: 404, body: {} }
+    }
     const [, artifact] = /^\/api\/stock\/attachment\/artifact\/([a-f0-9-]+)\/$/.exec(url) ?? []
     const [, pk, download] = /^\/api\/stock\/attachment\/([1-9]\d*)\/(download\/)?$/.exec(url) ?? []
     const found = [...attachments.values()].filter(({ receipt }) =>
-      artifact ? receipt.artifact === artifact : method === 'GET' && receipt.pk === pk,
+      artifact ? receipt.artifact === artifact : receipt.pk === pk,
     )
     if (found.length !== 1) {
       return { status: found.length ? 409 : 404, body: {} }
@@ -80,7 +83,7 @@ export async function fakeStockServer(
     }
     const [, kind, pk] = /^\/api\/(part|stock\/location|stock)\/(\d+)\/$/.exec(url) ?? []
     const found = kind === 'stock' ? items.get(pk!) : kind && { pk }
-    return found ? { status: 200, body: found } : { status: 404, body: {} }
+    return found && method === 'GET' ? { status: 200, body: found } : { status: 404, body: {} }
   }
   const server = createServer((incoming, response) => {
     const chunks: Buffer[] = []

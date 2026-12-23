@@ -195,11 +195,14 @@ describe('authority.service', () => {
     const pinned = fakeExecutor({ plan: MEDIA_PLAN })
     const unpinned = fakeExecutor({
       plan: MEDIA_PLAN,
-      routes: [{ match: 'FROM public.media_approval_pin p', reply: () => [] }],
+      tables: { media_approval_pin: [] },
     })
+    const changed = fakeExecutor({ plan: MEDIA_PLAN })
+    changed.tables.media_approval_pin![0]!.blob_digest = sha256('another photo')
 
     assert.deepEqual((await loadRun(pinned.client, RUN.runId)).plan, MEDIA_PLAN)
     await expect(loadRun(unpinned.client, RUN.runId)).rejects.toThrow('approved_media_pin_missing')
+    await expect(loadRun(changed.client, RUN.runId)).rejects.toThrow('approved_media_pin_changed')
   })
 
   test('a run is locked only while no other run holds its source', async () => {

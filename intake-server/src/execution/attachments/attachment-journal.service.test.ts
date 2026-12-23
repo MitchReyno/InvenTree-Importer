@@ -8,6 +8,7 @@ import {
   journalCreate,
   journalUpload,
   MEDIA_PLAN,
+  photoReceipt,
   RUN,
 } from '#test/support/fake-executor.ts'
 import {
@@ -140,7 +141,7 @@ describe('attachment-journal.service', () => {
     await checkpointAttachment(context, file!.id, 'download_attachment', {
       outcome: 'response',
       status: 200,
-      bytes: PHOTO_BYTES,
+      bytes: Buffer.concat([Buffer.from(`${JSON.stringify(photoReceipt())}\n`), PHOTO_BYTES]),
       certainty: 'none',
       remotePk: null,
     })
