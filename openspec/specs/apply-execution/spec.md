@@ -107,7 +107,7 @@ Physical apply SHALL start only from the explicit runner process after a durable
 
 - **GIVEN** a claimed dispatch whose apply has ended
 - **WHEN** the intake database is unreachable as the runner settles the dispatch
-- **THEN** the runner tries again until the database returns, launches nothing more, settles the dispatch from the journal and releases the source if no result is unknown.
+- **THEN** the runner tries again until the database returns, launches nothing more, settles the dispatch from the journal and releases the source if the journal is settled; a run that asked InvenTree nothing keeps its source and offers to resume.
 
 ### Requirement: Apply single physical writer
 

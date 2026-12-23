@@ -170,6 +170,7 @@ export async function attemptManualDispatch(
     if (waitReason(error) === 'database_unavailable') {
       return { kind: 'waiting', reason: 'database_unavailable' }
     }
+    // TODO(#1352): a dispatch claimed by an earlier attempt stays running after this.
     throw error
   }
   if (retained.kind === 'waiting') {
@@ -502,6 +503,7 @@ async function retainDispatch(
   if (row.state !== 'queued') {
     if (row.state === 'running') {
       const original = await snapshot(client, row.run_id)
+      // TODO(#1353): an incomplete run with nothing left to resume needs no inspection.
       await settleDispatch(
         client,
         row,

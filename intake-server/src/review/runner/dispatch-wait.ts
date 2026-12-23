@@ -61,8 +61,8 @@ const LOST_CONNECTION_MESSAGES = new Set([
 ])
 
 /**
- * Sorts a failure before the claim: a wait, or `null` for a permanent refusal, which fails the
- * dispatch as before. Only these known cases wait; anything else is not assumed to pass.
+ * Sorts an attempt's failure: a wait, or `null` for one that won't pass by waiting. Only these
+ * known cases wait; anything else is not assumed to pass.
  */
 export function waitReason(error: unknown): DispatchWait | null {
   if (!(error instanceof Error)) {
