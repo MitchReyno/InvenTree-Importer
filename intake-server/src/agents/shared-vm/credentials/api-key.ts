@@ -412,7 +412,10 @@ export function keyRunner(
   }
 }
 
-/** The pinned CLI lists built-ins in a fresh private home. It never reads a sign-in. */
+/**
+ * The pinned CLI lists built-ins in a fresh private home. It never reads a sign-in.
+ * TODO(#1201): on the VM a saved Codex key's list read always fails as unavailable.
+ */
 async function builtins(key: string, signal: AbortSignal) {
   const root = await mkdtemp(join(tmpdir(), 'key-catalog-'))
   try {
