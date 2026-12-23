@@ -50,8 +50,6 @@ const REQUIRED_ACCEPTED: [string, string][] = [
 ]
 
 test('validate and validationIssues behave exactly as validators compiled from the inlined schemas', () => {
-  const inlinedAjv = ajv()
-  const listingAjv = ajv({ allErrors: true })
   const rewritten = sharedValidationSchemas(schemas)
   const rewrittenAjv = ajv()
   for (const schema of rewritten.shared) {
@@ -69,12 +67,15 @@ test('validate and validationIssues behave exactly as validators compiled from t
   const withAcceptedSample = new Set<string>()
   const acceptedWithFeature = new Set<string>()
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
-    const inlined: ValidateFunction = inlinedAjv.compile(schemas[name])
+    // An instance keeps the code it compiles, and one for every contract nears V8's limit for code.
+    const inlined: ValidateFunction = ajv().compile(schemas[name])
     // A contract the rewrite leaves out has no shared form; production compiles it apart.
     const fromShared = Object.hasOwn(rewritten.schemas, name)
       ? rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
       : inlined
-    const listing = ISSUE_CONTRACTS.has(name) ? listingAjv.compile(schemas[name]) : inlined
+    const listing = ISSUE_CONTRACTS.has(name)
+      ? ajv({ allErrors: true }).compile(schemas[name])
+      : inlined
     for (const value of corpus(schemas[name], fixture, (value) => inlined(value))) {
       const accepted = inlined(value)
       // Built only on a mismatch: serialising every value would dominate the test's time.
