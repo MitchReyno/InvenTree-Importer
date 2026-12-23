@@ -257,6 +257,10 @@ async function main() {
         parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureEdit', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
       },
+      '/api/v1/batches/{id}/field-answers': {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
+        post: post('FieldAnswer', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/observations': {
         parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureObserve', 'CaptureObservation', '201', CAPTURE_TIMEOUT_MS),
@@ -449,6 +453,9 @@ async function main() {
         get: get('ProcessingSnapshot', CAPTURE_TIMEOUT_MS),
         post: post('ProcessingStart', 'ProcessingCommandReceipt', '202'),
       },
+      '/api/v1/batches/{id}/field-questions': {
+        get: get('FieldQuestions', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/processing/images': {
         get: get('ProcessingImagesReview', CAPTURE_TIMEOUT_MS),
       },
@@ -572,6 +579,14 @@ async function main() {
           get: browserResource(
             'image/webp',
             "A question figure's rendered view or thumbnail (size view or thumb, index 1 to 5); use a browser resource URL.",
+            { revalidated: true },
+          ),
+        },
+      '/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}':
+        {
+          get: browserResource(
+            'image/webp',
+            "A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL.",
             { revalidated: true },
           ),
         },

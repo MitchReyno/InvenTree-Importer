@@ -17,6 +17,8 @@ const fields = {
   new_batch_instructions: '',
   part_description_style: '',
   auto_tags_default: false,
+  low_confidence: 'provisional',
+  important_fields: ['quantity'],
   web: { public_pages: true, prefer_datasheets: true },
 }
 const update = { ...fields, page_save: 1, expected_revision: '4', save_id: id(9) }

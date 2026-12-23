@@ -62,6 +62,8 @@ describe('agent-settings', () => {
       new_batch_instructions: 'Count reels by their labels.',
       part_description_style: 'Type, key values, package, then variant',
       auto_tags_default: true,
+      low_confidence: 'provisional',
+      important_fields: ['quantity'],
       web: { public_pages: false, prefer_datasheets: true },
     }
   }
@@ -771,6 +773,8 @@ describe('agent-settings', () => {
         new_batch_instructions: '',
         part_description_style: '',
         auto_tags_default: false,
+        low_confidence: 'provisional',
+        important_fields: ['quantity'],
         // Added by 0034: a row saved before it reads web research as on.
         web: { public_pages: true, prefer_datasheets: true },
       })

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { locationPath, locationPathText, type ExistingRead } from './locations'
+import { locationPath, locationPathText, stockQuantityText, type ExistingRead } from './locations'
 
 const context = '00000000-0000-4000-8000-000000000001'
 const draftId = '00000000-0000-4000-8000-000000000600'
@@ -127,3 +127,26 @@ test.each([
     expect(locationPathText(draft as Exclude<typeof draft, { kind: 'reading' }>)).toBe(text)
   },
 )
+
+test('an estimate says how it is used, and asks to be accepted only where it must be', () => {
+  const text = (used?: 'accepted' | 'provisional') =>
+    stockQuantityText(
+      [
+        {
+          key: 'stock_item:lot',
+          fields: [
+            {
+              name: 'quantity',
+              value: '50',
+              origin: { kind: 'estimate', step: 'examine', ...(used ? { used } : {}) },
+            },
+          ],
+        },
+      ] as unknown as BatchRecordDto[],
+      'lot',
+    )
+
+  expect(text('accepted')).toBe('About 50 pcs · Examine’s estimate')
+  expect(text('provisional')).toBe('About 50 pcs · Examine’s estimate, unconfirmed')
+  expect(text()).toBe('About 50 pcs · Examine’s estimate, not yet accepted')
+})

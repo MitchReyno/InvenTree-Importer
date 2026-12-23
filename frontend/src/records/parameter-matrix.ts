@@ -110,6 +110,35 @@ export function parameterMatrix(
           : {}),
       }
     }
+    // An agent's accepted values fill the Part without being in its captured spec.
+    for (const record of records) {
+      const { target } = record
+      const value = record.fields.find((field) => field.name === 'value')
+      if (
+        target?.kind !== 'parameter' ||
+        target.part_subject_id !== part.id ||
+        !('template_pk' in target) ||
+        cells[target.template_pk] ||
+        value?.origin.kind !== 'step'
+      ) {
+        continue
+      }
+      const pk = target.template_pk
+      const { step, confidence, sources } = value.origin
+      if (!group.templates.some((template) => template.pk === pk)) {
+        const known = records.find(
+          (item) => item.type === 'parameter_template' && item.mapped?.pk === pk,
+        )
+        group.templates.push({ pk, label: known?.label ?? `Template #${pk}` })
+      }
+      cells[pk] = {
+        value: value.value ?? undefined,
+        recordKey: record.key,
+        missing: false,
+        added: false,
+        ...(confidence && sources ? { said: { step, confidence, sources } } : {}),
+      }
+    }
     // Templates the category needs that the Part's step found no value for.
     const required = records.find(
       (item) => item.target?.kind === 'part' && item.target.part_subject_id === part.id,

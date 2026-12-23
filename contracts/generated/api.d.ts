@@ -497,6 +497,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/field-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FieldAnswer"];
+                };
+            };
+            responses: {
+                /** @description CaptureSnapshot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CaptureSnapshot"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/observations": {
         parameters: {
             query?: never;
@@ -2810,6 +2907,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/field-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description FieldQuestions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FieldQuestions"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/processing/images": {
         parameters: {
             query?: never;
@@ -4354,6 +4499,71 @@ export interface paths {
             requestBody?: never;
             responses: {
                 /** @description A question figure's rendered view or thumbnail (size view or thumb, index 1 to 5); use a browser resource URL. */
+                200: {
+                    headers: {
+                        ETag?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/webp": Blob;
+                    };
+                };
+                /** @description Unchanged since the If-None-Match validator. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: string;
+                proposalId: string;
+                field: string;
+                index: number;
+                size: "view" | "thumb";
+            };
+            cookie?: never;
+        };
+        /** @description A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    batchId: string;
+                    proposalId: string;
+                    field: string;
+                    index: number;
+                    size: "view" | "thumb";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL. */
                 200: {
                     headers: {
                         ETag?: string;
@@ -6142,6 +6352,102 @@ export interface components {
                 code: "no_provider" | "provider_off" | "invalid_model" | "invalid_text" | "missing_credential" | "expired_hold" | "invalid_hold";
             }[];
             step_id?: string;
+            questions?: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                    proposal_id: string;
+                    index: number;
+                }[];
+                identity?: {
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
+                basis: string;
+            }[];
             fields?: string[];
         };
         Bootstrap: {
@@ -7952,6 +8258,10 @@ export interface components {
         CaptureEdit: {
             /** Format: int64 */
             expected_revision: string;
+            field_basis?: {
+                lot_id: string;
+                basis: string;
+            };
             change: {
                 /** @constant */
                 kind: "settings";
@@ -11670,12 +11980,87 @@ export interface components {
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
             }[];
             chosen_because?: string;
+            used?: "accepted" | "provisional";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         } | {
             /** @constant */
             kind: "estimate";
             /** @constant */
             step: "examine";
             proposal_id?: string;
+            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+            confidence?: "high" | "medium" | "low";
+            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+            sources?: {
+                count: number;
+                kinds: {
+                    kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                    count: number;
+                }[];
+                entries: ({
+                    /** @constant */
+                    kind: "observation";
+                    evidence_observation_id: string;
+                    /** Format: int64 */
+                    revision: string;
+                } | {
+                    kind: "photo" | "document";
+                    evidence_id: string;
+                    version_id: string;
+                } | {
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                } | {
+                    /** @constant */
+                    kind: "answer";
+                    inbox_item_id: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                })[];
+                conflict: boolean;
+                conflicting: number;
+                others: {
+                    value: string;
+                    from: {
+                        step: "examine" | "research" | "images" | "inventory";
+                        proposal_id: string;
+                        alternative: boolean;
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence?: "high" | "medium" | "low";
+                        sources: ({
+                            /** @constant */
+                            kind: "observation";
+                            evidence_observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        } | {
+                            kind: "photo" | "document";
+                            evidence_id: string;
+                            version_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "answer";
+                            inbox_item_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                        })[];
+                    }[];
+                }[];
+            };
+            used?: "accepted" | "provisional";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         } | {
             /** @constant */
             kind: "undetermined";
@@ -11774,12 +12159,87 @@ export interface components {
                     source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                 }[];
                 chosen_because?: string;
+                used?: "accepted" | "provisional";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             } | {
                 /** @constant */
                 kind: "estimate";
                 /** @constant */
                 step: "examine";
                 proposal_id?: string;
+                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                confidence?: "high" | "medium" | "low";
+                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                sources?: {
+                    count: number;
+                    kinds: {
+                        kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                        count: number;
+                    }[];
+                    entries: ({
+                        /** @constant */
+                        kind: "observation";
+                        evidence_observation_id: string;
+                        /** Format: int64 */
+                        revision: string;
+                    } | {
+                        kind: "photo" | "document";
+                        evidence_id: string;
+                        version_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "answer";
+                        inbox_item_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                    })[];
+                    conflict: boolean;
+                    conflicting: number;
+                    others: {
+                        value: string;
+                        from: {
+                            step: "examine" | "research" | "images" | "inventory";
+                            proposal_id: string;
+                            alternative: boolean;
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                            sources: ({
+                                /** @constant */
+                                kind: "observation";
+                                evidence_observation_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                            } | {
+                                kind: "photo" | "document";
+                                evidence_id: string;
+                                version_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "answer";
+                                inbox_item_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                            })[];
+                        }[];
+                    }[];
+                };
+                used?: "accepted" | "provisional";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             } | {
                 /** @constant */
                 kind: "undetermined";
@@ -13347,6 +13807,8 @@ export interface components {
             blocked?: string;
             /** @constant */
             identity_correction?: true;
+            used?: "provisional" | "held" | "shown";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         };
         RecordSources: {
             count: number;
@@ -13555,12 +14017,87 @@ export interface components {
                         source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                     }[];
                     chosen_because?: string;
+                    used?: "accepted" | "provisional";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 } | {
                     /** @constant */
                     kind: "estimate";
                     /** @constant */
                     step: "examine";
                     proposal_id?: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                    sources?: {
+                        count: number;
+                        kinds: {
+                            kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                            count: number;
+                        }[];
+                        entries: ({
+                            /** @constant */
+                            kind: "observation";
+                            evidence_observation_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                        } | {
+                            kind: "photo" | "document";
+                            evidence_id: string;
+                            version_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "answer";
+                            inbox_item_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                        })[];
+                        conflict: boolean;
+                        conflicting: number;
+                        others: {
+                            value: string;
+                            from: {
+                                step: "examine" | "research" | "images" | "inventory";
+                                proposal_id: string;
+                                alternative: boolean;
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                                sources: ({
+                                    /** @constant */
+                                    kind: "observation";
+                                    evidence_observation_id: string;
+                                    /** Format: int64 */
+                                    revision: string;
+                                } | {
+                                    kind: "photo" | "document";
+                                    evidence_id: string;
+                                    version_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "note";
+                                    note_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "answer";
+                                    inbox_item_id: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                })[];
+                            }[];
+                        }[];
+                    };
+                    used?: "accepted" | "provisional";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 } | {
                     /** @constant */
                     kind: "undetermined";
@@ -13573,7 +14110,7 @@ export interface components {
             part_ids: string[];
             lot_ids: string[];
             decision: null | {
-                code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new";
+                code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new" | "field_unanswered" | "value_unconfirmed";
                 detail: string;
             };
             proposed?: {
@@ -13629,6 +14166,10 @@ export interface components {
                 /** Format: int64 */
                 pk: string;
             };
+            asked?: {
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                line: "question" | "holds_stages" | "holds_approval";
+            }[];
             proposed_values?: {
                 field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                 /** Format: int64 */
@@ -14489,6 +15030,8 @@ export interface components {
                 blocked?: string;
                 /** @constant */
                 identity_correction?: true;
+                used?: "provisional" | "held" | "shown";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             }[];
             confirm_all?: {
                 /** @constant */
@@ -15466,12 +16009,87 @@ export interface components {
                             source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                         }[];
                         chosen_because?: string;
+                        used?: "accepted" | "provisional";
+                        reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                     } | {
                         /** @constant */
                         kind: "estimate";
                         /** @constant */
                         step: "examine";
                         proposal_id?: string;
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence?: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                        sources?: {
+                            count: number;
+                            kinds: {
+                                kind: "photo" | "document" | "observation" | "note" | "answer" | "web_page";
+                                count: number;
+                            }[];
+                            entries: ({
+                                /** @constant */
+                                kind: "observation";
+                                evidence_observation_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                            } | {
+                                kind: "photo" | "document";
+                                evidence_id: string;
+                                version_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "note";
+                                note_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "answer";
+                                inbox_item_id: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                            })[];
+                            conflict: boolean;
+                            conflicting: number;
+                            others: {
+                                value: string;
+                                from: {
+                                    step: "examine" | "research" | "images" | "inventory";
+                                    proposal_id: string;
+                                    alternative: boolean;
+                                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                    confidence?: "high" | "medium" | "low";
+                                    sources: ({
+                                        /** @constant */
+                                        kind: "observation";
+                                        evidence_observation_id: string;
+                                        /** Format: int64 */
+                                        revision: string;
+                                    } | {
+                                        kind: "photo" | "document";
+                                        evidence_id: string;
+                                        version_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "note";
+                                        note_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "answer";
+                                        inbox_item_id: string;
+                                    } | {
+                                        /** @constant */
+                                        kind: "web_page";
+                                        url: string;
+                                        title?: string;
+                                    })[];
+                                }[];
+                            }[];
+                        };
+                        used?: "accepted" | "provisional";
+                        reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                     } | {
                         /** @constant */
                         kind: "undetermined";
@@ -15484,7 +16102,7 @@ export interface components {
                 part_ids: string[];
                 lot_ids: string[];
                 decision: null | {
-                    code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new";
+                    code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new" | "field_unanswered" | "value_unconfirmed";
                     detail: string;
                 };
                 proposed?: {
@@ -15540,6 +16158,10 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+                asked?: {
+                    field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                    line: "question" | "holds_stages" | "holds_approval";
+                }[];
                 proposed_values?: {
                     field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                     /** Format: int64 */
@@ -16400,6 +17022,8 @@ export interface components {
                     blocked?: string;
                     /** @constant */
                     identity_correction?: true;
+                    used?: "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 }[];
                 confirm_all?: {
                     /** @constant */
@@ -39529,6 +40153,321 @@ export interface components {
             capture_revision: string;
             command_id: string;
         };
+        FieldQuestion: {
+            lot_id: string;
+            field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+            prompt: string;
+            read_as?: string[];
+            step: {
+                id: string;
+                prompt: string;
+                assumption: string;
+                answer: {
+                    /** @constant */
+                    kind: "choice";
+                    options: {
+                        id: string;
+                        label: string;
+                        detail?: string;
+                    }[];
+                    other: boolean;
+                } | {
+                    /** @constant */
+                    kind: "number";
+                } | {
+                    /** @constant */
+                    kind: "text";
+                };
+            };
+            figures?: {
+                source: {
+                    /** @constant */
+                    kind: "evidence_page";
+                    evidence_id: string;
+                    version_id: string;
+                    page: number;
+                };
+                view: {
+                    region: {
+                        x: number;
+                        y: number;
+                        width: number;
+                        height: number;
+                    };
+                    quarter_turns: number;
+                    straighten_millidegrees: number;
+                };
+                marks?: ({
+                    kind: "circle" | "ellipse" | "box" | "highlight";
+                    geometry: {
+                        x: number;
+                        y: number;
+                        width: number;
+                        height: number;
+                    };
+                    label?: string;
+                } | {
+                    /** @constant */
+                    kind: "arrow";
+                    geometry: {
+                        from: {
+                            x: number;
+                            y: number;
+                        };
+                        to: {
+                            x: number;
+                            y: number;
+                        };
+                    };
+                    label?: string;
+                } | {
+                    /** @constant */
+                    kind: "label";
+                    at: {
+                        x: number;
+                        y: number;
+                    };
+                    label: string;
+                })[];
+                caption: string;
+                why: string;
+                state: "ready" | "preparing" | "failed" | "removed";
+                evidence_label?: string;
+                document: boolean;
+                page_width: number;
+                page_height: number;
+                proposal_id: string;
+                index: number;
+            }[];
+            identity?: {
+                options: {
+                    value: string;
+                    manufacturer?: string;
+                }[];
+                mpn?: string;
+                manufacturer?: string;
+            };
+            basis: string;
+        };
+        FieldQuestions: {
+            batch_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            questions: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                    proposal_id: string;
+                    index: number;
+                }[];
+                identity?: {
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
+                basis: string;
+            }[];
+        };
+        FieldAnswer: {
+            lot_id: string;
+            field: "quantity" | "packaging" | "date_code" | "condition";
+            basis: string;
+            /** Format: int64 */
+            expected_capture_revision: string;
+            answer: {
+                /** @constant */
+                kind: "choice";
+                option_id: string;
+            } | {
+                /** @constant */
+                kind: "number";
+                value: string;
+            } | {
+                /** @constant */
+                kind: "text";
+                text: string;
+            };
+        };
+        FieldQuestionChanged: {
+            questions: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                    proposal_id: string;
+                    index: number;
+                }[];
+                identity?: {
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
+                    mpn?: string;
+                    manufacturer?: string;
+                };
+                basis: string;
+            }[];
+        };
         OperatorIssueSeverity: "blocking" | "warning";
         OperatorIssueDisposition: {
             id: string;
@@ -40457,6 +41396,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
@@ -40548,6 +41489,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
@@ -40613,6 +41556,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
@@ -86488,6 +87433,10 @@ export type ProcessingReceipt = components['schemas']['ProcessingReceipt']
 export type ProcessingReceiptV2 = components['schemas']['ProcessingReceiptV2']
 export type ProcessingCommandReceipt = components['schemas']['ProcessingCommandReceipt']
 export type ProcessingAnswerReceipt = components['schemas']['ProcessingAnswerReceipt']
+export type FieldQuestion = components['schemas']['FieldQuestion']
+export type FieldQuestions = components['schemas']['FieldQuestions']
+export type FieldAnswer = components['schemas']['FieldAnswer']
+export type FieldQuestionChanged = components['schemas']['FieldQuestionChanged']
 export type OperatorIssueSeverity = components['schemas']['OperatorIssueSeverity']
 export type OperatorIssueDisposition = components['schemas']['OperatorIssueDisposition']
 export type OperatorIssue = components['schemas']['OperatorIssue']

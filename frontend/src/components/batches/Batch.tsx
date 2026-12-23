@@ -18,11 +18,10 @@ import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { approvedLotIds, predecessorLotIds, retiredLotIds } from '#/operator/review-model'
 import { unusedEvidenceCount } from '#/operator/review-map'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import { classifyFailure, failureMessage, isDefiniteRefusal } from '#/operator/command-failure'
 import { validate } from '@invimport/contracts'
 import type {
   CaptureEditDto,
+  FieldAnswerDto,
   CaptureSnapshotDto,
   CaptureObservationDto,
   MediaSnapshotDto,
@@ -30,6 +29,7 @@ import type {
 import type { Client } from '#/capture/client'
 import type { SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
+import { captureCommandRefusal } from '#/capture/command-refusal'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
@@ -212,7 +212,11 @@ export function Batch({
   const [reset, setReset] = useState(0)
   const [discarded, setDiscarded] = useState(0)
   const editPending = useRef(false)
-  const editIntent = useRef<{ request: CaptureEditDto; key: string } | null>(null)
+  const editIntent = useRef<{
+    command: 'edit' | 'answer'
+    request: CaptureEditDto | FieldAnswerDto
+    key: string
+  } | null>(null)
 
   // The batch as last accepted in this tab, shown read-only after a reload until Capture is read.
   const restoredBatch = useRestoredSnapshot('batch', id)
@@ -320,14 +324,42 @@ export function Batch({
   async function edit(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
+    fieldBasis?: CaptureEditDto['field_basis'],
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
     }
     // A handler's closure holds the batch from before its last save; a follow-up names its revision.
-    const request = { expected_revision: expectedRevision ?? batch.revision, change }
+    const request = {
+      expected_revision: expectedRevision ?? batch.revision,
+      change,
+      ...(fieldBasis ? { field_basis: fieldBasis } : {}),
+    }
+    return commit('edit', request, (key) => client.edit(id, request, key))
+  }
+
+  /** Answers a quantity or stock-field question as it was shown, on the batch as loaded. */
+  async function answerField(
+    answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,
+  ): Promise<CaptureSnapshotDto | false> {
+    if (!batch) {
+      return false
+    }
+    const request = { ...answer, expected_capture_revision: batch.revision }
+    return commit('answer', request, (key) => client.answerField(id, request, key))
+  }
+
+  /**
+   * Sends one capture command, keeping its exact input and key until it is confirmed or definitely
+   * refused, so an unconfirmed send can only be retried as it was.
+   */
+  async function commit(
+    command: 'edit' | 'answer',
+    request: CaptureEditDto | FieldAnswerDto,
+    send: (key: string) => Promise<CaptureSnapshotDto>,
+  ): Promise<CaptureSnapshotDto | false> {
     try {
-      validate('CaptureEdit', request)
+      validate(command === 'edit' ? 'CaptureEdit' : 'FieldAnswer', request)
     } catch {
       setError(
         'Check the entered values before saving. No request was sent for these values; the input remains editable. Any earlier unconfirmed save still needs reconciliation.',
@@ -339,26 +371,29 @@ export function Batch({
     }
     if (
       editIntent.current &&
-      JSON.stringify(editIntent.current.request) !== JSON.stringify(request)
+      JSON.stringify([editIntent.current.command, editIntent.current.request]) !==
+        JSON.stringify([command, request])
     ) {
       setError(
         'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.',
       )
       return false
     }
-    editIntent.current ??= { request, key: crypto.randomUUID() }
+    let reread = false
+    editIntent.current ??= { command, request, key: crypto.randomUUID() }
     const intent = editIntent.current
     editPending.current = true
     setBusy(true)
     setError('')
     setCurrent(null)
     try {
-      const accepted = await client.edit(id, intent.request, intent.key)
+      const accepted = await send(intent.key)
       acceptSavedBatch(accepted)
       editIntent.current = null
       return accepted
     } catch (error) {
-      if (error instanceof IntakeRequestError && error.status === 412) {
+      const refusal = captureCommandRefusal(error)
+      if (refusal.kind === 'conflict') {
         setError(
           'Another client saved first. Your local input is preserved below and was not applied. Compare the current saved values before re-entering changes.',
         )
@@ -367,20 +402,29 @@ export function Batch({
         } catch {
           /* Remain stale; never silently rebase. */
         }
-      } else if (error instanceof IntakeRequestError && isDefiniteRefusal(error.code)) {
+      } else if (refusal.kind === 'question_changed') {
+        // Nothing was applied: the question moved on, so it is read again before answering.
+        editIntent.current = null
+        setError('The question changed since it was shown. Read it again before answering.')
+        reread = true
+      } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key.
         editIntent.current = null
-        setError(failureMessage(classifyFailure(error)))
+        setError(refusal.message)
       } else {
         setError(
           'Save not confirmed. Your input is preserved. Reload saved values before deciding whether to submit again.',
         )
       }
-      return false
     } finally {
       editPending.current = false
       setBusy(false)
     }
+    if (reread) {
+      void queryClient.invalidateQueries({ queryKey: processingKey })
+      await reloadSavedValues()
+    }
+    return false
   }
 
   async function observe(
@@ -841,7 +885,7 @@ export function Batch({
             </Banner>
           </div>
         )}
-        <BatchCommandsProvider value={{ edit, observe, reload: reloadForStage }}>
+        <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
           {content}
         </BatchCommandsProvider>
       </PageContent>

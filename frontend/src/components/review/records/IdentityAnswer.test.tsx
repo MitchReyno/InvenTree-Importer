@@ -1,0 +1,277 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { render } from '#/test/render'
+import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import { pickOption } from '#/test/picker'
+import type { Save } from './draft'
+import { IdentityAnswer } from './IdentityAnswer'
+
+const lotId = IDENTITY_IDS.lot
+
+describe('IdentityAnswer', () => {
+  const identityBasis = 'c'.repeat(64)
+
+  const asked = (field: 'mpn' | 'manufacturer', options: string[]): FieldQuestionDto => ({
+    lot_id: lotId,
+    field,
+    prompt: field === 'mpn' ? 'Which part number is on the reel?' : 'Who made it?',
+    step: {
+      id: field,
+      prompt: 'Which?',
+      assumption: 'Held until answered.',
+      answer: {
+        kind: 'choice',
+        // As `fieldQuestions` labels them: the agent's own value first, as "Keep …".
+        options: options.map((value, index) => ({
+          id: String(index),
+          label: index === 0 ? `Keep ${value}` : value,
+        })),
+        other: true,
+      },
+    },
+    identity: {
+      // Each MPN with the manufacturer read beside it: the second candidate is another company's.
+      options: options.map((value, index) => ({
+        value,
+        ...(field === 'mpn' ? { manufacturer: ['Lite-On', 'Kingbright'][index] } : {}),
+      })),
+      mpn: 'LTST-C191KRKT',
+      manufacturer: 'Lite-On',
+    },
+    basis: identityBasis,
+  })
+
+  const questions = [
+    asked('mpn', ['LTST-C191KRKT', 'LTST-C190KRKT']),
+    asked('manufacturer', ['Lite-On', 'Kingbright']),
+  ]
+  const lite = identityRef(IDENTITY_IDS.company, 'company', '61')
+
+  function show(
+    batch: CaptureSnapshotDto = identityBatch(),
+    shown: FieldQuestionDto[] = questions,
+    category?: string,
+  ) {
+    const save = vi.fn<Save>(async () => true)
+    const report = vi.fn<(dirty: boolean) => void>()
+
+    const at = (next: CaptureSnapshotDto, asking = shown) => (
+      <IdentityAnswer
+        batch={next}
+        lotId={lotId}
+        questions={asking}
+        proposedCategoryId={category}
+        save={save}
+        disabled={false}
+        report={report}
+      />
+    )
+
+    const view = render(at(batch))
+
+    return {
+      save,
+      report,
+      lines: screen.getByRole('group', { name: 'Answer: identity' }),
+      rerender: (next: CaptureSnapshotDto, asking?: FieldQuestionDto[]) =>
+        view.rerender(at(next, asking)),
+    }
+  }
+
+  it('opens prefilled from the chosen candidates and starts the lot’s Part with the basis', async () => {
+    const user = userEvent.setup()
+    const { save, lines } = show()
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveProperty(
+      'value',
+      'LTST-C190KRKT',
+    )
+    expect(within(lines).getByRole('textbox', { name: 'New Part name' })).toHaveProperty(
+      'value',
+      'LED 0603 red',
+    )
+    // Nothing changes until the identity is confirmed.
+    expect(save).not.toHaveBeenCalled()
+    await pickOption(user, 'Category', 'LEDs', lines)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: 'start_part',
+        label: 'LED 0603 red',
+        spec: {
+          name: 'LED 0603 red',
+          category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+          parameters: [],
+          manufacturer: { company: lite, mpn: 'LTST-C190KRKT' },
+          supplier: null,
+          tags: [],
+        },
+        lot_ids: [lotId],
+      },
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+
+  it('waits for the operator when the question changes after they chose, and sends the one they checked', async () => {
+    const user = userEvent.setup()
+    const { save, lines, rerender } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
+    // A newer Examine identity lands while the form is open.
+    const newer = 'e'.repeat(64)
+    const identity = { options: [{ value: 'OTHER' }], mpn: 'OTHER', manufacturer: 'Kingbright' }
+    rerender(
+      identityBatch(),
+      questions.map((question) => ({ ...question, identity, basis: newer })),
+    )
+    const confirm = within(lines).getByRole('button', { name: 'Confirm identity' })
+    expect(confirm).toBeDisabled()
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
+    await user.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
+    // What they checked is what is sent, the manufacturer included.
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
+    expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
+    await user.click(confirm)
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.calls[0][1]).toEqual({ lot_id: lotId, basis: newer })
+  })
+
+  it('is unsaved from the first change until its answer is saved', async () => {
+    const user = userEvent.setup()
+    const { save, report, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(report).not.toHaveBeenCalledWith(true)
+    await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
+    expect(report).toHaveBeenLastCalledWith(true)
+    save.mockResolvedValueOnce(false)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(report).toHaveBeenLastCalledWith(true)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps an unsaved answer when the lot’s Part becomes an existing one, to discard', async () => {
+    const user = userEvent.setup()
+    const { save, report, lines, rerender } = show()
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
+    const mapped = identityBatch({ mode: 'unset' })
+    mapped.parts[0].choice = { mode: 'set', value: identityRef('p', 'part', '7') } as never
+    rerender(mapped)
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT-A')
+    expect(within(lines).getByRole('button', { name: 'Confirm identity' })).toBeDisabled()
+    await user.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
+    expect(report).toHaveBeenLastCalledWith(false)
+    expect(screen.getByText(/Part is an existing InvenTree Part/)).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('brings each MPN’s own manufacturer, unless the operator has given one', async () => {
+    const user = userEvent.setup()
+    const { lines } = show()
+
+    const choose = (name: string) => user.click(within(lines).getByRole('button', { name }))
+
+    const maker = () => within(lines).getByRole('textbox', { name: 'Manufacturer' })
+
+    await choose('LTST-C190KRKT')
+    expect(maker()).toHaveValue('Kingbright')
+    await choose('Keep LTST-C191KRKT')
+    expect(maker()).toHaveValue('Lite-On')
+    await user.clear(maker())
+    await user.type(maker(), 'Osram')
+    await choose('LTST-C190KRKT')
+    expect(maker()).toHaveValue('Osram')
+  })
+
+  it('starts from the category Research proposes', async () => {
+    const user = userEvent.setup()
+    const { save, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+        }),
+      }),
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+
+  it('takes a kept value itself, not its label, and the manufacturer nobody asked about', async () => {
+    const user = userEvent.setup()
+    const { lines } = show(identityBatch(), [questions[0]])
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT')
+    expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
+  })
+
+  it('drafts a manufacturer the catalogue lacks, then starts the Part once the batch holds it', async () => {
+    const user = userEvent.setup()
+    const { save, lines, rerender } = show()
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Kingbright' }))
+    await pickOption(user, 'Category', 'LEDs', lines)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    // The draft goes alone, with no basis: it answers nothing.
+    expect(save).toHaveBeenCalledOnce()
+    const [draftEdit, basisOfDraft] = save.mock.calls[0]
+    expect(basisOfDraft).toBeUndefined()
+    const drafts = (draftEdit as { kind: string; drafts: { draft_id: string }[] }).drafts
+    expect(draftEdit).toEqual(expect.objectContaining({ kind: 'catalogue_draft', op: 'create' }))
+    // With the draft saved, the start follows from the newer batch, reusing the draft.
+    rerender({
+      ...identityBatch(),
+      revision: '10',
+      catalogue_drafts: [
+        { draft_id: drafts[0].draft_id, kind: 'manufacturer', value: { name: 'Kingbright' } },
+      ],
+    } as unknown as CaptureSnapshotDto)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          manufacturer: {
+            company: { draft_id: drafts[0].draft_id, kind: 'manufacturer' },
+            mpn: 'LTST-C191KRKT',
+          },
+        }),
+      }),
+      { lot_id: lotId, basis: identityBasis },
+    ])
+  })
+
+  it('sets a started Part’s MPN and manufacturer, asking no name or category', async () => {
+    const user = userEvent.setup()
+    const started = identityBatch({
+      mode: 'create',
+      spec: {
+        name: 'Red LED',
+        category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    const { save, lines } = show(started)
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
+    expect(within(lines).queryByRole('textbox', { name: 'New Part name' })).toBeNull()
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
+        operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT' },
+      },
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+})

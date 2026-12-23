@@ -4,6 +4,7 @@ import type {
   CaptureSnapshotDto,
   CaptureObservationDto,
   InventoryModelDto,
+  FieldAnswerDto,
 } from '@invimport/contracts'
 
 import type { CaptureBatchSettingsChangeDto, MediaReceiptDto } from '@invimport/contracts'
@@ -21,7 +22,12 @@ export type CaptureEdit = (
   change: CaptureEditDto['change'],
   /** The revision the change applies to, for a command that follows one just confirmed. */
   expectedRevision?: string,
+  /** The identity question the change answers, refused as changed once its basis moves. */
+  fieldBasis?: CaptureEditDto['field_basis'],
 ) => Promise<CaptureSnapshotDto | boolean | void>
+export type FieldAnswerCommand = (
+  answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,
+) => Promise<CaptureSnapshotDto | false>
 export type CaptureObserve = (
   model: InventoryModelDto,
   pk: string,

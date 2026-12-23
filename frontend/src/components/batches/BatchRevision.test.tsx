@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { act, render as renderUi, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -523,7 +524,12 @@ beforeAll(() => {
     [reviewedBatch, asking, attentionBefore],
     [answeredBatch, answeredProcessing, attentionAfter],
   ] as const) {
-    const { records } = projectRecords({ capture, processing, lotGroups: null })
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture,
+      processing,
+      lotGroups: null,
+    })
     expect(records).toHaveLength(Number(attention.review.records))
     expect(
       records.filter((record) => record.state === 'choose' || record.state === 'unsupported'),

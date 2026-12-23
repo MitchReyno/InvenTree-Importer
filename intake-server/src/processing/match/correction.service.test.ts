@@ -82,13 +82,17 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
 }
 
 describe('correction.service', () => {
-  test('only an identifier with the company the operator chose is confirmed', () => {
+  test('only an identifier with the company the operator chose or drafted is confirmed', () => {
     assert.deepEqual(
       confirmedIdentifiers(...captured({ ...ti, supplier: { sku: 'S1', company: SHOP } })),
       [key, { kind: 'sku', sku: 'S1', supplier: 'Mouser', supplier_pk: '8' }],
     )
     const drafted = { manufacturer: { mpn: 'LM358', company: { draft_id: 'draft' } } }
-    assert.deepEqual(confirmedIdentifiers(...captured(drafted)), [])
+    const [fromDraft] = confirmedIdentifiers(...captured(drafted))
+    assert.include(fromDraft, { kind: 'mpn', mpn: 'LM358' })
+    // A new manufacturer has a name to search by and no PK yet.
+    assert.isString((fromDraft as { manufacturer?: string }).manufacturer)
+    assert.notProperty(fromDraft, 'manufacturer_pk')
     assert.deepEqual(confirmedIdentifiers(...captured({})), [])
   })
 

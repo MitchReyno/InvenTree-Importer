@@ -142,6 +142,8 @@ export type LeftOutLot = { lotId: string; reason: string; filter: ReviewFilter }
 const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   part_choice_required: 'blocking',
   quantity_required: 'blocking',
+  field_unanswered: 'blocking',
+  value_unconfirmed: 'blocking',
   location_required: 'blocking',
   location_conflict: 'blocking',
   location_groups_unavailable: 'blocking',

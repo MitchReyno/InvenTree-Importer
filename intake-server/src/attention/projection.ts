@@ -6,6 +6,7 @@ import {
   type AttentionItemDto,
   type BatchAttentionDto,
   type BatchRecordsDto,
+  type FieldQuestionDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
@@ -17,6 +18,8 @@ import { STEP_BY_STAGE, activeSubjectJobs, countStageWork } from '#/processing/s
 export type AttentionSources = {
   batchId: string
   processing: ProcessingSnapshotDto | undefined
+  /** Each asked field's question, from the same snapshot as `processing`. */
+  fieldQuestions?: readonly FieldQuestionDto[]
   review: OperatorReviewDto
   manual: ManualWorkspaceDto
   records: BatchRecordsDto
@@ -60,6 +63,22 @@ function questionItems({ batchId, processing }: AttentionSources): AttentionItem
         route: `${batchId}/processing/${STEP_BY_STAGE[job.stage] ?? 'overview'}/${question.id}`,
       }
     })
+}
+
+/** Each asked field, routed to its lot in Review, where it is answered. */
+function fieldQuestionItems({
+  batchId,
+  fieldQuestions = [],
+}: AttentionSources): AttentionItemDto[] {
+  return fieldQuestions.map((question) => ({
+    key: `field:${question.lot_id}:${question.field}`,
+    group: 'question' as const,
+    tab: 'review' as const,
+    title: question.prompt,
+    detail: question.step.assumption,
+    question: { steps: [stepSummary(question.step)] },
+    route: `${batchId}/review/lots/${question.lot_id}`,
+  }))
 }
 
 /** Open match questions, oldest first, routed to the Match step. */
@@ -124,10 +143,10 @@ function openLots(review: OperatorReviewDto) {
 }
 
 /**
- * Lots Review's Needs answer filter shows: not excluded, with an open Processing question on the lot
- * or on its Part, since a job can be about a Part that several lots share.
+ * Lots Review's Needs answer filter shows: not excluded, with an asked field or an open Processing
+ * question on the lot or on its Part, since a job can be about a Part that several lots share.
  */
-function lotsNeedingAnswer({ processing, review }: AttentionSources) {
+function lotsNeedingAnswer({ processing, fieldQuestions = [], review }: AttentionSources) {
   const asked = new Set(
     (processing?.jobs ?? [])
       .flatMap((job) => job.questions)
@@ -135,6 +154,9 @@ function lotsNeedingAnswer({ processing, review }: AttentionSources) {
       .map((question) => question.subject_id)
       .filter((subject): subject is string => Boolean(subject)),
   )
+  for (const question of fieldQuestions) {
+    asked.add(question.lot_id)
+  }
 
   return review.lots.filter((lot) => {
     const onPart = lot.part_subject_id !== null && asked.has(lot.part_subject_id)
@@ -179,11 +201,15 @@ function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] 
 }
 
 /** Each step's work over the jobs of the batch's lead and active subjects. */
-function stepWork(processing: ProcessingSnapshotDto | undefined, review: OperatorReviewDto) {
+function stepWork({ processing, fieldQuestions = [], review }: AttentionSources) {
   const retired = new Set(review.retired_lots.map((lot) => lot.lot_id))
   const live = new Set(review.lots.map((lot) => lot.lot_id))
 
-  return countStageWork(activeSubjectJobs(processing?.jobs ?? [], retired), live)
+  return countStageWork(
+    activeSubjectJobs(processing?.jobs ?? [], retired),
+    live,
+    fieldQuestions.length,
+  )
 }
 
 /** A `/7` batch's Match work, counted as the header read counts it; undefined for an earlier one. */
@@ -193,7 +219,11 @@ function withMatchWork(work: MatchWorkDto | undefined) {
 
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
-  const questions = [...matchQuestionItems(sources), ...questionItems(sources)]
+  const questions = [
+    ...matchQuestionItems(sources),
+    ...questionItems(sources),
+    ...fieldQuestionItems(sources),
+  ]
   const failedJobs = failedJobItems(sources)
   const changed = changedLotItems(sources)
   const decisions = decisionItems(sources)
@@ -213,7 +243,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       running: (sources.processing?.jobs ?? []).filter((job) => job.state === 'running').length,
       lots: sources.stageWork?.lots ?? sources.review.lots.length,
       paused: sources.processing?.paused === true,
-      steps: sources.stageWork?.steps ?? stepWork(sources.processing, sources.review),
+      steps: sources.stageWork?.steps ?? stepWork(sources),
       ...(sources.match?.pipeline === 'match'
         ? {
             match: {
