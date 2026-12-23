@@ -257,6 +257,23 @@ describe('fieldQuestions', () => {
     assert.notProperty(quantity.question, 'identity')
   })
 
+  test('candidates sharing an MPN under different makers are told apart by the manufacturer question', () => {
+    const identity = examineIdentity({
+      candidates: [
+        { mpn: 'LM317T', manufacturer: 'Texas Instruments', confidence: 'low', sources: [photo] },
+        { mpn: 'LM317T', manufacturer: 'STMicroelectronics', confidence: 'low', sources: [photo] },
+      ],
+      questions: { mpn: material('Which MPN?'), manufacturer: material('Who made it?') },
+    })
+    const questions = asked(PROVISIONAL, { identity }).map((item) => item.question)
+    const maker = questions.find((question) => question.field === 'manufacturer')
+    assert.deepEqual(maker?.identity?.options, [
+      { value: 'Texas Instruments' },
+      { value: 'STMicroelectronics' },
+    ])
+    assert.isDefined(questions.find((question) => question.field === 'mpn'))
+  })
+
   test('a field that is High, or that nobody asks about, has no question', () => {
     assert.deepEqual(
       asked(PROVISIONAL, { facts: examineFacts({}), identity: examineIdentity({}) }),

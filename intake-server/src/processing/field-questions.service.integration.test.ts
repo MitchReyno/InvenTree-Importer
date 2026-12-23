@@ -778,6 +778,8 @@ describe('field questions', () => {
       { ...question.figures![0], page_width: 0, page_height: 0 },
       {
         ...reel,
+        proposal_id: String(published.id),
+        index: 1,
         state: 'preparing',
         document: false,
         evidence_label: question.figures![0].evidence_label,

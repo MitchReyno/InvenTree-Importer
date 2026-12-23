@@ -1040,6 +1040,13 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 **Impact check.** `agentIssues` has two callers, Records and `materialize`. `valueUses` feeds both reviews. An option's shape has two readers, the form and the contract.
 
+### PR-B: review round 9 on `8bbdfd565` (Codex, gpt-6.2-sol)
+
+2 findings called blocking: one valid and fixed, one declined.
+
+1. **Fixed: a question's figure could not be fetched reliably.** The route serves one by its record, field and place, and the question gave neither the record nor the place, which shifts when a removed photo's figure is left out. Each figure now carries `proposal_id` and `index`. The route is also in the OpenAPI document, which had missed it. No screen shows these figures until PR-C.
+2. **Declined: candidates with the same MPN and different makers become one MPN option.** They are one value of the MPN field and differ only by manufacturer, which is asked in the same form. Both makers are offered there, so the right pair can be chosen; a contract test now shows it. Two identical "LM317T" buttons would not be clearer.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

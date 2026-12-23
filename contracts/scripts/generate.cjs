@@ -582,6 +582,14 @@ async function main() {
             { revalidated: true },
           ),
         },
+      '/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}':
+        {
+          get: browserResource(
+            'image/webp',
+            "A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL.",
+            { revalidated: true },
+          ),
+        },
       '/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}': {
         get: browserResource(
           'image/webp',

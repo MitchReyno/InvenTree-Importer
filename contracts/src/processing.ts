@@ -1149,6 +1149,16 @@ export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
 export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
 
 /**
+ * A field question's picture, with the Examine record and the place in its material that the figure
+ * route serves it by: a removed photo's figure is left out, so its place in the list isn't enough.
+ */
+export const FieldQuestionFigure = object({
+  ...ProcessingQuestionFigure.properties,
+  proposal_id: Id,
+  index: Type.Integer({ minimum: 1, maximum: QUESTION_MAX_FIGURES }),
+})
+
+/**
  * A question the app works out from a doubtful field each time it is read; nothing stores it.
  * `basis` is opaque: the client echoes it with the answer, and the server refuses an answer whose
  * basis no longer matches the field.
@@ -1166,7 +1176,7 @@ export const FieldQuestion = object({
   ),
   step: QuestionStep,
   figures: Type.Optional(
-    Type.Array(ProcessingQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
+    Type.Array(FieldQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
   ),
   /**
    * On an MPN or manufacturer question, the values Review's identity edit is prefilled with: each
@@ -1357,6 +1367,7 @@ export type ProcessingQuestionDto = Static<typeof ProcessingQuestion>
 export type ProcessingQuestionV2Dto = Static<typeof ProcessingQuestionV2>
 export type QuestionFigureDto = Static<typeof QuestionFigure>
 export type ProcessingQuestionFigureDto = Static<typeof ProcessingQuestionFigure>
+export type FieldQuestionFigureDto = Static<typeof FieldQuestionFigure>
 export type ProcessingAnswerSummaryDto = Static<typeof ProcessingAnswerSummary>
 export type AnswerDeliveryDto = Static<typeof AnswerDelivery>
 export type AnswerEffectDto = Static<typeof AnswerEffect>

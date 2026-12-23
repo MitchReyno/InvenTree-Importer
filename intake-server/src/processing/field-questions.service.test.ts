@@ -103,12 +103,15 @@ describe('field questions service', () => {
       page_height: 200,
     })
     const states = new Map([
-      [`${testId('4', 1)}:quantity:1`, state('ready')],
-      [`${testId('4', 1)}:quantity:2`, state('removed')],
+      [`${testId('4', 1)}:quantity:1`, state('removed')],
+      [`${testId('4', 1)}:quantity:2`, state('ready')],
     ])
     // The third figure has no stored row, so it is not shown either.
     const [question] = questionsOf(capture, processing, match, SETTINGS, states)
-    assert.deepEqual(question.figures, [{ ...figure(1), ...state('ready') }])
+    // It keeps its place in the record, which the figure route serves it by.
+    assert.deepEqual(question.figures, [
+      { ...figure(2), ...state('ready'), proposal_id: testId('4', 1), index: 2 },
+    ])
     const [unread] = questionsOf(capture, processing, match, SETTINGS)
     assert.strictEqual(unread.figures, undefined)
   })

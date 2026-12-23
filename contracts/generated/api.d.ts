@@ -4534,6 +4534,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: string;
+                proposalId: string;
+                field: string;
+                index: number;
+                size: "view" | "thumb";
+            };
+            cookie?: never;
+        };
+        /** @description A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    batchId: string;
+                    proposalId: string;
+                    field: string;
+                    index: number;
+                    size: "view" | "thumb";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL. */
+                200: {
+                    headers: {
+                        ETag?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/webp": Blob;
+                    };
+                };
+                /** @description Unchanged since the If-None-Match validator. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}": {
         parameters: {
             query?: never;
@@ -6370,6 +6435,8 @@ export interface components {
                     document: boolean;
                     page_width: number;
                     page_height: number;
+                    proposal_id: string;
+                    index: number;
                 }[];
                 identity?: {
                     options: {
@@ -40167,6 +40234,8 @@ export interface components {
                 document: boolean;
                 page_width: number;
                 page_height: number;
+                proposal_id: string;
+                index: number;
             }[];
             identity?: {
                 options: {
@@ -40265,6 +40334,8 @@ export interface components {
                     document: boolean;
                     page_width: number;
                     page_height: number;
+                    proposal_id: string;
+                    index: number;
                 }[];
                 identity?: {
                     options: {
@@ -40381,6 +40452,8 @@ export interface components {
                     document: boolean;
                     page_width: number;
                     page_height: number;
+                    proposal_id: string;
+                    index: number;
                 }[];
                 identity?: {
                     options: {

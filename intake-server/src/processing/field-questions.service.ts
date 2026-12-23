@@ -20,7 +20,7 @@ import {
   type FieldQuestionDto,
   type FieldQuestionsDto,
   type LotField,
-  type ProcessingQuestionFigureDto,
+  type FieldQuestionFigureDto,
   type ProcessingSnapshotDto,
   type AcceptedPartSpec,
   type AgentValueUse,
@@ -91,11 +91,13 @@ export async function proposalFigureStates(
  * figure whose photo was removed, or with no stored row, is left out.
  */
 function shownFigures(fields: readonly LotField[], states: ProposalFigureStates) {
-  return (name: AskingField): ProcessingQuestionFigureDto[] | undefined => {
+  return (name: AskingField): FieldQuestionFigureDto[] | undefined => {
     const field = fields.find((item) => item.field === name && item.question?.figures?.length)
     return field?.question?.figures?.flatMap((figure, index) => {
       const state = states.get(`${field.proposal_id}:${name}:${index + 1}`)
-      return state && state.state !== 'removed' ? [{ ...figure, ...state }] : []
+      return state && state.state !== 'removed'
+        ? [{ ...figure, ...state, proposal_id: field.proposal_id, index: index + 1 }]
+        : []
     })
   }
 }

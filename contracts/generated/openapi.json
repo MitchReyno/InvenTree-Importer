@@ -4695,6 +4695,96 @@
         }
       ]
     },
+    "/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}": {
+      "get": {
+        "x-intake-browser-resource": true,
+        "description": "A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL.",
+        "responses": {
+          "200": {
+            "description": "A field question figure's rendered view or thumbnail (size view or thumb), by its Examine record, field and index 1 to 5; use a browser resource URL.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the If-None-Match validator."
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "batchId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "proposalId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "field",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "index",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        {
+          "name": "size",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "view",
+              "thumb"
+            ]
+          }
+        }
+      ]
+    },
     "/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}": {
       "get": {
         "x-intake-browser-resource": true,
@@ -7163,7 +7253,9 @@
                       "state",
                       "document",
                       "page_width",
-                      "page_height"
+                      "page_height",
+                      "proposal_id",
+                      "index"
                     ],
                     "properties": {
                       "source": {
@@ -7478,6 +7570,15 @@
                       },
                       "page_height": {
                         "minimum": 1,
+                        "type": "integer"
+                      },
+                      "proposal_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "index": {
+                        "minimum": 1,
+                        "maximum": 5,
                         "type": "integer"
                       }
                     }
@@ -192329,7 +192430,9 @@
                 "state",
                 "document",
                 "page_width",
-                "page_height"
+                "page_height",
+                "proposal_id",
+                "index"
               ],
               "properties": {
                 "source": {
@@ -192645,6 +192748,15 @@
                 "page_height": {
                   "minimum": 1,
                   "type": "integer"
+                },
+                "proposal_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "index": {
+                  "minimum": 1,
+                  "maximum": 5,
+                  "type": "integer"
                 }
               }
             }
@@ -192897,7 +193009,9 @@
                       "state",
                       "document",
                       "page_width",
-                      "page_height"
+                      "page_height",
+                      "proposal_id",
+                      "index"
                     ],
                     "properties": {
                       "source": {
@@ -193212,6 +193326,15 @@
                       },
                       "page_height": {
                         "minimum": 1,
+                        "type": "integer"
+                      },
+                      "proposal_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "index": {
+                        "minimum": 1,
+                        "maximum": 5,
                         "type": "integer"
                       }
                     }
@@ -193563,7 +193686,9 @@
                       "state",
                       "document",
                       "page_width",
-                      "page_height"
+                      "page_height",
+                      "proposal_id",
+                      "index"
                     ],
                     "properties": {
                       "source": {
@@ -193878,6 +194003,15 @@
                       },
                       "page_height": {
                         "minimum": 1,
+                        "type": "integer"
+                      },
+                      "proposal_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "index": {
+                        "minimum": 1,
+                        "maximum": 5,
                         "type": "integer"
                       }
                     }

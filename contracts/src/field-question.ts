@@ -12,7 +12,7 @@ import {
   QUESTION_OPTION_DETAIL_MAX_CHARACTERS,
   QUESTION_OPTION_LABEL_MAX_CHARACTERS,
   QUESTION_STEP_PROMPT_MAX_CHARACTERS,
-  type ProcessingQuestionFigureDto,
+  type FieldQuestionFigureDto,
 } from './processing.ts'
 import { valueOutcome } from './value-outcome.ts'
 
@@ -158,7 +158,7 @@ export function fieldQuestions(
   lotId: string,
   fields: readonly LotField[],
   settings: AgentDecisionSettingsDto,
-  figures?: (field: AskingField) => ProcessingQuestionFigureDto[] | undefined,
+  figures?: (field: AskingField) => FieldQuestionFigureDto[] | undefined,
 ): AskedField[] {
   const asked = fields.filter(
     (field): field is LotField & { field: AskingField } =>
