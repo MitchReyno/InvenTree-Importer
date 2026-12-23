@@ -103,7 +103,8 @@ describe('synthetic-lead.sequence', () => {
     const proposals: WorldProposal[] = []
     const violations: string[] = []
     const writes: string[] = []
-    const staleChanges: Record<string, unknown>[] = []
+    // What Review sent since the last turn, one notice for each action, in order.
+    const sent: Record<string, unknown>[] = []
     let revision = 3
     let injection: Injection | undefined
     // A Review event that lands between a `/6` identity and its estimate.
@@ -157,23 +158,44 @@ describe('synthetic-lead.sequence', () => {
       affected: (proposal: WorldProposal) => boolean,
       reason: 'evidence_removed' | 'operator_correction',
       raced?: string,
-    ) => {
-      for (const proposal of proposals.filter((each) => !each.stale && affected(each))) {
-        proposal.stale = true
-        proposal.raced = raced
-        staleChanges.push({
-          kind: 'proposal',
-          proposal_id: proposal.id,
-          proposal_kind:
-            mode === 6
-              ? 'bench-intake-proposal/5'
-              : proposal.kind === 'identity'
-                ? 'examine-identity/2'
-                : 'examine-facts/1',
-          state: 'stale',
-          reason,
+    ) =>
+      proposals
+        .filter((each) => !each.stale && affected(each))
+        .map((proposal) => {
+          proposal.stale = true
+          proposal.raced = raced
+          return {
+            kind: 'proposal',
+            proposal_id: proposal.id,
+            proposal_kind:
+              mode === 6
+                ? 'bench-intake-proposal/5'
+                : proposal.kind === 'identity'
+                  ? 'examine-identity/2'
+                  : 'examine-facts/1',
+            state: 'stale',
+            reason,
+          }
         })
-      }
+    // `/6` is told no change, `/7` each one (processing/currentness.service.ts, notifyRevision).
+    const sendRevision = (changes: Record<string, unknown>[]) => {
+      sent.push(
+        mode === 6
+          ? legacyNotice()
+          : {
+              id: randomUUID(),
+              seq: '2',
+              kind: 'revision',
+              payload: checked('SessionRevisionV2', {
+                schema_version: 'bench-intake-revision/2',
+                fields: ['identity'],
+                reason: 'Review changed the batch.',
+                changes,
+                source: { kind: 'operator', actor_id: OPERATOR_ID },
+                brief_revision: String(revision),
+              }),
+            },
+      )
     }
     // TODO(#398): misses an identity relying on the lot's observation set, not citing the photo.
     const onPhoto = (versionId: string) => (proposal: WorldProposal) =>
@@ -183,20 +205,25 @@ describe('synthetic-lead.sequence', () => {
     // A removal stales every current proposal citing the photo, a reading on it or its note, and
     // sends a revision notice (processing/currentness.service.ts, evidenceRemoved).
     const remove = (versionId: string, raced = false) => {
-      makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
-      photos.get(versionId)!.removed = true
-      staleChanges.push({
-        kind: 'evidence',
-        evidence_id: photos.get(versionId)!.evidenceId,
-        removed: true,
-      })
+      const photo = photos.get(versionId)!
+      const stale = makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
+      photo.removed = true
       revision += 1
+      sendRevision([{ kind: 'evidence', evidence_id: photo.evidenceId, removed: true }, ...stale])
     }
-    // TODO(#399): sends no evidence notice for the restored photo, as the server does.
+    // Undo sends the lead each restored photo as new evidence (processing/currentness.service.ts,
+    // evidenceRestored), even one whose delivery it has already acknowledged.
     const restore = (versionId: string) => {
-      photos.get(versionId)!.removed = false
+      const photo = photos.get(versionId)!
+      photo.removed = false
+      sent.push(deliveredNotice({ evidenceId: photo.evidenceId, versionId }))
       revision += 1
     }
+    // Review's actions due before a call this turn, each acting once.
+    let due: {
+      before: (name: string, args: Record<string, unknown>) => boolean
+      act: () => void
+    }[] = []
     // Under `/7` an edit makes what relies on the note or reading stale; `/6` is not told why.
     // A note edit stales nothing and sends no notice (media/edit.service.ts, evidence_note); a `/7`
     // proposal citing the replaced note is refused instead (agents/tools/handlers.service.ts).
@@ -217,12 +244,15 @@ describe('synthetic-lead.sequence', () => {
       if (mode === 6) {
         markQuiet()
       }
-      if (mode === 7) {
-        makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
-      }
       readings.get(id)!.edited = true
       revision += 1
       readings.get(id)!.revision = String(revision)
+      if (mode === 7) {
+        const stale = makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
+        if (stale.length) {
+          sendRevision(stale)
+        }
+      }
     }
 
     const lotEntries = () =>
@@ -364,6 +394,9 @@ describe('synthetic-lead.sequence', () => {
     }
 
     const call = async (name: string, args: Record<string, unknown>): Promise<Reply> => {
+      while (due[0]?.before(name, args)) {
+        due.shift()!.act()
+      }
       switch (name) {
         case 'read_batch':
           readAt = revision
@@ -428,6 +461,12 @@ describe('synthetic-lead.sequence', () => {
         reverted.size > 0)
     const settledViolations = () => {
       const found: string[] = []
+      const read = new Set([...readings.values()].map((reading) => reading.versionId))
+      for (const [versionId, photo] of photos) {
+        if (!photo.removed && !read.has(versionId)) {
+          found.push(`photo ${short(versionId)} was never read`)
+        }
+      }
       for (const [lot, members] of lots) {
         const citableMembers = members.filter(citable)
         if (!citableMembers.length || !noteToCite() || revertedIn(members)) {
@@ -476,6 +515,10 @@ describe('synthetic-lead.sequence', () => {
       arm: (event: (() => void) | undefined) => {
         midway = event
       },
+      /** Review's actions in this turn, in order, each just before the call it waits for. */
+      schedule: (actions: typeof due) => {
+        due = actions
+      },
       // A turn that starts with a raced removal in place, and completes, has read it, so its staleness
       // is no longer exempt; a failed turn may not have reached the lot.
       beforeTurn: () => {
@@ -491,32 +534,7 @@ describe('synthetic-lead.sequence', () => {
         }
       },
       settledViolations,
-      // Under `/7`, what changed since the last turn, as the revision notice reports it.
-      // What Review sent since the last turn: a removal notifies the session, `/6` naming no change
-      // and `/7` listing them (processing/currentness.service.ts).
-      notices: () => {
-        const changes = staleChanges.splice(0)
-        if (mode === 6) {
-          return changes.some((change) => change.kind === 'evidence') ? [legacyNotice()] : []
-        }
-        return changes.length
-          ? [
-              {
-                id: randomUUID(),
-                seq: '2',
-                kind: 'revision',
-                payload: checked('SessionRevisionV2', {
-                  schema_version: 'bench-intake-revision/2',
-                  fields: ['identity'],
-                  reason: 'Review changed the batch.',
-                  changes,
-                  source: { kind: 'operator', actor_id: OPERATOR_ID },
-                  brief_revision: String(revision),
-                }),
-              },
-            ]
-          : []
-      },
+      notices: () => sent.splice(0),
       inject: (next: Injection | undefined) => {
         injection = next
         fired = false
@@ -546,14 +564,19 @@ describe('synthetic-lead.sequence', () => {
    * `labelOnly`, some delivered photos hold another item, whose lot has no sealed note of its own.
    */
   function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = false) {
-    // The midway draws have their own generator, so the main sequence of each seed is unchanged.
-    return runWorld(seeded(seed), seeded(seed + 1_000_003), `seed ${seed}`, steps, mode, labelOnly)
+    // The mid-turn draws have their own generators, so each seed's main sequence is unchanged.
+    const draws = [seeded(seed), seeded(seed + 1_000_003), seeded(seed + 2_000_003)] as const
+    return runWorld(...draws, `seed ${seed}`, steps, mode, labelOnly)
   }
 
-  /** One sequence drawn from `rng`, with mid-turn Review events drawn from `midwayRng`. */
+  /**
+   * One sequence drawn from `rng`. Review events after a `/6` identity are drawn from `midwayRng`,
+   * and those around a delivered photo's first fetch from `deliveryRng`.
+   */
   function runWorld(
     rng: Draws,
     midwayRng: Draws,
+    deliveryRng: Draws,
     label: string,
     steps: number,
     mode: 6 | 7,
@@ -647,8 +670,7 @@ describe('synthetic-lead.sequence', () => {
       for (let step = 0; step < steps && !world.violations.length; step += 1) {
         const events = [...reviewEvents(), ...(later.length ? ['extend', 'extend'] : [])]
         const event = rng.pick(events)
-        // Only a removal sends a revision notice, which the world queues; Undo sends the lead an
-        // evidence notice for a photo it has examined, and edits send none.
+        // A removal and Undo send their notices, which the world queues; edits send none.
         let notices: unknown[] = []
         if (event !== 'extend') {
           apply(event, rng)
@@ -665,6 +687,27 @@ describe('synthetic-lead.sequence', () => {
           world.touch()
           notices = [deliveredNotice(photo)]
           log.push(`deliver ${photo.versionId.slice(0, 1)}: ${item}${count}`)
+          // Review removes it just before the lead's first fetch, and may undo that some calls later.
+          if (deliveryRng.next() > 0.6) {
+            const name = photo.versionId.slice(0, 1)
+            let callsUntilUndo = 1 + Math.floor(deliveryRng.next() * 6)
+            const removal = {
+              before: (tool: string, args: Record<string, unknown>) =>
+                tool === 'fetch_evidence' && args.version_id === photo.versionId,
+              act: () => {
+                world.remove(photo.versionId)
+                log.push(`    before its fetch: remove ${name}`)
+              },
+            }
+            const undo = {
+              before: () => callsUntilUndo-- === 0,
+              act: () => {
+                world.restore(photo.versionId)
+                log.push(`    later in the turn: undo ${name}`)
+              },
+            }
+            world.schedule(deliveryRng.next() > 0.5 ? [removal, undo] : [removal])
+          }
         }
         if (event !== 'remove' && event !== 'undo' && rng.next() < 0.3) {
           const injection = rng.pick<Injection>(['fetch', 'identity', 'estimate', 'race'])
@@ -681,6 +724,7 @@ describe('synthetic-lead.sequence', () => {
         }
         await turn(notices)
         world.arm(undefined)
+        world.schedule([])
       }
 
       // Undo everything, then let the lead settle.
@@ -749,9 +793,10 @@ describe('synthetic-lead.sequence', () => {
       await check(
         'intake/synthetic-lead-fc',
         variant.id,
-        [TAPE, TAPE, fc.integer({ min: 1, max: TAPE_STEPS })],
-        async (main, midway, steps) => {
-          await runWorld(taped(main), taped(midway), 'tape', steps, variant.mode, variant.labelOnly)
+        [TAPE, TAPE, TAPE, fc.integer({ min: 1, max: TAPE_STEPS })],
+        async (main, midway, delivery, steps) => {
+          const draws = [taped(main), taped(midway), taped(delivery)] as const
+          await runWorld(...draws, 'tape', steps, variant.mode, variant.labelOnly)
         },
       )
     })
@@ -775,6 +820,7 @@ describe('synthetic-lead.sequence', () => {
         0, 0, 0, 2863311531, 0, 0, 1288490189, 2863311863, 818749816, 2895344214, 734367854,
         3886993862, 1162949982,
       ]),
+      taped([]),
       taped([]),
       'tape',
       2,

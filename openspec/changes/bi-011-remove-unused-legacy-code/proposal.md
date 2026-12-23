@@ -4,7 +4,7 @@
 
 Every family of contract, plan, protocol and recipe versions in Bench Intake keeps the versions a newer one replaced, so that rows and peers from before the change stay readable.
 The cost lands on every later change: a Processing edit carries a `/6` branch beside its `/7` one, the execution plan decoder carries four effects versions, the session-input contracts inline the `/5` and `/6` proposal kinds (`ProcessingInputV7` had under 5% of its size limit left before BI-071), and fixtures default to plans nothing produces.
-Four known issues stay reachable only through `/6` ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)).
+Five known issues stay reachable only through `/6` ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043), [#1165](https://github.com/MitchReyno/InvenTree-Importer/issues/1165)).
 
 Mitch decided on 2026-12-21 that no backward compatibility or safe cutover is needed and the development databases may be wiped. The outcome:
 
@@ -125,7 +125,7 @@ Requirements another active change's delta holds are listed in the design with t
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
 - **Data:** PR-G, PR-H, PR-I and PR-K to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
-- **Known issues:** PR-G is the planned fix for #386, #411, #412 and #1043 and rechecks #393, #394, #410 and #506.
+- **Known issues:** PR-G is the planned fix for #386, #411, #412, #1043 and #1165 and rechecks #393, #394, #410 and #506.
 
 ## Open decisions and assumptions
 
