@@ -191,6 +191,7 @@ export async function processingHeaderWork(
     await currentJobs(id)
   }
   // A batch at work or paused is listed even when it isn't counted; these would show nowhere.
+  // TODO(#1342): one of those with a match question is listed without it.
   const uncounted = [...waiting.asking, ...waiting.queued].filter(
     (id) => !counted.includes(id) && !active.includes(id) && !pausedIds.includes(id),
   )

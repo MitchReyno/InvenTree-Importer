@@ -373,6 +373,7 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
   if (counts) {
     return countedSummary({ ...input, counts, work })
   }
+  // TODO(#1341): an uncounted batch's sessions join its headline but not its bars, so they can differ.
   const active = working(work, sessions, data.sessions_truncated)
 
   const about = (state: WorkState, step: string) => headlineSubject(work, state, step)
