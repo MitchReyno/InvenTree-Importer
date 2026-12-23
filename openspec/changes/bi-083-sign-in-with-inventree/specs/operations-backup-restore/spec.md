@@ -1,8 +1,14 @@
 ## ADDED Requirements
 
-### Requirement: A restore revives no session
+### Requirement: Sign-in records are not backed up or revived
 
-A restored database SHALL give access to no earlier session or unfinished sign-in. Backups MUST NOT contain the key that decrypts stored InvenTree tokens or the sign-in client secret.
+An archive SHALL keep the session and sign-in tables but none of their rows, and MUST NOT contain the key that protects stored InvenTree tokens or the sign-in client secret. A restored database SHALL give access to no earlier session or unfinished sign-in.
+
+#### Scenario: Archive taken while signed in
+
+- **GIVEN** a signed-in owner and an unfinished sign-in
+- **WHEN** backup runs
+- **THEN** the dump has no session or sign-in rows.
 
 #### Scenario: Cookie from before the restore
 

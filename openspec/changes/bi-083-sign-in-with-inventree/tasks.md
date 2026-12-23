@@ -14,25 +14,25 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                   | Outcome                                                   | Prerequisites         |
-| ---- | ---------------------- | --------------------------------------------------------- | --------------------- |
-| 1    | Investigation, tooling | InvenTree's provider is proved, or the change stops       | None                  |
-| 2    | Behavior               | Sign-in creates a session for the configured owner only   | Task 1; PM-5          |
-| 3    | Behavior               | No workspace data or approval without a granted check     | Task 2                |
-| 4    | Behavior               | The operator can sign in, recover and sign out in the app | Task 3                |
-| 5    | Tooling, documentation | The mode can be set up, run locally and restored          | Task 4                |
-| 6    | Sync and archive       | Specs synced and change archived                          | Every other PR merged |
+| Task | Type                    | Outcome                                                                 | Prerequisites         |
+| ---- | ----------------------- | ----------------------------------------------------------------------- | --------------------- |
+| 1    | Investigation, tooling  | InvenTree's provider is proved, or the change stops                     | None                  |
+| 2    | Behavior                | Sign-in creates a session for the configured owner only                 | Task 1; PM-5 and PM-6 |
+| 3    | Behavior                | No workspace data or approval without a granted check                   | Task 2                |
+| 4    | Tooling, behavior       | The launcher, gateway and readiness support the mode                    | Task 3                |
+| 5    | Behavior, documentation | The operator can sign in, recover and sign out, and the mode is allowed | Task 4                |
+| 6    | Sync and archive        | Specs synced and change archived                                        | Every other PR merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                               | Task/checklist coverage | Why this boundary is sensible                                              | Prerequisites and merge order | Base, branch and subject                                                                                                                  | Verification and merge gates                                         |
-| ------ | ------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| PR-A   | Local InvenTree provider setup and the repeatable check | Task 1                  | Decides whether the rest is worth building; touches no application code    | None                          | Base `main`; `chore/bi-083-sign-in-with-inventree-provider`; `chore(bi-083-sign-in-with-inventree): prove InvenTree sign-in locally`      | Check results on the PR, review, CI green                            |
-| PR-B   | Protocol, owner binding and sessions                    | Task 2                  | The security-critical part, reviewed alone; startup still refuses the mode | PR-A                          | Base `main`; `feat/bi-083-sign-in-with-inventree-sessions`; `feat(bi-083-sign-in-with-inventree): create sessions from InvenTree sign-in` | Task 2 checks, security-focused review, CI green                     |
-| PR-C   | Access check, route gate, approval and live updates     | Task 3                  | One rule applied at every entry point                                      | PR-B                          | Base `main`; `feat/bi-083-sign-in-with-inventree-access`; `feat(bi-083-sign-in-with-inventree): require InvenTree permissions`            | Task 3 checks, sequence test at the deep profile, review, CI green   |
-| PR-D   | Pages, account menu and recovery; the mode is allowed   | Task 4                  | The first point where the mode works for a person                          | PR-C                          | Base `main`; `feat/bi-083-sign-in-with-inventree-pages`; `feat(bi-083-sign-in-with-inventree): add sign-in and access pages`              | Task 4 checks, demo recording, review, CI green                      |
-| PR-E   | Launcher, gateway, setup guide, readiness and restore   | Task 5                  | Operation of a finished feature                                            | PR-D                          | Base `main`; `feat/bi-083-sign-in-with-inventree-setup`; `feat(bi-083-sign-in-with-inventree): support sign-in in setup and restore`      | Task 5 checks and walkthrough, review, CI green                      |
-| PR-Z   | Sync delta specs into main specs and archive the change | Task 6                  | Closes the change once all delivered work has merged                       | Every other bundle merged     | Base `main`; `docs/bi-083-sign-in-with-inventree-archive`; `docs(bi-083-sign-in-with-inventree): sync specs and archive`                  | Overlap check, strict validation, no unchecked box, review, CI green |
+| Bundle | Outcome and included work                                                             | Task/checklist coverage | Why this boundary is sensible                                                               | Prerequisites and merge order | Base, branch and subject                                                                                                                  | Verification and merge gates                                         |
+| ------ | ------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| PR-A   | Local InvenTree provider setup and the repeatable check                               | Task 1                  | Decides whether the rest is worth building; touches no application code                     | None                          | Base `main`; `chore/bi-083-sign-in-with-inventree-provider`; `chore(bi-083-sign-in-with-inventree): prove InvenTree sign-in locally`      | Check results on the PR, review, CI green                            |
+| PR-B   | Protocol, public origins, owner binding, sessions, and their backup and restore rules | Task 2                  | The security-critical part, reviewed alone; startup still refuses the mode                  | PR-A                          | Base `main`; `feat/bi-083-sign-in-with-inventree-sessions`; `feat(bi-083-sign-in-with-inventree): create sessions from InvenTree sign-in` | Task 2 checks, security-focused review, CI green                     |
+| PR-C   | Access rule, route gate, approval and live updates                                    | Task 3                  | One rule applied at every entry point                                                       | PR-B                          | Base `main`; `feat/bi-083-sign-in-with-inventree-access`; `feat(bi-083-sign-in-with-inventree): require InvenTree permissions`            | Task 3 checks, sequence test at the deep profile, review, CI green   |
+| PR-D   | Launcher settings, gateway origin and readiness                                       | Task 4                  | The mode can be started before anyone is offered it; startup still refuses it outside tests | PR-C                          | Base `main`; `feat/bi-083-sign-in-with-inventree-launcher`; `feat(bi-083-sign-in-with-inventree): start the app in sign-in mode`          | Task 4 checks, review, CI green                                      |
+| PR-E   | Pages, account menu, recovery and setup guide; the mode is allowed                    | Task 5                  | The first point where the mode works for a person, with everything it needs already merged  | PR-D                          | Base `main`; `feat/bi-083-sign-in-with-inventree-pages`; `feat(bi-083-sign-in-with-inventree): add sign-in and access pages`              | Task 5 checks and walkthrough, demo recording, review, CI green      |
+| PR-Z   | Sync delta specs into main specs and archive the change                               | Task 6                  | Closes the change once all delivered work has merged                                        | Every other bundle merged     | Base `main`; `docs/bi-083-sign-in-with-inventree-archive`; `docs(bi-083-sign-in-with-inventree): sync specs and archive`                  | Overlap check, strict validation, no unchecked box, review, CI green |
 
 ## 1. Prove InvenTree's provider
 
@@ -56,12 +56,12 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 Write the check script and record results for:
   - [ ] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
-  - [ ] 1.2.2 Return to the authorization request after InvenTree's own login page, starting signed out, with and without MFA.
+  - [ ] 1.2.2 `prompt=none`: signed out gives `login_required` at the redirect address; signed in gives a code, with and without MFA and earlier consent. Also record where InvenTree's own login page leads, which its source says is its home page.
   - [ ] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
   - [ ] 1.2.4 Role and scope enforcement: a role without the scope, a scope without the role, and each endpoint the app reads.
   - [ ] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
   - [ ] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
-  - [ ] 1.2.7 `prompt=login` for using another account.
+  - [ ] 1.2.7 Signing out in InvenTree and continuing as another user.
 
 - [ ] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
 
@@ -71,27 +71,34 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a completed sign-in by the configured owner creates a session. Nothing else does.
 
-- Scope and approach: a new `intake-server/src/access` module with its service, repositories and routes; the migration; the session contracts; bootstrap's access states, with `permission_gate: not_checked` replacing `deferred_T11` in development-key mode; `INTAKE_ACCESS_MODE` and its settings. Startup refuses `inventree-login` outside tests.
+- Scope and approach:
+  - A new `intake-server/src/access` module with its service, repositories, routes and `Bearer` identity client, plus the migration.
+  - Settings: `INTAKE_ACCESS_MODE`, the issuer, client, owner and public-origin list. The server reads the gateway's origin header here.
+  - Contracts: session endpoints and bootstrap's access states, with `permission_gate: not_checked` replacing `deferred_T11` in development-key mode.
+  - Backup leaves out the new tables' rows, and restore deletes any.
+  - Startup refuses `inventree-login` outside tests.
 
-- Prerequisites: PR-A merged, and decision PM-5.
+- Prerequisites: PR-A merged, and decisions PM-5 and PM-6.
 
-- Acceptance: "Sign in with InvenTree", "Only the configured owner may sign in", "Sessions expire and can be ended" and "Sign-in secrets stay on the server".
+- Acceptance: "Access mode is explicit", "Access development-key bootstrap", "Sign in with InvenTree", "Only the configured owner may sign in", "Sessions expire and can be ended", "Sign-in secrets stay on the server", "The return address comes from a fixed list" and "Sign-in records are not backed up or revived".
 
 - TDD approach: RED with integration tests against a test issuer for each protocol failure and for a different user. They fail because no route exists.
 
 - Verification: `pnpm test`, `pnpm contracts:check`, and the new integration files run individually. The full PostgreSQL tiers run in CI.
 
-- Risks and decisions: update the table ownership, database grants and module architecture with the migration.
+- Risks and decisions: update the table ownership, database grants and module architecture with the migration. No transaction or pooled connection may be held during a call to InvenTree, because the API has only two for HTTP.
 
 - [ ] 2.1 Confirm that `openid-client` and `@fastify/cookie` work with the pinned Node and Fastify, and review their advisories.
 
-- [ ] 2.2 RED: protocol, owner, cookie, expiry and log-redaction tests.
+- [ ] 2.2 RED: protocol, sign-in start, owner, binding mismatch, cookie, return address, expiry and log-redaction tests.
 
-- [ ] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, sign-out and token encryption.
+- [ ] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, activity, sign-out and token encryption.
 
-- [ ] 2.4 Add single-flight refresh, with tests for a lost response and for concurrent requests.
+- [ ] 2.4 RED then GREEN: refresh, with tests for concurrent requests, a request never sent, an unknown outcome, a crash after sending, and sign-out during a refresh.
 
-- [ ] 2.5 Confirm that logs and errors carry no code, token, session ID or callback query.
+- [ ] 2.5 RED then GREEN: backup and restore of the new tables.
+
+- [ ] 2.6 Confirm that logs and errors carry no code, token, session ID or callback query.
 
 ## 3. Require permissions everywhere
 
@@ -99,81 +106,88 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check.
 
-- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the access check; gate routes by default in `api/server.ts`; check afresh before approval; tie live connections to sessions.
+- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval.
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", "Access refusals name their cause", "Access is rechecked while a session is open", "Approval checks the approver's access" and "Live connections end with the session".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 
 - Verification: `pnpm test`, the affected integration files individually, the sequence test at `TEST_PROFILE=deep`, and `pnpm test:obligations`.
 
-- Risks and decisions: the approval check does network work, so it must finish before the transaction opens.
+- Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find its receipt first.
 
-- [ ] 3.1 RED: the route walk, manifest results, grace period, approval and live tests.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval and live tests.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
-- [ ] 3.3 GREEN: the gate, the approval check and the end of live connections.
+- [ ] 3.3 GREEN: the rule in bootstrap and the gate, the approval check, and the heartbeat check on live connections.
 
 - [ ] 3.4 Add the seeded sequence test described in the design.
 
 - [ ] 3.5 Add the `access-sign-in` flow to the register with its server evidence.
 
-## 4. Add the pages and recovery
+## 4. Start the app in sign-in mode
 
 - PR delivery: PR-D.
 
-- Outcome: the operator can sign in, understand a refusal, recover from an expired session and sign out.
+- Outcome: `pnpm dev` can start the server in sign-in mode against the local InvenTree, on loopback and behind the gateway.
 
-- Scope and approach: pages chosen by the bootstrap state, an account menu in the masthead, and the frontend's existing refusal handling. Remove the startup refusal of `inventree-login`.
+- Scope and approach: launcher settings in `tooling/dev/environment.cjs` and `settings.cjs`, the gateway's public-origin header in `tailnet.cjs`, and readiness.
 
-- Prerequisites: PR-C merged. Agree the page designs with Mitch before building them.
+- Prerequisites: PR-C merged.
 
-- Acceptance: the page scenarios of "Access refusals name their cause", and "An expired session keeps unsaved edits" and "Signing out clears the browser".
+- Acceptance: "Operations liveness and readiness", and "Sign-in through the tailnet gateway".
 
-- TDD approach: RED with feature tests for each bootstrap state, and for expiry with an unsaved edit.
+- TDD approach: RED with launcher, gateway and readiness tests. One proves that a requested sign-in mode is never dropped into development-key mode.
 
-- Verification: frontend typecheck, lint, tests and build; `pnpm test`; and a demo recording on the PR.
+- Verification: the affected `tooling/dev` and operations tests, and `pnpm test`.
 
-- Risks and decisions: a query cache kept after sign-out would show data to the next person. Clear memory and session storage together.
+- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal.
 
-- [ ] 4.1 RED: feature tests for sign-in, denied, unverified, expired and signed-out states.
+- [ ] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
 
-- [ ] 4.2 GREEN: the pages and account menu, with keyboard and screen-reader checks.
+- [ ] 4.2 RED then GREEN: the gateway overwrites any incoming origin header with its own.
 
-- [ ] 4.3 GREEN: recovery after expiry, and clearing stored reads at sign-out.
+- [ ] 4.3 RED then GREEN: readiness identity for both modes.
 
-- [ ] 4.4 Allow the mode at startup and add the UI evidence to the `access-sign-in` flow.
-
-## 5. Support setup, local development and restore
+## 5. Add the pages and allow the mode
 
 - PR delivery: PR-E.
 
-- Outcome: an operator can set up sign-in from the guide, run it locally and restore a backup safely.
+- Outcome: the operator can set up sign-in from the guide, sign in, understand a refusal, recover without losing edits, and sign out.
 
-- Scope and approach: launcher settings, the gateway's public-origin header, readiness, restore, `docs/development.md` and the deployment guide.
+- Scope and approach: full access pages for a tab that has shown no workspace, the open-page behavior in the design's table, an account menu in the masthead, the activity request, `docs/development.md` and the deployment guide. Remove the startup refusal last.
 
-- Prerequisites: PR-D merged.
+- Prerequisites: PR-D merged. Agree the page designs with Mitch before building them.
 
-- Acceptance: "The return address comes from a fixed list", "Operations liveness and readiness" and "A restore revives no session".
+- Acceptance: the page scenarios of "Sign in with InvenTree" and "Access refusals name their cause", "Losing access keeps unsaved edits" and "Signing out clears the browser".
 
-- TDD approach: RED with launcher, gateway, readiness and restore tests.
+- TDD approach: RED with feature tests for each bootstrap state in a new tab and on an open page with an unsaved edit.
 
-- Verification: the affected `tooling/dev` and operations tests, `pnpm docs:check`, and a full walkthrough against the local InvenTree on loopback. Sign-in from a phone needs an InvenTree the phone can reach, so record it as not tested if none is available.
+- Verification: frontend typecheck, lint, tests and build; `pnpm test`; `pnpm docs:check`; a demo recording on the PR; and a full walkthrough against the local InvenTree on loopback. Sign-in from a phone needs an InvenTree the phone can reach, so record it as not tested if none is available.
 
-- Risks and decisions: enabling the flag on a real InvenTree is the operator's action and isn't part of this task.
+- Risks and decisions: a query cache kept after sign-out would show data to the next person, so clear memory and session storage together. Enabling the flag on a real InvenTree is the operator's action and isn't part of this task.
 
-- [ ] 5.1 RED then GREEN: launcher mode and origins, with the gateway overwriting any incoming origin header.
+- [ ] 5.1 RED: feature tests for signed-out, sign in to InvenTree first, denied, unverified and setup-required pages.
 
-- [ ] 5.2 RED then GREEN: readiness identity, and removal of sessions on restore.
+- [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
+  - [ ] 5.2.1 The session expires and the live connection closes.
+  - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
+  - [ ] 5.2.3 Access is denied and then restored.
 
-- [ ] 5.3 Write the setup guide: flag, client values, owner ID, key file, going back to development-key mode and the loopback cookie note.
+- [ ] 5.3 GREEN: the pages, account menu and activity request, with keyboard and screen-reader checks.
 
-- [ ] 5.4 Do the walkthrough: sign in, approve, lose a role, stop InvenTree, expire, sign out and restore.
+- [ ] 5.4 GREEN: open-page recovery, the sign-out warning, and clearing stored reads in every tab at sign-out.
 
-- [ ] 5.5 Create the follow-up change for writing as the signed-in user, and link it here.
+- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the extra InvenTree sign-in step, going back to development-key mode and the loopback cookie note.
+
+- [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
+
+- [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore.
+
+- [ ] 5.8 Create the follow-up change for writing as the signed-in user, and link it here.
 
 ## 6. Sync specs and archive
 

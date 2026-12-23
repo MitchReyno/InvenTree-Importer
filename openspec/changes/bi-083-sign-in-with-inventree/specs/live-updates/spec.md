@@ -10,6 +10,12 @@ In sign-in mode, a live connection SHALL open only for a session with granted ac
 - **WHEN** the operator signs out in one tab
 - **THEN** both connections close within 15 seconds, and neither can reconnect without a new sign-in.
 
+#### Scenario: Permission removed with an idle tab
+
+- **GIVEN** an open live connection and no other requests
+- **WHEN** a needed permission is removed in InvenTree
+- **THEN** the connection closes within 90 seconds.
+
 #### Scenario: No session
 
 - **GIVEN** a server in sign-in mode and a browser without a session

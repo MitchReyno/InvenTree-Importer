@@ -12,7 +12,7 @@ x-planning:
   prerequisites:
     - bi-042-write-to-real-inventree
   conditions: Task 1 must prove the experimental OAuth2/OIDC provider of InvenTree
-    1.5.0 before any application code. Then Mitch decides PM-5.
+    1.5.0 before any application code. Then Mitch decides PM-5. PM-6 also awaits him before task 2.
   intent: Bench Intake does not know who is using it, although approvals can now
     write to a designated InvenTree. The operator signs in with their InvenTree
     account, and the server checks its permissions before returning workspace

@@ -2,7 +2,7 @@
 
 ### Requirement: Approval checks the approver's access
 
-In sign-in mode, an approval SHALL require a check of the signed-in operator's InvenTree permissions made for that request, completed before anything is recorded. If the check is not granted, the approval SHALL be refused with `access_denied` or `access_unverified`, and no approval, run or command SHALL exist. The approval SHALL record the operator the server signed in, never one named by the request.
+In sign-in mode, a new approval SHALL require a check of the signed-in operator's InvenTree permissions made for that request, completed before anything is recorded. Otherwise it SHALL be refused with `access_denied` or `access_unverified`, and no approval, run or command SHALL be created. The approval SHALL record the operator the server signed in, never one named by the request.
 
 #### Scenario: Permission removed after preparation
 
@@ -21,3 +21,13 @@ In sign-in mode, an approval SHALL require a check of the signed-in operator's I
 - **GIVEN** an approval refused because the session had ended
 - **WHEN** the operator signs in again
 - **THEN** nothing is approved until they send the approval again.
+
+### Requirement: Repeated approvals need ordinary access only
+
+In sign-in mode, repeating an approval that was already accepted SHALL need the same access as any other request, without a check made for that request, and SHALL return the original result.
+
+#### Scenario: Accepted approval repeated during an outage
+
+- **GIVEN** an accepted approval whose response was lost, a check granted one minute ago and an InvenTree that has stopped
+- **WHEN** the same request is repeated with its idempotency key
+- **THEN** the original approval and run are returned.

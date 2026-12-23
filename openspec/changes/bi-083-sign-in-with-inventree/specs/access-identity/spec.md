@@ -2,7 +2,7 @@
 
 ### Requirement: Access mode is explicit
 
-The server SHALL run in either development-key mode or sign-in mode, chosen by configuration at startup and reported by bootstrap. Development-key mode SHALL be the default. With incomplete sign-in configuration the server SHALL report `setup_required`. A failed sign-in, check or configuration MUST NOT fall back to development-key mode.
+The server SHALL run in either development-key mode or sign-in mode, chosen by configuration at startup and reported by bootstrap. Development-key mode SHALL be the default. With incomplete sign-in configuration, or an issuer whose origin differs from the inventory read target's, the server SHALL report `setup_required`. A failed sign-in, check or configuration MUST NOT fall back to development-key mode.
 
 #### Scenario: Incomplete sign-in configuration
 
@@ -10,15 +10,33 @@ The server SHALL run in either development-key mode or sign-in mode, chosen by c
 - **WHEN** bootstrap is read
 - **THEN** it reports `setup_required`, and workspace routes are refused.
 
+#### Scenario: Issuer and target are different servers
+
+- **GIVEN** sign-in mode with an issuer on one InvenTree and inventory reads from another
+- **WHEN** bootstrap is read
+- **THEN** it reports `setup_required`, and nobody can sign in.
+
 ### Requirement: Sign in with InvenTree
 
 In sign-in mode the operator SHALL sign in through the configured InvenTree's OpenID Connect provider, using the authorization code flow with PKCE. Bench Intake MUST NOT ask for or receive an InvenTree password. Each attempt SHALL be single-use, belong to the browser that started it and expire after 10 minutes. A session SHALL be created only when state, nonce, issuer, audience and signature are all valid.
 
 #### Scenario: Successful sign-in
 
-- **GIVEN** the configured owner, signed out
-- **WHEN** they choose **Sign in with InvenTree** and sign in there
+- **GIVEN** the configured owner, signed out of Bench Intake and signed in to InvenTree in the same browser
+- **WHEN** they choose **Sign in with InvenTree**
 - **THEN** they return to the page they asked for, with a new session.
+
+#### Scenario: Not signed in to InvenTree
+
+- **GIVEN** the configured owner, signed out of both
+- **WHEN** they choose **Sign in with InvenTree**
+- **THEN** the app asks them to sign in to InvenTree in a new tab and then continue, and **Continue** completes sign-in and opens the page they asked for.
+
+#### Scenario: Sign-in started by another site
+
+- **GIVEN** a page on another origin
+- **WHEN** it asks the server to start a sign-in
+- **THEN** the request is refused with 403 `access_denied`, and no attempt is stored.
 
 #### Scenario: Forged or repeated callback
 
@@ -34,13 +52,19 @@ In sign-in mode the operator SHALL sign in through the configured InvenTree's Op
 
 ### Requirement: Only the configured owner may sign in
 
-The server SHALL create a session only when the ID token's subject, the user InvenTree reports for the new access token and the configured owner are the same user. The binding SHALL include the issuer and target context. It MUST NOT be decided by username, display name or email.
+The server SHALL create a session only when the ID token's subject, the user InvenTree reports for the new access token and the configured owner are the same user. The binding SHALL include the issuer, client, target and target context. A session SHALL give access only while its binding matches the current configuration, and its InvenTree tokens MUST NOT be sent anywhere but the issuer they came from. It MUST NOT be decided by username, display name or email.
 
 #### Scenario: Another InvenTree user
 
 - **GIVEN** a valid InvenTree user who is not the configured owner
 - **WHEN** they complete sign-in
 - **THEN** they are refused with `access_denied`, no session is created, and no workspace data is returned.
+
+#### Scenario: Server moved to another InvenTree
+
+- **GIVEN** an open session made against one InvenTree, where the owner has ID 1
+- **WHEN** the server restarts against another InvenTree, whose configured owner also has ID 1
+- **THEN** the session gives no access, no earlier token is sent to the new server, and the owner is asked to sign in.
 
 #### Scenario: Owner changed in configuration
 
@@ -56,12 +80,12 @@ The server SHALL create a session only when the ID token's subject, the user Inv
 
 ### Requirement: Permissions checked before workspace data
 
-In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
 
 #### Scenario: Signed out
 
 - **GIVEN** a server in sign-in mode and no session
-- **WHEN** each registered workspace route is requested, including media
+- **WHEN** each registered workspace route other than the live upgrade is requested, including media
 - **THEN** each is refused with HTTP 401 `sign_in_required` and returns no workspace data.
 
 #### Scenario: One permission missing
@@ -94,7 +118,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode a granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, the last granted check SHALL remain usable for at most 15 minutes after it was made, except for approval. A denied check SHALL take effect at once. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, the last granted check SHALL remain usable for at most 15 minutes after it was made, except for a new approval. A denied check SHALL take effect at once, and an answer to an earlier check MUST NOT replace it. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -108,6 +132,18 @@ In sign-in mode a granted check SHALL be used for at most 60 seconds before Inve
 - **WHEN** the owner saves an edit
 - **THEN** the edit is saved.
 
+#### Scenario: Bootstrap during a short outage
+
+- **GIVEN** a granted check made 5 minutes ago and an InvenTree that has stopped
+- **WHEN** an open page reconnects and reads bootstrap again
+- **THEN** access is still granted, and the page is unchanged.
+
+#### Scenario: Slow answer from before a denial
+
+- **GIVEN** a check that started before a permission was removed, and a later one that was denied
+- **WHEN** the earlier check's granted answer arrives last
+- **THEN** access stays denied.
+
 #### Scenario: Long InvenTree outage
 
 - **GIVEN** a granted check made 16 minutes ago and an InvenTree that has stopped
@@ -116,7 +152,7 @@ In sign-in mode a granted check SHALL be used for at most 60 seconds before Inve
 
 ### Requirement: Sessions expire and can be ended
 
-A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-out, or when the configured owner changes. Its cookie SHALL be unreadable by page scripts, and SHALL be sent only over HTTPS when the app is served over HTTPS. Signing in SHALL always create a new session. Signing out SHALL end the session even when InvenTree can't be reached.
+A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-out, or when its binding no longer matches the configuration. Commands and reported pointer or keyboard activity SHALL count as use; background reads SHALL NOT. Its cookie SHALL be unreadable by page scripts, and SHALL be sent only over HTTPS when the app is served over HTTPS. Signing in SHALL always create a new session. Signing out SHALL end the session even when InvenTree can't be reached.
 
 #### Scenario: Sign-out during an outage
 
@@ -124,25 +160,43 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 - **WHEN** they sign out
 - **THEN** the old cookie no longer gives access, and the page says they may still be signed in to InvenTree.
 
+#### Scenario: Tab left open
+
+- **GIVEN** a tab left open and untouched for 12 hours, still refreshing by itself
+- **WHEN** it next asks for data
+- **THEN** the session has ended.
+
 #### Scenario: Server restart
 
 - **GIVEN** a signed-in owner
 - **WHEN** the server restarts with the same configuration
 - **THEN** they are still signed in.
 
-### Requirement: An expired session keeps unsaved edits
+### Requirement: Losing access keeps unsaved edits
 
-When a session ends while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in without leaving the page. It MUST NOT resend a command by itself after sign-in.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
 
-#### Scenario: Session expires during an edit
+#### Scenario: Session ends before saving
 
-- **GIVEN** an unsaved lot edit and a session that has just expired
-- **WHEN** the owner saves, signs in from the offered tab and returns
-- **THEN** the edit is still there and saves when they choose to save again.
+- **GIVEN** an unsaved lot edit
+- **WHEN** the session expires, the live connection closes and the page reads bootstrap again, with no save attempted
+- **THEN** the edit is still there, commands are disabled, and sign-in is offered in a new tab.
+
+#### Scenario: Save after signing in again
+
+- **GIVEN** an unsaved lot edit on a page whose session has ended
+- **WHEN** the owner signs in from the offered tab and returns
+- **THEN** the edit is still there and saves when they choose to save.
+
+#### Scenario: Access denied and then restored
+
+- **GIVEN** an unsaved lot edit on an open page
+- **WHEN** a needed permission is removed, then given back, and the owner chooses to check again
+- **THEN** workspace data is covered while access is denied, and the edit is there afterwards.
 
 ### Requirement: Signing out clears the browser
 
-Signing out SHALL remove workspace data held by the app in memory and in browser storage, in every open tab of that browser.
+Signing out SHALL remove workspace data held by the app in memory and in browser storage, in every open tab of that browser. A tab with unsaved edits SHALL warn before signing out.
 
 #### Scenario: Shared computer
 
@@ -230,7 +284,7 @@ The actor, target and target-context IDs SHALL come only from server configurati
 
 ### Requirement: Access command authorization
 
-Every request other than GET, HEAD or OPTIONS SHALL require a configured server, the exact configured Origin and the current CSRF token in `X-Intake-CSRF`, or be refused with HTTP 403 `access_denied`. The current token is the per-start token in development-key mode, and the signed-in session's own token in sign-in mode. Domain commands SHALL also require a payload-bound UUID `Idempotency-Key`.
+Every request other than GET, HEAD or OPTIONS SHALL require a configured server, the exact configured Origin and the current CSRF token in `X-Intake-CSRF`, or be refused with HTTP 403 `access_denied`. The current token is the per-start token in development-key mode, and the signed-in session's own token in sign-in mode. Starting a sign-in SHALL require the exact Origin but no CSRF token, because a signed-out browser has none. Domain commands SHALL also require a payload-bound UUID `Idempotency-Key`.
 
 #### Scenario: Valid command token
 
