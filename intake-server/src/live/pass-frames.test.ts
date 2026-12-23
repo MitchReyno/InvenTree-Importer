@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { LIVE_PROTOCOL, validate, type LiveFrameDto } from '@invimport/contracts'
+import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type LiveFrameDto } from '@invimport/contracts'
 import { passFrames, sentAfter, type SentState } from './pass-frames.ts'
 import type { LiveHead, LiveProjection } from './projection.service.ts'
 
@@ -103,6 +103,28 @@ describe('pass-frames', () => {
     )
   })
 
+  test('a reset window is announced as a reset naming every topic', () => {
+    const reset: LiveHead = {
+      ...headA,
+      sequence: AFTER,
+      reset: true,
+      topics: ['capture', 'media', 'processing', 'review', 'sessions', 'status'],
+    }
+    assert.deepStrictEqual(later(sent, { ...pass, heads: [reset, headB] }), [
+      {
+        type: 'changed',
+        protocol: LIVE_PROTOCOL,
+        batch_id: BATCH_A,
+        stream_id: STREAM_A,
+        sequence: AFTER,
+        reset: true,
+        topics: ['capture', 'media', 'processing', 'review', 'sessions', 'status'],
+        progress_count: 0,
+        status_covered: false,
+      },
+    ])
+  })
+
   test('a change no hint can describe is one ready, which stands in for a settings save too', () => {
     const cases: [string, SentState, LiveProjection, LiveFrameDto][] = [
       ['a stream joined', { ...sent, cursors: [sent.cursors[0]!] }, pass, ready],
@@ -133,7 +155,7 @@ describe('pass-frames', () => {
 
   test('what a socket was sent is the pass it was sent, so repeating that pass is silent', () => {
     const next: LiveProjection = {
-      heads: [{ ...headA, sequence: AFTER, reset: true, topics: ['capture'] }],
+      heads: [{ ...headA, sequence: AFTER, reset: true, topics: [...LIVE_TOPICS] }],
       truncated: true,
       settingsRevision: LATER_SETTINGS,
     }
