@@ -1,5 +1,6 @@
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
+import type { Route } from '@invimport/test-kit/fake-pool'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   claimLotGroups,
@@ -18,6 +19,7 @@ import {
   fakeMediaBatch,
   type FakeMediaBatch,
 } from './fake-media-batch.ts'
+import type { Tables } from './fake-tables.ts'
 
 /** An identity the operator gave, which pins no proposal. */
 const IDENTITY = { kind: 'operator', revision: '4' }
@@ -57,11 +59,16 @@ function searchRow(lot: string) {
 export function fakeLotClaim({
   cap = 5,
   batch = {},
+  tables = {},
+  routes = [],
 }: {
   /** Lots per session, for either stage. */
   cap?: number
   /** What the lots' batch holds, where it is not a photo for each. */
   batch?: FakeMediaBatch
+  /** Rows, and statements answered first, that a test needs besides. */
+  tables?: Tables
+  routes?: readonly Route[]
 } = {}) {
   const state = {
     /** Another pass holds the batch stage's claim. */
@@ -107,11 +114,13 @@ export function fakeLotClaim({
       ui_stream: [{ id: FAKE_STREAM, head: '7' }],
       ui_event: [],
       media_command_pin: [],
+      ...tables,
       processing_match_outcome: LOTS.map(({ lot }) =>
         outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),
       ),
     },
     routes: [
+      ...routes,
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',

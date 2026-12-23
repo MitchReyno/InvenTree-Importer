@@ -287,6 +287,8 @@ export function fakeLotGroup(
       processing_lane: ['actor_id'],
       agent_session: ['attempt_id'],
       processing_match_search: ['lot_id', 'generation'],
+      processing_identity_work: ['proposal_id'],
+      processing_identity_work_settlement: ['proposal_id'],
       outbox: ['command_id'],
       ui_event: ['stream_id', 'sequence'],
     },
