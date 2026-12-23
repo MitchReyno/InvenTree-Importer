@@ -29,11 +29,8 @@ describe('stale-slots', () => {
     evidenceRelease: 1,
     turnPolicy: true,
     claudeSubscription: true,
-    providerStatus: true,
-    claudeVersion: true,
-    codexVersion: true,
-    providerError: true,
-    toolImages: true,
+    codexSubscription: false,
+    providerStatus: false,
   }
 
   async function whenListening<T>(offer: () => Promise<T>) {
