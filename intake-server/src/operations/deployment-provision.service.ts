@@ -3,6 +3,7 @@ import '#/time/install.ts'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
+import { PACKAGED_DATABASE } from '#/operations/config.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -16,7 +17,7 @@ async function provision() {
   if (!/^[0-9a-f]{64}$/.test(apiPassword)) {
     throw new Error('expected_hex_api_password')
   }
-  const db = database('postgresql://postgres@127.0.0.1/intake')
+  const db = database(`postgresql://postgres@127.0.0.1/${PACKAGED_DATABASE}`)
   try {
     await migrate(db.pool)
     await db.pool.query(`DO $$ BEGIN
