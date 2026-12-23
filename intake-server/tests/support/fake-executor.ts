@@ -256,6 +256,9 @@ export interface FakeExecutor {
   retained?: string[]
   claimRoot?: string | null
   routes?: readonly Route[]
+  /** The primary keys and defaults of tables `tables` adds. */
+  keys?: Record<string, readonly string[]>
+  defaults?: (table: string, written: number) => Row
 }
 
 /**
@@ -271,6 +274,8 @@ export function fakeExecutor({
   retained = [],
   claimRoot = null,
   routes = [],
+  keys = {},
+  defaults = () => ({}),
 }: FakeExecutor = {}) {
   const deployment = {
     id: plan.deploymentId,
@@ -354,6 +359,11 @@ export function fakeExecutor({
             profile,
           })),
         ),
+    },
+    // `selectDeploymentBuild`
+    {
+      match: 'SELECT target_id,build FROM executor_deployment',
+      reply: ([id]) => find('executor_deployment', 'id', id),
     },
     {
       match: 'SELECT capability FROM executor_deployment',
@@ -446,7 +456,7 @@ export function fakeExecutor({
   ]
   let written = 0
   const fake = fakeTables(tables, [...routes, ...raw], {
-    keys: PRIMARY_KEYS,
+    keys: { ...PRIMARY_KEYS, ...keys },
     now: () => '2026-01-01T00:02:00.000Z',
     defaults: (table) => {
       written += 1
@@ -457,6 +467,7 @@ export function fakeExecutor({
         switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
         ...(table === 'executor_supported_intent' ? { sequence: written } : {}),
+        ...defaults(table, written),
       }
     },
   })
