@@ -44,6 +44,8 @@ const itemRead = (barcode_hash: string, status = 200): Intent => ({
   reply: { status, body: { pk: Number(ITEM), barcode_hash } },
 })
 
+const itemCheck = (barcode_hash: string): Intent => ({ ...itemRead(barcode_hash), kind: 'verify' })
+
 /** The link's facts once `intents` have been journalled in this order, from sequence 1. */
 async function facts(intents: Intent[], receipts: { sequence: number; outcome: string }[] = []) {
   const { pool } = fakePool([
@@ -122,15 +124,15 @@ describe('link-facts.service', () => {
 
   test('another effect’s requests are not its own, and the last receipt is kept', async () => {
     const own = await facts(
-      [send(), send({ key: STOCK })],
+      [send(), send({ key: STOCK }), itemCheck(''), itemCheck(keyHash(BARCODE))],
       [
-        { sequence: 1, outcome: 'missing_or_changed' },
-        { sequence: 3, outcome: 'matches' },
+        { sequence: 3, outcome: 'missing_or_changed' },
+        { sequence: 4, outcome: 'matches' },
       ],
     )
 
     assert.strictEqual(own?.latestLink, 1)
-    assert.deepEqual(own?.receipt, { sequence: 3, intentId: testId('c', 3), outcome: 'matches' })
+    assert.deepEqual(own?.receipt, { sequence: 4, intentId: testId('c', 4), outcome: 'matches' })
   })
 
   test('a plan with no link reads nothing', async () => {

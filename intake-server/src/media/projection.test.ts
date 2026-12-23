@@ -75,10 +75,12 @@ describe('projection', () => {
   })
 
   test('a file with no decode result yet is queued', () => {
-    const snapshot = project({ versions: [row(photos[0], { state: null, decoder_build: null })] })
+    const snapshot = project({
+      versions: [row(photos[0], { state: null, decoder_build: null }), row(photos[1])],
+    })
 
     assert.strictEqual(snapshot.evidence[0]!.versions[0]!.state, 'queued')
-    assert.deepEqual(snapshot.evidence[1]!.versions, [])
+    assert.strictEqual(snapshot.evidence[1]!.versions[0]!.state, 'ready')
   })
 
   test("a file's lots are its links and the lots its observations reach, each once", () => {
@@ -108,19 +110,16 @@ describe('projection', () => {
       revision: '3',
       created_at: new Date('2026-01-01T00:00:00.000Z'),
     })
-    const derivation = (evidence_id: string, id: string) => ({
+    const derivation = (photo: MediaInputVersion, id: string) => ({
       id,
-      evidence_id,
+      evidence_id: photo.evidenceId,
       state: null,
       produced_version_id: null,
-      ...(recipeOf(crop) as { recipe_bytes: Buffer; recipe_digest: Buffer }),
+      ...(recipeOf(croppedFrom(photo, 3)) as { recipe_bytes: Buffer; recipe_digest: Buffer }),
     })
     const snapshot = project({
       removals: [removal(photos[1].evidenceId, true), removal(photos[0].evidenceId, false)],
-      derivations: [
-        derivation(photos[0].evidenceId, testId('e', 8)),
-        derivation(photos[1].evidenceId, testId('e', 9)),
-      ],
+      derivations: [derivation(photos[0], testId('e', 8)), derivation(photos[1], testId('e', 9))],
     })
 
     assert.deepEqual(

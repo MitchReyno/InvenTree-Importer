@@ -42,17 +42,11 @@ function ancestors(predecessors: RemovalImpactInput['predecessors'], lotId: stri
  * Mirrors Review's `no_supporting_evidence` rule (`review/model.ts`): a lot is supported by a
  * written note on it, an ancestor or its Part, or by present media for one of those.
  */
-function supported(
-  subjects: ReadonlySet<string>,
-  noted: boolean,
-  evidence: readonly MediaEvidenceDto[],
-  attachments: readonly Attachment[],
-) {
-  if (noted) {
-    return true
-  }
-  const byMedia = mediaSupportedSubjects({ evidence, attachments: [...attachments] })
-  return [...subjects].some((subjectId) => byMedia.has(subjectId))
+function supported(support: LotSupport, lotId: string, byMedia: ReadonlySet<string>) {
+  return (
+    support.noted.get(lotId)! ||
+    [...support.evidenceSubjects.get(lotId)!].some((subjectId) => byMedia.has(subjectId))
+  )
 }
 
 interface LotSupport {
@@ -103,14 +97,13 @@ function impactOf(
       : selection,
   )
   const remaining = input.evidence.filter((item) => !evidenceIds.has(item.id))
+  const before = mediaSupportedSubjects({
+    evidence: input.evidence,
+    attachments: [...input.attachments],
+  })
+  const after = mediaSupportedSubjects({ evidence: remaining, attachments: attachmentsAfter })
   const sole = support.lots
-    .filter((lot) => {
-      const subjects = support.evidenceSubjects.get(lot.id)!
-      const noted = support.noted.get(lot.id)!
-      const before = supported(subjects, noted, input.evidence, input.attachments)
-      const after = supported(subjects, noted, remaining, attachmentsAfter)
-      return before && !after
-    })
+    .filter((lot) => supported(support, lot.id, before) && !supported(support, lot.id, after))
     .map((lot) => lot.id)
   const fed = new Set(
     removed.flatMap((item) =>

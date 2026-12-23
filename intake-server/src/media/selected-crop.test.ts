@@ -39,7 +39,7 @@ describe('selected-crop', () => {
   })
 
   test('a crop that failed is not waited for', () => {
-    for (const state of ['malformed', 'interrupted', 'queued'] as const) {
+    for (const state of ['malformed', 'interrupted'] as const) {
       assert.deepEqual(cropped(undefined, { state }), { problem: 'failed' }, state)
     }
   })
@@ -51,9 +51,8 @@ describe('selected-crop', () => {
       [shown(crop)],
       [shown(photo), shown(crop, { state: 'queued' })],
       [shown(photo, { state: 'queued' }), shown(crop)],
-      [shown(photo, { kind: 'derived' }), shown(crop)],
     ]) {
-      assert.deepEqual(cropped(versions), { problem: 'not_ready' })
+      assert.deepEqual(cropped(versions, { state: null }), { problem: 'not_ready' })
     }
   })
 

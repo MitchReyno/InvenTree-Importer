@@ -422,7 +422,6 @@ intake-server/src/agents/model-catalog/model-catalog.repository.ts unit-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts unit-test
 intake-server/src/agents/model-catalog/normalise.ts unit-test
-intake-server/src/agents/model-catalog/readers.ts unit-test
 intake-server/src/agents/model-catalog/vm-catalog.repository.ts integration-test
 intake-server/src/agents/model-catalog/vm-catalog.repository.ts unit-test
 intake-server/src/agents/model-catalog/vm-catalog.service.ts integration-test
