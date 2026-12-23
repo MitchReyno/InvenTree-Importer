@@ -535,6 +535,15 @@ Three non-blocking findings, fixed by the coordinator:
 - **Invariant too weak:** the "every hold has its cause" invariant and its state-table cell now require that the request moved the revision. The weaker form would have let a regression of round 6's fix pass the sequence test.
 - **Spec wording:** the sessions spec now says "current for a session".
 
+## Corrections from BI-072's Match hold fix (2026-12-23)
+
+BI-072 design D13 (NS-9) decided that a stale `research/1` that only gave a search key doesn't hold its lot. D3's check read the identity with its notes, which would have brought the hold back. Corrected:
+
+- D3's `identityPinCurrent` uses `identityPartsCurrent`; `lotMayRunSql` reads the base and amendments; "identity sources" now means those, for every reader in D3's table, the basis repair, `addPinned`, D5's `stale` hold and D6's reliance.
+- The decision table gains a stale note, in D3 and task 3.
+- D3's list of unchanged readers names functions, since their lines moved.
+- The proposal no longer says that a stale match note must be published again.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

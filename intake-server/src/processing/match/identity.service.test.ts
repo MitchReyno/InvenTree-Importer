@@ -16,8 +16,8 @@ import {
   amendmentKind,
   identifiedLabel,
   identityKeys,
-  identitySources,
   mergeIdentity,
+  pinsOf,
   searchKeysOf,
   withAmendment,
   withNote,
@@ -240,13 +240,13 @@ describe('identity.service', () => {
     )
   })
 
-  test('an identity lists every proposal it rests on, in the order they were applied', () => {
+  test('what a lot is rests on its base and amendments, in the order they were applied, never on a note', () => {
     const base: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
     const grown = withNote(withAmendment(withAmendment(base, AMENDMENT), testId('b', 4)), NOTED)
 
-    assert.deepEqual(identitySources(grown), [PROPOSAL, AMENDMENT, testId('b', 4), NOTED])
-    assert.deepEqual(identitySources(base), [PROPOSAL])
-    assert.deepEqual(identitySources({ kind: 'operator', revision: '1' }), [])
+    assert.deepEqual(pinsOf(grown), [PROPOSAL, AMENDMENT, testId('b', 4)])
+    assert.deepEqual(pinsOf(base), [PROPOSAL])
+    assert.deepEqual(pinsOf(withNote({ kind: 'operator', revision: '1' }, NOTED)), [])
   })
 
   test("a search is pinned to the identity's own keys, with its notes' keys beside them", async () => {

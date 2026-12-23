@@ -793,6 +793,18 @@ function relianceRefusal(message: string, path: string, reason: string): never {
   ])
 }
 
+/** What a lot is doesn't depend on how many it holds, so a quantity edit never stales it. */
+function refuseQuantityReliance(proposal: RetainedSessionProposalDto) {
+  const field = proposal.relies_on.fields.indexOf('quantity')
+  if (field >= 0) {
+    relianceRefusal(
+      'An identity does not rely on quantity; the lot’s facts do.',
+      `/proposal/relies_on/fields/${field}`,
+      'Remove quantity from relies_on.fields.',
+    )
+  }
+}
+
 /**
  * The reliance rules between a lot's identity and its facts (design D3): facts rely on `quantity`
  * and evidence only, and an identity never on `quantity` or on a facts record, so a quantity
@@ -846,14 +858,7 @@ async function refuseExamineReliance(
     }
   } else {
     // TODO(#1093): an identity may still cite another lot's observation set beside its own.
-    const field = fields.indexOf('quantity')
-    if (field >= 0) {
-      relianceRefusal(
-        'An identity does not rely on quantity; the lot’s facts do.',
-        `/proposal/relies_on/fields/${field}`,
-        'Remove quantity from relies_on.fields.',
-      )
-    }
+    refuseQuantityReliance(proposal)
     const relied = sources.flatMap((source, index) =>
       source.kind === 'proposal' ? [{ id: source.proposal_id, index }] : [],
     )
@@ -1552,6 +1557,9 @@ export function sessionTools(context: SessionToolContext) {
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
     await refuseExamineReliance(client, principal, proposal)
+    if (proposal.schema_version === 'research-identity/1') {
+      refuseQuantityReliance(proposal)
+    }
     refuseUnreliedReferences(proposal)
     refuseUnlistedValuePages(proposal)
     await refuseRemovedSources(client, principal.batchId, [
