@@ -114,7 +114,8 @@ export function fakeLotWork({
   own = [],
   tables = {},
   routes = [],
-  fallback,
+  // No photo group in a batch without media
+  fallback = [{ match: 'from "media_group', reply: () => [] }],
   written,
 }: {
   /** The identities, and the Match state, every lot's input was sealed with. */
@@ -303,7 +304,6 @@ export function fakeLotWork({
       // `selectPendingInstructionIds` and `insertRetiredWithdrawals`: no instruction was given
       { match: "SELECT i.payload->>'instruction_id' AS id", reply: () => [] },
       { match: 'INSERT INTO public.agent_session_inbox_withdrawal', reply: () => [] },
-      { match: 'from "media_group', reply: () => [] },
       // `selectSettings`: nothing is saved
       { match: 'from "agent_settings"', reply: () => [] },
     ],
@@ -325,7 +325,13 @@ export function fakeLotWork({
   }
   /** The lot applied a mode from a `match` item it acknowledged in this attempt. */
   const applied = (lot: string, mode: SealedMatchDto['mode']) => {
-    fake.find('processing_match', { lot_id: lot })[0]!.outcome_revision = '2'
+    Object.assign(fake.find('processing_match', { lot_id: lot })[0]!, {
+      search_generation: '2',
+      settled_generation: '2',
+      outcome_revision: '2',
+      state: 'identifying',
+      waits: ['images'],
+    })
     fake.tables.processing_attempt_mode!.push({
       inbox_item_id: testId('6', 1),
       attempt_id: GROUP.attempt,

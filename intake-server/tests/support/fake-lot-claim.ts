@@ -1,3 +1,4 @@
+import type { MatchOutcomeDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -8,7 +9,7 @@ import {
 } from '#/processing/lot-claim.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
-import { matchResult } from './match-results.ts'
+import { matchResult, UNBOUND } from './match-results.ts'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
 import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
@@ -23,7 +24,7 @@ import {
 const IDENTITY = { kind: 'operator', revision: '4' }
 
 /** The lot's first search, which found nothing in the inventory. */
-function searchRow(lot: string) {
+function searchRow(lot: string, identity: object = IDENTITY) {
   const request = Buffer.from(
     canonicalRecord({
       schema_version: 'bench-intake-match-request/1',
@@ -31,8 +32,8 @@ function searchRow(lot: string) {
       lot_id: lot,
       generation: '1',
       keys: matchResult().keys,
-      identity: IDENTITY,
-      reason: 'operator',
+      identity,
+      reason: identity === IDENTITY ? 'operator' : 'examine',
     }),
   )
   const result = Buffer.from(canonicalRecord(matchResult({ lot_id: lot, generation: '1' })))
@@ -298,6 +299,10 @@ export function fakeLotClaim({
     fallback: media.reads,
   })
   for (const row of work.tables.processing_match!) {
+    const part = batch.lotParts?.[String(row.lot_id)]
+    if (part) {
+      row.binding = { ...UNBOUND, part_subject_id: part }
+    }
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
   }
   for (const { job } of LOTS) {
@@ -337,13 +342,49 @@ export function fakeLotClaim({
           )
         }),
       )
+  /**
+   * The lot was searched again, for its `identity_revision` and keys now, as `requestSearch` and
+   * its settlement move it; the outcome stays the last one until `conclude`.
+   */
+  const searchAgain = (lot_id: string, change: { identity_revision?: string; keys?: Buffer }) => {
+    const [row] = work.find('processing_match', { lot_id })
+    const searches = work.find('processing_match_search', { lot_id })
+    const generation = String(searches.length + 1)
+    work.tables.processing_match_search!.push({
+      ...searches.at(-1)!,
+      generation,
+      keys_digest: change.keys ?? KEYS,
+    })
+    Object.assign(row!, {
+      search_generation: generation,
+      settled_generation: generation,
+      identity_revision: change.identity_revision ?? row!.identity_revision,
+    })
+  }
+  /** The lot's latest search led to this outcome, its next one. */
+  const conclude = (outcome: MatchOutcomeDto, target_part_pk: string | null = null) => {
+    const [row] = work.find('processing_match', { lot_id: outcome.lot_id })
+    const generation = row!.settled_generation
+    const [search] = work.find('processing_match_search', { lot_id: outcome.lot_id, generation })
+    work.tables.processing_match_outcome!.push({
+      ...outcomeRow(outcome),
+      generation,
+      identity_revision: row!.identity_revision,
+      keys_digest: search!.keys_digest,
+      target_part_pk,
+    })
+    row!.outcome_revision = outcome.revision
+  }
   /** Examine, not the operator, said what the lot is, in this proposal. */
   const examine = (lot: string, proposal_id: string) => {
     examined.set(proposal_id, Buffer.from(canonicalRecord(examineIdentity({ subject_id: lot }))))
+    const identity = { kind: 'examine', proposal_id }
     work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(
-      canonicalRecord({ kind: 'examine', proposal_id }),
+      canonicalRecord(identity),
     )
+    const [search] = work.find('processing_match_search', { lot_id: lot })
+    Object.assign(search!, searchRow(lot, identity))
   }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
-  return { ...work, claim, config, examine, groups, state, states }
+  return { ...work, claim, conclude, config, examine, groups, searchAgain, state, states }
 }

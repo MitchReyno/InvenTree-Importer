@@ -139,20 +139,18 @@ describe('match read.service', () => {
   })
 
   test('a decision names its Part only while it is for the lot’s identity and keys now', async () => {
-    const { decide, first, row } = world()
-    decide('add_stock')
-    const outcome = row('processing_match_outcome')
-    const { keys_digest } = outcome
+    for (const change of [{ keys: sha256('other keys') }, { identity_revision: '2' }]) {
+      const { conclude, decide, first, searchAgain } = world()
+      decide('add_stock')
+      assert.property(await first(), 'target')
 
-    outcome.keys_digest = sha256('other keys')
-    assert.notProperty(await first(), 'target')
+      searchAgain(FIRST, change)
+      assert.notProperty(await first(), 'target', JSON.stringify(change))
 
-    outcome.keys_digest = keys_digest
-    row('processing_match').identity_revision = '2'
-    assert.notProperty(await first(), 'target')
-
-    outcome.identity_revision = '2'
-    assert.property(await first(), 'target')
+      const again = { kind: 'decision', decision: 'add_stock' } as const
+      conclude(outcomeRecord(FIRST, 2n, again, decisionModes('add_stock', PART)), PART.part.pk)
+      assert.property(await first(), 'target')
+    }
   })
 
   test('while a new search runs, the last one’s findings stay, without its target', async () => {

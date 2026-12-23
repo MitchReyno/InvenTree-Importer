@@ -253,13 +253,14 @@ describe('lot-claim.service', () => {
         identity_revision,
         mode,
       })
-      const { claim, find, groups, job } = world(t)
+      const { claim, conclude, groups, job, searchAgain } = world(t)
       job(FIRST.job)!.retry_match = retried('1')
       job(SECOND.job)!.retry_match = retried('1')
-      // The second lot was identified again since it failed
-      for (const table of ['processing_match', 'processing_match_outcome']) {
-        find(table, { lot_id: SECOND.lot })[0]!.identity_revision = '2'
-      }
+      // The second lot was identified again since it failed, to the same end
+      searchAgain(SECOND.lot, { identity_revision: '2' })
+      conclude(
+        outcomeRecord(SECOND.lot, 2n, { kind: 'clear' }, decisionModes('new_part', undefined)),
+      )
 
       assert.strictEqual(await claim(), 2)
 

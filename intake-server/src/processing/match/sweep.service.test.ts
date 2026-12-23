@@ -15,6 +15,8 @@ useSystemClock()
 
 const BATCH = testId('c', 2)
 const [FIRST, SECOND] = [testId('a', 1), testId('a', 2)]
+/** How long until a request put off comes due. */
+const DUE_IN_MS = 5000
 const config = {
   actorId: testId('9', 1),
   targetId: testId('9', 2),
@@ -39,8 +41,6 @@ function world(t: TestContext) {
   const state = {
     /** The step whose statement the database refuses. */
     broken: null as 'drift' | 'defer' | 'retry' | null,
-    /** How long until a request put off comes due. */
-    dueInMs: 5000,
   }
   const refuse = (step: typeof state.broken) => {
     if (state.broken === step) {
@@ -104,7 +104,7 @@ function world(t: TestContext) {
         reply: () => {
           refuse('retry')
           const waiting = searches.some(({ settlement }) => settlement === null)
-          return [{ due_in_ms: waiting ? state.dueInMs : null }]
+          return [{ due_in_ms: waiting ? DUE_IN_MS : null }]
         },
       },
       // `updateSearchSettled`
