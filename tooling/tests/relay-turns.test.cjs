@@ -408,15 +408,26 @@ test('a lane offers its provider, sign-in method and kind under bench-lane/2', a
       { INTAKE_VM_CLAUDE_SUBSCRIPTION: '', INTAKE_VM_CODEX_SUBSCRIPTION: '1' },
       'bench-lane/2 codex subscription tools\n',
     ],
-    [
-      { INTAKE_VM_CLAUDE_SUBSCRIPTION: '', INTAKE_VM_BUILTIN_TOOLS: '' },
-      'bench-lane/2 none none plain\n',
-    ],
   ]) {
     const server = await coordinator(t, { offer })
     await relay(t, server.port, { INTAKE_VM_STATUS_FORWARDING: '0', ...env })
     await until(() => server.open().length === 1, 'first connection')
     await until(() => server.received(server.open()[0]) === offer, offer)
+  }
+})
+
+test('a relay with no provider route refuses to start and offers no lane', async (t) => {
+  for (const tools of ['', '1']) {
+    const server = await coordinator(t)
+    const relayed = await relay(t, server.port, {
+      INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
+      INTAKE_VM_BUILTIN_TOOLS: tools,
+    })
+    // `close` comes after the last of its output, which `exit` may precede.
+    const [code] = await once(relayed.child, 'close', { signal: AbortSignal.timeout(10_000) })
+    assert.notEqual(code, 0)
+    assert.match(relayed.stderr(), /one provider route/)
+    assert.equal(server.sockets.length, 0)
   }
 })
 

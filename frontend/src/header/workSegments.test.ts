@@ -60,7 +60,6 @@ function job(stage: string, state: string, id = 1): WorkItem {
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,

@@ -774,12 +774,25 @@ describe('raw-output', () => {
     line(rec, { type: 'system', subtype: 'status', deep })
     line(rec, { type: 'system', subtype: 'status', wide: Array.from({ length: 100_001 }, () => 0) })
     rec.stdoutChunk(20)
-    rec.stdoutInvalidLine(19)
+    rec.stdoutInvalidLine(19, 0)
     const record = await finish(rec)
     const kept = lines(record)
     assert.match(kept[0]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     assert.match(kept[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     assert.strictEqual(kept[2], '[raw-output: line not valid JSON, 19 bytes]')
+  })
+
+  test('an invalid line is marked by its own size, and the rest of its chunk as refused', async () => {
+    const rec = recorder()
+    rec.stdoutChunk(30)
+    rec.stdoutInvalidLine(8, 21)
+    const record = await finish(rec)
+    assert.deepEqual(lines(record), [
+      '[raw-output: line not valid JSON, 8 bytes]',
+      '[raw-output: 21 bytes refused: after an invalid line]',
+    ])
+    assert.strictEqual(record.stdout.bytes_refused, 30)
+    assert.strictEqual(record.stdout.lines_read, 1)
   })
 
   test('an unrecognized layout keeps a fixed marker and nothing of its type or method', async () => {
@@ -1834,12 +1847,21 @@ describe('raw-output', () => {
       return indexOf.apply(this, args)
     }
     try {
-      const checkedLines = Reflect.get(rec, 'checkedLines') as (
+      const withheldLines = Reflect.get(rec, 'withheldLines') as (
         text: string,
         slice: () => Promise<boolean>,
-      ) => Promise<string[] | undefined>
+        printedBefore: (at: number) => number,
+      ) => Promise<unknown[] | undefined>
       // A slicer that refuses at once: nothing of the text may be scanned.
-      assert.strictEqual(await checkedLines.call(rec, text, async () => false), undefined)
+      assert.strictEqual(
+        await withheldLines.call(
+          rec,
+          text,
+          async () => false,
+          (at) => at,
+        ),
+        undefined,
+      )
       assert.strictEqual(scans, 0)
     } finally {
       String.prototype.indexOf = indexOf
@@ -2083,6 +2105,43 @@ describe('raw-output', () => {
     assert.match(record.stderr.text, /\[raw-output: line withheld, \d+ bytes\]/)
     assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
     noCanary(record, CANARY.capability)
+  })
+
+  test('stderr of short withheld lines reports no more bytes omitted than were printed', async () => {
+    const rec = recorder()
+    const piece = CANARY.capability.slice(3, 15)
+    const printed = `${piece}\n`.repeat(8000)
+    err(rec, printed)
+    const record = await finish(rec)
+    const [marker, ...kept] = record.stderr.text.split('\n')
+    // Every printed line is 13 bytes; the first one kept may be only the end of its marker.
+    const keptLines = kept.length - 1
+    assert.strictEqual(record.stderr.bytes_omitted, (8000 - keptLines) * 13)
+    assert.strictEqual(marker, `[raw-output: ${record.stderr.bytes_omitted} bytes omitted]`)
+    assert.ok(record.stderr.bytes_omitted < record.stderr.bytes_read)
+  })
+
+  test('stderr that is not UTF-8 reports the bytes printed, not their replacements', async () => {
+    const rec = recorder()
+    const line = Buffer.concat([Buffer.alloc(63, 0xff), Buffer.from('\n')])
+    rec.stderrChunk(Buffer.concat(Array.from({ length: 1500 }, () => line)), true)
+    const record = await finish(rec)
+    const kept = record.stderr.text.split('\n').slice(1).join('\n')
+    // Each replacement character stands for one byte here.
+    assert.strictEqual(record.stderr.bytes_omitted, record.stderr.bytes_read - kept.length)
+  })
+
+  test('stderr too deeply escaped to keep is omitted whole, as printed', async () => {
+    const rec = recorder()
+    let escaped = 'x'
+    for (let layer = 0; layer < 6; layer += 1) {
+      escaped = escaped.replaceAll('\\', '\\u005c').replace('x', '\\u0078')
+    }
+    rec.stderrChunk(Buffer.concat([Buffer.alloc(9, 0xff), Buffer.from(escaped)]), true)
+    const record = await finish(rec)
+    const size = record.stderr.bytes_read
+    assert.strictEqual(record.stderr.text, `[raw-output: too deeply escaped, ${size} bytes]`)
+    assert.strictEqual(record.stderr.bytes_omitted, size)
   })
 
   test('escape-heavy stderr is cut to its budget as stored', async () => {

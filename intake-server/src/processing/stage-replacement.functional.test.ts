@@ -11,14 +11,30 @@ useSystemClock()
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {
     test(`the direct API replaces a synthetic lead on the ${route} route with the profile unset`, async (t) => {
-      const fixture = await manualProcess(undefined, { media: true }, ownedResources(t))
+      const fixture = await manualProcess(
+        undefined,
+        { media: true, stageInputs: route === 'local' },
+        ownedResources(t),
+      )
       const channelSecret = 'disposable-synthetic-channel-secret'
       await fixture.startWeb({
         INTAKE_PROCESSING_PROFILE: undefined,
         INTAKE_PROCESSING_CHANNEL_SECRET: channelSecret,
-        // Unset for the local route, which is the server's own default.
-        INTAKE_SYNTHETIC_ROUTE: route === 'bridge' ? route : undefined,
       })
+      // What the web process itself seals, before any lead sets a batch's version: `/6` starts
+      // Research at once, and `/7` only once Match has settled.
+      const fresh = (await fixture.seedCapture()).batch
+      const started = await fixture.http(`/batches/${fresh.id}/processing`, {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: fresh.revision,
+        subject_ids: [fresh.lots[0].id],
+        stages: ['research'],
+      })
+      assert.strictEqual(started.status, route === 'local' ? 409 : 202)
+      if (route === 'local') {
+        assert.strictEqual((started.value as { code: string }).code, 'match_waiting')
+      }
+
       const { batch } = await fixture.seedCapture()
       await seedPhoto(fixture, batch.id, { width: 768, height: 512 }, 'label', 60)
       const config = {

@@ -67,7 +67,6 @@ describe('lane-binding', () => {
       binding({ selector: VERSION }),
       binding({ selector: VERSION, version_id: null, credential_missing: true }),
       binding({ selector: 'probe', version_id: null }),
-      binding({ route: 'none', version_id: null }),
     ]) {
       assert.deepEqual(laneBinding(valid), valid)
     }
@@ -77,7 +76,6 @@ describe('lane-binding', () => {
       binding({ selector: VERSION, version_id: OTHER }),
       binding({ selector: 'probe' }),
       binding({ selector: 'probe', version_id: null, credential_missing: true }),
-      binding({ route: 'none' }),
     ]) {
       assert.throws(() => laneBinding(invalid), 'invalid_lane')
     }
@@ -92,6 +90,7 @@ describe('lane-binding', () => {
       { ...binding(), extra: 1 },
       { ...binding(), selector: 'latest' },
       { ...binding(), route: 'other' },
+      { ...binding(), route: 'none', version_id: null },
       { ...binding(), run_id: 'run' },
       { ...binding(), credential_missing: 0 },
       { ...binding(), version_id: 'rev-a' },

@@ -198,9 +198,22 @@ describe('shared-vm-turn-capacity', () => {
     assert.deepEqual(turnContext.children, [])
   })
 
-  test('a turn without tools or a subscription whose route has no connection fails with agent_vm_unavailable', async (t) => {
+  test('a synthetic manifest has no route: its turn is refused and its old command never confirmed', async (t) => {
     const { bridge } = await bridgeFixture(t)
     const manifest = { profile_id: 'synthetic-session/1' } as SessionDriverContext['manifest']
+    const turnContext = context(manifest, new AbortController().signal)
+    await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow('runner_profile_refused')
+    assert.deepEqual(turnContext.children, [])
+    const unhurried = new AbortController().signal
+    assert.strictEqual(await bridge.confirmReaped(JSON.stringify({ manifest }), unhurried), false)
+  })
+
+  test('an API key turn without tools whose route has no connection fails with agent_vm_unavailable', async (t) => {
+    const { bridge } = await bridgeFixture(t)
+    const manifest = {
+      profile_id: 'shared-vm-agent/1',
+      agent: { provider: 'claude', authentication: 'api_key', model: 'claude-opus-5-5' },
+    } as SessionDriverContext['manifest']
     const turnContext = context(manifest, new AbortController().signal)
     await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
       (value) =>
@@ -324,6 +337,20 @@ describe('shared-vm-turn-capacity', () => {
     // An older guest reports none, so the VM is again taken to hold one.
     await completedTurn(t, fixture)
     assert.strictEqual(fixture.bridge.turnCapacity(), 1)
+  })
+
+  test('an offer for a route without a provider is closed unanswered', async (t) => {
+    const { port } = await bridgeFixture(t)
+    const socket = netConnect(port, '127.0.0.1')
+    testCleanup(t).after(() => socket.destroy())
+    let received = ''
+    socket.on('data', (bytes) => {
+      received += bytes.toString('latin1')
+    })
+    socket.on('error', () => undefined)
+    socket.write('bench-lane/2 none none plain\n')
+    await until(() => socket.destroyed, 'the coordinator closes the offer')
+    assert.strictEqual(received, '')
   })
 
   test('a lane offer gets its guest only once a turn needs one', async (t) => {

@@ -103,8 +103,7 @@ function checkStartRequest(request) {
     !request.guest_dir.split('/').includes('..') &&
     typeof request.image === 'string' &&
     IMAGE.test(request.image) &&
-    !(request.kind === 'tools' && request.route === 'none') &&
-    laneSelector(request.route, request.selector)
+    laneSelector(request.selector)
   if (!valid) {
     throw new KeeperError('invalid_request')
   }
@@ -292,10 +291,10 @@ export class TurnKeeper {
    * What a run's start line mounts (design decision 6): `default` the route's guest default, a
    * named version itself, `probe` nothing. A version that is retired or missing, or a default of
    * none, mounts nothing and is `credential_missing`: the guest greets so and its turn waits for
-   * login. The `none` route has no credential, so it mounts nothing and misses nothing.
+   * login.
    */
   resolveSelector({ route, selector, guest_dir: guestDir }) {
-    if (selector === 'probe' || route === 'none') {
+    if (selector === 'probe') {
       return { selector, version_id: null, credential_missing: false }
     }
     const wanted = selector === 'default' ? this.guestDefault(route, guestDir) : selector

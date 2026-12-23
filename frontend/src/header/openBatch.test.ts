@@ -2,7 +2,8 @@ import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/
 import { describe, expect, it } from 'vitest'
 import type { WorkState } from '#/components/ui'
 import { openBatchView, otherOpenWork } from './openBatch'
-import { mostPressing, otherOpenJobs, workState, type BatchCounts } from './workSegments'
+import { workSummary } from './workSummary'
+import { mostPressing, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -68,7 +69,8 @@ function server(rng: Random): Server {
     jobs: {
       research: rng.pick(outcomes),
       images: rng.pick(outcomes),
-      inventory: rng.pick(outcomes),
+      // Match batches have no Inventory jobs (`STAGE_INPUT_START_STAGES`, `jobs/jobs.service.ts`).
+      inventory: 'none' as Outcome,
     },
     match: finished || rng.chance(0.5) ? ('settled' as const) : rng.pick(states),
   }))
@@ -145,10 +147,11 @@ function countsOf(snapshot: Server): BatchCounts {
         match.held[successor][choice ? 'choice' : 'other'] += 1
       }
     }
-    // Research owns a lot once its job has been claimed (not merely queued); a lot with no Match
-    // row is Examine's.
-    const started = !['none', 'queued'].includes(lot.jobs.research)
-    const own = match[lot.match !== 'none' && started ? 'research' : 'examine']
+    // Research owns a lot once its job has been claimed (not merely queued) or Match is identifying
+    // it; a lot with no Match row is Examine's.
+    const claimed = !['none', 'queued'].includes(lot.jobs.research)
+    const researched = lot.match === 'identifying' || (lot.match !== 'none' && claimed)
+    const own = match[researched ? 'research' : 'examine']
     own.unsettled += 1
     if (lot.match === 'searching' || lot.match === 'kept_question') {
       own.searching += 1
@@ -208,7 +211,6 @@ function listedJobs(snapshot: Server): Work[] {
         stage,
         state,
         input_current: true,
-        occupies_lane: outcome === 'running',
         blocked_code: null,
         steps: [],
         steps_complete: true,
@@ -274,7 +276,6 @@ function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
     active_sessions: sessions,
     work_truncated: rng.chance(0.15),
     sessions_truncated: rng.chance(0.1),
-    lane_occupied: rng.chance(0.1),
     paused_batches: [],
     paused_truncated: false,
     batch_steps: [{ batch_id: batch, ...counts, match_work: counts.match }],
@@ -292,6 +293,172 @@ function attentionRead(counts: BatchCounts): BatchAttentionDto {
       match_work: counts.match,
     },
   } as unknown as BatchAttentionDto
+}
+
+const noJobs = { research: 'none', images: 'none', inventory: 'none' } as const
+
+/** What a paused batch's lot can be with no job listed: only the untouched one is not work. */
+const PAUSED_LOTS = {
+  untouched: { jobs: noJobs, match: 'none' },
+  unclaimed: { jobs: { ...noJobs, research: 'queued' }, match: 'settled' },
+  searching: { jobs: noJobs, match: 'searching' },
+  asked: { jobs: noJobs, match: 'answerable' },
+  choosing: { jobs: noJobs, match: 'something_else' },
+  sent_back: { jobs: { ...noJobs, research: 'ready', images: 'ready' }, match: 'something_else' },
+} satisfies Record<string, Lot>
+
+/** Adds other batches' queued jobs and held slots, then checks every open entry counts just once. */
+function expectOtherWork(
+  rng: Random,
+  header: HeaderWorkDto,
+  view: ReturnType<typeof openBatchView>,
+  context: string,
+) {
+  const template = header.active_sessions[0]
+  const queued = [1, 2, 3].filter(() => rng.chance(0.3))
+  const holding = template ? [1, 2, 3].filter(() => rng.chance(0.3)) : []
+  const data: HeaderWorkDto = {
+    ...header,
+    work: [
+      ...header.work,
+      ...queued.map(
+        (n) =>
+          ({
+            kind: 'processing',
+            id: uuid('6', n),
+            attempt_id: uuid('5', n),
+            batch_id: uuid('7', n),
+            stage: 'images',
+            state: 'queued',
+          }) as Work,
+      ),
+    ],
+    active_sessions: [
+      ...header.active_sessions,
+      ...holding.map((n) => ({ ...template, batch_id: uuid('7', n), state: 'cancelled' as const })),
+    ],
+  }
+
+  // Batches the read counts because they are paused, with no job it lists.
+  const neighbours = [4, 5, 6].map((n) => ({
+    id: uuid('7', n),
+    lot: rng.pick(Object.keys(PAUSED_LOTS) as (keyof typeof PAUSED_LOTS)[]),
+  }))
+  data.batch_steps = [
+    ...header.batch_steps!,
+    ...neighbours.map(({ id, lot }) => {
+      const lots = [PAUSED_LOTS.untouched, PAUSED_LOTS[lot]]
+      const counts = countsOf({ lead: 'ready', lots, paused: true, archived: false })
+      return { batch_id: id, ...counts, match_work: counts.match }
+    }),
+  ]
+
+  const isOpen = (item: Work) => item.state !== 'settled_complete'
+
+  const holders = data.active_sessions
+    .filter((session) => session.occupies_lane)
+    .map((session) => session.batch_id)
+
+  const entry = (item: Work) => (item.kind === 'import' ? item.id : item.batch_id)
+
+  // What counts as under way: each open import, and one Processing entry per batch with work.
+  const open = new Set([
+    ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
+    ...holders,
+    ...neighbours.filter(({ lot }) => lot !== 'untouched').map(({ id }) => id),
+    ...(view.listed ? [batch] : []),
+  ])
+
+  const expectRest = (chip: Parameters<typeof otherOpenWork>[0], shown: (string | undefined)[]) => {
+    const rest = [...open].filter((name) => !shown.includes(name))
+    expect(otherOpenWork(chip), `${context} shown ${JSON.stringify(shown)}`).toBe(rest.length)
+  }
+
+  const chip = { data, batchId: batch, view }
+  const lane = { headline: 'Agent lane in use', idle: false, heldSlot: true as const }
+  // The bars draw the batch's own rows, or any listed job, whatever the headline is about.
+  for (const named of [undefined, ...data.work.filter(isOpen)]) {
+    const drawn = named ? entry(named) : batch
+    const bars = { ...chip, named, ownShown: !named }
+    if (view.summary.importId) {
+      expectRest({ ...bars, summary: view.summary }, [drawn, view.summary.importId])
+    }
+    if (holders.length) {
+      // The headline is the slot of the drawn entry, else of the batch, else of one other.
+      const slot = [drawn, batch].find((name) => holders.includes(name)) ?? holders[0]
+      expectRest({ ...bars, summary: lane }, [drawn, slot])
+    }
+    expectRest(
+      {
+        ...bars,
+        summary: {
+          headline: 'Research queued',
+          idle: false,
+          batchId: batch,
+          subject: 'processing',
+        },
+      },
+      [drawn, batch],
+    )
+  }
+}
+
+/** Match work that needs no listed job: a search, a question, a choice, or a researched lot. */
+function matchWaits({ match }: BatchCounts) {
+  const { examine, research, held, open_questions: asked } = match!
+  const searches = [examine, research].some((own) => own.searching > 0 || own.unavailable > 0)
+  const choices = held.research.choice > 0 || held.images.choice > 0
+
+  return searches || choices || asked > 0 || research.unsettled > 0
+}
+
+/** The same read with no batch open, counted or not: the headline picks its own batch. */
+function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
+  // Away from a batch the server lists active jobs only, and counts a batch for one or its pause.
+  const listed = header.work.filter((item) => item.kind === 'import' || item.state !== 'failed')
+  const countable =
+    header.batch_steps![0].paused || listed.some((item) => item.kind === 'processing')
+  const counted = countable && rng.chance(0.5)
+  const running = header.active_sessions[0]
+  const cancelledOnly = !counted && running && rng.chance(0.3)
+  const data: HeaderWorkDto = {
+    ...header,
+    batch_steps: counted ? header.batch_steps : [],
+    work: cancelledOnly ? listed.filter((item) => item.kind === 'import') : listed,
+    active_sessions: cancelledOnly ? [{ ...running, state: 'cancelled' }] : header.active_sessions,
+  }
+  const reading = { data, unavailable: false, fresh: true }
+  const summary = workSummary(reading)
+  const own = openBatchView({ ...reading, batchId: batch, countsFromAttention: false })
+  const jobs = data.work.filter((item) => item.kind === 'processing')
+  const open = new Set([
+    ...data.work
+      .filter((item) => item.kind === 'import' && item.state !== 'settled_complete')
+      .map((item) => item.id),
+    ...(data.active_sessions.some((session) => session.occupies_lane) ||
+    jobs.length > 0 ||
+    (counted && matchWaits(own.counts!))
+      ? [batch]
+      : []),
+  ])
+
+  // The headline's own words say which entry it is, and the chip draws that entry's job if any.
+  const run = data.work.find((item) => item.id === summary.importId)
+  const names = !summary.batchId ? undefined : /^Import/.test(summary.headline) ? run?.id : batch
+  if (names) {
+    open.delete(names)
+  }
+  const chip = {
+    data,
+    summary,
+    batchId: summary.batchId,
+    view: { counts: undefined, listed: false },
+    named: run ?? jobs[0],
+    ownShown: false,
+  }
+  if (summary.batchId) {
+    expect(otherOpenWork(chip), `${context} away ${JSON.stringify(data)}`).toBe(open.size)
+  }
 }
 
 describe('openBatchView over two reads in either order', () => {
@@ -328,20 +495,8 @@ describe('openBatchView over two reads in either order', () => {
       expect(view.pill, context).toBe(activeRows.length ? mostPressing(activeRows) : undefined)
       expect(view.listed, context).toBe(activeRows.length > 0)
       expect(view.spinning, context).toBe(fresh && rows.includes('working'))
-      // Other work counts the open batch's Processing only when its counted rows are active.
-      const importsOpen = otherOpenJobs(
-        header.work.filter((item) => item.kind === 'import'),
-        undefined,
-      )
-      expect(otherOpenWork(view, header.work, batch, undefined), context).toBe(
-        importsOpen + (view.listed ? 1 : 0),
-      )
-      // Named or shown, the open batch's Processing isn't other work.
-      const named = header.work.find((item) => item.kind === 'processing')
-      if (named) {
-        expect(otherOpenWork(view, header.work, batch, named), context).toBe(importsOpen)
-      }
-      expect(otherOpenWork(view, header.work, batch, undefined, true), context).toBe(importsOpen)
+      expectOtherWork(rng, header, view, context)
+      expectAwayWork(rng, header, context)
 
       if (!fresh) {
         expect([view.summary.state, view.summary.idle], context).toEqual([undefined, false])
@@ -350,8 +505,7 @@ describe('openBatchView over two reads in either order', () => {
       const imports = header.work
         .filter((item) => item.kind === 'import')
         .map((item) => workState(item.state))
-      const laneHeld =
-        header.lane_occupied || header.active_sessions.some((session) => session.occupies_lane)
+      const laneHeld = header.active_sessions.some((session) => session.occupies_lane)
       const states = [
         ...activeRows,
         ...imports.filter((state) => ACTIVE.includes(state)),

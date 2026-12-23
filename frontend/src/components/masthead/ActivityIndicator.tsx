@@ -13,10 +13,8 @@ import {
   isMatchBatch,
   jobGroup,
   processingProgress,
-  hasActiveRow,
   processingSegments,
   segmentSteps,
-  slotHeld,
 } from '#/header/workSegments'
 import { type WorkSummary } from '#/header/workSummary'
 import { openBatchView, otherOpenWork } from '#/header/openBatch'
@@ -115,7 +113,11 @@ export function ActivityIndicator({
   // With no work of its own listed, the open batch's Match work still draws its Processing bars.
   // Outside a batch, a counted batch's Processing headline with no job of its own listed draws
   // that batch's bars, as the open batch's does.
-  const awayCounted = !batchId && !preferred && summary.subject === 'processing'
+  const awayCounted =
+    !batchId &&
+    !preferred &&
+    summary.subject === 'processing' &&
+    !!batchStepCounts(data, summary.batchId, undefined)
   const matchOnly = !preferred && (openMatch || awayCounted)
   const barsBatch = matchOnly ? (batchId ?? summary.batchId) : preferred?.batch_id
   const counts = batchStepCounts(data, barsBatch, countsFromAttention ? attention : undefined)
@@ -146,26 +148,18 @@ export function ActivityIndicator({
           : jobs.some((item) => item.steps.some((step) => step.state === 'running')))
   const progress =
     fresh && (preferred?.kind === 'processing' || matchOnly) ? processingProgress(counts) : ''
-  // Away from a batch, the headline's batch's Processing counts as other work from its counted rows
-  // whichever work leads, as the open batch's does.
-  const awayCounts = batchId ? undefined : batchStepCounts(data, summary.batchId, undefined)
-  const awayView = awayCounts && {
-    counts: awayCounts,
-    listed: hasActiveRow(processingSegments([], awayCounts, awayCounts.paused)),
-  }
   const more =
     fresh && data
-      ? awayView
-        ? otherOpenWork(awayView, data.work, summary.batchId, preferred, matchOnly)
-        : otherOpenWork(view, data.work, batchId, preferred, matchOnly)
+      ? otherOpenWork({
+          data,
+          summary,
+          batchId: batchId ?? summary.batchId,
+          view,
+          named: preferred,
+          ownShown: matchOnly,
+        })
       : 0
-  const compact = !fresh
-    ? compactWord(unavailable, !!data)
-    : // A counted batch's rows say what it is doing; a held lane is said apart from them.
-      // TODO(#590): only the counted open batch is exempt; away from it a slot holder still relabels.
-      compactSummaryWord(summary, !ownCounted && !!preferred && slotHeld(preferred))
-  // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
-  const held = fresh && compact === 'Slot held'
+  const compact = !fresh ? compactWord(unavailable, !!data) : compactSummaryWord(summary)
   const showSegments = fresh && (!!preferred || matchOnly) && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
@@ -198,8 +192,8 @@ export function ActivityIndicator({
             </Glyph>
           )}
           {running && (
-            // At phone width a held slot's or an urgent headline's word takes the spinner's place.
-            <SpinnerSlot data-held={held || (fresh && urgent(summary))}>
+            // At phone width an urgent headline's word takes the spinner's place.
+            <SpinnerSlot data-worded={fresh && urgent(summary)}>
               <Spinner />
             </SpinnerSlot>
           )}
@@ -221,7 +215,7 @@ export function ActivityIndicator({
               <Skeleton width={space[12]} height={space[4]} />
             </ShortSkeleton>
           ) : (
-            (!fresh || !running || held || urgent(summary)) && (
+            (!fresh || !running || urgent(summary)) && (
               <ShortText aria-hidden="true" data-short={compact} />
             )
           )}
@@ -233,7 +227,7 @@ export function ActivityIndicator({
           {showSegments && layout === 'phone' && (
             <VisuallyHidden id={`${ids}-steps`}>{stepWords}</VisuallyHidden>
           )}
-          {fresh && (!!preferred || matchOnly) && (
+          {(progress || more > 0) && (
             <WideOnly>
               {progress && <Current id={`${ids}-progress`}>{progress}</Current>}
               {more > 0 && (
@@ -329,13 +323,10 @@ function urgent(summary: WorkSummary) {
   )
 }
 
-/** One short word for the phone pill: the summary's state, or a held slot's. */
-function compactSummaryWord(summary: WorkSummary, held: boolean) {
+/** One short word for the phone pill: the summary's state. */
+function compactSummaryWord(summary: WorkSummary) {
   if (summary.idle) {
     return 'Idle'
-  }
-  if (held && !urgent(summary)) {
-    return 'Slot held'
   }
   // A failure or a wait names its step and count beside its glyph, as the full headline does.
   if (summary.short) {
@@ -434,12 +425,12 @@ const ShortText = styled.span`
   }
 `
 
-/** At phone width a held slot's word stands in for the spinner; the accent fill still marks running work. */
+/** At phone width an urgent headline's word stands in for the spinner; the accent fill still marks running work. */
 const SpinnerSlot = styled.span`
   display: contents;
   color: ${color.accent};
   ${media.compact} {
-    &[data-held='true'] {
+    &[data-worded='true'] {
       display: none;
     }
   }

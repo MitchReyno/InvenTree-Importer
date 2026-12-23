@@ -594,9 +594,9 @@ describe('child-differential', () => {
           this.reached.add('line accepted')
           report('stdoutLine', [exact(line), frame])
         },
-        stdoutInvalidLine: (count) => {
+        stdoutInvalidLine: (count, rest) => {
           this.reached.add('invalid line')
-          report('stdoutInvalidLine', [count])
+          report('stdoutInvalidLine', [count, rest])
         },
         stdoutRefused: (count, reason) => {
           this.reached.add(`refused: ${reason}`)

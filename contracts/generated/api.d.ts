@@ -8615,7 +8615,6 @@ export interface components {
                 stage: components["schemas"]["ProcessingStageV2"];
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean | null;
-                occupies_lane: boolean;
                 blocked_code: components["schemas"]["ProcessingBlocker"] | null;
                 /** @constant */
                 parked?: true;
@@ -8710,7 +8709,6 @@ export interface components {
             match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
-            lane_occupied: boolean;
         };
         InventoryCredentialReplace: {
             token: string;
@@ -11464,12 +11462,10 @@ export interface components {
                 attempt_id: string;
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean;
-                occupies_lane: boolean;
                 blocked_code?: components["schemas"]["ProcessingBlocker"];
                 /** @constant */
                 parked?: true;
             }[];
-            lane_occupied: boolean;
             truncated: boolean;
         };
         ProcessingStage: "research" | "images" | "inventory";

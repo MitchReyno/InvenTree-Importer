@@ -173,15 +173,8 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertEqual(pins[0], pins[1])
 
     def test_a_draft_skips_the_heavy_jobs_and_ready_runs_them(self):
-        """Sharded database tests, full suites and the deep profile."""
+        """The called suites and both triggers; test_draft_state.py covers who reads the state."""
         workflows = CI.parent
-        ci = workflows.joinpath("ci.yml").read_text(encoding="utf-8")
-        # Test and Intake Tests are told of a draft. Coverage gathers what they measured, so it
-        # has nothing to gather on one and skips itself.
-        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 2)
-        coverage = ci[ci.index("\n  coverage:\n") : ci.index("\n  lint:\n")]
-        self.assertEqual(coverage.count("github.event.pull_request.draft != true"), 1)
-        self.assertEqual(ci.count("github.event.pull_request.draft != true"), 1)
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
         # Backend, frontend other, frontend component, the frontend rollup, packages and
         # tooling, and end-to-end.
@@ -189,10 +182,6 @@ class WorkflowStepTests(unittest.TestCase):
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
         # Unit, policy, the integration and functional shards, and their two rollups.
         self.assertEqual(intake.count("!inputs.draft"), 6)
-        direct = "github.event.pull_request.draft == false"
-        self.assertIn(
-            direct, workflows.joinpath("deep.yml").read_text(encoding="utf-8")
-        )
         for name in ("lint.yml", "closing-references.yml"):
             text = workflows.joinpath(name).read_text(encoding="utf-8")
             self.assertNotIn("draft", text, name)

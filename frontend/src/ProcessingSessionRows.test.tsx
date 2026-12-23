@@ -172,13 +172,14 @@ function mount(
   view: ProcessingView,
   sessionId?: string,
   sessionPageJobId?: string,
+  shown: typeof batch = batch,
 ) {
   const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ApiClientsProvider value={{ agents }}>
         <ProcessingWorkspace
-          batch={batch}
+          batch={shown}
           client={processing}
           view={view}
           sessionId={sessionId}
@@ -303,6 +304,164 @@ test('the drawer’s Start fresh is disabled with its reason while an earlier at
   )
   fireEvent.click(fresh)
   expect(api.processing.replaceSession).not.toHaveBeenCalled()
+})
+
+/** Presses Start a fresh session in the open drawer once the reads allow it. */
+async function pressDrawerFresh() {
+  const drawer = await screen.findByRole('dialog')
+  const fresh = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(fresh).toBeEnabled())
+  await waitFor(() => expect(fresh).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(fresh)
+
+  return drawer
+}
+
+const REFUSED_FRESH =
+  'Start fresh was refused: No agent is chosen for this step. Choose one in Agent settings.'
+
+test('a Start fresh refused from the drawer is said in the drawer alone, until the next attempt', async () => {
+  const api = clients(failedJob())
+  const refusal = new IntakeRequestError(409, 'agent_settings_required')
+  api.processing.replaceSession.mockRejectedValueOnce(refusal)
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+  expect(screen.getAllByText(REFUSED_FRESH)).toHaveLength(1)
+
+  const again = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(again.promise)
+  await pressDrawerFresh()
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+  // A second refusal in the same words is a new alert, so it is announced again.
+  await act(async () => again.reject(refusal))
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+
+  // Closing the drawer ends it: the page doesn't repeat what was read there.
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+})
+
+test('a refused Start fresh whose read then fails says both in the drawer', async () => {
+  const api = clients(failedJob())
+  api.processing.replaceSession.mockImplementationOnce(async () => {
+    api.processing.read.mockRejectedValue(new Error('read failed'))
+    throw new IntakeRequestError(409, 'agent_settings_required')
+  })
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+  await waitFor(() =>
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(
+      `${REFUSED_FRESH} Current status is unavailable`,
+    ),
+  )
+  expect(screen.getAllByText(/Start fresh was refused/)).toHaveLength(1)
+})
+
+test('a drawer refusal moves to the page when its session leaves the read and the drawer closes', async () => {
+  const api = clients(failedJob())
+  api.processing.replaceSession.mockImplementationOnce(async () => {
+    // Another tab replaced the session, which is why this press is stale.
+    api.processing.read.mockResolvedValue(
+      snapshotWith({
+        ...failedJob(),
+        attempt_id: '30000000-0000-4000-8000-00000000000d',
+        attempt_number: '4',
+        revision: '11',
+      }),
+    )
+    throw new IntakeRequestError(412, 'stale_attempt')
+  })
+  mount(api, 'research', H.job)
+  await pressDrawerFresh()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Start fresh was refused: The session changed since this page read it.',
+  )
+})
+
+test('a drawer refusal that lands after the drawer was closed is said on the page', async () => {
+  const api = clients(failedJob())
+  const out = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(out.promise)
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await act(async () => out.reject(new IntakeRequestError(409, 'agent_settings_required')))
+  expect(await screen.findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+})
+
+test('the drawer says an archived batch takes no message', async () => {
+  mount(clients(failedJob()), 'research', H.job, undefined, { ...batch, archived: true })
+  const drawer = await screen.findByRole('dialog')
+  expect(await within(drawer).findByText('Resume the batch to send messages.')).toBeVisible()
+  expect(within(drawer).getByRole('button', { name: 'Send' })).toBeDisabled()
+})
+
+test('the drawer closes Send while the Processing read has failed', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const message = await within(drawer).findByLabelText(/^Message /)
+  fireEvent.change(message, { target: { value: 'Check the reel' } })
+  const send = within(drawer).getByRole('button', { name: 'Send' })
+  await waitFor(() => expect(send).toBeEnabled())
+  api.processing.read.mockRejectedValue(new Error('read failed'))
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expect(send).toBeDisabled())
+  expect(message).toHaveValue('Check the reel')
+  // Drafts outlive a mount, and one would hold the next test's drawer open.
+  fireEvent.change(message, { target: { value: '' } })
+})
+
+test('a refusal that lands behind another session’s drawer is still said once that one closes', async () => {
+  const images: ProcessingJobDto = {
+    ...failedJob(),
+    id: '30000000-0000-4000-8000-00000000000e',
+    stage: 'images',
+    attempt_id: '40000000-0000-4000-8000-00000000000e',
+  }
+  const shared = {
+    batch_id: H.batch,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+  } as const
+  const rows = [
+    sessionRow({ ...shared, attempt_id: H.attempt, job_id: H.job, failure: refused }),
+    sessionRow({
+      ...shared,
+      attempt_id: images.attempt_id!,
+      job_id: images.id,
+      stage: 'images',
+      failure: { ...refused, id: S.job(9) },
+    }),
+  ]
+  const api = clients(failedJob(), sessionList({ sessions: rows }))
+  const read = { ...snapshotWith(failedJob()), jobs: [failedJob(), images] }
+  validate('ProcessingSnapshot', read)
+  api.processing.read.mockResolvedValue(read)
+  const out = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(out.promise)
+  mount(api, 'overview')
+
+  const close = () =>
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+
+  fireEvent.click(await screen.findByRole('button', { name: /^Open session: Research/ }))
+  await pressDrawerFresh()
+  close()
+  fireEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+  await act(async () => out.reject(new IntakeRequestError(409, 'agent_settings_required')))
+  // It is not about the session this drawer shows.
+  await waitFor(() => expect(screen.getAllByText(REFUSED_FRESH)).toHaveLength(1))
+  expect(within(screen.getByRole('dialog')).queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+  close()
+  expect(screen.getByRole('alert')).toHaveTextContent(REFUSED_FRESH)
 })
 
 test('a stale Start fresh is refused with its reason and every read carrying eligibility is read again', async () => {
