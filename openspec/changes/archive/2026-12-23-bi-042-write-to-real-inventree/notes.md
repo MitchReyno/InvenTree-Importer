@@ -1603,3 +1603,7 @@ GPT-6.3 Astra found three blocking points, all fixed.
 - **Checked against the code.** `readBack` returns before any assessment when a scan has no reply, and records `unavailable` for an unreadable one; `noOwnerAfter` compares the recorded receipt with the latest link and with the item read that stopped a resend.
 - **Siblings.** Every file and code name that BI-082 and `effects.md` cite was looked up in the source. None is missing.
 - **Tried.** A settle whose scan is lost, unreadable, unowned, or names this or another item, read through the requirement and then through `linkRecovery`: they agree.
+
+### Review round 5 (archive, reviewed `4323232a..f57e11d3`), 2026-12-23
+
+GPT-6.3 Astra found one blocking point: "Resent link lost again" said that selecting a settle settles the run, though a settle whose scan is lost or unreadable doesn't. The scenario now needs the scan to find no owner. The coordinator read the other link scenarios for the same assumption; each already names what its scan or read answers. This one-clause fix and a merge of `main` were not reviewed again.

@@ -383,7 +383,7 @@ Settling SHALL send no write, SHALL scan the key once more, and only on a scan f
 
 - **GIVEN** a link and its one resend both lost, and a read-back after the resend that finds no owner
 - **WHEN** the operator chooses a recovery
-- **THEN** `settle_without_link` is offered, and selecting it settles the run as `settled_incomplete` with the stock confirmed and the item named as not linked.
+- **THEN** `settle_without_link` is offered, and once its fresh scan finds no owner the run settles as `settled_incomplete` with the stock confirmed and the item named as not linked.
 
 #### Scenario: Settle chosen in the app
 
