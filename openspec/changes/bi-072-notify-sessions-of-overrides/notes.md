@@ -502,6 +502,14 @@ The other cases tested only the builders, or rules `value-in-force.test.ts` and 
 - `RevisionChange`, `BriefEntry` and `SessionToolResult` are written by the server.
 - `SessionFlagArgs` belongs to a tool no session is offered until task 3.
 
+### Review round 6 (Opus subagent on `62219141a`)
+
+No blocking findings, so the loop stops. The reviewer compared all 21 published tool schemas with `main` and found them identical. Its 3 non-blocking findings were fixed in the plan:
+
+- **Task 9 left out the field it now owns.** Its scope and 9.3 name `relies_on.values`.
+- **Task 1 claimed shapes it no longer delivers.** Its map row, acceptance and 1.3 are corrected.
+- **A blocking `ask` matched to an earlier, non-blocking question lost its mark** (D12, unbuilt). D12 now marks the open question as blocking, and task 3 has the cases.
+
 ## Open items
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
