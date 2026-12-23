@@ -23,6 +23,7 @@ Fixed and won't-fix issues are closed, so the number still resolves and is never
 ```sh
 gh issue list --label known-issue --state open --limit 200
 gh issue list --label known-issue --state open --search 'type:"Tech Debt"' --limit 200
+gh issue list --label known-issue --label intake-server --state open --limit 200
 ```
 
 ## Fields
@@ -33,6 +34,7 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
+| Module labels | Required for every type when a module fits. The labels of the modules most relevant to the issue ([Module labels](#module-labels)). |
 | Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
 | Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
 | Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
@@ -42,6 +44,14 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                          |
 | Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                  |
 | Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                     |
+
+## Module labels
+
+Label every known issue, whatever its type, with the modules most relevant to it, so the list can be filtered by the code someone is about to change.
+The label is the module's directory name: `backend`, `contracts`, `e2e`, `frontend`, `intake-server`, `media-decoder`, `test-kit` or `tooling`. Use `tooling` for CI workflows and root scripts, and the `documentation` label for guides and plans.
+
+Choose the modules where the problem sits or the fix belongs, usually one or two. Do not label every module that is merely affected. For a parent issue, use the modules its sub-issues cover.
+Add no module label when none fits.
 
 ## Estimating effort
 
@@ -76,13 +86,13 @@ File one when the problem exists in the branch you will merge into, or arrives w
    gh issue list --label known-issue --state open --limit 200
    ```
 
-2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included:
+2. Open a [known-issue](https://github.com/MitchReyno/InvenTree-Importer/issues/new?template=known-issue.yml) from the form, or create it with the type and labels included. Repeat `--label` for each relevant [module](#module-labels):
 
    ```sh
-   gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
+   gh issue create --type Bug --label known-issue --label intake-server --title "..." --body-file issue.md
    ```
 
-   The form sets the type to Bug and applies `known-issue`. Change the type to Performance, Missing Functionality, Testing or Tech Debt when that fits better. A body file uses a heading for each section:
+   The form sets the type to Bug and applies `known-issue`; add the module labels yourself. Change the type to Performance, Missing Functionality, Testing or Tech Debt when that fits better. A body file uses a heading for each section:
 
    ```markdown
    ### Priority
