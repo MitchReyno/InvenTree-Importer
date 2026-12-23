@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   validate,
+  type AgentValueSource,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type LotAgentUse,
@@ -87,8 +88,13 @@ describe('a /7 lot’s agent values in its plan', () => {
     return { capture: value, partId, lotId, spec }
   }
 
-  const stage = (lotId: string, agent: LotAgentUse) =>
-    new Map<string, LotStageInputs>([[lotId, { images: [], fills: [], agent }]])
+  const stage = (lotId: string, agent: LotAgentUse, sources?: AgentValueSource[]) =>
+    new Map<string, LotStageInputs>([
+      [lotId, { images: [], fills: [], agent, ...(sources ? { sources } : {}) }],
+    ])
+
+  const agentValues = (material: ReturnType<typeof materialize>) =>
+    (JSON.parse(material.bytes.toString('utf8')) as { agentValues?: unknown }).agentValues
 
   const facts = (material: ReturnType<typeof materialize>, subjectId: string) =>
     (
@@ -188,12 +194,55 @@ describe('a /7 lot’s agent values in its plan', () => {
     )
   })
 
+  test('the plan keeps the output behind each accepted value, and the review does not', () => {
+    const { capture, lotId } = snapshot()
+    const agent: LotAgentUse = {
+      values: [{ key: 'quantity', value: '50', used: 'accepted' }],
+      quantity: '50',
+      held: [],
+      unconfirmed: [],
+    }
+    const from = (proposal: string) =>
+      materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        null,
+        stage(lotId, agent, [
+          { field: 'quantity', step: 'examine', proposal_id: proposal },
+          { field: 'packaging', step: 'examine', proposal_id: proposal },
+        ]),
+      )
+    const first = from('facts-1')
+    assert.deepEqual(agentValues(first), [
+      {
+        subjectId: lotId,
+        proposalId: 'facts-1',
+        stage: 'examine',
+        fields: ['packaging', 'quantity'],
+      },
+    ])
+    // A newer output giving the same values is another plan, and the same review.
+    const second = from('facts-2')
+    assert.isFalse(second.bytes.equals(first.bytes))
+    assert.deepEqual(
+      second.subjects.map((item) => item.digest.toString('hex')),
+      first.subjects.map((item) => item.digest.toString('hex')),
+    )
+    assert.isUndefined(agentValues(materialize(capture, [lotId])))
+  })
+
   test('a created Part is planned and reviewed with its accepted values, and unchanged without', () => {
     const { capture, partId, lotId, spec } = snapshot()
     const plain = materialize(capture, [lotId])
     const parameters = [{ template: ref(template), category_mapping: ref(link), value: '-1.2 V' }]
     const description = 'Adjustable regulator'
-    const accepted = { ...spec, description, parameters } as unknown as CapturePartSpecDto
+    const accepted = {
+      spec: { ...spec, description, parameters } as unknown as CapturePartSpecDto,
+      sources: [{ field: 'description', step: 'research' as const, proposal_id: 'research-1' }],
+    }
     const withAgent = materialize(
       capture,
       [lotId],
@@ -207,6 +256,9 @@ describe('a /7 lot’s agent values in its plan', () => {
     const planned = withAgent.parts.find((part) => part.subjectId === partId)!
     assert.strictEqual(planned.spec.parameters.length, 1)
     assert.strictEqual(planned.spec.description, description)
+    assert.deepEqual(agentValues(withAgent), [
+      { subjectId: partId, proposalId: 'research-1', stage: 'research', fields: ['description'] },
+    ])
     // The facts keep the Part as captured, with the accepted values by digest.
     const part = facts(withAgent, partId)
     assert.deepEqual(part.part, capture.parts[0])

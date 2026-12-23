@@ -1,5 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import {
+  acceptedPartSpec,
+  lotOutcomes,
   projectRecords,
   validate,
   type AgentDecisionSettingsDto,
@@ -445,6 +447,50 @@ describe('a /7 Part’s values', () => {
     for (const name of ['mpn', 'company']) {
       assert.deepInclude(fieldOf(record, name)!.origin, { kind: 'step', used: 'accepted' })
     }
+  })
+
+  test('the spec a Part is planned with names the output behind each value it adds', () => {
+    const processingRead = processing([
+      examineJob(
+        proposal(
+          600,
+          examineIdentity({
+            candidates: [
+              {
+                mpn: 'LM317T',
+                manufacturer: 'National Semiconductor',
+                confidence: 'high',
+                sources: [photoRef],
+              },
+            ],
+          }),
+        ),
+      ),
+      researchJob(
+        proposal(
+          720,
+          output('high', {
+            description: { text: 'Regulator', sources: [datasheet], confidence: 'medium' },
+          }),
+        ),
+      ),
+    ])
+    const input = {
+      capture: capture({ choice: { mode: 'create', spec } }),
+      processing: processingRead,
+      match: match({
+        merged: merged('LM317T', 'National Semiconductor'),
+        keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+      }),
+    }
+    const filled = acceptedPartSpec(input, lot, lotOutcomes(input, lot, PROVISIONAL))!
+    assert.sameDeepMembers(filled.sources, [
+      { field: `parameter:template:${ref(903).pk}`, step: 'research', proposal_id: id(720) },
+      { field: 'mpn', step: 'examine', proposal_id: id(600) },
+      { field: 'manufacturer', step: 'examine', proposal_id: id(600) },
+    ])
+    // The doubtful description is neither added nor named.
+    assert.notProperty(filled.spec, 'description')
   })
 
   test('Confirm all writes what is left to confirm, not a value already filling its field', () => {

@@ -47,11 +47,11 @@ function show(
 
   const reportFor = () => report
 
-  const at = (shown?: FieldQuestionDto[]) => (
+  const at = (shown?: FieldQuestionDto[], asked = record.asked) => (
     <BatchCommandsProvider value={batchCommands({ answerField })}>
       <FieldQuestionLines
         batch={batch}
-        record={record}
+        record={{ ...record, asked }}
         questions={shown}
         save={save}
         disabled={disabled}
@@ -67,7 +67,8 @@ function show(
     save,
     report,
     lines: screen.getByRole('list', { name: 'Open questions' }),
-    ask: (shown: FieldQuestionDto[]) => view.rerender(at(shown)),
+    ask: (shown: FieldQuestionDto[], asked?: BatchRecordDto['asked']) =>
+      view.rerender(at(shown, asked)),
   }
 }
 
@@ -140,6 +141,57 @@ describe('FieldQuestionLines', () => {
     await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
     expect(input).toHaveValue('')
     expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps an unsaved identity answer when one of its two questions closes', async () => {
+    const step = {
+      id: 'mpn',
+      prompt: 'Which?',
+      assumption: 'Held until answered.',
+      answer: { kind: 'text' as const },
+    }
+    const mpn = { ...question(step), field: 'mpn' as const, identity: { options: [], mpn: 'AB1' } }
+    const maker = { ...mpn, field: 'manufacturer' as const }
+    const both = [
+      { field: 'mpn' as const, line: 'holds_stages' as const },
+      { field: 'manufacturer' as const, line: 'holds_stages' as const },
+    ]
+    const { lines, ask, report } = show([mpn, maker])
+    ask([mpn, maker], both)
+    const form = within(lines).getByRole('group', { name: 'Answer: identity' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Answer' }))
+    await userEvent.type(within(form).getByRole('textbox', { name: 'MPN' }), '-X')
+
+    // Examine is now sure of the MPN, so only the manufacturer is still asked.
+    ask([{ ...maker, basis: 'c'.repeat(64) }], [both[1]])
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('AB1-X')
+    expect(report).toHaveBeenLastCalledWith(true)
+    expect(within(lines).getByRole('button', { name: 'Confirm identity' })).toBeDisabled()
+
+    // Then of both: the answer stays until the operator discards it.
+    ask([], [])
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('AB1-X')
+    await userEvent.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
+    expect(report).toHaveBeenLastCalledWith(false)
+    expect(within(lines).queryByRole('group', { name: 'Answer: identity' })).toBeNull()
+  })
+
+  it('keeps a typed answer whose question closed, and cannot send it', async () => {
+    const asked = question({
+      id: 'quantity',
+      prompt: 'How many?',
+      assumption: 'Held until answered.',
+      answer: { kind: 'number' },
+    })
+    const { answerField, lines, ask } = show([asked])
+    await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
+    ask([], [])
+    expect(within(lines).getByRole('textbox', { name: 'Your answer' })).toHaveValue('45')
+    expect(within(lines).getByRole('button', { name: 'Answer' })).toBeDisabled()
+    await userEvent.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
+    expect(answerField).not.toHaveBeenCalled()
+    // With nothing asked and nothing unsaved there is no list to read.
+    expect(screen.queryByRole('list', { name: 'Open questions' })).toBeNull()
   })
 
   it('holds a typed answer when its question changes, until the operator has checked it', async () => {

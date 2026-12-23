@@ -87,7 +87,13 @@ export * from './field-question.ts'
 export * from './field-questions.ts'
 export * from './lot-fields.ts'
 export * from './value-outcome.ts'
-export { agentIssue, lotAgentUse, type LotAgentUse } from './records-outcomes.ts'
+export {
+  agentIssue,
+  lotAgentUse,
+  stockSources,
+  type AgentValueSource,
+  type LotAgentUse,
+} from './records-outcomes.ts'
 export type { FillConfirmation } from './records-proposed.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'

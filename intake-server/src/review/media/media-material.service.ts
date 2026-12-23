@@ -4,9 +4,10 @@ import {
   lotAgentUse,
   lotLocationGroups,
   mediaKindsOf,
-  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type MediaKinds,
+  type AcceptedPartSpec,
+  stockSources,
 } from '@invimport/contracts'
 import { lotAgentOutcomes } from '#/processing/field-questions.service.ts'
 import { CaptureError } from '#/capture/model.ts'
@@ -88,7 +89,7 @@ async function lotStageInputs(
   snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
   options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<{ inputs: Map<string, LotStageInputs>; specs: Map<string, CapturePartSpecDto> }> {
+): Promise<{ inputs: Map<string, LotStageInputs>; specs: Map<string, AcceptedPartSpec> }> {
   const batchId = snapshot.id
   const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
@@ -129,8 +130,14 @@ async function lotStageInputs(
           : a.part_pk.localeCompare(b.part_pk),
       )
     const agent = lotAgentUse(outcomes.get(lotId) ?? [])
+    const sources = stockSources(outcomes.get(lotId) ?? [])
     if (images.length || lotFills.length || agent) {
-      inputs.set(lotId, { images, fills: lotFills, ...(agent ? { agent } : {}) })
+      inputs.set(lotId, {
+        images,
+        fills: lotFills,
+        ...(agent ? { agent } : {}),
+        ...(sources.length ? { sources } : {}),
+      })
     }
   }
   return { inputs, specs }

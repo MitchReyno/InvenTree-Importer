@@ -993,6 +993,19 @@ This is the third round to find the same class, and my round 2 search missed it:
    - Found with it: "I've checked my answer" took the new question's values for any field left alone. The values on screen now stay, and only the question moves on.
 3. **Declined: a confirmed stock value still shows the agent's level and sources.** This is BI-070's rule, already on `main` and enforced by its review rounds 2 and 3: a confirmed value shows the same evidence as when it was proposed. The chip says where a value came from. Ownership is separate: the outcome is the operator's, nothing asks or blocks, and later agent values do not replace it.
 
+### PR-B: review round 5 on `9da4e48e2` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **A refresh could still drop an unsaved identity answer.** The identity form sat under whichever of its two questions came first, so it was remounted when that one closed. Each answer form now has a fixed place in the list, whichever questions are open. When a question closes, an unsaved answer stays, can't be sent, and offers "Discard my answer".
+   - *Sibling, same rule:* a typed quantity or stock answer was dropped when its question closed, and is kept the same way.
+   - This ends the class that rounds 1, 4 and 5 found. Its rule: an unsaved answer changes only by the operator's act, whatever the question does.
+2. **The plan did not keep which output gave an accepted value**, which D9 and "Accepted values reach the plan" require. Task 5.1 was ticked without it.
+   - The bytes a preparation is worked out from (`dependency_bytes`, already retained and compared at approval) now hold `agentValues`: each subject's accepted values by output and stage. They are absent when there are none, so other plans keep their bytes.
+   - A newer output is therefore a different plan even when it repeats the value, as D9 says, and approval asks to prepare again. The review leaves sources out, so it stays current.
+   - No migration. A preparation holds at most 10 lots, so this adds a few kilobytes to a 240 KB limit.
+   - The sequence test checks it at every "prepare": the plan names the output behind an accepted quantity, and only then.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

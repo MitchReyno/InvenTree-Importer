@@ -37,7 +37,7 @@ import {
   stockFactConfirm,
   type StockFact,
 } from './records-stock.ts'
-import { outcomeFor } from './records-outcomes.ts'
+import { outcomeFor, sourceOf, type AgentValueSource } from './records-outcomes.ts'
 import { targetAgrees } from './match-target.ts'
 import type { MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
@@ -1238,6 +1238,12 @@ function amendmentFields(context: LotContext): LotField[] {
   return fields
 }
 
+/** A created Part's spec with accepted agent values, and the output that gave each one added. */
+export interface AcceptedPartSpec {
+  spec: CapturePartSpecDto
+  sources: AgentValueSource[]
+}
+
 /**
  * The lot's created Part spec with each accepted agent value it lacks, applied as Confirm applies
  * one (design D9): a description, parameters, and an MPN with its manufacturer, which are one edit
@@ -1248,7 +1254,7 @@ export function acceptedPartSpec(
   input: LotFieldsInput,
   lotId: string,
   outcomes: readonly FieldOutcome[],
-): CapturePartSpecDto | undefined {
+): AcceptedPartSpec | undefined {
   const lot = input.capture.lots.find((item) => item.id === lotId)
   if (!lot) {
     return undefined
@@ -1257,25 +1263,35 @@ export function acceptedPartSpec(
   if (!context.spec) {
     return undefined
   }
+  const accepted = outcomes.filter(
+    ({ outcome }) => outcome.from === 'agent' && outcome.used === 'accepted',
+  )
 
-  const accepted = (candidate: Candidate) =>
-    candidate.field === 'parameter'
-      ? outcomes.some(
-          ({ field, outcome }) =>
-            outcome.from === 'agent' &&
-            outcome.used === 'accepted' &&
-            field.origin === originOf(candidate.proposal_id, `/parameters/${candidate.entry}`),
-        )
-      : (candidate.field === 'description' || candidate.field === 'mpn') &&
-        outcomeFor(outcomes, candidate)?.used === 'accepted'
+  /** The accepted values a candidate writes; none when it isn't accepted. */
+  const writes = (candidate: Candidate) => {
+    if (candidate.field === 'parameter') {
+      const origin = originOf(candidate.proposal_id, `/parameters/${candidate.entry}`)
+      return accepted.filter(({ field }) => field.origin === origin)
+    }
+    if (candidate.field !== 'description' && candidate.field !== 'mpn') {
+      return []
+    }
+    const keys = candidate.field === 'mpn' ? ['mpn', 'manufacturer'] : ['description']
+    return outcomeFor(outcomes, candidate)?.used === 'accepted'
+      ? accepted.filter(({ field }) => keys.includes(field.key))
+      : []
+  }
 
-  let next = context.spec
+  let spec = context.spec
+  const sources: AgentValueSource[] = []
   for (const candidate of candidatesOf(context.part)) {
-    if (accepted(candidate) && candidate.current(next) === undefined) {
-      next = candidate.apply(next)
+    const values = writes(candidate)
+    if (values.length && candidate.current(spec) === undefined) {
+      spec = candidate.apply(spec)
+      sources.push(...values.map(sourceOf))
     }
   }
-  return next === context.spec ? undefined : next
+  return spec === context.spec ? undefined : { spec, sources }
 }
 
 /** The lot whose values a Part's record and plan use: its first active lot, in Capture's order. */

@@ -2,12 +2,7 @@ import { captureContextRecords } from '#/capture/context-input.ts'
 import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { InventoryPartSpecDto } from '@invimport/contracts'
-import type {
-  CapturePartSpecDto,
-  CaptureSnapshotDto,
-  ManualEffectDto,
-  ManualIssueDto,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
   agentIssue,
   type LotAgentUse,
@@ -16,6 +11,8 @@ import {
   resolveLotLocation,
   type LotLocationGroups,
   type LotLocationResolution,
+  type AcceptedPartSpec,
+  type AgentValueSource,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { fail } from '#/capture/model.ts'
@@ -85,6 +82,11 @@ export interface LotStageInputs {
   fills: { part_pk: string; template_pk: string; value: string }[]
   /** The agent values the lot uses and what blocks it (design D9); absent when there are none. */
   agent?: LotAgentUse
+  /**
+   * The output behind each accepted stock value. The plan keeps it; the lot's review doesn't, so an
+   * output that gives the same value again keeps the review.
+   */
+  sources?: AgentValueSource[]
 }
 
 export interface ManualMaterial {
@@ -295,7 +297,7 @@ function stageInputFacts(inputs: LotStageInputs | undefined) {
 
 function withAgentSpecs(
   snapshot: CaptureSnapshotDto,
-  specs: ReadonlyMap<string, CapturePartSpecDto>,
+  specs: ReadonlyMap<string, AcceptedPartSpec>,
 ): CaptureSnapshotDto {
   if (!specs.size) {
     return snapshot
@@ -303,12 +305,32 @@ function withAgentSpecs(
   return {
     ...snapshot,
     parts: snapshot.parts.map((part) => {
-      const spec = specs.get(part.id)
+      const spec = specs.get(part.id)?.spec
       return spec && part.choice.mode === 'create'
         ? { ...part, choice: { ...part.choice, spec } }
         : part
     }),
   }
+}
+
+/** Accepted agent values by the subject they fill and the output that gave them (design D9). */
+function valueSources(sources: ReadonlyMap<string, readonly AgentValueSource[]>) {
+  return [...sources]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .flatMap(([subjectId, values]) => {
+      const outputs = new Map<string, { stage: string; fields: string[] }>()
+      for (const { field, step, proposal_id: proposalId } of values) {
+        const output = outputs.get(proposalId) ?? { stage: step, fields: [] }
+        output.fields.push(field)
+        outputs.set(proposalId, output)
+      }
+      return [...outputs].map(([proposalId, { stage, fields }]) => ({
+        subjectId,
+        proposalId,
+        stage,
+        fields: fields.sort(),
+      }))
+    })
 }
 
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
@@ -324,7 +346,7 @@ export function materialize(
   /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
   /** `/7` created Parts' specs with the accepted agent values they lack (design D9). */
-  agentSpecs: ReadonlyMap<string, CapturePartSpecDto> = new Map(),
+  agentSpecs: ReadonlyMap<string, AcceptedPartSpec> = new Map(),
 ): ManualMaterial {
   // The plan, and the Part's review, use the spec with its accepted values.
   const snapshot = withAgentSpecs(captured, agentSpecs)
@@ -500,7 +522,7 @@ export function materialize(
       partDestinations.set(part.id, part.choice.value.pk)
     }
     if (part) {
-      const agentSpec = agentSpecs.get(part.id)
+      const agentSpec = agentSpecs.get(part.id)?.spec
       const partFacts = {
         version: 'manual-part-review/2',
         captureContext: captureContextRecords(snapshot, null),
@@ -732,6 +754,14 @@ export function materialize(
   const retainedSubjects = [...subjects.values()].sort((a, b) =>
     a.subjectId.localeCompare(b.subjectId),
   )
+  const agentValues = valueSources(
+    new Map([
+      ...selected.map((lotId) => [lotId, stageInputs.get(lotId)?.sources ?? []] as const),
+      ...[...newParts.keys()].map(
+        (partId) => [partId, agentSpecs.get(partId)?.sources ?? []] as const,
+      ),
+    ]),
+  )
   const locations = [...usedLocationDrafts.values()]
   const company = effects.length ? supplier : null
   const companies = company ? [company] : []
@@ -747,6 +777,7 @@ export function materialize(
       })),
       effects,
       records: { locations, companies },
+      ...(agentValues.length ? { agentValues } : {}),
     }),
   )
   return {

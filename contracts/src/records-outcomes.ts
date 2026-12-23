@@ -96,6 +96,31 @@ export function agentOrigin(origin: RecordOriginDto, outcome: ValueOutcome | und
   return { ...origin, ...use(outcome) } as RecordOriginDto
 }
 
+/** The output that gave an accepted agent value, which a plan using the value keeps as its source. */
+export interface AgentValueSource {
+  /** The value's key in the field model. */
+  field: string
+  step: 'examine' | 'research'
+  proposal_id: string
+}
+
+export const sourceOf = ({ field }: FieldOutcome): AgentValueSource => ({
+  field: field.key,
+  step: field.step,
+  proposal_id: field.proposal_id,
+})
+
+const STOCK_KEYS: ReadonlySet<string> = new Set(['quantity', ...Object.keys(STOCK_RECORD_FIELDS)])
+
+/** The sources of the accepted agent values a lot's stock item takes. */
+export const stockSources = (outcomes: readonly FieldOutcome[]) =>
+  outcomes
+    .filter(
+      ({ field, outcome }) =>
+        outcome.from === 'agent' && outcome.used === 'accepted' && STOCK_KEYS.has(field.key),
+    )
+    .map(sourceOf)
+
 /** The lot's estimated quantity as its outcome uses it: null while held. */
 export function estimateUse(outcomes: readonly FieldOutcome[]) {
   return agentOutcome(outcomes, 'quantity')

@@ -7,6 +7,7 @@ import {
   askedLines,
   agentIssue,
   lotAgentUse,
+  stockSources,
   usedValues,
 } from './records-outcomes.ts'
 import type { FieldOutcome, ValueOutcome } from './value-outcome.ts'
@@ -169,5 +170,27 @@ test('an accepted value that fills nothing stays proposed as it was', () => {
   assert.deepEqual(
     usedValues([outcome('mpn', 'accepted')], [value], () => false),
     [value],
+  )
+})
+
+test('a stock item’s sources are its accepted agent values, not its Part’s or a doubtful one', () => {
+  const from = (item: FieldOutcome): FieldOutcome => ({
+    ...item,
+    field: { ...item.field, step: 'examine', proposal_id: proposalId },
+  })
+  const operator: FieldOutcome = {
+    ...outcome('condition', 'accepted'),
+    outcome: { used: 'accepted', from: 'operator', reasons: [], asked: false },
+  }
+  assert.deepEqual(
+    stockSources(
+      [
+        outcome('quantity', 'accepted'),
+        outcome('date_code', 'provisional'),
+        outcome('mpn', 'accepted'),
+        operator,
+      ].map(from),
+    ),
+    [{ field: 'quantity', step: 'examine', proposal_id: proposalId }],
   )
 })

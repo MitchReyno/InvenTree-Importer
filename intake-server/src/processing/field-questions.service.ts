@@ -11,7 +11,6 @@ import {
   type AskedField,
   type AskingField,
   type BatchMatchDto,
-  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type FieldAnswerDto,
   type FieldBasisDto,
@@ -23,6 +22,7 @@ import {
   type LotField,
   type ProcessingQuestionFigureDto,
   type ProcessingSnapshotDto,
+  type AcceptedPartSpec,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
@@ -287,10 +287,10 @@ export async function lotAgentOutcomes(
 ): Promise<{
   outcomes: Map<string, FieldOutcome[]>
   /** Each selected lot's created Part's spec with the accepted values it lacks, by Part. */
-  specs: Map<string, CapturePartSpecDto>
+  specs: Map<string, AcceptedPartSpec>
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
-  const specs = new Map<string, CapturePartSpecDto>()
+  const specs = new Map<string, AcceptedPartSpec>()
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
     return { outcomes, specs }
@@ -324,9 +324,9 @@ export async function lotAgentOutcomes(
       continue
     }
     const leadOutcomes = outcomes.get(lead) ?? lotOutcomes(input, lead, settings)
-    const spec = acceptedPartSpec(input, lead, leadOutcomes)
-    if (spec) {
-      specs.set(partId, spec)
+    const filled = acceptedPartSpec(input, lead, leadOutcomes)
+    if (filled) {
+      specs.set(partId, filled)
     }
   }
   return { outcomes, specs }

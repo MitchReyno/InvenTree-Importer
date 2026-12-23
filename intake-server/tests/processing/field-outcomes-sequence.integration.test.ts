@@ -531,6 +531,9 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
             false,
           ),
         )
+        const { agentValues = [] } = JSON.parse(material.bytes.toString('utf8')) as {
+          agentValues?: { subjectId: string; proposalId: string; fields: string[] }[]
+        }
         // Review blocks each lot with the issue its fresh outcomes give, and no other.
         const fresh = await freshState(batch)
         for (const lot of fresh.lots) {
@@ -556,7 +559,21 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
             !hasQuantity,
             `lot ${lot.lot.label}: quantity_required with ${JSON.stringify(quantity?.outcome)}`,
           )
+          // The plan names the output behind an accepted agent quantity, and only then.
+          const sources = agentValues.filter(
+            (item) => item.subjectId === lot.lot.id && item.fields.includes('quantity'),
+          )
+          assert.deepEqual(
+            sources.map((item) => item.proposalId),
+            quantity?.outcome.from === 'agent' && quantity.outcome.used === 'accepted'
+              ? [quantity.field.proposal_id]
+              : [],
+            `lot ${lot.lot.label}: the plan's source for its quantity`,
+          )
           saw(`prepare ${expected ?? 'clear'}`)
+          if (sources.length) {
+            saw('prepare with an accepted quantity')
+          }
         }
         trace.push('  material checked')
         break

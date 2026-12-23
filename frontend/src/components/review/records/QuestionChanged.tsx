@@ -14,3 +14,24 @@ export function QuestionChanged({ disabled, onCheck }: { disabled: boolean; onCh
     </div>
   )
 }
+
+/** Shown when the question closed while an answer to it was unsaved, so there is nothing to send. */
+export function QuestionEnded({
+  disabled,
+  onDiscard,
+}: {
+  disabled: boolean
+  onDiscard: () => void
+}) {
+  return (
+    <div role="status">
+      <Small>
+        This question is no longer open, so your answer can’t be sent. Edit the value itself if it
+        still needs changing.
+      </Small>
+      <Button disabled={disabled} onClick={onDiscard}>
+        Discard my answer
+      </Button>
+    </div>
+  )
+}

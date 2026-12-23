@@ -934,7 +934,7 @@ export function projectRecords({
               outcomesOf(lead),
             )
           : undefined
-      return [[part.id, filled ?? part.choice.spec] as const]
+      return [[part.id, filled?.spec ?? part.choice.spec] as const]
     }),
   )
 
