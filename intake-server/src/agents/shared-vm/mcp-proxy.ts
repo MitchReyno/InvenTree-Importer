@@ -1,7 +1,7 @@
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import {
   evidenceRequest,
-  isBatchRequest,
+  singleMessage,
   type EvidenceRequestKind,
 } from './evidence/evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -52,13 +52,14 @@ export async function startMcpProxy(
             res.writeHead(403).end()
             return
           }
-          const body = await readBounded(req)
+          const received = await readBounded(req)
           // Check the wire text and decoded JSON before the paired peer sees either.
-          if (guestKey && !safeToolRequest(body, guestKey)) {
+          if (guestKey && !safeToolRequest(received, guestKey)) {
             res.writeHead(403).end()
             return
           }
-          if (isBatchRequest(body)) {
+          const body = singleMessage(received)
+          if (body === undefined) {
             res.writeHead(400).end()
             return
           }

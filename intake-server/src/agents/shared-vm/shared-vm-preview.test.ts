@@ -3,9 +3,9 @@ import { syncBuiltinESMExports } from 'node:module'
 import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sha256Hex, testCleanup } from '@invimport/test-kit'
+import { sha256Hex, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { evidenceRequest } from './evidence/evidence-request.ts'
-import { stagePreview } from './evidence/stage-evidence.ts'
+import { stagePreview, type EvidenceDelivery } from './evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 
 describe('shared-vm-preview', () => {
@@ -42,32 +42,57 @@ describe('shared-vm-preview', () => {
     assert.strictEqual(forwarded, true)
   })
 
+  const fetchCall = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
+  }
+
+  /** Posts one provider request through a proxy that records what it forwards. */
+  async function forwarded(t: TestHooks, body: string, delivery: EvidenceDelivery) {
+    const requests: unknown[] = []
+    const proxy = await startMcpProxy(
+      async (request) => {
+        requests.push(request.mcp)
+        return { status: 200, body: '{"jsonrpc":"2.0","id":1,"result":{"content":[]}}' }
+      },
+      true,
+      delivery,
+    )
+    testCleanup(t).after(() => proxy.close())
+    const response = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body,
+    })
+    return { status: response.status, requests }
+  }
+
   for (const delivery of ['file', 'inline'] as const) {
-    test(`a batched evidence fetch is refused before forwarding, for ${delivery} delivery`, async (t) => {
-      let forwarded = false
-      const proxy = await startMcpProxy(
-        async () => {
-          forwarded = true
-          return { status: 200, body: '[]' }
-        },
-        true,
-        delivery,
-      )
-      testCleanup(t).after(() => proxy.close())
-      const response = await fetch(proxy.toolUrl, {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + proxy.capability },
-        body: JSON.stringify([
-          {
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/call',
-            params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
-          },
-        ]),
-      })
-      assert.strictEqual(response.status, 400)
-      assert.strictEqual(forwarded, false)
+    test(`only one readable message is forwarded, for ${delivery} delivery`, async (t) => {
+      const refused = {
+        batch: JSON.stringify([fetchCall]),
+        // The tool server's parser would drop the mark and accept this.
+        'byte order mark': '\uFEFF' + JSON.stringify(fetchCall),
+        text: 'not json',
+        empty: '',
+        string: '"text"',
+        null: 'null',
+      }
+      for (const [name, body] of Object.entries(refused)) {
+        assert.deepEqual(await forwarded(t, body, delivery), { status: 400, requests: [] }, name)
+      }
+    })
+
+    test(`a message is forwarded as the guest read it, for ${delivery} delivery`, async (t) => {
+      const text = JSON.stringify(fetchCall)
+      const spaced = JSON.stringify(fetchCall, null, 2)
+      const repeated = text.replace('"id":1', '"id":2,"id":1')
+      for (const body of [text, spaced, repeated]) {
+        const { status, requests } = await forwarded(t, body, delivery)
+        assert.deepEqual({ status, requests }, { status: 200, requests: [text] })
+      }
     })
   }
 

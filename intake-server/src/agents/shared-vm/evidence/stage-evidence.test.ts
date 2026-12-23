@@ -12,8 +12,8 @@ describe('stage-evidence', () => {
   const otherSha256 = createHash('sha256').update('another image').digest('hex')
   const source = {
     kind: 'media_version',
-    evidence_id: 'e1',
-    version_id: 'v1',
+    evidence_id: '11111111-1111-4111-8111-111111111111',
+    version_id: '22222222-2222-4222-8222-222222222222',
     sha256: otherSha256,
   }
   const delivered = {
@@ -29,7 +29,7 @@ describe('stage-evidence', () => {
     return JSON.stringify({
       id: 1,
       result: {
-        structuredContent: { ok: true, source, ...metadata },
+        structuredContent: { ok: true, pending_inbox: 0, source, ...metadata },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })

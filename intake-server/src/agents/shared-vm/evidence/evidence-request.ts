@@ -40,13 +40,17 @@ export function evidenceRequest(
 }
 
 /**
- * Whether a request is a JSON-RPC batch. The tool server would answer one with several replies,
- * whose images `evidenceRequest` can't match to their checks.
+ * The one JSON-RPC message in a provider's request, written out again; undefined for a batch or
+ * unreadable text. Forwarding this rather than the provider's text means `evidenceRequest` and the
+ * tool server read the same message, so no image is sent for a request the guest didn't recognise.
  */
-export function isBatchRequest(body: string): boolean {
+export function singleMessage(body: string): string | undefined {
   try {
-    return Array.isArray(JSON.parse(body))
+    const message: unknown = JSON.parse(body)
+    return message && typeof message === 'object' && !Array.isArray(message)
+      ? JSON.stringify(message)
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }
