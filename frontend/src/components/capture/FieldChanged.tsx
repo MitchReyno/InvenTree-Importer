@@ -13,10 +13,10 @@ type Props = {
 }
 
 /**
- * A stock field saved by someone else since the operator began editing it. Nothing is saved over
+ * A field saved by someone else since the operator began editing it. Nothing is saved over
  * it until they keep their value or take the new one.
  */
-export function StockFieldChanged({ label, now, disabled = false, onKeep, onTake }: Props) {
+export function FieldChanged({ label, now, disabled = false, onKeep, onTake }: Props) {
   return (
     <Changed role="group" aria-label={`${label} changed since you started editing`}>
       <span>Changed since you started editing: now {now}.</span>

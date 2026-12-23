@@ -1,7 +1,7 @@
-import { parameterNamesDraft, partImageChoice, pkOf } from './records.ts'
+import { partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
-import { isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
+import { type CapturePartSpecDto } from './capture-catalogue.ts'
 import type { BatchMatchDto, MatchLotDto, MergedIdentityFieldDto } from './match.ts'
 import type {
   CatalogueProposalDto,
@@ -127,7 +127,12 @@ interface CitingValue {
   /** Why it was chosen: over its alternatives, or, for a category, at all. */
   chosen_because?: string
   reason?: string
-  alternatives?: readonly { value: string; confidence?: ConfidenceDto; sources: readonly Cited[] }[]
+  alternatives?: readonly {
+    value: string
+    confidence?: ConfidenceDto
+    source_kind?: SourceKindDto
+    sources: readonly Cited[]
+  }[]
 }
 
 /** A Research value's level, medium and sources summary, its alternatives in conflict with it. */
@@ -158,6 +163,93 @@ function citingEvidence(
     ...(value.source_kind ? { source_kind: value.source_kind } : {}),
     ...said(value.confidence, sources, value.chosen_because ?? value.reason),
   }
+}
+
+/** A value Research gave, with what it said of it. */
+interface GivenValue {
+  value: string
+  confidence?: ConfidenceDto
+  source_kind?: SourceKindDto
+  sources?: readonly Cited[]
+}
+
+/** One of Research's parameters, as much of it as reading a repeated template needs. */
+interface Reading extends GivenValue {
+  template: { pk: string } | null
+  category_mapping?: unknown
+  alternatives?: readonly GivenValue[]
+}
+
+/** At most this many other values are shown beside one, which a value's sources summary can hold. */
+const MAX_ALTERNATIVES = 8
+
+/**
+ * Research's parameters with each template once. A template given more than once is one field: its
+ * first `usable` reading is shown (failing that its first with a category mapping, then its first),
+ * and the others are alternatives to it, each with its own level and sources. `index` is the shown
+ * reading's place in Research's list, and `origins` each alternative's, as a JSON pointer.
+ */
+export function parameterReadings<P extends Reading>(
+  parameters: readonly P[],
+  usable: (index: number) => boolean = () => false,
+) {
+  type Alternative = NonNullable<P['alternatives']>[number]
+
+  return parameters.flatMap((first, at) => {
+    const pk = first.template?.pk
+    const same = parameters.flatMap((parameter, index) =>
+      index === at || (pk !== undefined && parameter.template?.pk === pk)
+        ? [{ parameter, index }]
+        : [],
+    )
+    if (same[0].index !== at) {
+      return []
+    }
+    const shown =
+      (same.length > 1 ? same.find((reading) => usable(reading.index)) : undefined) ??
+      same.find(({ parameter }) => parameter.category_mapping) ??
+      same[0]
+    const rest = same.filter((reading) => reading !== shown)
+
+    const own = ({ parameter, index }: (typeof same)[number]) =>
+      (parameter.alternatives ?? []).map((value, position) => ({
+        value,
+        origin: `/parameters/${index}/alternatives/${position}`,
+      }))
+
+    const others: { value: Alternative; origin: string }[] = [
+      ...rest.map(({ parameter, index }) => ({
+        value: {
+          value: parameter.value,
+          ...(parameter.sources ? { sources: parameter.sources } : {}),
+          ...(parameter.confidence ? { confidence: parameter.confidence } : {}),
+          ...(parameter.source_kind ? { source_kind: parameter.source_kind } : {}),
+        } as Alternative,
+        origin: `/parameters/${index}`,
+      })),
+      ...[shown, ...rest].flatMap(own),
+    ]
+
+    const repeats = ({ value: { value } }: (typeof others)[number], at: number) =>
+      value === shown.parameter.value ||
+      others.findIndex((other) => other.value.value === value) < at
+
+    // Repeats come last, so the limit never leaves out a different value for one.
+    const alternatives = [
+      ...others.filter((other, at) => !repeats(other, at)),
+      ...others.filter(repeats),
+    ].slice(0, MAX_ALTERNATIVES)
+    return [
+      {
+        index: shown.index,
+        parameter: {
+          ...shown.parameter,
+          ...(alternatives.length ? { alternatives: alternatives.map((item) => item.value) } : {}),
+        },
+        origins: alternatives.map((item) => item.origin),
+      },
+    ]
+  })
 }
 
 /** Identity text as Match keys it: trimmed, with runs of whitespace as one space. */
@@ -229,7 +321,7 @@ export interface Candidate {
   label: string
   value: string
   template_pk?: string
-  /** A parameter's index in Research's list, which may hold one template more than once. */
+  /** A parameter's index in Research's list: its first usable reading's, for a repeated template. */
   entry?: number
   step: RecordProposedValueDto['step']
   via?: 'match'
@@ -240,8 +332,8 @@ export interface Candidate {
   /** The operator's value now, or undefined when the spec has none for the field. */
   current: (spec: CapturePartSpecDto) => string | undefined
   /**
-   * The record edit confirming it alone on a Part with `spec`; null with why when none. One that
-   * replaces a field naming a draft carries the field as read, as leaving a draft needs.
+   * The record edit confirming it alone on a Part with `spec`, which it carries the field of as
+   * its base; null with why when none.
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
@@ -306,6 +398,22 @@ function confirmedMaker(
   }
 }
 
+type ObservedIn = Pick<CaptureSnapshotDto, 'target_context_id' | 'observations'>
+
+/** Whether the parameter at an index of a catalogue could enter a Part spec as it stands. */
+export function usableParameters(catalogue: CatalogueProposalDto, capture: ObservedIn) {
+  let paths: Set<string> | undefined
+
+  return (index: number) => {
+    paths ??= new Set(
+      assessCatalogue(catalogue, capture.target_context_id, capture.observations).flatMap((item) =>
+        item.status === 'applicable' ? [item.path] : [],
+      ),
+    )
+    return paths.has(`parameters.${index}`)
+  }
+}
+
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
 export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
@@ -334,10 +442,10 @@ export function candidatesOf(input: PartInput): Candidate[] {
       evidence: citingEvidence(input.media, research.id, name, name.text),
       apply: (spec) => ({ ...spec, name: name.text }),
       current: (spec) => spec.name,
-      edit: () => ({
+      edit: (_partId, spec) => ({
         kind: 'record',
         target: partTarget,
-        operation: { op: 'set_name', value: name.text },
+        operation: { op: 'set_name', value: name.text, base: spec.name },
       }),
     })
   }
@@ -378,15 +486,20 @@ export function candidatesOf(input: PartInput): Candidate[] {
       evidence: citingEvidence(input.media, research.id, description, description.text),
       apply: (spec) => ({ ...spec, description: description.text }),
       current: (spec) => spec.description,
-      edit: () => ({
+      edit: (_partId, spec) => ({
         kind: 'record',
         target: partTarget,
-        operation: { op: 'set_description', value: description.text },
+        operation: {
+          op: 'set_description',
+          value: description.text,
+          base: spec.description ?? null,
+        },
       }),
     })
   }
-  // TODO(#1136): a template Research gives twice makes two candidates that overwrite each other.
-  for (const [index, parameter] of (catalogue?.parameters ?? []).entries()) {
+  for (const { index, parameter } of parameterReadings(catalogue?.parameters ?? [], (at) =>
+    applicable(`parameters.${at}`),
+  )) {
     const template = parameter.template
     const mapping = parameter.category_mapping
     if (!research || !template || !mapping || !applicable(`parameters.${index}`)) {
@@ -412,11 +525,7 @@ export function candidatesOf(input: PartInput): Candidate[] {
         return {
           kind: 'record',
           target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
-          operation: {
-            op: 'set_parameter',
-            ...item,
-            ...(own && parameterNamesDraft(own) ? { base: own } : {}),
-          },
+          operation: { op: 'set_parameter', ...item, base: own ?? null },
         }
       },
     })
@@ -729,14 +838,7 @@ function mpnCandidate(
         ? {
             kind: 'record',
             target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: {
-              op: 'set_mpn',
-              company,
-              mpn: chosen.value,
-              ...(spec.manufacturer && isDraftReference(spec.manufacturer.company)
-                ? { base: spec.manufacturer }
-                : {}),
-            },
+            operation: { op: 'set_mpn', company, mpn: chosen.value, base: spec.manufacturer },
           }
         : { blocked: unresolved! },
     ...(differs ? { identityCorrection: true as const } : {}),
@@ -1043,6 +1145,7 @@ export function existingPartFills(
     stageEffects: boolean
   },
   media: MediaKinds,
+  capture: ObservedIn,
 ): Fill[] {
   const fills: Fill[] = []
   if (!found.length) {
@@ -1094,7 +1197,9 @@ export function existingPartFills(
     })
   }
   for (const item of filling) {
-    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills, media))
+    fills.push(
+      ...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills, media, capture),
+    )
   }
 
   // Retained confirmations remain reachable even when a failed recheck lists no gaps.
@@ -1113,8 +1218,14 @@ function parameterFills(
   current: ReturnType<ResearchOf>,
   confirmations: readonly FillConfirmation[],
   media: MediaKinds,
+  capture: ObservedIn,
 ): Fill[] {
-  const research = current?.value
+  const readings = current
+    ? parameterReadings(
+        current.value.parameters ?? [],
+        usableParameters(researchCatalogue(current.value), capture),
+      )
+    : []
   const name = found.target.name
   const fills: Fill[] = []
   const missing = new Set(
@@ -1145,9 +1256,9 @@ function parameterFills(
     if (item.kind !== 'parameter') {
       continue
     }
-    const value = research?.parameters?.find(
-      (parameter) => parameter.template?.pk === item.template,
-    )
+    const value = readings.find(
+      ({ parameter }) => parameter.template?.pk === item.template,
+    )?.parameter
     const confirmation = confirmations.find(
       (entry) =>
         entry.lot_id === found.lot.lot_id &&

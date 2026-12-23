@@ -10,6 +10,7 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { compatibleSchema, expectedMigrations } from './compatibility.service.ts'
 import { blobPage } from '#/media/reads.service.ts'
 import { replaceHistoryIdentity } from './history-identity.repository.ts'
+import { forgetSignIns } from '#/access/sign-in.service.ts'
 import { renewCredentialOwner } from '#/agents/credentials/credential-default.service.ts'
 import { privateDirectory, privateFile, newDirectory, writeExclusive } from './files.ts'
 import { requireDisabledGate } from './quiescence.ts'
@@ -287,6 +288,8 @@ export async function restoreArchive(
     // A restored database is another history: open tabs must not rebind state across it.
     await replaceHistoryIdentity(client)
     await renewCredentialOwner(client)
+    // The archive has none; this also covers one made by other tools.
+    await forgetSignIns(client)
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined)

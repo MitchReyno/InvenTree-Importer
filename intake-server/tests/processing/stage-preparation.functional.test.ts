@@ -751,7 +751,7 @@ describe('stage-preparation', () => {
       await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
     }
     // The operator confirms each lot's values in Records, as `confirm_fill` edits.
-    const confirm = async (lotId: string, template: string, value: string) => {
+    const confirm = async (lotId: string, template: string, value: string, base: string | null) => {
       const latest = await snapshot(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
@@ -762,15 +762,16 @@ describe('stage-preparation', () => {
           template_pk: template,
           value,
           source: { kind: 'operator' },
+          base,
         },
       })
       assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
-    await confirm(a, '201', '10k')
-    await confirm(a, '202', '1%')
-    await confirm(b, '201', '4k7')
+    await confirm(a, '201', '10k', null)
+    await confirm(a, '202', '1%', null)
+    await confirm(b, '201', '4k7', null)
     assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['parameter_choice_required'])
-    await confirm(b, '201', '10k')
+    await confirm(b, '201', '10k', '4k7')
     const preview = await prepared(fixture, batchId, [a, b])
     const stored = (await plan(fixture, preview)) as unknown as {
       gapsFills: { kind: string; template: string; value: string; expected: unknown }[]

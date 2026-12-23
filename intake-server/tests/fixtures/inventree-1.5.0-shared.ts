@@ -154,11 +154,11 @@ const NOT_FOUND = {
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },
-  // Nor these: each detail view (company/api.py, stock/api.py) reads through the same `get_object`.
-  Company: { detail: 'No Company matches the given query.' },
+  Company: recorded('company_read_missing'),
+  StockLocation: recorded('location_read_missing'),
+  // Nor these: each detail view (company/api.py) reads through the same `get_object`.
   ManufacturerPart: { detail: 'No ManufacturerPart matches the given query.' },
   SupplierPart: { detail: 'No SupplierPart matches the given query.' },
-  StockLocation: { detail: 'No StockLocation matches the given query.' },
 }
 
 /**

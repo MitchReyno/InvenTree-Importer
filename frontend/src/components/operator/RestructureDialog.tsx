@@ -315,7 +315,7 @@ export function RestructureDialog({
                 <Fieldset>
                   <legend>Where each observation goes</legend>
                   {splitObservations.map((observation, index) => (
-                    <Label key={observation.id}>
+                    <ObservationLabel key={observation.id}>
                       Observation: {names.get(observation.id) ?? 'unread item'}
                       <Select {...register(`observations.${index}.child`)}>
                         {children.fields.map((child, childIndex) => (
@@ -327,7 +327,7 @@ export function RestructureDialog({
                           </option>
                         ))}
                       </Select>
-                    </Label>
+                    </ObservationLabel>
                   ))}
                 </Fieldset>
               )}
@@ -524,6 +524,11 @@ function RestructureErrors({ errors }: { errors: FieldErrors<Values> }) {
   )
 }
 
+/** A name made from a reading's text can hold a long unbroken run. */
+const ObservationLabel = styled(Label)`
+  min-width: 0;
+  overflow-wrap: anywhere;
+`
 const ChildRow = styled.fieldset`
   display: grid;
   grid-template-columns: 1fr 1fr auto;

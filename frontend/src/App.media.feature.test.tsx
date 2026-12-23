@@ -56,7 +56,7 @@ function mediaServer(
         target_context_id: batch.target_context_id,
         mutation_enabled: false,
         media_enabled: enabled,
-        permission_gate: 'deferred_T11',
+        permission_gate: 'not_checked',
         csrf_token: 'a'.repeat(64),
         history_id: fixtureHistory,
       })

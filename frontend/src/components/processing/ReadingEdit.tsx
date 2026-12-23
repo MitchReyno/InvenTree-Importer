@@ -5,6 +5,7 @@ import { space } from '#/theme/generated/tokens'
 import { Button, HelpButton, VisuallyHidden } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
 import type { CaptureEdit } from '#/capture/types'
+import { readingName } from '#/operator/value-evidence'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
@@ -28,10 +29,7 @@ export function ReadingEdit({
   onDirty: (dirty: boolean) => void
 }) {
   const { readings } = observation
-  const name = (readings.markings.join(' · ') || readings.text || 'this region').replace(
-    /\s+/g,
-    ' ',
-  )
+  const name = readingName(readings) || 'this region'
   // One field per marking keeps each marking whole, whatever characters it holds.
   const [markings, setMarkings] = useState<string[]>(readings.markings)
   const [text, setText] = useState(readings.text ?? '')

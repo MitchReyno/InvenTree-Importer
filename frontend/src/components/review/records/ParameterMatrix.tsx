@@ -1,7 +1,6 @@
 import { useId } from 'react'
 import styled from 'styled-components'
 import {
-  parameterNamesDraft,
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type SourceKindDto,
@@ -195,8 +194,7 @@ export function ParameterMatrix({
                           template: conflict.template,
                           category_mapping: conflict.categoryMapping,
                           value,
-                          // TODO(#630): send the read parameter as the base for every value.
-                          ...(parameterNamesDraft(conflict.read) ? { base: conflict.read } : {}),
+                          base: conflict.read,
                         },
                       })}
                     />

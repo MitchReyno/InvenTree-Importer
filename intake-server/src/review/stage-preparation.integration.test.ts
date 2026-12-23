@@ -149,6 +149,7 @@ describe('stage-preparation', () => {
           template_pk: String(template),
           value: `${template}`,
           source: { kind: 'operator' },
+          base: null,
         },
       })
       assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
@@ -180,6 +181,7 @@ describe('stage-preparation', () => {
             template_pk: String(template),
             value: `${lotId.slice(0, 4)}-${template}`,
             source: { kind: 'operator' },
+            base: null,
           },
         })
         assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
@@ -313,7 +315,7 @@ describe('stage-preparation', () => {
       lots: [lotId],
     } = await decided(fixture, 'fill_gaps_1')
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
-    const confirm = async (value: string | null) => {
+    const confirm = async (value: string | null, base: string | null) => {
       const response = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: (await snapshot(fixture, batchId)).revision,
         change: {
@@ -323,11 +325,12 @@ describe('stage-preparation', () => {
           template_pk: '201',
           value,
           source: { kind: 'operator' },
+          base,
         },
       })
       assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     }
-    await confirm('4k7')
+    await confirm('4k7', null)
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
     assert.strictEqual(checked.status, 202)
     await settlePendingSearches(
@@ -345,7 +348,7 @@ describe('stage-preparation', () => {
     assert.deepEqual(await blockedCodes(fixture, batchId, [lotId]), [
       'parameter_fill_no_longer_missing',
     ])
-    await confirm(null)
+    await confirm(null, '4k7')
     assert.deepEqual((await plan(fixture, await prepared(fixture, batchId, [lotId]))).gapsFills, [])
   })
 
@@ -379,6 +382,7 @@ describe('stage-preparation', () => {
           template_pk: '201',
           value,
           source: { kind: 'operator' },
+          base: null,
         },
       })
       assert.strictEqual(refused.status, 422)
@@ -392,6 +396,7 @@ describe('stage-preparation', () => {
         template_pk: '201',
         value: '10k',
         source: { kind: 'operator' },
+        base: null,
       },
     })
     assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
@@ -527,6 +532,7 @@ describe('stage-preparation', () => {
         template_pk: '201',
         value: '10k',
         source: { kind: 'operator' },
+        base: null,
       },
     })
     assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
@@ -625,7 +631,7 @@ describe('stage-preparation', () => {
     )
 
     // A confirmed fill value is bound the same way: changing it needs A reviewed again.
-    const confirm = async (value: string) => {
+    const confirm = async (value: string, base: string | null) => {
       const latest = await snapshot(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
@@ -636,13 +642,14 @@ describe('stage-preparation', () => {
           template_pk: '201',
           value,
           source: { kind: 'operator' },
+          base,
         },
       })
       assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
-    await confirm('10k')
+    await confirm('10k', null)
     await reviewLots(fixture, batchId, [a])
-    await confirm('4k7')
+    await confirm('4k7', '10k')
     assert.deepEqual(await reviewStates(fixture, batchId, [a, b]), [
       'changed_after_review',
       'reviewed',

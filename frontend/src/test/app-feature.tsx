@@ -11,6 +11,7 @@ import {
   validate,
   type BatchAttentionDto,
   type BootstrapDto,
+  type DevelopmentKeyBootstrapDto,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type HeaderWorkDto,
@@ -347,7 +348,7 @@ export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
 /** The bootstrap a server of this identity sends: with its history, or none with no database. */
 export function bootstrapFor(
   history: string | null,
-  overrides: Partial<BootstrapDto> = {},
+  overrides: Partial<DevelopmentKeyBootstrapDto> = {},
 ): BootstrapDto {
   return history === null
     ? bootstrapReply({ ...identity, ...overrides }, { database: false })

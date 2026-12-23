@@ -510,7 +510,7 @@ describe('field questions', () => {
     const setMpn = {
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partId },
-      operation: { op: 'set_mpn', company: refs.company, mpn: 'LTST-C191KRKT' },
+      operation: { op: 'set_mpn', company: refs.company, mpn: 'LTST-C191KRKT', base: null },
     }
     const before = await snapshotOf(fixture, batchId)
     const stale = await edit(setMpn, 'f'.repeat(64))

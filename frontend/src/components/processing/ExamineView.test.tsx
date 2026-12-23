@@ -1136,3 +1136,33 @@ it('opening the editor on an agent reading with stray spacing reports nothing un
   expect(within(first).queryByRole('button', { name: 'Discard' })).toBeNull()
   expect(within(first).getByRole('button', { name: 'Edit readings' })).toBeEnabled()
 })
+
+it('shows the text of a reading with no markings in both lenses, and shortens it in names', async () => {
+  const text = `Packing slip line: ${'RC0603FR-0710KL '.repeat(20)}end`
+  const said = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'v1', '', 'led'),
+        readings: { markings: [], text, confidence: 'high' },
+        visible_count: 3,
+      },
+      { ...observation('o2', 'v1', '', 'led'), readings: { markings: [], confidence: 'low' } },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<ExamineView batch={said} lead={lead} />)
+
+  const photo = screen.getByLabelText('Photo 1')
+  expect(within(photo).getByText(`${text} · 3 visible`)).toBeVisible()
+  expect(within(photo).getByText('No markings read')).toBeVisible()
+  expect(
+    within(photo).getByRole('img', { name: /^Region: Packing slip line: .{50,70}… · 3 visible$/ }),
+  ).toBeVisible()
+
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+  const lot = screen.getByLabelText('Lot LED reel')
+  expect(within(lot).getByText(`${text} · 3 visible`)).toBeVisible()
+  expect(
+    within(lot).getByText(/^2 observations: Packing slip line: .*… · 3 visible, No/),
+  ).toBeVisible()
+})

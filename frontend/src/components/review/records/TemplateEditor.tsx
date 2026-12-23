@@ -15,6 +15,7 @@ import {
 } from '#/records/model'
 import { Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
+import { PartsJoined } from './PartsJoined'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -25,7 +26,13 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
-type Draft = { template: string; mappings: Record<string, string>; exclude: string[] }
+type Draft = {
+  template: string
+  mappings: Record<string, string>
+  exclude: string[]
+  /** The Parts the choice was shown as reaching, so one that joined since isn't changed unseen. */
+  parts?: string[]
+}
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
@@ -51,6 +58,14 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
     )
   })
   const leftOut = [...inDraftCategory, ...onDraftLink]
+  const reached = partIds.filter((id) => !leftOut.includes(id))
+  const seen = draft.parts ?? reached
+
+  // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
+  const edit = (next: Draft) =>
+    next.template || next.exclude.length ? setDraft({ ...next, parts: seen }) : reset()
+
+  const joined = busy ? [] : reached.filter((id) => !seen.includes(id))
   const categories = [
     ...new Map(
       partIds.flatMap((id) => {
@@ -85,6 +100,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         template: referenceTo(template),
         category_mappings: chosen.map(referenceTo),
         exclude_parts: [...new Set([...draft.exclude, ...leftOut])],
+        base_parts: seen,
       },
     })
   }
@@ -99,7 +115,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         choices={templates.map((item) => ({ value: item.id, label: item.label }))}
         value={draft.template}
         disabled={disabled || busy}
-        onChange={(value) => setDraft({ ...draft, template: value, mappings: {} })}
+        onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
         categories.map(([category, label]) => (
@@ -132,7 +148,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
               disabled={disabled || busy || leftOut.includes(id)}
               onChange={(event) =>
-                setDraft({
+                edit({
                   ...draft,
                   exclude: event.target.checked
                     ? [...draft.exclude, id]
@@ -144,6 +160,13 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
           </CheckboxLabel>
         ))}
       </Fieldset>
+      <PartsJoined
+        label="Parts using this template"
+        parts={joined.map((id) => partName(batch, id))}
+        disabled={disabled || busy}
+        onKeep={() => setDraft({ ...draft, parts: reached })}
+        onTake={reset}
+      />
       {inDraftCategory.length > 0 && (
         <Small>
           Left out: {inDraftCategory.map((id) => partName(batch, id)).join(', ')}. A new category
@@ -157,7 +180,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || !template}
+        disabled={disabled || !template || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

@@ -323,7 +323,11 @@ describe('ProposedValues', () => {
       confirm: {
         kind: 'record',
         target: { kind: 'part', part_subject_id: id(11) },
-        operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
+        operation: {
+          op: 'set_name',
+          value: 'Fast switching diode SOD-123',
+          base: 'Switching diode',
+        },
       },
     }
     const record = {
