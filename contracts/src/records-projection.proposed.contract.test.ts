@@ -1243,6 +1243,70 @@ test('a repeated template shows a reading its Part can take, and lists each valu
   assert.lengthOf(origin.kind === 'step' ? (origin.alternatives ?? []) : [], 4)
 })
 
+test('each different reading of a repeated template shows exactly once, whichever its Part can take', () => {
+  const links = {
+    usable: ref(905, 'category_parameter'),
+    unusable: { ...ref(905, 'category_parameter'), pk: '999' },
+    missing: null,
+  }
+  const readings = ['16 MHz', '8 MHz'].flatMap((value) =>
+    Object.values(links).map((link) => ({ ...frequency(value, 'high'), category_mapping: link })),
+  )
+  const pairs = readings.flatMap((one) => readings.map((two) => [one, two]))
+  const lists = [...pairs, ...pairs.flatMap((pair) => readings.map((next) => [...pair, next]))]
+  for (const catalogueCreation of [false, true]) {
+    for (const parameters of lists) {
+      const part = byKey(
+        project({
+          catalogueCreation,
+          capture: captureWith(
+            [
+              {
+                id: diodePart,
+                label: 'Diode',
+                revision: '2',
+                choice: { mode: 'create', spec: diodeSpec },
+              },
+            ],
+            [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+          ),
+          processing: processing([
+            job(701, diodeLots[0], 'research', [
+              proposal(
+                720,
+                research(diodeLots[0], {
+                  category: {
+                    choice: 'existing',
+                    reference: ref(901, 'category'),
+                    sources: [note],
+                  },
+                  parameters,
+                }),
+              ),
+            ]),
+          ]),
+        }),
+        `part:${diodePart}`,
+      )
+      const proposed = (part.proposed_values ?? []).filter((item) => item.field === 'parameter')
+      const shown = [
+        ...proposed.flatMap((item) => [
+          item.value,
+          ...(item.sources?.others.map((other) => other.value) ?? []),
+        ]),
+        ...(part.unsupported ?? []).map((item) => item.value.replace('Frequency: ', '')),
+        ...(part.draft_offers ?? []).map((item) => item.value),
+      ]
+      const given = JSON.stringify(
+        parameters.map((item) => [item.value, item.category_mapping?.pk ?? null]),
+      )
+      assert.sameMembers(shown, [...new Set(parameters.map((item) => item.value))], given)
+      const first = parameters.find((item) => item.category_mapping === links.usable)
+      assert.strictEqual(proposed[0]?.value, first?.value, given)
+    }
+  }
+})
+
 test('a gap fill shows every reading Research gave its template', () => {
   const fillsFor = (values: object) =>
     byKey(
