@@ -110,7 +110,12 @@ function openQuestions(job: StageJob) {
  * Each step's work over `activeSubjectJobs`, for the header and attention reads. A retired lot's
  * job is always superseded, so leaving it out drops no failure or open question.
  */
-export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySet<string>) {
+export function countStageWork(
+  jobs: readonly StageJob[],
+  liveLotIds: ReadonlySet<string>,
+  /** Asked fields, which Examine's step counts beside its agent's open questions. */
+  fieldQuestions = 0,
+) {
   const counted = countSteps(jobs)
 
   const stage = (step: Step): StageWork => {
@@ -130,7 +135,9 @@ export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySe
       ...counted[step],
       waiting: count('waiting'),
       queued: count('queued'),
-      questions: own.reduce((total, job) => total + openQuestions(job), 0),
+      questions:
+        own.reduce((total, job) => total + openQuestions(job), 0) +
+        (step === 'examine' ? fieldQuestions : 0),
       failed: count('failed'),
       ready_lots: readyLots.size,
     }

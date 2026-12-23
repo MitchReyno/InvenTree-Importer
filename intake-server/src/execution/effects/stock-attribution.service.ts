@@ -105,6 +105,7 @@ export async function applyStockLink(
   }
   const pk = stock.remotePks[0]
   // InvenTree replaces an item's barcode on link, so only an unkeyed item is linked.
+  // TODO(#1245): a label scanned onto it between this read and the link is replaced unnoticed.
   const read = await performSupportedRequest(
     deps,
     context,

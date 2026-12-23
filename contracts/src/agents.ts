@@ -90,7 +90,6 @@ export const OPTIONAL_IMPORTANT_FIELDS = [
  * How the app decides agent values: what a Low value does and which optional fields are
  * important. Read whenever an outcome is worked out, never sealed into a session.
  */
-// Kept out of AgentSettings until the server stores and saves it.
 export const AgentDecisionSettings = object({
   low_confidence: Type.Union(LOW_CONFIDENCE_OUTCOMES.map((outcome) => Type.Literal(outcome))),
   important_fields: Type.Array(
@@ -118,6 +117,8 @@ const agentSettingsFields = {
   part_description_style: Type.String({ maxLength: AGENT_TEXT_LIMITS.part_description_style }),
   /** Whether new batches start with Auto tags on. */
   auto_tags_default: Type.Boolean(),
+  /** Read whenever an outcome is worked out, so a save changes outcomes at once. */
+  ...AgentDecisionSettings.properties,
   /** Web research for VM tool sessions, sealed into each new attempt. */
   web: object({ public_pages: Type.Boolean(), prefer_datasheets: Type.Boolean() }),
 }

@@ -142,15 +142,15 @@ An operator's value for a field, from an answer, Review's confirmation or replac
 - **WHEN** the operator answers Match's question with a new Part on what is known
 - **THEN** the lot shows no MPN question and nothing about the MPN holds the lot
 
-### Requirement: Field questions count toward the batch's results
+### Requirement: Field questions take no room from the batch's results
 
-Each field of a published Examine record that carries question material, and each of its figures, SHALL be charged against the batch's retained-result limit when it is published, whether or not the settings make the field asked. A publication that would pass the limit SHALL be refused for room, as any result is.
+The app SHALL serve a batch's field questions in a read of their own, not on the batch's Processing snapshot. A published Examine record SHALL be charged against the batch's retained-result limit as any result is, with nothing added for its question material or its figures.
 
-#### Scenario: A batch near its limit
+#### Scenario: Every lot of a large batch asks
 
-- **GIVEN** a batch whose retained results are within one field question of the limit
-- **WHEN** a lead publishes facts with question material for two fields
-- **THEN** the publication is refused for room, and the batch's Processing snapshot stays readable
+- **GIVEN** a batch whose lots each have a Low quantity with question material, more than forty of them
+- **WHEN** the lead publishes each lot's facts and the records themselves are within the retained-result limit
+- **THEN** every publication is accepted, and the batch's field questions and its Processing snapshot can both be read
 
 ### Requirement: A field question counts as asked
 

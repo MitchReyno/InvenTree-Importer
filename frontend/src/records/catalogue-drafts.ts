@@ -22,7 +22,7 @@ import {
   type TemplateReferenceDto,
 } from '@invimport/contracts'
 import { referenceChoice } from '#/capture/editor-model'
-import { mappingsFor, observed, partTemplates, referenceTo } from './model'
+import { companiesFor, mappingsFor, observed, partTemplates, referenceTo } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto
 type Change = CaptureEditDto['change']
@@ -427,7 +427,7 @@ function draftPlanner(batch: CaptureSnapshotDto, newId: () => string) {
     return created.length ? { kind: 'catalogue_draft', op: 'create', drafts: created, then } : then
   }
 
-  return { use, finish }
+  return { use, finish, created: () => [...created] }
 }
 
 const templateDraft = (name: string) => ({
@@ -551,6 +551,31 @@ export function offerChange(
       base: existing ?? null,
     },
   })
+}
+
+/**
+ * The manufacturer named `name` as a spec can reference it: an observed company, the batch's own
+ * draft, or a new draft with the edit that creates it, sent on its own before the change using it.
+ */
+export function manufacturerNamed(
+  batch: CaptureSnapshotDto,
+  name: string,
+  newId: () => string,
+): { company: NonNullable<Spec['manufacturer']>['company']; create?: Change } {
+  // An agent's name may differ in case from the company InvenTree has, which it then is.
+  const key = name.trim().toLocaleLowerCase()
+  const known = companiesFor(batch, 'manufacturer').find(
+    (item) => item.label.trim().toLocaleLowerCase() === key,
+  )
+  if (known) {
+    return { company: referenceTo(known) }
+  }
+  const planner = draftPlanner(batch, newId)
+  const company = planner.use({ kind: 'manufacturer', value: { name } })
+  const create = planner.created()
+  return create.length
+    ? { company, create: { kind: 'catalogue_draft', op: 'create', drafts: create } }
+    : { company }
 }
 
 /** Makes a manufacturer draft named `name`, or the one the batch has, the Part's manufacturer. */

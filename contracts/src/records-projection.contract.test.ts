@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   projectRecords,
@@ -176,7 +177,12 @@ const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
   records.filter((record) => record.type === type)
 
 test('records come from capture state and validate against the contract', () => {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing: undefined,
+    lotGroups: null,
+  })
   validate('BatchRecords', result)
   assert.strictEqual(result.batch_id, id(1))
   assert.strictEqual(result.revision, '7')
@@ -232,7 +238,12 @@ test('records come from capture state and validate against the contract', () => 
 })
 
 test('before structured proposals exist nothing is proposed new or unsupported', () => {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing: undefined,
+    lotGroups: null,
+  })
   assert.ok(result.records.every((record) => record.state !== 'unsupported'))
   assert.ok(
     result.records.every((record) =>
@@ -242,7 +253,12 @@ test('before structured proposals exist nothing is proposed new or unsupported',
 })
 
 test('stock items and locations follow active lots; a lot with no location needs a decision', () => {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing: undefined,
+    lotGroups: null,
+  })
   assert.deepEqual(
     of(result.records, 'stock_item').map((record) => record.label),
     ['Lot 1', 'Lot 2', 'Lot 3', 'Lot 4', 'Lot 5'],
@@ -266,7 +282,12 @@ test('an excluded lot has no records; a Part only it used is left out too', () =
         : item,
     ),
   } as CaptureSnapshotDto
-  const result = projectRecords({ capture: excluded, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: excluded,
+    processing: undefined,
+    lotGroups: null,
+  })
   assert.deepEqual(
     of(result.records, 'stock_item').map((record) => record.label),
     ['Lot 1', 'Lot 4', 'Lot 5'],
@@ -317,7 +338,12 @@ test('a lot taking a new default location draft is placed under that draft, not 
       },
     ],
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: withDraft, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: withDraft,
+    processing: undefined,
+    lotGroups: null,
+  })
   assert.deepEqual(
     of(result.records, 'location').map((record) => [record.label, record.state, record.lot_ids]),
     [
@@ -353,7 +379,12 @@ test('a new default location whose parent is no longer observed needs a decision
       },
     ],
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: withDraft, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: withDraft,
+    processing: undefined,
+    lotGroups: null,
+  })
   const draft = of(result.records, 'location').find((record) => record.label === 'Shelf B')
   assert.strictEqual(draft?.state, 'choose')
   assert.strictEqual(draft?.decision?.code, 'location_draft_parent_invalid')
@@ -370,7 +401,12 @@ test('a stock item with no exact quantity needs a decision', () => {
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' } } : item,
     ),
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: unsetQuantity, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: unsetQuantity,
+    processing: undefined,
+    lotGroups: null,
+  })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
   assert.strictEqual(item?.state, 'choose')
   assert.strictEqual(item?.decision?.code, 'quantity_required')
@@ -384,7 +420,12 @@ test('a lot with no Part needs one, ahead of its quantity', () => {
       item.id === id(102) ? { ...item, part_subject_id: null, quantity: { mode: 'unset' } } : item,
     ),
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: noPart, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: noPart,
+    processing: undefined,
+    lotGroups: null,
+  })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
   assert.strictEqual(item?.state, 'choose')
   assert.strictEqual(item?.decision?.code, 'part_choice_required')
@@ -395,7 +436,12 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
     ...capture,
     group_locations: [{ group_id: id(960), version: '1', location: inBin }],
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: grouped, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: grouped,
+    processing: undefined,
+    lotGroups: null,
+  })
   const waiting = of(result.records, 'location').find(
     (record) => record.key === 'location:unavailable',
   )
@@ -413,7 +459,12 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
         : item,
     ),
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: estimated, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: estimated,
+    processing: undefined,
+    lotGroups: null,
+  })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
   assert.strictEqual(item?.state, 'choose')
   assert.strictEqual(item?.decision?.code, 'quantity_required')
@@ -431,7 +482,12 @@ test('an AI lot with no estimate asks for an exact quantity, not to accept one',
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent' } : item,
     ),
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: unestimated, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: unestimated,
+    processing: undefined,
+    lotGroups: null,
+  })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
   assert.strictEqual(item?.decision?.detail, 'Set an exact quantity for this lot.')
   assert.deepEqual(item?.fields, [{ name: 'quantity', value: null, origin: { kind: 'operator' } }])
@@ -444,14 +500,24 @@ test('a lot whose Part is missing names no Part', () => {
       item.id === id(102) ? { ...item, part_subject_id: id(99) } : item,
     ),
   } as unknown as CaptureSnapshotDto
-  const result = projectRecords({ capture: missing, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: missing,
+    processing: undefined,
+    lotGroups: null,
+  })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
   assert.strictEqual(item?.decision?.code, 'part_choice_required')
   assert.deepEqual(item?.part_ids, [])
 })
 
 test('each type counts new, existing and to-decide records', () => {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing: undefined,
+    lotGroups: null,
+  })
   assert.deepEqual(
     result.counts.find((item) => item.type === 'part'),
     { type: 'part', new: 2, existing: 1, decide: 1 },
@@ -463,7 +529,12 @@ test('each type counts new, existing and to-decide records', () => {
 })
 
 test('a field still matching the latest proposal shows the step that proposed it', () => {
-  const result = projectRecords({ capture, processing, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing,
+    lotGroups: null,
+  })
   const part = of(result.records, 'part')[0]
   const origin = (name: string) => part.fields.find((field) => field.name === name)?.origin
   // The category's proposal gave no level and no sources, so it shows none and no sources.
@@ -500,6 +571,7 @@ test('long names, codes and values still give labels within the contract', () =>
     parameters: [{ ...specA.parameters[0], value: long }],
   }
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
       parts: [{ ...capture.parts[0], choice: { mode: 'create', spec } }],
@@ -513,6 +585,7 @@ test('long names, codes and values still give labels within the contract', () =>
 
 test('a Part whose choice was cleared needs a decision', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
       parts: [{ ...capture.parts[2], choice: { mode: 'clear' } }],
@@ -532,6 +605,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ],
   }
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: { ...processing, jobs: [later] } as ProcessingSnapshotDto,
     lotGroups: null,
@@ -565,6 +639,7 @@ test('a batch at the subject limit with every Part full stays within the contrac
     },
   }))
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: { ...capture, parts, lots: [] } as unknown as CaptureSnapshotDto,
     processing: undefined,
     lotGroups: null,
@@ -575,6 +650,7 @@ test('a batch at the subject limit with every Part full stays within the contrac
 
 test('a stock item that takes the batch quantity shows it', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
       defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
@@ -601,6 +677,7 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     ],
   }
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: { ...processing, jobs: [lotProposal] } as ProcessingSnapshotDto,
     lotGroups: null,
@@ -670,6 +747,7 @@ const withGct = {
 
 test('a proposed new manufacturer is a decision, with a likely existing match by initials', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: catalogueJob(partB, {
       manufacturer: {
@@ -707,6 +785,7 @@ test('a proposed new manufacturer is a decision, with a likely existing match by
 
 test('a proposed new company has no likely match without a rule that finds one', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: catalogueJob(partB, {
       manufacturer: {
@@ -726,6 +805,7 @@ test('a proposed new company has no likely match without a rule that finds one',
 
 test('a role the Part already has is not asked about again', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: catalogueJob(partA, {
       manufacturer: {
@@ -744,6 +824,7 @@ test('a role the Part already has is not asked about again', () => {
 
 test('values the executor cannot create are listed on the Part as not supported yet, with the reason', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: catalogueJob(partB, {
       category: proposedNew('Thin-film resistors', 'The packet says thin film'),
@@ -807,6 +888,7 @@ test('values the executor cannot create are listed on the Part as not supported 
 test('every value the shared assessment cannot apply is listed, never dropped', () => {
   const long = 'x'.repeat(251)
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: catalogueJob(partD, {
       category: proposedNew('Thin-film resistors', 'The packet says thin film'),
@@ -879,6 +961,7 @@ test('each Part proposing the same new company gets its own decision with its ow
     ),
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withC,
     processing: twoParts(
       { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4105', sources: [] } },
@@ -899,6 +982,7 @@ test('each Part proposing the same new company gets its own decision with its ow
 test('a Part already matched in InvenTree, or still unset, gets no company decision', () => {
   for (const subject of [partD, partC]) {
     const result = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
       capture: withGct,
       processing: catalogueJob(subject, {
         manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-1', sources: [] },
@@ -937,6 +1021,7 @@ test('names keep their identity in any script, and an empty match is no match', 
   const likely = (name: string) =>
     of(
       projectRecords({
+        settings: DEFAULT_DECISION_SETTINGS,
         capture,
         processing: catalogueJob(partB, {
           manufacturer: { company: proposedNew(name, 'Label'), mpn: 'R-1', sources: [] },
@@ -953,6 +1038,7 @@ test('names keep their identity in any script, and an empty match is no match', 
 
 test('a current proposal wins over a superseded one', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: {
       jobs: [
@@ -987,6 +1073,7 @@ test('a current proposal wins over a superseded one', () => {
 
 test('a superseded catalogue no longer counts once a current job has proposed', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: {
       jobs: [
@@ -1059,7 +1146,12 @@ test('a stale catalogue gives way to the current one from the same job', () => {
       },
     ],
   } as unknown as ProcessingSnapshotDto
-  const result = projectRecords({ capture: withGct, processing, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: withGct,
+    processing,
+    lotGroups: null,
+  })
   assert.strictEqual(
     of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
     false,
@@ -1083,6 +1175,7 @@ test('a field credited to a proposal carries its level, its medium and its sourc
   })
   Object.assign(catalogue.manufacturer.company as object, { confidence: 'medium' })
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
@@ -1145,7 +1238,12 @@ test('a field credited to a proposal carries its level, its medium and its sourc
 })
 
 test('a record that already exists in the target names the record it maps to', () => {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null })
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing: undefined,
+    lotGroups: null,
+  })
   validate('BatchRecords', result)
   const mapped = (key: string) => result.records.find((record) => record.key === key)?.mapped
   assert.deepEqual(mapped('category:' + ref(901, 'category').pk), {
@@ -1255,6 +1353,7 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     },
   ]
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: withPower,
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
@@ -1315,6 +1414,7 @@ test('a Part names at most 32 missing templates, however many its proposals list
     reason: 'Not read.',
   }))
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
@@ -1395,6 +1495,7 @@ test('a new Part says which existing Part it did not reuse and why its category 
     reason: 'Different tolerance.',
   }
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
@@ -1411,7 +1512,12 @@ test('a new Part says which existing Part it did not reuse and why its category 
     alternative: { name: 'Thick film', reason: 'A new sub-category for this composition.' },
   })
   // Without either, the Part carries neither.
-  const plain = projectRecords({ capture, processing, lotGroups: null })
+  const plain = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture,
+    processing,
+    lotGroups: null,
+  })
   const bare = plain.records.find((record) => record.key === `part:${partA}`)
   assert.strictEqual(bare?.reuse, undefined)
   assert.strictEqual(bare?.category_reason, undefined)
@@ -1428,6 +1534,7 @@ test('a category the Part has moved away from gives no reasoning for the one it 
     reason: 'For another category.',
   }
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
@@ -1455,6 +1562,7 @@ const unlinked = {
 
 test('with catalogue creation, a Part being created offers new records as drafts instead', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: catalogueJob(partB, {
       category: proposedNew('Thin-film resistors', 'The packet says thin film'),
@@ -1492,6 +1600,7 @@ test('with catalogue creation, a Part being created offers new records as drafts
 
 test('without catalogue creation, a new manufacturer decision says this deployment can’t create it', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: catalogueJob(partB, {
       manufacturer: {
@@ -1561,6 +1670,7 @@ const drafted = {
 
 test('every draft is a new record, named as new, and says this deployment doesn’t create it yet', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: drafted,
     processing: catalogueJob(partB, {
       category: proposedNew('Thin film', 'The packet says thin film'),
@@ -1617,6 +1727,7 @@ test('every draft is a new record, named as new, and says this deployment doesn�
 
 test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: drafted,
     processing: catalogueJob(partB, {
       category: proposedNew('Thin film', 'The packet says thin film'),

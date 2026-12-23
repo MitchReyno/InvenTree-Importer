@@ -47,6 +47,14 @@ export function processingClient(
         }),
       ),
 
+    /** Each asked field's question, worked out on this read. */
+    fieldQuestions: (id: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/field-questions', {
+          params: { path: { id } },
+        }),
+      ),
+
     start: (id: string, input: ProcessingStartDto, key: string) =>
       successfulData(
         client.POST('/api/v1/batches/{id}/processing', {

@@ -7,7 +7,11 @@ import { Button } from '#/components/ui'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { useRecordReload, useRecordSaving } from '#/context'
 
-export type Save = (change: CaptureEditDto['change']) => Promise<boolean>
+/** Sends a record edit; `fieldBasis` names the identity question it answers, when it does. */
+export type Save = (
+  change: CaptureEditDto['change'],
+  fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
+) => Promise<boolean>
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
@@ -65,7 +69,10 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
   const reload = useRecordReload()
   const { setSaving } = useRecordSaving()
 
-  async function send(change: RecordChangeDto | CaptureEditDto['change']) {
+  async function send(
+    change: RecordChangeDto | CaptureEditDto['change'],
+    fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
+  ) {
     if (change.kind === 'record') {
       const refused = refusal(batch, change)
       if (refused) {
@@ -78,7 +85,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     setBusy(true)
     setSaving(true)
     try {
-      const saved = await save(change)
+      const saved = await (fieldBasis ? save(change, fieldBasis) : save(change))
       setUnsaved(!saved)
       if (saved) {
         onSaved?.()

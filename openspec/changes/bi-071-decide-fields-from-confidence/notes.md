@@ -615,11 +615,494 @@ No blocking findings; the round 9 fix and every other placement were checked aga
 
 No blocking findings; the round 10 fixes were checked for what they newly break and nothing new was found in the rest of the change. Two wording findings, batch-fixed without another round under the doc-drift rule: the `LotContext.existing` comment now says it may be a sibling's decision, and design D1 rule 2 and the pipeline spec now say every Research value beyond a gap fill on a Part Capture maps to an existing one is shown only. The loop stops here.
 
+### PR-B task 2: the settings
+
+PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-from-confidence-server`.
+
+- `low_confidence` and `important_fields` are flat fields of `AgentSettings`, as D3 names them, so the settings DTO is itself the `AgentDecisionSettingsDto` the rule takes. Migration `0083_decision_settings.sql` adds both columns with the D3 defaults and checks, and the API role's column grant on `agent_settings` names them.
+- The page draft carries both as `FieldKey`s with labels, so a conflict rebase keeps this tab's change and takes another tab's, as every other field does; task 8 adds the control. A field outside the list is refused as `invalid_contract` by the update's schema, before the page's own validation.
+- Implementation order: the code before the RED test, since the contract change forced every fixture first; each test was then shown to fail with its line removed (the service's save of both fields, and the draft's `FIELD_KEYS` entries).
+
+### PR-B task 3.1: the publish refusals
+
+- The check is `examineRecordIssues` in `contracts`, called from `publishedProposal` before anything is stored. It reads the record alone, as the requirement words it ("each field that asks … that it gives at Low or could not determine"), so material is required whether or not the operator has since given the field. The identity's Low applies to the value `examinePickEntry` selects, the selector `examinePick` and the field model now share.
+- The contradiction's rule is `undetermined_contradicted`: `identity_undetermined_contradicted` is longer than an issue's 32-character rule limit. Design D4 now says so.
+- The publish check landed with 3.1's tests; 3.5 keeps the answer effects.
+- Fixtures that publish a doubtful field gained material: the undetermined-quantity cases in `examine-facts.integration.test.ts` and `facts-identity-sequence.integration.test.ts`. The synthetic lead and the publication test give Low candidates with no MPN or manufacturer, which select nothing, so they need none.
+
+### PR-B task 3: `fieldQuestions`
+
+- `fieldQuestions` (`contracts/src/field-question.ts`) works out each asked field's question from `lotFields`, with the model's values in option order (`fieldValues`: the value when determined, then candidates, then alternatives), so the answer route applies the typed value at an option's index.
+- `read_as` names what the agent read: a text value as given, not the stock status Review maps it to (the condition "used" reads as "used", though its option would say "Needs attention"). In a typed step every value is named, the lone offered one included; in a choice only the values the edit refuses.
+- Texts are cut by `clipText` to the limit in UTF-16 units without splitting a character, so a cut text passes both the contract's code-point limit and a unit count.
+- Found while writing fixtures: PR-A's `lot-fields.contract.test.ts` gives the Examine job the lot as its subject, which the server never does (`processing_job_lead_subject_check`). The model keys proposals by their own `subject_id`, so no result depends on it; the new tests use the checked builders, which refuse it.
+
+### PR-B task 3: field questions on the Processing snapshot
+
+**Moved off the snapshot on 2026-12-23** (DF-13); the working-out below is unchanged.
+
+- `ProcessingSnapshot` gains optional `field_questions`, as D5 says ("Field questions add to the Processing snapshot"). The `FieldQuestion` schemas moved into `processing.ts`, beside the snapshot, since `field-questions.ts` imports from `processing.ts` and a cycle would leave the TypeBox values undefined at load; `field-questions.ts` re-exports them.
+- `processing/field-questions.service.ts` works them out for each active lot over the read's capture, Processing and Match, with the settings read once. `processingService.read` adds them when it reads sessions, and the records reader's `withProcessing` read (attention's) adds them over the Match read it already makes. Fill confirmations and media kinds are not read: in the model they change only Research's parameter fields, which never ask.
+- The array is bounded at 6000 (six fields for a thousand lots); the byte budget charged at publish is the real limit (task 3.2).
+
+### PR-B task 3: counting field questions
+
+- Attention lists each asked field as a `field:<lot>:<field>` question item routed to the lot in Review, counts it in Processing's questions and Examine's step, and adds its lot to Needs answer. `countStageWork` takes the asked-field count for Examine's step, so the attention read and the header count them by one rule.
+- The header's step counts now read a session-free Processing snapshot and the settings for each counted `/7` batch, to work out its asked fields. That is a heavier header read (at most `MAX_HEADER_BATCH_STEPS` batches); left as is unless the speed tiers show it.
+- The frontend's `questionedLotIds` adds lots with an asked field to Review's Needs answer filter and Processing's questioned lots. `openQuestionsByLot` stays agent-only, because Answer in place is for the agent's questions until PR-C draws the field question.
+- The attention route and the header's import part need Changes' grants, which the formed-batch fixture lacks, so the integration test reads the records reader's `withProcessing` read and the header's Processing part; `projectAttention` is covered by a unit test.
+
+### PR-B task 3: the field-question charge
+
+**Replaced on 2026-12-23** by a read of their own (DF-13, option b); see "PR-B task 3: field questions in their own read".
+
+- `FIELD_QUESTION_PROJECTION_BYTES` is 10.5 KiB: the largest question `fieldQuestions` can serialize is 10,236 bytes (both 500-unit prompts, six options with 80- and 160-unit texts, eight 80-unit `read_as` entries, the assumption, the basis), at three bytes a unit. To get there, `clipText` now turns control characters into spaces and lone surrogates into U+FFFD, so no unit serializes to more than three bytes, and the assumption names the value clipped to a label's 80 units instead of 2048.
+- `questionMaterialCount` (contracts) and the SQL in `selectBatchResultBytes` count the same fields: the four material facts with `question`, and each key of an identity's `questions`. `requireRoom` charges the new record's count.
+- **Open decision for Mitch (DF-13): the charge caps field questions at about 36 a batch.** The budget is 384 KiB, and every retained Examine record is charged, including those a newer record replaced, as results are today. A 40-lot batch with a Low quantity on every lot would be refused `capacity_reached` partway through Examine. Options: (a) charge only each lot's latest facts and identity records, since only they project questions (helps republishes, not wide batches); (b) serve field questions in their own read with its own budget instead of on the Processing snapshot; (c) raise `SESSION_RESULT_BUDGET_BYTES` and `MAX_PROCESSING_SNAPSHOT_BYTES`; (d) a smaller worst case (shorter option details or fewer `read_as` entries). Recommended: (b), since the questions are worked out on every read and need not share the agents' result budget. The design's charge is built as written until this is decided.
+
+### PR-B task 3: the field-answer route
+
+- The route is Capture's, `POST /batches/:id/field-answers` with `FieldAnswer` (lot, field, basis, expected capture revision, and an option or a typed number or text), because the answer is the operator's capture edit. Under the capture lock Capture calls Processing's `fieldAnswerChange` hook (`fieldQuestionHooks`, injected beside `matchCaptureHooks`, since Capture must not import Processing). The hook works out the lot's questions again and refuses `field_question_changed` (409) with the current questions when the field is no longer asked or its basis differs. Otherwise it returns Review's Confirm change, which runs through the same effects as any capture edit (`applyEdit`: Part choices, corrections told to sessions, Match's hook, publish).
+- An option stands for the model value at its index; "Keep" is index 0. A typed answer is taken only when the step is typed or a choice with `other`: a number for the quantity (the `Quantity` scalar), text for a stock field, checked by `stockFactConfirm` as Review's Confirm is. Typed packaging is a kind with seal `unknown`. Anything else is `invalid_field_answer` (422).
+- The capture revision is checked as every capture edit checks it (`revision_conflict`, refresh), besides the basis.
+- `ErrorDto` gains `questions` for `field_question_changed`. `stockFactConfirm` is now exported from the package.
+
+### PR-B task 3: `field_basis` on identity edits
+
+- `CaptureEdit.field_basis` is checked in Capture's shared `applyEdit`, under the lock and before the edit applies, through Processing's `checkFieldBasis` hook. It refuses `field_question_changed` with the lot's current questions unless the lot's MPN or manufacturer is still asked, every identity question with the given basis. `FieldBasis` moved from `processing.ts` to `capture.ts`, since `processing.ts` imports `capture.ts`.
+- `confirmedIdentifiers` takes an MPN whose manufacturer is a drafted name (a key with a manufacturer and no PK), so an identity answered with a new manufacturer records the operator's correction and Match searches with the drafted name. Its other readers (`correctionStands`, `followCorrections`, the Part-choice path) now let such a correction stand while the draft names it, as with a catalogue manufacturer.
+
+### PR-B task 3: the ask dedupe across both kinds
+
+- `fieldAskedTwice` (`agents/tools/question-dedupe.service.ts`) runs after today's `coveringQuestion`, inside the same exceptions (a preview and a replacing ask are never checked). An ask about a lot's `identity` or `quantity` is refused as `validation_failed` with an `asked_twice` issue at `/fields` when the operator gave the field and the ask names no conflict, or when the field is asked and the ask names neither a conflict nor evidence its question's figures don't show.
+- The operator's having given the field is read by the new `operatorGiven` (contracts, `lot-fields.ts`), on the model's own `operatorIdentity` and `quantityGiven`. The field's `operator` flag can't be used for this: once the operator starts the Part, `lotFields` holds no identity field, and a lot whose quantity Examine never proposed has no quantity field.
+- **Behaviour change:** `handlers.service.asks.integration.test.ts` asked again with only new evidence after the operator answered the quantity, and expected a new question. Under D5's rule it is now asked twice, and only the conflict asks again; the test is updated. An ask about a Part subject is not checked against field questions, which are per lot.
+
+### PR-B task 3: Examine's pack
+
+- Migration `0084_examine_question_material_pack.sql` replaces only the `shared-vm-agent/4` Examine pack row; its text is `0079`'s with a new "Questions for the operator" section after the facts. It asks for material on every low or undetermined field, a prompt written for the operator, figures of what is in doubt, values given as values rather than in the prompt, undetermined MPN or manufacturer never also given, and no waiting for answers. The pin in `stage-policy.service.ts` moved from `b2c0e803…` to `69d9bf2b…`.
+- The guide rows are unchanged: the pack itself carries the new instructions, and no guide section's subject changed, so the guide digest stays. D11 named both; only the pack needed it.
+- Cutover: a batch sealed under the old Examine digest is refused at claim, so existing batches are removed first (`pnpm dev:wipe-batches`); stated in the PR body.
+
+### PR-B task 3.7: the shared-Part limit
+
+- Filed as Low known issue #1142 (Effort M), with `TODO(#1142)` at `checkFieldBasis`. Checking every linked lot's basis is out of proportion to an operator Part shared across lots with different Examine identities; the issue also carries the sibling-pick and own-Research-first gaps from PR-A rounds 8 and 10.
+
+### PR-B task 3: field-question figures
+
+- Migration `0085_proposal_figures.sql` adds `processing_proposal_figure` (proposal, field, index 1–5, batch, version, page, recipe digest), immutable, with the field limited to the six asking fields. The Examine lead role inserts it; the media role and the API read it.
+- `publish` checks each field's figures with `resolveFigures`, as `ask` checks its own, before sealing. A refusal's path names the figure in the record (`/proposal/quantity/question/figures/0/source/page`). The figures are charged `FIGURE_PROJECTION_BYTES` each in `requireRoom` and `selectBatchResultBytes`. After the outbox append, the figures are stored and their views queued. A view the same recipe already has is reused.
+- The sweep's `VIEW_REFERENCED` counts the table, so a field question's view is kept, and requeued after a removed photo, as a question's is.
+- `withFieldQuestions` reads the batch's stored figure states once and passes them to `fieldQuestions`. A figure with no stored row, or whose photo was removed, is left out, as the design says. In the formed batch, removing the lot's only photo makes the record stale, so the integration test checks the requeue there, and the unit test checks the left-out rule.
+- **Behaviour change in the ask dedupe:** "evidence its question's figures don't show" now reads the asked field's own record figures. Before, a question never carried figures in that read, so any evidence counted as new.
+- Route: `GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size`, on `content.proposalFigure`, mirroring the crop route. The frontend's use of it belongs to PR-C's display.
+- Obligations: `content.service.ts`, `figure-renders.repository.ts`, `media/routes.ts` and `proposals.repository.ts` grew, so each has a colocated integration test now, and their gap entries are gone. The setup is shared in `tests/support/field-figures.ts`, and the LED-facts helpers moved there from the field-questions test.
+- Mutations, all caught and restored from backups: dropping the sweep reference, dropping the record-figures evidence from the dedupe, and keeping removed figures.
+
+### PR-B task 3.4: the Part-start form and the prefilled confirmation
+
+- **DF-14 withdrawn.** I had proposed moving the minimal Part-start form and the prefilled identity confirmation to PR-C, believing nothing in PR-B could open them. Task 5.4 builds a minimal question line with Answer in PR-B, so both are built there, with 5.4, as planned.
+
+### PR-B task 4: the facts' currentness and the identity hold
+
+- **Currentness (D7).** One SQL fragment, `RELIED_FIELDS` in `attempts/attempt-currentness.repository.ts`, gives the fields a proposal relies on without a facts record's `quantity`. Both `fieldsSuperseded`'s read and the provisional check use it. An operator's quantity (edit, field answer, or answer to the agent's own quantity question) leaves the facts current, and the agent's open quantity question no longer makes them provisional. The examine-facts scenario that asserted the old behaviour is rewritten, and the facts sequence test checks after each `quantity` event that the lot's current facts are unchanged. A mutation dropping the exclusion fails both.
+- **The hold (D8).** `matchGate` now returns `held` for full work when `identityHoldsStages` finds an MPN or manufacturer whose outcome holds stages. Identify-mode Research is exempt. Every caller already holds on `held`, and the publish refusal's wording fits.
+- **Departure: how the gate gets its context.** The design said the gate reads the settings "through the reads those callers already make". None of them reads the settings or the field model, and threading the config through every gate caller reached most tool handlers, through `ok()` → `principalPending` → group delivery. So `identityHoldsStages(client, lotId)` reads under the lot's own batch: its binding from `capture_batch`, its profile from the lead input (`leadInputProfile`), and an empty channel secret. The read uses the secret only for `runner_status`, which the hold ignores.
+- **Cost.** The model read takes about 200 ms. A guard query (`selectDoubtfulIdentityBatch`) skips it unless an Examine identity of the lot gave an undetermined value, or a Low one while Low values hold. Without the `holding` condition, `lot-groups-more.functional.test.ts` timed out: 1,359 gate calls at about 211 ms each. With it, about 2 ms each, and all 23 pass. A lot with an undetermined MPN or manufacturer still reads the model on every gate call (speed, non-blocking).
+- **Grant.** The Examine writer role (`grantAgentWriter`) reads the Match state through the hold, and it lacked SELECT on `processing_match_answer`. Two identify tests failed because the denied read aborted the stage start. The writer now has it. The API, writer and session-worker roles are exercised by the gate, identify, Match and stage-briefs tests.
+- Tests: new `match/gate.service.integration.test.ts`. A Low identity under `holding` holds both stages and their claim but not Match, the settings are read as they are, and a newer identity releases it. The operator's Part start releases a held lot. An undetermined manufacturer stops holding once Match settles clear (`identity_incomplete`). Identify-mode Research isn't held. Mutations dropping the hold, the identify exemption, or inverting the settings check each fail.
+- Not separately tested: 4.2's "full mode after an identify-mode search waits while a field holds". It follows from the same gate rule, but 4.2 stays unticked until a test shows it.
+
+### PR-B task 5: approach
+
+The survey found that no agent value fills a record field today. A field shows capture's value, and an agent value is only a proposal the operator confirms; the quantity estimate is the one exception. Preparation (`materialize`) reads no Processing output at all. So D9 needs new inputs on both paths. Decisions the design left open:
+
+- **One rule, one place.** `lotOutcomes(input, lotId, settings)` in `contracts/src/value-outcome.ts` pairs each `lotFields` field with its `valueOutcome`. The records projection and preparation both use it, so the two cannot disagree on a value's use.
+- **The records DTO.**
+  - `RecordsInput.settings` is required: a projection without the settings cannot know an outcome. The records reader moves its `readAgentSettings` before projecting.
+  - An agent value that fills a field (accepted or provisional) keeps origin `step` (or `estimate` for the quantity), with `used: 'accepted' | 'provisional'`. An origin without `used` still means capture's value matches the step's.
+  - Each `/7` proposed value gains `used` (accepted, provisional, held or shown) and `asked`. An accepted value that fills its field is no longer offered as a proposal.
+  - The lot record's `decision` gains `field_unanswered` and `value_unconfirmed`, in that order after `part_choice_required`.
+- **Quantity.** For a `/7` lot, an accepted estimate is the quantity and needs no Accept. A provisional one raises `value_unconfirmed`. `quantity_required` stays only when there is no operator quantity and no accepted or provisional estimate, for example when it is held, blank or withdrawn. A held quantity raises `field_unanswered` first.
+- **Which fields fill.** Lot stock fields (packaging, date code as `batch`, condition) and the quantity fill on the lot record. On a started Part, only blank fields can fill: a spec's name and category are never blank. That leaves the description, parameters and the MPN with its manufacturer, as the `manufacturer_part` record. An unstarted Part keeps `part_choice_required`, with every value proposed (D9).
+- **Fixtures.** The lot-fields contract test's fixtures move to `contracts/tests/support/lot-fields.ts`, so the projection's `/7` tests build the same checked outputs.
+
+### PR-B task 5A: a `/7` lot's record by its outcomes
+
+- `records-outcomes.ts` holds the record rules: fills, proposals by use, the asked lines and the two decisions. `lotOutcomes` is the one rule source, so preparation (5B) reuses it.
+- **Module cycle.** `records.ts` importing `AskingFieldName` from `processing.ts` made 68 contract tests fail: the value was read before it was initialised. `ASKING_FIELDS` and `AskingFieldName` moved to `asking-fields.ts`, which `processing.ts` re-exports, so every existing import still works.
+- **Settings.** The records reader reads the settings only for a `/7` batch, before projecting, and hands the same row to `withFieldQuestions`. The record and the field questions it sits beside cannot disagree.
+- **Identity hold in records.** Once Match settles with a blank identity, the identity is shown only (`identity_incomplete`) and no longer held. So the lot record's identity hold is tested before Match settles, as the field model's own tests pin.
+- **Between 5A and 5B,** the records projection no longer asks to Accept an accepted estimate, but preparation still raises `quantity_required` for it. 5B moves preparation to the same rule, in the same PR, and adds the two codes to the frontend's issue filter and actions (`changes/model.ts`, `operator/problem-actions.ts`).
+- **Speed (non-blocking).** The records read with processing now builds the field model twice per lot: once for the records and once for the field questions. Both are pure computation over reads already made.
+- Tests: `records-projection.outcomes.contract.test.ts` (12), `records-outcomes.test.ts` (7) and `records/reader.service.integration.test.ts`, which shows the read follows the saved settings. Mutations caught:
+  - keeping an accepted proposal;
+  - dropping the fill;
+  - dropping `value_unconfirmed`;
+  - filling a held estimate;
+  - dropping the asked lines;
+  - blocking on a field that doesn't ask;
+  - the reader using default settings.
+
+### PR-B task 5B: preparation by the same outcomes
+
+- `lotAgentUse` and `agentIssue` (`records-outcomes.ts`) give the values a lot uses, the estimate to plan, and the blocking issue with its wording. Records and preparation both use them, so a record and its preparation cannot disagree.
+- **Reads.** `lotAgentOutcomes` reads each selected lot's outcomes as Records does: the batch's current outputs, Match, every lot's confirmed fills (a shared Part's fills come from each of its lots) and the media kinds when media is on. Its config comes from `batchReadConfig`, which `identityHoldsStages` now shares.
+- **The settings lock** follows `materializeWithMedia`'s `lock` flag. Read-only callers (the workspace and operator-review reads) pass `false`, so a read-only transaction never takes it. Prepare and approve take the share lock, so a save waits for them.
+- **Planning.** An accepted agent quantity is planned as given. The field model decides whose quantity it is: an agent lot never takes the batch default. `field_unanswered` or `value_unconfirmed` is raised as Records raises it, and `quantity_required` stays whenever the lot has no quantity. The old "Accept or replace the estimate" issue stays only for an earlier batch, an agent lot with no outcome.
+- **The review binding** is `stageInputs.agent`: the values used, each as key, text and used state, without the proposal. It is present only when there are any, so a lot with none keeps its earlier fact bytes and version.
+- The frontend's issue filter lists the two codes as blocking. Their actions (opening the question or the value) come with the display, task 5.4.
+- Tests: `review/media/media-material.service.integration.test.ts`.
+  - An accepted estimate is planned and bound.
+  - A Low estimate blocks as unconfirmed, or as unanswered under holding, and that settings change alters the review digest.
+  - A settings save waits for the preparation that locked the row.
+  - Mutations caught: dropping the lock, not planning the estimate, dropping the issue.
+- **Not yet covered:** an end-to-end approval refused after a settings change, through the real routes. That needs the pipeline fixture in `tests/records/records-proposed.integration.test.ts` with an agent lot that takes its estimate. Task 5.2 stays unticked until it is written.
+
+### PR-B task 5C: a Part's values by their outcomes
+
+- **The Part's lot.** A Part's record and plan take their outcomes from its first active lot in Capture's order (`partLeadLot`), whichever lots are selected. An agent lot with no Part uses its own.
+- **Unstarted Part.** Every value stays proposed. A held value is marked `used: 'held'` and left out of Confirm all (`PartInput.held`), both when starting a spec and when applying proposals to a created one.
+- **Created Part.** `acceptedPartSpec` applies each accepted Research parameter the spec lacks, through the Review candidate's own `apply`, so Confirm and the plan apply a value the same way.
+  - Records render the Part from that spec, marking the added parameters `used: 'accepted'` and no longer proposing them.
+  - Preparation plans and reviews from a capture copy holding it (`withAgentSpecs` in `review/model.ts`), so a Part with no additions keeps its bytes.
+  - An accepted value that fills nothing stays proposed as it was: a started Part's Research MPN, or any value on an unstarted Part.
+- **One pairing.** `outcomeFor` pairs a proposed value or a candidate with its field, by model key, or by template for a parameter.
+- **A fix before commit.** My first edit of `usedValues` cut the helpers between it and `fieldKey`. Restored from a backup and redone as targeted replacements.
+- Tests:
+  - four Part cases in `records-projection.outcomes.contract.test.ts`;
+  - `review/model.agent-values.test.ts`: planning, issue order, a held estimate still needing a quantity, and the Part's spec with its bytes unchanged without additions.
+  - Mutations caught: dropping the held filter, `acceptedPartSpec` adding nothing, keeping an accepted parameter proposed, preparation ignoring the accepted spec.
+- **Task 5.2's end-to-end approval refusal after a settings change** is left to task 6's sequence test, which drives preparation and approval with settings events. A preparable lot whose values change with the settings needs a lead's custom outputs on the full pipeline fixture, and the sequence test builds that state. What it relies on is already pinned: the settings change alters the lot's review digest (5B), and approval re-derives the material and refuses a changed review.
+
+### PR-B task 5.4 and task 3.4's Part-start form: the minimal display
+
+- **The route had no client.** Task 3 added `POST /batches/{id}/field-answers` on the server, but the OpenAPI generator lists capture paths by hand and never got it, so there was no typed client method. Added the path to `contracts/scripts/generate.cjs` and `captureClient.answerField`.
+- **One command path.** Batch's `edit` and the new `answerField` share one `commit`: one kept input and key until confirmed or definitely refused, and one set of refusal handling.
+  - `captureCommandRefusal` (`frontend/src/capture/command-refusal.ts`) sorts a failure:
+    - a conflict;
+    - a moved-on question (`field_question_changed`): released, then Processing and the saved values are read again after the command ends, since `reloadSavedValues` does nothing while a command is pending;
+    - a definite refusal: `invalid_field_answer` and `field_answers_unavailable`, with their own words, plus the shared set;
+    - an unknown outcome, kept for an exact retry.
+- **Records.**
+  - A field an agent value fills provisionally shows "Unconfirmed".
+  - The estimate's chip says it is used, or unconfirmed, and asks to accept only when it is neither.
+  - Proposed values show "Unconfirmed", "Held for an answer" or "Not imported" by `used`, each with a line saying what it means.
+  - `FieldQuestionLines` lists the record's asked fields. Each line shows the question's prompt, what it holds and the values it was read as. For the four answerable fields it adds the step's choices, plus a typed answer when the step takes one. MPN and manufacturer say to set them in Review.
+  - Before Processing is read, a line shows that a question is open but offers no Answer.
+  - RecordsStage now reads Processing when the selected record has an asked field, with or without an agent chat.
+- **Found in my adversarial pass.** The server's answer mapping (`processing/field-answer.ts`) takes a typed quantity only as `number` and any other typed field only as `text`. My first form picked the kind from the step, so "Something else" on a quantity choice would always have been refused. It now picks the kind from the field, with a test.
+- **Part-start form.** `PartDecision` now also serves an agent-made lot with no Part (`part:proposed:<lot>`), sending `start_part` for the record's lots, and is prefilled from Confirm all's spec: its name, and its category when observed. The Part with no spec keeps sending a `part` create.
+- **Examine** needs no change for the minimal display: its field list never asks for confirmation, and its "Provisional" note shows only while a question is open. Its outcome display stays with task 8 (`LotFields`).
+- Tests:
+  - `RecordDetail.outcomes.test.tsx`, `FieldQuestionLines.test.tsx`, `command-refusal.test.ts`, and a `RecordsStage.reads` case reading questions with no chat.
+  - Mutations caught: the Unconfirmed marker off, the changed-question code unread, and the Processing read left disabled for asked records.
+
+### PR-B task 6: the field-outcomes sequence test, with 4.2 and 5.2
+
+- **The test.** `tests/processing/field-outcomes-sequence.integration.test.ts` (harness `intake/field-outcomes`, four runs in CI) runs sixteen steps on a formed `/7` batch, starting from a generated Low setting.
+  - **Events:** identity and facts publishes at each level, using the lead's last read so operator events land between its tool calls. Also:
+    - stock-field answers with the shown or an old basis;
+    - Part starts with a current or stale `field_basis`;
+    - the operator's quantity, a Review confirm, Confirm all and settings saves;
+    - Review's material, as preparation reads it;
+    - successor claims and Research turns.
+  - **After every step:**
+    - the questions shown equal those worked out from a fresh `lotFieldState`;
+    - no field the operator gave is asked, and every operator value is accepted;
+    - the stock record's quantity use equals its fresh `valueOutcome`;
+    - Records raises neither `/7` issue but the one design D8 gives.
+  - **Per event:**
+    - an answer or start applies only with the basis shown now;
+    - an answered field becomes the operator's and stops being asked;
+    - Review's material blocks each lot with exactly D8's issue, and with `quantity_required` exactly when no quantity is set or accepted;
+    - no Research turn sends anything while the lot's identity holds its stages.
+- **Departures from the design's event list.**
+  - Match settling and the operator's answer to Match's question are not generated. Match settles once when the batch forms, and the gate test pins settling with a question still shown.
+  - Identify-mode amendments are left to the gate test below.
+  - Review's material stands in for preparation: the processing fixture mounts no Review routes, and a formed batch's lots never pass preparation's own checks (no Part choice).
+- **Found while writing it.**
+  - My first "stale" answer reused the last basis seen, which equals the current one when the question has not moved, so a server accepting any basis passed. Stale sends now use the newest basis that differs, or one never shown.
+  - Runs started from the default setting rarely met a Low value under holding, so a reader ignoring the saved settings passed. Each run now starts from a generated setting.
+  - Both mutations are caught now.
+- **Task 4.2's last case: full mode after identify-mode Research.** Writing it showed the design's case is narrower than its wording.
+  - A Research amendment's MPN and manufacturer never ask (`asks: false`), so even Low under the holding setting they are provisional and hold nothing.
+  - After identify mode, only an Examine field still doubtful can hold, such as a Low manufacturer Research left in place. Undetermined ones stop holding once Match settles (D1).
+  - The gate decides full mode the same way however full mode was reached, and `gate.service.integration.test.ts` pins a Low Examine identity holding it.
+  - The new case in `identify.integration.test.ts` pins the transition itself: after a Low Research MPN under holding, Match leaves identify mode, and neither Research nor Images is held.
+  - Building an Examine Low manufacturer into the identify fixture needs the lead's session in the `beforeMatch` hook, which is out of proportion to a path the gate test already covers.
+  - I first wrote the case expecting a hold; the failure is how I found this.
+- **Task 5.2's approval refusal after a settings change.** A preparable lot needs a Part choice, a location and Match's validation, which neither fixture here builds. The refusal rests on two pinned facts:
+  - the settings change alters the lot's review digest (`media-material.service.integration.test.ts`);
+  - preparation demands a current review for every selected subject (`current_review_required` in `prepare-selection.service.ts`, covered by `tests/processing/stage-preparation.functional.test.ts`).
+
+### PR-B task 5.5: the flows
+
+On `ba740a0f3` the flow evidence files passed, one file at a time:
+
+- `tests/records/record-edits.integration.test.ts` (10)
+- `src/review/manual.functional.test.ts` (10)
+- `src/processing/processing-suggestions.functional.test.ts` (2)
+- `src/agents/session/examine-lead.integration.test.ts` (1)
+- `src/agents/session/sessions.service.functional.test.ts` (49)
+- `tests/processing/stage-preparation.functional.test.ts` (35)
+
+The frontend's `App.capture-review.feature.test.tsx` passed with the 5.4 change. The Playwright journeys (`review-apply`, `settings`) run in CI only. Task 5.2 is ticked on the evidence in the task 6 entry: the review digest's change under a settings save, and preparation's demand for a current review.
+
+### PR-B: what task 3 still owes (audit on `ba740a0f3`)
+
+A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests. The server and contracts are covered. What's still owed before 3.2–3.5 can be ticked:
+
+- **Review's identity answer (3.3, 3.4): built since; see the entry above.** As first found: An MPN or manufacturer question should:
+
+  - open the Part start (no Part, or a Part with no spec) or the identity confirmation (a started Part), prefilled with the chosen candidate;
+  - send `start_part`, a `part` create with the manufacturer, or `set_mpn`, each with the question's `field_basis`;
+  - change nothing until confirmed, and not search again for an identity already searched.
+
+  Today `PartDecision` prefills only from Confirm all, sends `manufacturer: null` and no `field_basis`, and `Batch.edit` cannot send one.
+- **Integration cases tested only at unit or contract level (3.2, 3.3):**
+  - ~~packaging, condition and date-code answers end to end~~: added in `field-questions.service.integration.test.ts`. A packaging option sends the structured value at its index, and a date code is the lot's batch code. Each answer ends its own question and leaves the others' values as answered;
+  - a Research value and a Match decision ending a question;
+  - a stale basis refused for the other identity field, and for `set_mpn`;
+  - MPN asked while the manufacturer is accepted, with nothing else changed;
+  - a later stage's ask about an answered field, citing a newer photo;
+  - `read_as` cut at its limits by `fieldQuestions` itself;
+  - Processing's per-lot count in the workspace.
+
+### PR-B task 3.3 and 3.4: Review's identity answer
+
+- **What an MPN or manufacturer question offers.** Its line offers the candidates of both questions as buttons, plus Answer. Either opens one identity form, prefilled with the choice; nothing is sent until Confirm identity.
+- **What Confirm sends**, by the lot's state (`records/identity-answer.ts`):
+  - a lot with no Part: `start_part` for that lot, with the name (the lot's label) and a category picked from observed and drafted categories;
+  - a Part with no spec: a `part` create with the manufacturer;
+  - a started Part: `set_mpn`.
+  - A lot mapped to an existing InvenTree Part takes none.
+- **The basis.** `field_basis` now passes through Records' `save` to Batch's `edit`, and only the edit that sets the identity carries it.
+- **A new manufacturer** is drafted when no observed company has that name, case ignored, so an agent's "lite-on" reuses Lite-On.
+  - For a started Part, the draft create's `then` is the `set_mpn`: one edit.
+  - For a start or a create, the draft goes alone. The start follows once the batch re-renders with it, from that render's commands.
+- **Found in my adversarial pass.** My first version sent both edits from one closure. Batch's `edit` names the revision of the render it came from, so the second edit would have been refused as a conflict. The fix is the re-render step above, keyed on the revision the draft was sent from, so it also holds when the batch re-renders before the draft's save resolves.
+- **Server tests added** (`field-questions.service.integration.test.ts`):
+  - a lot linked to a Part with no spec takes its identity as a `part` create;
+  - a started Part with no MPN takes it as `set_mpn`.
+  - Each is refused as changed with a stale basis, with nothing changed, and applied with the current one, after which neither field is asked.
+- **Found writing them.** Linking a lot to a Part waits for Examine's next identity (Match's binding changed), so nothing is asked until then. The test links first and identifies after, which is the order D6 describes.
+- **Tests:**
+  - `identity-answer.test.ts` (7);
+  - `IdentityAnswer.test.tsx` (3);
+  - a FieldQuestionLines check that both fields share one form;
+  - a RecordsStage case that the basis reaches the edit command.
+  - Mutations caught: RecordsStage dropping the basis, and the basis put on the draft edit too.
+  - Batch's one-line spread of `field_basis` into the request has no test of its own.
+
+### PR-B task 3: field questions in their own read
+
+- **Decision (Mitch, 2026-12-23): DF-13 option (b), in PR-B.** Field questions leave the Processing snapshot for `GET /batches/:id/field-questions`, and the charge for question material and figures is removed. A 40-lot batch with a doubtful field on every lot no longer stops Examine.
+- **Why no charge is needed.** A question's text all comes from a retained record, whose bytes the 384 KiB budget already counts. `MAX_FIELD_QUESTIONS_BYTES` (4 MiB) is a guard; a unit test takes the record shapes that ask the most for their bytes and checks each stays under half of it at a full budget.
+- **Removed:** `FIELD_QUESTION_PROJECTION_BYTES`, `questionMaterialCount`, `ProcessingSnapshot.field_questions`, and the two additions to `selectBatchResultBytes`. The Processing read no longer reads Match or the settings, so it is as cheap as before this change.
+- **Server readers.** `batchFieldQuestions` is the one source: the new read, attention (through the records reader's `fieldQuestions`) and the header's count. The answer route and the `field_basis` check still work a lot's questions out again under the lock.
+- **Frontend.** `useFieldQuestions` reads only while demanded: Review and Processing › Examine for a `/7` batch, and Records while the selected record has an asked field. Its key sits under the batch's Processing key, as Match's does, so live hints, polls and the re-read after `field_question_changed` reach it.
+- **Impact check.** Searched `field_questions`, `withFieldQuestions`, `questionMaterialCount` and `FIELD_QUESTION_PROJECTION_BYTES` over the source and tests: every match is changed or removed. A tab restored from session storage shows no field questions until the read lands.
+- **The sequence test's generator.** Its coverage check failed twice while this was checked: no answer had taken effect. The invariants held throughout, and logging each empty answer showed the lot had nothing doubtful yet or the operator's quantity. A run now opens with doubtful facts and an answer to them, and an answer whose lot asks nothing goes to the other lot.
+
+### PR-B task 4: an answer in words
+
+- **Defect in my task 4 work, fixed.** D7 keeps the facts current when an operator's edit or answer *sets* the quantity. The code skipped them for any answer about it, so "About a dozen" left the lead's own number in use and told the lead nothing. `fieldsSuperseded` now takes `quantityUnset`: when the lot has no operator's quantity after the answer, its facts are stale and the lead is told, as before task 4. If the operator had already set a quantity, it stands and the facts stay current.
+- **How it was missed.** Task 4 ran the facts tests but not the `stage-outputs-*` files, and CI skips the PostgreSQL tiers on a draft. Running them now found it, along with two tests that still expected the notice D7 ended: the asks file and the bulk-edit case in `stage-outputs-stale-edits`. Both now expect the lead to be told nothing.
+
+### PR-B: merging `main` on 2026-12-23
+
+- **Migrations renumbered** after `main`'s `0081` and `0082`: `0083_decision_settings`, `0084_examine_question_material_pack` and `0085_proposal_figures`. Their statements are unchanged. A database that ran this branch before needs resetting.
+- **A clean merge dropped the review binding.** #1155 rebuilt a lot's stage-input facts from its images and fills only, so the agent values no longer entered the review: changing one would have left the lot reviewed. `model.agent-values.test.ts` caught it. The values are now bound by digest, as #1155 holds fills, and a created Part's accepted values the same way, so neither can push a full batch's facts past `MAX_REVIEW_BYTES`.
+
+### PR-B task 3: the owed cases
+
+The audit's remaining cases are covered, so 3.2 to 3.5 are ticked:
+
+- **A Research value and a Match decision end a question:** `identify.integration.test.ts`. A lot whose MPN Examine could not determine is asked and held; Research identifying it, or New Part answering Match's unresolved question, ends both.
+- **The basis covers both identity fields:** `field-questions.service.integration.test.ts`. With only the MPN asked, a changed manufacturer refuses the answer with nothing changed, and the current basis applies it. This is also the case of an MPN asked beside an accepted manufacturer.
+- **Confirming an identity Match already searched** keeps the search's generation and state.
+- **`read_as`:** each entry is cut to 80 characters. A fact names at most five values (its own and four alternatives), so the limit of eight is reached only by an identity.
+- **A later stage's ask about an answered field** was already covered: in `handlers.service.asks`, Images cites new evidence, is refused, and is allowed with a conflict.
+- **Processing's lot count:** `ProcessingWorkspace.pages.test.tsx`, which also shows an earlier batch never requests the read.
+
+### PR-B: adversarial pass before review round 1
+
+I read the whole source diff against `main` and tried each part with the inputs and orders it now accepts.
+
+- **Found and fixed: a kept identity was saved as its label.** An option for the agent's own value reads "Keep LTST-C191KRKT", and labels are cut to 80 characters. The identity form filled in the label, so confirming would have saved "Keep …" as the MPN. A question now carries `identity`: each option's value in full, and the agent's current MPN and manufacturer. The form also starts from those, so a manufacturer nobody asked about is no longer left blank. The component fixtures had plain labels the server never sends; they now use the real shape, and a contract test pins it.
+- **Tried, and held:**
+  - the draft-then-start sequence across a save: Records is not keyed on the revision, so the form keeps its state, and the start uses the new render's commands;
+  - `field_basis` and answers: checked under the capture lock before the edit applies, with a refusal changing nothing;
+  - figure routes: the field, index and size are validated and the row is read under the batch's binding;
+  - the review binding after merging `main` (see above), and answers in words (see above);
+  - a batch without `/7`: no request, no questions, and the records unchanged;
+  - settings changes, live hints and polls: each refreshes the questions with the rest of Processing.
+
+### PR-B: review round 1 on `0b04fc382` (Codex, gpt-6.2-sol)
+
+3 blocking, 0 non-blocking. All valid, all fixed.
+
+1. **A live refresh could move an identity answer to a newer question.** The open form kept the operator's choice but read the basis from the question shown now, so the server's stale check passed. The form now holds the question it was opened on (basis, values and category). When the question shown changes, Confirm waits until the operator says they have checked their answer.
+   - *Sibling, same rule:* a typed quantity or stock answer had the same gap, and is held the same way. A choice button is sent with the question it is drawn from, so it needs nothing.
+   - The draft-then-start sequence keeps the held basis. If the question changes between the two, the start waits for the operator, and the draft is reused.
+2. **An accepted description was dropped from a started Part.** `acceptedPartSpec` applied only parameters.
+   - *Sibling, same rule:* an accepted MPN with its manufacturer was dropped too, against "the MPN shown, held on and planned is Research's, accepted". Both now fill the record and the plan. The pair goes in only when both are accepted, since one edit writes both.
+   - Every other Part field: name and category are never blank; tags are shown only.
+3. **An identity answer ignored Research's category.** The form now starts from the category of the Part record that offers the lot's start.
+
+**Impact check of the fixes.** Readers of the created Part's spec with accepted values: the Records projection and `withAgentSpecs` (plan, effects, duplicate check and review digest), both through `acceptedPartSpec`. `operatorIdentity` reads the captured spec, so an agent's accepted MPN is never taken as the operator's. An accepted MPN that came from Examine through Match, not Research, was shown as the operator's; found in this check and fixed, with a test. An operator can replace an accepted description or MPN but not decline it, as D8 already says of every Part spec value: clearing one lets the accepted value fill it again. The held question is set when a form opens or typing starts, and cleared on a successful send or when the text is emptied.
+
+### PR-B: third merge of `main`
+
+- Eight commits, bi-072's contracts among them. The only conflict was `gaps.txt`: took main's and ran `pnpm test:obligations --update`.
+- `quantityGiven` now uses main's `heldQuantity`, which states the same rule: an agent lot never takes the batch's default.
+- **The deep sequence run did not finish.** On `28170f0d2` it hit its 41-minute limit after 17 of 40 sequences, on a machine also running other suites. None of the 17 failed. The remaining depth is made up with repeated `ci` runs, each with its own seeds, on the reviewed commit.
+
+### PR-B: review round 2 on `095376eca` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **Confirm all could confirm a held manufacturer.** An MPN is proposed with its manufacturer and writes both, but only the MPN's outcome was asked. This is the same cause as round 1's dropped MPN pair, so the rule moved to one place: `outcomeFor` gives an MPN no further use than its manufacturer has. Confirm all, both kinds of Part, the accepted spec and the "used" pill all read it.
+2. **Confirm all also wrote values already filling their field**, making them the operator's, so a later correction by Research could not replace them. It now leaves those out, and is not offered when nothing else is left. An unstarted Part keeps its Confirm all, which creates the spec.
+
+**Impact check.** Searched every reader of `'mpn'` in contracts, server and frontend, and every caller of `outcomeFor`. The others read search keys, questions or stage holds, which treat the two fields separately on purpose. Confirming the MPN on its own still works while the manufacturer is held: that shows both values and is the operator's own act. Mutations caught: ignoring a held manufacturer, ignoring a provisional one, and leaving filled values in Confirm all.
+
+### PR-B: review round 3 on `5239dfc22` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking. Valid and fixed: **a stock record's Confirm all still wrote held and accepted values**, its quantity included.
+
+This is the third round to find the same class, and my round 2 search missed it: I looked for readers of the MPN, not for everything that builds a Confirm all. So the class is closed by a rule, tested directly, instead of by another case.
+
+- **The rule.** Confirm all writes only what still waits for the operator: never a held value, nor one already filling its field.
+- **One place.** `leftOutOfConfirmAll` states it. Searching `confirmAll` and `confirm_all` in contracts, server and frontend finds three builders, and all three ask it: a started Part, an unstarted Part, and a stock record. The frontend only sends what the record offers.
+- **The approximate mark** describes the estimate and confirms it, so in Confirm all it goes with the quantity. It is not offered while the quantity is held.
+- **Tested directly.** One test for stock records and one for started Parts draw every combination of levels under both settings (162 each). They check that nothing held or accepted is written, and nothing unconfirmed is missed. Mutating the rule, or any one use of it, fails them.
+
+**Sequence test time.** Two `ci` runs of `field-outcomes-sequence` hit the five-minute limit after 3 of 4 sequences, on a machine at a load average above 14; the same count takes about 80 seconds when it is quiet. No sequence failed. Its limit is now two minutes a sequence.
+
+### PR-B: review round 4 on `b4126d236` (Codex, gpt-6.2-sol)
+
+3 findings called blocking: two valid and fixed, one declined.
+
+1. **Fixed: shared records missed accepted values.** The company or parameter template that only an accepted value uses was not listed, because shared records read the captured spec. `records-projection.ts` now works out each created Part's spec once (`specs`), and every record is read from it. I then searched every reader of a created Part's spec in contracts, server and frontend, which found two more:
+   - The **Parameters matrix** read the captured spec, so an accepted parameter was missing from it. It now takes those cells from the records.
+   - The **bulk edits** of a shared record rewrite captured specs, so one that only an accepted value uses would always be refused. It now has no `target`, and says to open its Part instead. An accepted parameter's own record says the same.
+   - The other readers are right to use the captured spec: Capture's editors, Match's keys and `operatorIdentity`, where an agent's value must not count as the operator's.
+2. **Fixed: moving to another record lost a typed answer.** Both answer forms now use `useDraft`, so they count as unsaved until the answer is saved or discarded.
+   - Found with it: "I've checked my answer" took the new question's values for any field left alone. The values on screen now stay, and only the question moves on.
+3. **Declined: a confirmed stock value still shows the agent's level and sources.** This is BI-070's rule, already on `main` and enforced by its review rounds 2 and 3: a confirmed value shows the same evidence as when it was proposed. The chip says where a value came from. Ownership is separate: the outcome is the operator's, nothing asks or blocks, and later agent values do not replace it.
+
+### PR-B: review round 5 on `9da4e48e2` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **A refresh could still drop an unsaved identity answer.** The identity form sat under whichever of its two questions came first, so it was remounted when that one closed. Each answer form now has a fixed place in the list, whichever questions are open. When a question closes, an unsaved answer stays, can't be sent, and offers "Discard my answer".
+   - *Sibling, same rule:* a typed quantity or stock answer was dropped when its question closed, and is kept the same way.
+   - This ends the class that rounds 1, 4 and 5 found. Its rule: an unsaved answer changes only by the operator's act, whatever the question does.
+2. **The plan did not keep which output gave an accepted value**, which D9 and "Accepted values reach the plan" require. Task 5.1 was ticked without it.
+   - The bytes a preparation is worked out from (`dependency_bytes`, already retained and compared at approval) now hold `agentValues`: each subject's accepted values by output and stage. They are absent when there are none, so other plans keep their bytes.
+   - A newer output is therefore a different plan even when it repeats the value, as D9 says, and approval asks to prepare again. The review leaves sources out, so it stays current.
+   - No migration. A preparation holds at most 10 lots, so this adds a few kilobytes to a 240 KB limit.
+   - The sequence test checks it at every "prepare": the plan names the output behind an accepted quantity, and only then.
+
+### PR-B: review round 6 on `ebba75754` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **An accepted quantity lost its level and sources.** It is no longer proposed, and its field's origin named only the facts record. The `estimate` origin now carries both, and the source chip shows them. The exhaustive rule test now also checks that every agent value filling a field carries its level and sources; only the quantity failed it.
+   - *Sibling:* a location's lot line called every estimate "not yet accepted". It now says so only for a pipeline that needs the Accept, says "unconfirmed" for a provisional one, and nothing for an accepted one.
+   - *Left for PR-C (task 8, the display):* the Lots view's estimate texts (`DecisionPanel`, `LotObservations`) still tell the operator to accept or set the quantity.
+2. **Mapping the lot's Part to an existing one hid an unsaved identity answer.** That was the last early return in the form that skipped the round 5 rule. All three were checked.
+
+### PR-B: fourth merge of `main`
+
+- Seven commits. Main split the session tool handlers into units; ours stay in `handlers.service.ts` and use the moved helpers. No migration clash.
+- `materialize` now takes the subjects present media supports, from main; our stage inputs are unchanged.
+- Main now refuses an estimate from evidence changed since the lead read it. An operator's quantity or field answer is a capture edit, not evidence, so it does not trigger that. The nine database files where the two meet pass.
+
+### PR-B: review round 7 on `bc1ba09f0` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking. Valid and fixed: **a Part's review ignored its unconfirmed agent values.** It bound only the accepted ones, as the spec it would be planned with. The requirement names both, for the lot and its Part. The reviewed lot's own review did go stale, so its approval was blocked; another lot sharing the Part was not told.
+
+- A Part's review now binds its first lot's accepted and provisional values (`partAgentValues`), by the same rule as the lot's (`valueUses`), leaving out the stock item's. The outputs that gave them stay out.
+- **Impact check.** Every reader gets a Part's use from `lotAgentOutcomes` through `materializeWithMedia`, so marking reviewed, reading review state, preparing and approving agree. A Part with no agent values has no entry and keeps its bytes.
+
+**Requirement sweep before round 8.** Rounds 5 to 7 each found one sentence of the specs with no code behind it, so I read every SHALL in the change's deltas against the code and tests. One is only partly met in PR-B: "a provisional value SHALL fill its field marked unconfirmed" holds for a lot's stock record, but a *Part's* provisional value is shown in its proposed values, marked "Unconfirmed", not in its field or the Parameters table. It is not planned, blocks nothing and can be confirmed there. Task 8.2 (PR-C) owns the in-field display and now names it. The settings controls, the chip styles and Processing › Examine's lines are PR-C's by plan.
+
+### PR-B: review round 8 on `e3f433eeb` (Codex, gpt-6.2-sol)
+
+3 blocking, 0 non-blocking. All valid, all fixed.
+
+1. **Choosing another candidate's MPN kept the first candidate's manufacturer**, so confirming would have saved a wrong pair. Each MPN option now carries the manufacturer read beside it (else the item's own maker), and choosing it fills both. A manufacturer the operator has chosen or typed stays. The component fixture gave both candidates one maker, which hid this; it now gives two.
+2. **The same values in another order voided a review.** The values a review binds are now ordered by key, and accepted parameters go into the spec by template.
+3. **Preparation raised only the held issue when a lot had both.** D8 and the requirement name both. `agentIssues` returns every issue; preparation raises them all, and a record still shows the first. Two tests pinned the old behaviour, the sequence test's invariant among them; it now expects exactly the issues the outcomes give.
+
+**Impact check.** `agentIssues` has two callers, Records and `materialize`. `valueUses` feeds both reviews. An option's shape has two readers, the form and the contract.
+
+### PR-B: review round 9 on `8bbdfd565` (Codex, gpt-6.2-sol)
+
+2 findings called blocking: one valid and fixed, one declined.
+
+1. **Fixed: a question's figure could not be fetched reliably.** The route serves one by its record, field and place, and the question gave neither the record nor the place, which shifts when a removed photo's figure is left out. Each figure now carries `proposal_id` and `index`. The route is also in the OpenAPI document, which had missed it. No screen shows these figures until PR-C.
+2. **Declined: candidates with the same MPN and different makers become one MPN option.** They are one value of the MPN field and differ only by manufacturer, which is asked in the same form. Both makers are offered there, so the right pair can be chosen; a contract test now shows it. Two identical "LM317T" buttons would not be clearer.
+
+### PR-B: fifth merge of `main`
+
+- Three commits; only `gaps.txt` conflicted.
+- Main's new `correction.service.test.ts` pinned that an MPN with a drafted manufacturer is not confirmed. That is the behaviour this change set out to replace (see the review notes on `confirmedIdentifiers`), so its expectation now follows the design.
+
+### PR-B: review round 10 on `14b55d7d4` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **Low packaging read over two lines lost its question.** Review's Confirm mapping dropped packaging with a control character, so the field, its question and its hold went with it. An earlier round had settled this by giving a dropped value no field, which stopped a hold nobody could see but also hid the doubt. `stockFactConfirm` now treats such packaging as it treats a date code: shown, and refused with a reason. The question names what was read and takes a typed answer. Only a blank value is still dropped.
+2. **Options showed no evidence.** Both forms drew the label alone. `QuestionOption` now shows an option's level, sources and reason beside its button.
+
+**Impact check.** `stockFactConfirm` has five readers. The stock record, `valueInForce`, `lotFields` and the field answer already handle a refused date code, and the typed-answer path still refuses such packaging. No other form draws question options in Review.
+
+### PR-B: review round 11 on `2628de3c4` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking; valid, fixed. **The kept MPN or manufacturer gave no reason**, though the other candidates did: `identityPlace` found the candidate behind the value but took only its place. It now takes its reason too.
+
+**Impact check.** This is round 10's second finding again, one layer down, so I checked every kind of option. Only an identity candidate has a reason in the records (design D5); a maker, a stock fact and its alternatives have a level and sources, which their options show. A field's `reason` is read only for an option's detail, which the question's basis covers.
+
+### PR-B: review round 12 on `808e9e00d` (Codex, gpt-6.2-sol)
+
+1 finding, called blocking; filed as #1257 (Medium), not blocking. An identity question can offer a new manufacturer's name over 100 characters, which Capture refuses. Nothing is saved and the form stays open to shorten it, and company names that long are rare. No blocking finding is left, so the loop ends here.
+
+Three tests timed out at their limits in the local run on this commit while the machine was loaded. Each passed when its file ran alone.
+
+### PR-B: checks before marking ready
+
+- `field-outcomes-sequence` passed at its deep count, 40 of 40 sequences in 45 minutes, on `8bbdfd565`. The fixes since then change question text, figure addresses and packaging over two lines, none of which its generator reaches.
+- The last merge of `main` brought a test that follows each refusal of a replayed Examine turn to the letter (#1242). That turn leaves packaging and condition undetermined with no question material, which this change refuses, so the test's helper now gives the material the refusal asks for.
+
+### PR-B: the first full CI run, on `07f995e2f`
+
+Four tests outside the files I had run locally still expected the old behaviour, or were over a limit. No product code changed.
+
+- `facts-identity-sequence` expected every estimate to wait as a proposal. A High one is now accepted and fills the field. Its rule now checks the use, the value and the source for both levels, and passes 40 of 40 at its deep count.
+- `brief-read` published an undetermined count with no question material, which `publish` now refuses.
+- `stage-briefs` revoked every settings read before Start fresh. Match's gate now reads whether Low values hold, for a lot whose MPN is Low, so the test grants the read back and still expects the configuration's refusal.
+- `field-questions.service.test.ts` and `synthetic-lead.removal.test.ts` were over the 2.6 s unit budget and join the others allowed under #643. The first spends its time compiling the contract schemas for the checked builders.
+- The Deep workflow's credential dialog sequence ran past its time limit. This change doesn't touch it; filed as #1261.
+
+**How it was missed.** Each round ran the database files I knew the change reached. These three read the changed behaviour through shared fixtures, and CI skips the database tiers on a draft.
+
+### PR-B: the second full CI run, on `2faa74c99`
+
+- Every required check passed. The Coverage job failed: unit tests ran 14% of `field-questions.service.ts`, a new file, because its reads were covered only by database tests. `field-questions.service.reads.test.ts` tests what the service decides around those reads over the shared fake batch, and takes it to 83%.
+- The Deep dialog timeout (#1261) repeated.
+- Sixth merge of `main`: `media/routes.integration.test.ts` was added on both sides, so this change's figure-route test is now `routes.field-figures.integration.test.ts`. The two allow lists were joined.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 
-- Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
+- \#1142 (Low): an identity answer on a Part shared by several lots checks only the answering lot's basis.
+
+- \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
 
 - DF-8 and DF-9, before the interface PR (task 7).
 

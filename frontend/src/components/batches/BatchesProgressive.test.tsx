@@ -93,6 +93,7 @@ test('inbox renders titles and stable Open batch link while enrichment is pendin
         create: vi.fn(),
         read: vi.fn(),
         edit: vi.fn(),
+        answerField: vi.fn(),
         observe: vi.fn(),
       }}
       onDirtyChange={vi.fn()}
