@@ -1334,3 +1334,11 @@ A check is claimed in every state, as before. A verify-only runner's refusal, th
 - Sent requests: a resend reads the item, links it and scans the key; a settle scans the key.
 
 **Tests.** The three integration tests of the claim decision failed before the fix; the cancelled case already passed. The functional tests, and the link choices added to the runner's seeded sequence, are left to CI.
+
+### Coordinator's pre-review pass (#1172 fix, `503e8454`), 2026-12-23T16:55+11:00
+
+The coordinator read the rule (`stillOffered`, `linkSelection`), both callers of `readDispatch` (an attempt and the runner loop's sweep), the lock order and every kind of recovery the app can send.
+
+It checked that no offered recovery can be settled as `dispatch_not_offered`. An attachment repair is offered only while its attachment is `none`, so the run isn't complete. A repair and a `resume_effect` are both refused while a result is unknown.
+
+No findings.
