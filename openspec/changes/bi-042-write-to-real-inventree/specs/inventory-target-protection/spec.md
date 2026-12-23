@@ -264,13 +264,41 @@ A second designation for the same target SHALL be refused while a deployment for
 
 ### Requirement: Runner write credential
 
-The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before its first write in a run, the runner SHALL read the current user and refuse to send when that user differs from the one bound at designation.
+The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
 
 #### Scenario: Writer token replaced by another user's
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner refuses with `writer_identity_changed` before any mutation, and the run stays queued.
+- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+
+#### Scenario: Writer identity unconfirmed
+
+- **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
+- **WHEN** a run starts
+- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
+- **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
+
+#### Scenario: Cancelled while waiting for the writer
+
+- **GIVEN** a started run that is waiting because the writer check fails
+- **WHEN** the operator cancels it
+- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with nothing sent and its source released, even while another run's dispatch is waiting
+- **AND** a later passing check does not start it.
+
+#### Scenario: Check cancelled while waiting for the writer
+
+- **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails, which the round shows as a request queued and waiting for the writer check
+- **WHEN** the operator cancels it, which the round offers only while the request is queued
+- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
+- **AND** the run then needs checking again and offers the check again, which runs once chosen.
+
+#### Scenario: A request under way on a run that needs checking
+
+- **GIVEN** a run that needs checking whose dispatch the runner is running: a check, a barcode resend or settle, or an ordinary apply whose create reply is outstanding
+- **WHEN** the round is shown
+- **THEN** it says the runner is working on the round, and the strip says it is working in InvenTree, without calling it a check
+- **AND** it offers no cancellation.
 
 #### Scenario: Token never exposed
 

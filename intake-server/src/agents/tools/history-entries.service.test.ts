@@ -56,8 +56,8 @@ describe('history entries', () => {
 
   /**
    * The question's row as `selectBatchQuestionsById` returns it, its message and spec sealed as
-   * the `ask` tool seals them (`sealSessionEnvelope` and the `ask` handler in
-   * `handlers.service.ts`). The job has not been restarted, so the question stays answered.
+   * the `ask` tool seals them (`sealSessionEnvelope` in `session-messages.service.ts` and the
+   * `ask` handler in `handlers.service.ts`). The job has not been restarted, so the question stays answered.
    */
   function questionRow() {
     validate('SessionAskArgsV2', ask)
