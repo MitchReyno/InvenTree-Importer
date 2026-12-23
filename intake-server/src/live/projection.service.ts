@@ -22,6 +22,13 @@ export interface LiveHead extends LiveCursorDto {
   topics: LiveTopic[]
 }
 
+/** One pass's reading of a subscription's scope, from a single snapshot. */
+export interface LiveProjection {
+  heads: LiveHead[]
+  truncated: boolean
+  settingsRevision: string
+}
+
 /**
  * The window between the client's cursor and the head. It is a reset when the cursor is unknown
  * or ahead, the window is too long or not contiguous, or it holds a kind with no topics.
@@ -75,7 +82,7 @@ export async function projectHeads(
   config: DevConfig,
   cursors: readonly LiveCursorDto[],
   signal: AbortSignal = new AbortController().signal,
-) {
+): Promise<LiveProjection> {
   const query = async <R extends QueryResultRow>(text: string, values?: unknown[]) => {
     if (signal.aborted) {
       throw signal.reason instanceof ProjectionAborted

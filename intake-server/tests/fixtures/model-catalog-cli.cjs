@@ -25,6 +25,14 @@ function send(message) {
 }
 
 record({ started: codex ? 'codex' : 'claude', pid: process.pid, args: process.argv.slice(2) })
+// Codex 0.166.0 exits at start when `CODEX_HOME` names a directory that isn't there.
+const codexHome = process.env.CODEX_HOME
+if (codex && codexHome && !existsSync(codexHome)) {
+  process.stderr.write(
+    `Error: CODEX_HOME points to "${codexHome}", but that path does not exist\n`,
+  )
+  process.exit(1)
+}
 if (mode === 'hang') {
   // Answers nothing and ignores SIGTERM, so only the reader's SIGKILL ends it.
   process.on('SIGTERM', () => {})

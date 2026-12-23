@@ -33,7 +33,7 @@ An image built while those functions took a logger or a clock fails on its first
 ## Distinct test tiers
 
 Every intake-server test script runs with a default test-runner timeout of 60 seconds, for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
-It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
+It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started. Code that can block the event loop still needs a process deadline.
 
 Under the built-in runner, a `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's.
 An enclosing test or suite can still cancel its descendants when its own deadline passes. Under Vitest, a `timeout` on a `describe()` is the deadline of each case inside it, not of the suite.
