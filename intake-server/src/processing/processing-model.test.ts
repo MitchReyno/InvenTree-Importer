@@ -3,7 +3,7 @@ import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate } from '@invimport/contracts'
 import { sealed, unseal } from '#/processing/model.ts'
-import { scopeMediaInputs } from '#/media/inputs.service.ts'
+import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 
 useSystemClock()
@@ -43,7 +43,7 @@ describe('processing-model', () => {
     )
   })
 
-  test('only a selected Part attachment moves a media scope to media-inputs/2', () => {
+  test('a media scope with nothing relevant writes empty context, and keeps only a selected Part attachment', () => {
     const batchId = randomUUID()
     const partId = randomUUID()
     const lotId = randomUUID()
@@ -70,20 +70,26 @@ describe('processing-model', () => {
         },
       ],
     })
-    const version = (inputs: { bytes: Buffer }) =>
-      (JSON.parse(inputs.bytes.toString('utf8')) as { version: string }).version
-    for (const mode of ['declined', 'unset'] as const) {
+    const manifest = (mode: 'selected' | 'declined' | 'unset') => {
       const inputs = scopeMediaInputs(snapshot(mode), [partId, lotId])
-      assert.strictEqual(version(inputs), 'media-inputs/1')
+      const decoded = decodeMediaInputs(inputs.bytes, inputs.digest)
+      assert.deepEqual(decoded, inputs)
+      return JSON.parse(inputs.bytes.toString('utf8'))
+    }
+    const destinations = {
+      declined: ['lot_attachment'],
+      unset: ['lot_attachment'],
+      selected: ['part_attachment', 'lot_attachment'],
+    }
+    for (const mode of ['declined', 'unset', 'selected'] as const) {
+      const sealed = manifest(mode)
+      assert.strictEqual(sealed.version, 'media-inputs/3')
+      assert.deepEqual(sealed.context, { groups: [], evidenceNotes: [] })
       assert.deepEqual(
-        inputs.attachments.map((selection) => selection.destination),
-        ['lot_attachment'],
+        sealed.attachments.map((selection: { destination: string }) => selection.destination),
+        destinations[mode],
       )
     }
-    assert.strictEqual(
-      version(scopeMediaInputs(snapshot('selected'), [partId, lotId])),
-      'media-inputs/2',
-    )
   })
 
   test('documents sealed before integers were allowed still seal to and verify as the same bytes', () => {

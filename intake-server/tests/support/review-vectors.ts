@@ -8,7 +8,7 @@ export const VECTOR_PART = '20000000-0000-4000-8000-000000000002'
 export const VECTOR_LOT_A = '30000000-0000-4000-8000-000000000003'
 export const VECTOR_LOT_B = '31000000-0000-4000-8000-000000000031'
 
-/** Fixed pre-T08 shape: two lots sharing one Part, an override and an inherited default. */
+/** Fixed shape: two lots sharing one Part, an override and an inherited default. */
 export const reviewVectorSnapshot: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '11000000-0000-4000-8000-000000000011',

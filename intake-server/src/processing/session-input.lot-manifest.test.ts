@@ -34,7 +34,8 @@ describe('session lot input manifest', () => {
 
   function media(batchId: string, subjectIds: readonly string[]) {
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId,
       subjectIds,
       evidence: [],

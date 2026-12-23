@@ -40,7 +40,7 @@ For the byte-keeping forks, each document keeps its newest version identifier an
 
 Absence that means something stays. Known cases, each a trap a derivation by literal search would miss:
 
-- `locationDraft` in lot facts: `usesLocationDraft` (`review/runs.service.ts`) tests whether the key is present to choose the lots that get a draft location at apply.
+- `locationDraft` in lot facts: `usesLocationDraft` (`review/model.ts`, called from `review/runs.service.ts`) tests whether the key is present. A lot that takes the draft needs no preparation read receipt when an earlier run already created that location; the approved operation decides the location itself.
 - Part `location` in the snapshot: absent means no assignment set or cleared, and Processing reuses the Part schema for its input subject and strips the location on purpose (`withoutAssignedLocation`).
 - A lot's `excluded`: the brief treats `lot.excluded !== undefined` as a human edit (`processing/brief/brief.service.ts`), so writing `null` on an untouched agent-created lot would give it human precedence. The records projections also tell an undefined estimate from a cleared one.
 

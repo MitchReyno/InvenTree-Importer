@@ -1,6 +1,6 @@
 # Implementation notes
 
-BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged; the rest is not started. This file is written at planning because the plan departs from the brief in places.
+BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
 
 ## Changes to the plan
 
@@ -280,6 +280,144 @@ Checks for the new rule: PR-Z's prerequisites name every holder known today; non
 
 - **2026-12-23T01:21+11:00, after review round 7.** Tried: a holder that syncs but has a pending conditional archive edit (PR-Z waits for archive); a holder that never archives (row stays open and blocks PR-Z, except BI-043); a cycle with a holder waiting for BI-011 (none found); a grouped row with mixed outcomes (per requirement); a code PR finding a new hit (recorded as a row, not resolved). Nothing new found.
 
+## PR-H derivation (task 8.1)
+
+Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm typecheck:intake`, a search for each version string, field and type, and the presence search on each field D2 makes required.
+
+| Hit | Disposition |
+| --- | ----------- |
+| `review/model.ts` lot, Part, subject and selection producers | One version each; absent parts written |
+| `ManualMaterial.locations` and `companies`, with readers in `selection`, `prepare-selection`, `effects-plan` and `media-material` | Required arrays; every reader tests length or iterates, so empty means the same as absent did |
+| `usesLocationDraft` (`review/runs.service.ts`), presence reader of `locationDraft` | Key stays optional. The branch for unwrapped facts goes: a review without `facts` is refused as `retained_preparation_corrupt` |
+| Readers of review bytes by equality or digest (`authority`, `review-state`, `impact`, `runs`, `manual`, `approve-preparation`) | Keep: they compare whole documents of the one version |
+| Dismissal readers (`operator-review.service`, `projection.service`, `currentDisposition`) | Keep: they already use the fact digest, not the review digest |
+| `contracts/src/media.ts` manifest union | One schema; `context` required |
+| `media/inputs.service.ts`, `media/input-manifest.ts` | Always `/3` with context |
+| Context readers (`processing/model.ts`, `session-input.ts`, `brief.service.ts`, `brief-read.service.ts`, `synthetic-lead.ts`) | `context` is no longer optional; none told an absent context from an empty one |
+| `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
+| Other readers of whole documents: preparation publication and currency (`prepare-selection.service.ts`, `manual.service.ts`), locked media command replay (`locked-inputs.service.ts`), retained preparation media (`media-preparation.service.ts`), `provenance.ts` | Keep: they compare or decode the one version |
+| Frontend, tooling, e2e, grants | No hit |
+| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0082` (review rounds 1 to 3) |
+
+- **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
+- **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
+- **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
+- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0082` raises that limit to 256 KiB, the JSON reader's own limit (`MAX_REVIEW_BYTES`). It refuses no row.
+- **Fills are held by digest, not planned in D2.** `stageInputs` holds `fillsSha256` in place of the fill values. A lot keeps the fills confirmed for every Part it was matched to, so their number has no limit. Nothing reads them back from a review, and `capture_fill_confirmation` is append-only, so the values stay on record.
+- **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
+- **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
+
+## PR-H review round 1 (Codex, at `40f9fabc`)
+
+3 blocking and 1 non-blocking, all verified against the code; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0082` and a boundary test on the real table (sizing settled in round 3) |
+| B2 | Capture README still says legacy fact bytes are unchanged | Valid | States the null source |
+| B3 | Task 8.4 ticked before review and CI | Valid | Unticked until both are done |
+| N1 | Derivation omits several whole-document readers | Valid | Row added |
+
+Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156); this file's task count (corrected).
+
+- **Pre-review check of the round 1 fixes (at `1ab734bf`).** Tried a document exactly at the limit and one byte over, the test with and without the migration, and the JSON reader's inclusive bound. It checked the chosen limit, not whether the limit was enough, which round 2 found.
+
+## PR-H review round 2 (Codex, at `1ab734bf`)
+
+1 blocking and 1 non-blocking, both valid.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | 24 confirmed fills on a full batch still exceed 256 KiB, in the row and at apply | Valid; same class as round 1 B1, because the limit was picked rather than derived | Raised to 512 KiB for the row and the reader, with a capacity test (replaced in round 3) |
+| N1 | Notes omit the pre-review check of the round 1 fixes | Valid | Recorded above |
+
+- **Pre-review check of the round 2 fixes.** Siblings, every other document that grew: a selection without record drafts gains 42 bytes and one with them gains none; a media manifest without context gains 43 bytes and one with it gains none, and an oversized manifest is refused as `media_input_capacity`. Readers of review rows: only `usesLocationDraft` parses them; the rest compare bytes.
+
+## PR-H review round 3 (Codex, at `a169715d`)
+
+3 blocking and 1 non-blocking, all valid. Third round running with a review over its limit, so the design changed instead of the number.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | Fills confirmed for several Parts in turn still exceed 512 KiB | Valid: their number has no limit | Fills held by digest; limit back to 256 KiB |
+| B2 | Notes give fixed size increases that only some documents have | Valid | Corrected in the round 2 check above |
+| B3 | No test covers the raised limit in the production reader | Valid | No longer applies: the reader keeps its default limit, which the capacity test uses |
+| N1 | Capacity fixture uses counts the system cannot reach | Valid | 10 predecessors, 9 images, 100 fills a Part, and the longest dismissal reason |
+
+- **Rule for the class.** Anything a review takes from outside the snapshot has a small fixed bound. Today that is up to 9 images, one fills digest, up to 10 predecessor IDs and one dismissal reason per warning. Together they come to under 9 KiB of the 16 KiB between the snapshot's limit and the review's. The capacity test's stress fixture measures 253,392 bytes; a chosen location, which a review holds twice, adds about 150.
+- **Pre-review check of the round 3 fixes.** Readers: a search for `dependency_bytes`, `dependencyBytes`, `fills` and `stageInputs` found only byte or digest comparisons, `usesLocationDraft`, and one test that reads `images`. Holding the fills in full fails the capacity test; dropping them fails the test that each fill change alters the review.
+
+## PR-H review round 4 (Codex, at `817419bd`)
+
+1 blocking and 1 non-blocking, both valid. The round confirmed the digest design: outside parts are bounded, no reader needs the values, and fills are sorted before hashing.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | 253,392 bytes is not the largest lot review: a chosen location makes it 253,544 | Valid | Called the stress fixture's size, with the bound stated separately |
+| N1 | The capacity fixture combines states no real lot has together | Valid | Labelled as a stress case |
+
+- **Pre-review check of the round 4 fixes.** Wording, a test name and a comment only. Searched the change's notes, the test and the migration for other claims of a largest size; none remain.
+
+## PR-H coverage fix, after review round 5
+
+- **The written-lines rule failed in CI.** Unit tests ran 10 of the 31 written lines (the rule is 80%), because this PR's services are mostly reached by database tests. The local checks before review did not include the rule, which needs `pnpm coverage`.
+- **What was added.** Unit tests for the group and evidence notes in the brief and in a lead's input, the location source fact, planned records and their logo, and the check for a new-location draft. That check moved from `runs.service.ts` to `model.ts`, beside the fact it reads; its behaviour is unchanged. Two files left the gap list.
+- **Pre-review check.** `runs.service.ts` is the check's only caller. Each new test was shown failing against a deliberate break in the code it covers. The lines still not run need a database.
+
+## PR-H review round 6 (Codex, at `59e2b8d1`)
+
+8 blocking and 1 non-blocking, all valid. The moved check was found unchanged.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1–B4 | The notes fixtures had notes on absent evidence, no matching instruction, a note by another actor, and versions no edit could give | One fixture, `tests/support/noted-media.ts`, starts from the contracts' checked builders and is scoped by `scopeMediaInputs`; the brief's scope comes from `briefScope`. The draft and group location versions are reachable |
+| B5–B7 | The plan fixture had invalid IDs, drafts no lot used, media off, and drafts on a deployment that refuses them | The drafts are chosen in the batch's settings and materialised, and each plan is read back with `decodeEffectsPlan`. The `/1` case has no drafts |
+| B8 | The design said the draft check chooses each lot's location at apply | It decides only whether a read receipt is needed. The same claim in two code comments is corrected |
+| N1 | The corruption test ignored the status | It asserts the code and 409 |
+
+- **Shared cause.** B1 to B7 are one class: hand-built states no writer produces. The rule applied to every fixture this PR's tests add is to build it from a checked builder or the real producer, and to pass the result through its real reader.
+
+## PR-H review round 7 (Codex, at `cb4bad40`)
+
+4 blocking and 1 non-blocking, all valid and all in fixtures or tests.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1 | The notes fixture used one counter for Capture, media and the event stream | `nextCapture` steps the Capture revision and cursor; media revisions are counted apart |
+| B2 | A chosen supplier draft lacked the batch context its save writes | Derived with `legacyContextFromIntent` |
+| B3 | Two review snapshots lacked the batch's creation note | Added in the tests; the frozen vector is unchanged |
+| B4 | A lot's group had no evidence behind it | One media snapshot gives the digest, linked subject and groups |
+| N1 | The processing tests no longer checked a lot note's subject | The fixture has a noted lot, and both tests check its subject |
+
+- **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. The Capture revision and cursor, the media inputs, the supplier context, and each lot's digest and groups are now computed by the checked step builder or the shipped function. The media revision and photo note versions are still typed in, with the edits behind them listed on the fixture.
+- **Pre-review check.** The support file has three users, the changed tests; all read it only through its exports. Ten deliberate breaks each failed one test. The fixture's lot has no Match row, because it has no Part, identifiers or earlier search. An operator's lot can have one without any agent work: confirming its identifiers opens a search.
+
+## PR-H review round 8 (Codex, at `3470e711`)
+
+1 blocking and 5 non-blocking, all valid. Four were fixed in `d6ce2963`; the decoder build and the pre-review record were only partly fixed there and are finished after round 9. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
+
+- **Pre-review check of these fixes.** Blanking batch notes in a lead's input, which passed before, now fails its test.
+
+## PR-H review rounds 9 and 10 (Codex, at `d6ce2963` and `c1efc9a4`)
+
+Round 9 had 2 blocking and 2 non-blocking findings; round 10 had 1 blocking. All are valid, and none is in the code or in what a test proves.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| 9-B1 | These notes said a lot without agent work never has a Match row | Narrowed to the fixture's lot, here and in the brief test's comment |
+| 9-B2 | The round 8 record said every finding was fixed | It says which two were not |
+| 9-N1 | The decoder build still differed from the worker's | It uses the worker's constants (`c1efc9a4`) |
+| 9-N2 | The pre-review records omitted the sibling search | Below |
+| 10-B1 | `c1efc9a4` recorded round 9 from an interim answer, as one non-blocking finding | This record replaces it |
+
+- **Sibling search for the fixture fixes.** `grep -rl noted-media` over `src` and `tests` gives three files. `brief.service.test.ts` and `session-input.lead-manifest.test.ts` use `notedMedia()`, so the separate counters, the lot, its formation time and the batch note's text apply to both. `model.operator-review.test.ts` uses only `decodedPhoto()`, so only the decoder build applies to it. The creation note applies to that file and to `effects-plan.service.test.ts`, and the supplier context only to the latter.
+
+## PR-H merged with `main` (#1161)
+
+#1161 took migration `0081` first, so the review limit's migration is now `0082`. Its statements are unchanged. The merge had no text conflict.
+
+- **Pre-review check.** The two migrations alter CHECKs on different tables. Three files changed on both sides: `effects-plan.service.ts`, `runs.service.ts` and `gaps.txt`; each keeps both changes. #1161's new plan builder and unit fakes build effects plans directly, without Review material, so the fields this PR makes mandatory don't reach them.
+
 ## Open items
 
-- None.
+- #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

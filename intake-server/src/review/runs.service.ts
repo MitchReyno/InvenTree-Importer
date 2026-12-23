@@ -31,6 +31,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
+import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
@@ -55,15 +56,6 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
     typeof record.subjectId === 'string' &&
     new RegExp(Id.pattern!).test(record.subjectId)
   )
-}
-
-function usesLocationDraft(bytes: Buffer) {
-  const value: unknown = strictJson(bytes.toString('utf8'))
-  const facts =
-    value && typeof value === 'object' && !Array.isArray(value) && 'facts' in value
-      ? value.facts
-      : value
-  return !!facts && typeof facts === 'object' && !Array.isArray(facts) && 'locationDraft' in facts
 }
 
 export async function retainedPreparation(
