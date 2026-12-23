@@ -146,7 +146,7 @@ async function boundedResponse(send: () => Promise<Response>, deadline: number) 
     return await Promise.race([
       send().then((response) => {
         if (expired) {
-          void response.body?.cancel()
+          void response.body?.cancel().catch(() => undefined)
           throw new Error('preparation_read_budget_exceeded')
         }
         return response

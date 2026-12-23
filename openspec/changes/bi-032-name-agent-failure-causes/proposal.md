@@ -4,7 +4,7 @@
 
 When an agent turn fails, the operator sees a cause sentence and recovery advice, and in debug mode a category and a diagnostic. Today that information is often generic or wrong: a VM turn that crashed is reported as a provider connection problem, a turn recovered after a lost connection loses its cause, and a failed operator-message delivery can hide the error the CLI had already reported. Failures then have to be reproduced by hand. The development decoder has a related gap: every crash ends with the same plain summary line.
 
-The intended outcome, from ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically):
+The intended outcome, whose remaining part is [#1180](https://github.com/MitchReyno/InvenTree-Importer/issues/1180):
 
 - One codec owns the fields a VM turn's outcome carries (outcome, provider error, cause) at every hop, so a field one hop misses can't be dropped silently, and BI-029's raw-output trailer joins it as a separate frame type after the terminal frame.
 - The guest journals a failed turn's cause and provider error beside its outcome, so a turn recovered by the journal probe keeps its cause.
@@ -45,7 +45,7 @@ The gating rules ("provider error only on `agent_turn_failed` or `agent_login_re
 - The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`, `child.ts:128,229,241,250,262`) and a local CLI that stopped (`agent_process_failed`, `agent_input_closed`, `agent_delivery_failed`) are `provider_network` too.
 - Two "no VM connection" paths throw an untyped `paired_guest_unavailable` (`coordinator.ts:885,1138`), which becomes `agent_unknown` in the `internal` category.
 
-The two earlier fixes the register names stay as they are: a relay capacity miss is `SessionCapacityUnavailable`, requeued with no failure, and a route with no relay is `agent_vm_unavailable` with its own description (`coordinator.ts:1126–1134`, `failure-model.ts:184–188`, #298); an admission timeout is requeued up to `MAX_STARTUP_RETRIES` times, detected through the cause (`session-runner.ts:1470–1474`), and then fails as `agent_admission_timeout` with its own description (`failure-model.ts:174–178`, #303).
+Two earlier fixes stay as they are: a relay capacity miss is `SessionCapacityUnavailable`, requeued with no failure, and a route with no relay is `agent_vm_unavailable` with its own description (`coordinator.ts:1126–1134`, `failure-model.ts:184–188`, #298); an admission timeout is requeued up to `MAX_STARTUP_RETRIES` times, detected through the cause (`session-runner.ts:1470–1474`), and then fails as `agent_admission_timeout` with its own description (`failure-model.ts:174–178`, #303).
 
 **The decoder summary.** `media-main.ts:46–50` writes the stop report as one JSON line (`stop-report.ts:52–54`), then always `Development decoder stopped; inspect retained commands.`
 
@@ -59,7 +59,7 @@ Included:
 - The category review: a VM failed turn described by its cause, five remaps to existing categories with one new code description, and `agent_vm_unavailable` for the two untyped no-connection errors.
 - The decoder summary naming the stopped error's code and message.
 - Regression tests that pin the relay capacity miss and the admission timeout as they are.
-- Documentation: `agents/ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` (decoder), the deployment README (journal), the debt register and `.openspec.yaml`.
+- Documentation: `agents/ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` (decoder), the deployment README (journal) and `.openspec.yaml`.
 
 Not included:
 

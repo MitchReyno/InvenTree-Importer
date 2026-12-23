@@ -2,7 +2,7 @@
 
 ## Plan context
 
-- Change: `bi-032-name-agent-failure-causes`, delivering [BI-032](.openspec.yaml) and ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically).
+- Change: `bi-032-name-agent-failure-causes`, delivering [BI-032](.openspec.yaml) and [#1180](https://github.com/MitchReyno/InvenTree-Importer/issues/1180) (PR-D).
 - Plan: [proposal](proposal.md), [design](design.md) and the [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md) deltas. The reuse recommendation is a custom codec over the existing normalizers, with no new dependency.
 - Every branch and commit or PR subject carries the exact change name. Implementers read the shared and intake-server code guidelines, `intake-server/TESTING.md` and `intake-server/src/agents/ARCHITECTURE.md` first, as `AGENTS.md` requires.
 - Adjacent plans: BI-029 (`bi-029-capture-agent-raw-output`, plan merged in #329) and BI-031 (`bi-031-explicit-agent-turn-state`, plan merged in #337). The design's [order table](design.md#order-against-bi-029-and-bi-031) says which of their slices each PR here must follow or should precede.
@@ -210,7 +210,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - [ ] 6.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
 
-- [ ] 6.6 Add the register entry for the deferred limit (design, Risks): a real paired guest recovering detail after a dropped connection is untested, since only the process tier's inline guest peer drops the report. Priority Medium; area `src/agents/shared-vm-terminal.functional.test.ts` and `tooling/deployment/tests/`; direction, a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause. List its ID in the PR body.
+- [ ] 6.6 File the known issue for the deferred limit (design, Risks): a real paired guest recovering detail after a dropped connection is untested, since only the process tier's inline guest peer drops the report. Priority Medium; area `src/agents/shared-vm-terminal.functional.test.ts` and `tooling/deployment/tests/`; direction, a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause. List its ID in the PR body.
 
 ## 7. Name the cause in the decoder's summary
 
@@ -248,7 +248,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 Two steps after the five PRs, owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set item 3's status in `docs/tech-debt.md` and BI-032's in `.openspec.yaml` to Done.
+- [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set BI-032's status in `.openspec.yaml` to Done, and check that #1180 is closed.
 - [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change bi-032-name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

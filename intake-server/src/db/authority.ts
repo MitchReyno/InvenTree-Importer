@@ -54,7 +54,6 @@ async function retainIdempotencyRecord(
   })
 }
 
-/** Caller owns the domain transaction. No network effects or automatic retries are permitted here. */
 /**
  * The response retained for this key, read without a lock so a caller can skip work that must
  * happen before its transaction. A different payload under the key is a conflict.
@@ -75,6 +74,7 @@ export async function retainedResponse(
   return JSON.parse(prior.responseBytes.toString('utf8')) as unknown
 }
 
+/** Caller owns the domain transaction. No network effects or automatic retries are permitted here. */
 export async function idempotent(
   client: PoolClient,
   scope: CommandScope,
