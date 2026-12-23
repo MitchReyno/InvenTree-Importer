@@ -1,6 +1,11 @@
+import { Value } from '@sinclair/typebox/value'
 import { assert, test } from 'vitest'
 import {
+  assertMediaDecoderInputHeader,
   assertMediaRecipe,
+  MediaDerivedRecipe,
+  MediaEdit,
+  MediaRecipe,
   requireMediaRecipeBounds,
   rotatedMediaRegion,
   viewLayout,
@@ -42,9 +47,9 @@ test('rotated selection checks all oblique corners, exact dimensions, ratio and 
   assert.throws(() => assertMediaRecipe({ ...recipe, quarter_turns: 1 }))
 })
 
-test('legacy recipe remains accepted without new fields and retains crop-first bounds', () => {
-  const legacy = {
-    version: 'documentary-crop/1' as const,
+test('an operator crop is a rotated region; an unknown recipe is refused in every place one is held', () => {
+  const unknown = {
+    version: 'documentary-crop/1',
     source_version_id: recipe.source_version_id,
     source_digest: recipe.source_digest,
     page: 1,
@@ -56,11 +61,31 @@ test('legacy recipe remains accepted without new fields and retains crop-first b
     height: 12,
     quarter_turns: 1,
   }
-  const before = JSON.stringify(legacy)
-  assertMediaRecipe(legacy)
-  requireMediaRecipeBounds(legacy)
-  assert.strictEqual(JSON.stringify(legacy), before)
-  assert.throws(() => requireMediaRecipeBounds({ ...legacy, x: 50 }), /outside_source/)
+  for (const schema of [MediaRecipe, MediaDerivedRecipe]) {
+    assert.isTrue(Value.Check(schema, recipe))
+    assert.isFalse(Value.Check(schema, unknown))
+  }
+  const edit = (value: unknown) => ({
+    expected_revision: '1',
+    change: { kind: 'derive', evidence_id: recipe.source_version_id, recipe: value },
+  })
+  assert.isTrue(Value.Check(MediaEdit, edit(recipe)))
+  assert.isFalse(Value.Check(MediaEdit, edit(unknown)))
+  const decode = (value: unknown) => ({
+    version: 'media-decode/1',
+    digest: recipe.source_digest,
+    recipe: value,
+  })
+  assert.doesNotThrow(() => assertMediaDecoderInputHeader(decode(recipe)))
+  assert.throws(() => assertMediaDecoderInputHeader(decode(unknown)), /invalid_decoder_input/)
+})
+
+test('recipe bounds follow the turned region', () => {
+  assert.doesNotThrow(() => requireMediaRecipeBounds(recipe))
+  assert.throws(
+    () => requireMediaRecipeBounds({ ...recipe, center_x_micro: '1000000' }),
+    /outside_source/,
+  )
 })
 
 const viewRecipe = (view: object) => ({
