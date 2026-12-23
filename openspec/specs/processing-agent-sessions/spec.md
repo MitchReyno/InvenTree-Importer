@@ -18,15 +18,35 @@ A `native-agent/2` session SHALL reach the application only through an app-owned
 - fetch_evidence
 - read_inbox
 
-The session SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. Codex MAY expose only the previously accepted inert exceptions list_mcp_resources, list_mcp_resource_templates, read_mcp_resource and request_user_input: the intake server SHALL expose no resources and server-initiated requests SHALL be refused. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
+The session SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
 
 A session whose input is `bench-intake-input/7` (`shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the tools listed above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs `native-agent/2`; a `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
+
+**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including a listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
 
 #### Scenario: Session starts with only app tools
 
 - **GIVEN** a queued `native-agent/2` attempt for Claude or Codex
 - **WHEN** the adapter starts the provider session
 - **THEN** the adapter admits only a provider version covered by offline full-surface qualification, verifies the required effective configuration and scoped MCP tools before each fresh or resumed turn, and refuses unknown versions or configuration drift. Runtime checks reject forbidden tool events. Offline qualification does not attest the exact tool list of each subscription request.
+
+#### Scenario: Codex lists MCP resources
+
+- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates without naming a server
+- **WHEN** Codex reports each call starting and completing
+- **THEN** the turn continues, and what the session goes on to propose is published
+
+#### Scenario: Codex uses another tool of its own
+
+- **GIVEN** a running Codex session
+- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server, or another server's tool of the same name, or sends the app a request
+- **THEN** the turn ends as a refused tool
+
+#### Scenario: Intake server with a resource
+
+- **GIVEN** a Codex session whose MCP server status reports a resources capability, a resource or a resource template, or lacks either list
+- **WHEN** the session is admitted
+- **THEN** it is refused before any input is sent
 
 #### Scenario: Wrapped or deferred tools
 
@@ -220,6 +240,8 @@ Processing and session history SHALL display a failure category, an actionable s
 
 **Provider errors.** When a provider ends a turn with a structured error, the details SHALL include the provider's error kind from a fixed list, its result type and HTTP status when it gives them, and never the provider's message text.
 
+**Refused tools.** When a Codex turn ends because it used a tool or sent a request the session doesn't allow, the details SHALL include whether it was an item or a request, and its type from a fixed list. For an MCP tool call they SHALL also include the server and tool, each from a fixed list. An unlisted type, server or tool SHALL be recorded as `unknown`, and the name itself, the call's arguments and its result SHALL NOT be stored in the diagnostic. A build that doesn't know the field SHALL get the details without it.
+
 **Legacy and unknown failures.** These SHALL identify unavailable information without inventing a cause or retry guarantee.
 
 #### Scenario: Operator inspects a failed session
@@ -251,6 +273,12 @@ Processing and session history SHALL display a failure category, an actionable s
 - **GIVEN** a provider error kind, result type or HTTP status outside its fixed list or range
 - **WHEN** the failure is retained
 - **THEN** each field is checked on its own: an unlisted kind is recorded as `unknown`, an unlisted result type or out-of-range status as null, and a listed value beside them is kept. The unrecognized value is not stored.
+
+#### Scenario: Codex turn refused for a tool
+
+- **GIVEN** debug mode on, and a Codex turn that ended for a read_mcp_resource call on the intake server, for a command on the host, or for a call to a server and tool the lists don't have
+- **WHEN** the operator opens Show details
+- **THEN** the panel shows `agent_tool_refused` with, in turn, the item type `mcpToolCall`, server `intake` and tool `read_mcp_resource`; the item type `commandExecution` alone; and `mcpToolCall` with server and tool `unknown`
 
 #### Scenario: Legacy and unknown failures
 

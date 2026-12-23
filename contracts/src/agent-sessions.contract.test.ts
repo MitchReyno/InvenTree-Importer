@@ -212,7 +212,7 @@ test('a failure summary carries its sanitized cause and last status', () => {
   )
 })
 
-test('a retained diagnostic never stores the summary-only fields', () => {
+test('a retained diagnostic never stores the summary-only fields or an unlisted refused name', () => {
   const diagnostic = {
     ...summary,
     attempt_id: id(2),
@@ -230,6 +230,18 @@ test('a retained diagnostic never stores the summary-only fields', () => {
     truncated: false,
   }
   validate('SessionFailure', diagnostic)
+  const refused_tool = { event: 'item', type: 'mcpToolCall', server: 'intake', tool: 'unknown' }
+  validate('SessionFailure', { ...diagnostic, refused_tool })
+  for (const change of [
+    { tool: 'raw tool name' },
+    { server: 'raw server name' },
+    { type: 'rawType' },
+    { arguments: {} },
+  ]) {
+    assert.throws(() =>
+      validate('SessionFailure', { ...diagnostic, refused_tool: { ...refused_tool, ...change } }),
+    )
+  }
   assert.throws(() =>
     validate('SessionFailure', { ...diagnostic, cause: { code: 'agent_timeout', provider: null } }),
   )
