@@ -1,5 +1,5 @@
 import { assert, test } from 'vitest'
-import { validationIssues, validate } from './index.ts'
+import { schemas, validationIssues, validate } from './index.ts'
 
 const source = {
   kind: 'note',
@@ -52,4 +52,85 @@ test('diagnostics never echo values or unknown property names and stay bounded',
   assert.ok(issues.length > 0 && issues.length <= 8)
   assert.ok(Buffer.byteLength(JSON.stringify(issues)) <= 2048)
   assert.strictEqual(JSON.stringify(issues).includes(secret), false)
+})
+
+test('a value too large to list in full is still refused with its first fault', () => {
+  const sources = Array.from({ length: 1200 }, () => ({ kind: 'note' }))
+  const issues = validationIssues('SessionProposeArgs', {
+    proposal: {
+      ...value.proposal,
+      quantity: { value: '20', status: 'estimated' },
+      relies_on: { fields: ['quantity'], sources },
+    },
+  })
+  assert.deepEqual(
+    issues.map((issue) => issue.path),
+    ['/proposal/relies_on/sources'],
+  )
+})
+
+test('a list item that cannot be compared is refused with its first fault', () => {
+  for (const field of ['valueOf', 'toString']) {
+    const source = { kind: 'note', [field]: 1 }
+    const issues = validationIssues('SessionStageProposeArgs', {
+      proposal: {
+        schema_version: 'examine-facts/1',
+        relies_on: { fields: ['quantity'], sources: [source, { ...source, note_id: 'x' }] },
+      },
+    })
+    assert.ok(issues.length > 0, field)
+  }
+})
+
+/** The fixed values each branch gives a field that every branch requires. */
+function taggedValues(branches: Record<string, unknown>[]): string[][] {
+  type Shape = {
+    required?: string[]
+    properties?: Record<string, { const?: unknown; anyOf?: { const?: unknown }[] }>
+  }
+  const shapes = branches as Shape[]
+  return Object.keys(shapes[0].properties ?? {})
+    .filter((field) => shapes.every((shape) => shape.required?.includes(field)))
+    .map((field) =>
+      shapes.flatMap(({ properties }) => {
+        const property = properties![field]
+        const fixed = property.anyOf ?? [property]
+        return fixed.map((item) => item.const)
+      }),
+    )
+    .filter((values) => values.every((item) => typeof item === 'string')) as string[][]
+}
+
+test('every choice an agent tool offers between shapes can be listed in one reason', () => {
+  const tools = [
+    'SessionProposeArgs',
+    'SessionStageProposeArgs',
+    'SessionProposeImagesArgs',
+    'SessionAskArgsV2',
+    'SessionStageAskArgs',
+    'SessionPreviewImagesArgs',
+    'SessionInspectRegionArgs',
+    'SessionFetchEvidenceArgs',
+    'RecordObservationArgs',
+    'ProposeLotArgs',
+    'RegroupArgs',
+  ] as const
+  const lists = new Set<string>()
+  const pending: unknown[] = tools.map((name) => schemas[name])
+  while (pending.length) {
+    const next = pending.pop()
+    if (next === null || typeof next !== 'object') {
+      continue
+    }
+    const { anyOf } = next as { anyOf?: Record<string, unknown>[] }
+    if (anyOf) {
+      taggedValues(anyOf).forEach((values) => lists.add([...new Set(values)].join(', ')))
+    }
+    pending.push(...Object.values(next))
+  }
+  assert.ok(lists.has('note, media_version'), [...lists].join(' | '))
+  for (const list of lists) {
+    const reason = `This field is required. Use one of: ${list}.`
+    assert.ok(reason.length <= 160, reason)
+  }
 })

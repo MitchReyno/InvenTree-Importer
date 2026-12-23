@@ -1073,6 +1073,11 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 Three tests timed out at their limits in the local run on this commit while the machine was loaded. Each passed when its file ran alone.
 
+### PR-B: checks before marking ready
+
+- `field-outcomes-sequence` passed at its deep count, 40 of 40 sequences in 45 minutes, on `8bbdfd565`. The fixes since then change question text, figure addresses and packaging over two lines, none of which its generator reaches.
+- The last merge of `main` brought a test that follows each refusal of a replayed Examine turn to the letter (#1242). That turn leaves packaging and condition undetermined with no question material, which this change refuses, so the test's helper now gives the material the refusal asks for.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
