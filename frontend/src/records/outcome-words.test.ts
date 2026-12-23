@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { outcomeWords, valueWhy } from './outcome-words'
 
+describe('valueWhy', () => {
+  it('ends the agent’s reason as one sentence, however it was typed, and leaves out a blank one', () => {
+    const outcome = { used: 'shown' as const }
+    const shown = 'Shown for reference; it is never imported.'
+    expect(valueWhy('The leads are bright. ', outcome)).toBe(`The leads are bright. ${shown}`)
+    expect(valueWhy('Bright\n', outcome)).toBe(`Bright. ${shown}`)
+    expect(valueWhy(' ', outcome)).toBe(shown)
+    expect(valueWhy(' ', {})).toBeUndefined()
+  })
+})
+
 describe('outcomeWords', () => {
   it('gives each reason a value is unconfirmed, and what the operator does about it', () => {
     expect(

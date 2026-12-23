@@ -11,6 +11,8 @@ const KIND_WORDS: Record<SourceKindDto, string> = {
   packing_slip: 'Packing slip',
   handwriting: 'Handwriting',
   distributor_page: 'Distributor page',
+  manufacturer_page: 'Manufacturer page',
+  datasheet: 'Datasheet',
 }
 
 const CONFIDENCE: Record<ConfidenceDto, { certainty: string; tone: SourceTone }> = {

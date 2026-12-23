@@ -62,7 +62,7 @@ export const FAILED_SESSION_STATES = new Set([
 ])
 
 /**
- * A failure's cause in plain words, with the category's advice behind a help button. Codes show
+ * A failure's cause in plain words, with its advice behind a help button. Codes show
  * only in debug mode, where Show details reads the retained diagnostics on demand; expanding only
  * reads, and never sends chat or retries work.
  */

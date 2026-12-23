@@ -39,7 +39,11 @@ function json(value: unknown) {
   })
 }
 
-function mediaServer(enabled: boolean | undefined, mediaReads: () => void) {
+function mediaServer(
+  enabled: boolean | undefined,
+  mediaReads: () => void,
+  snapshot: MediaSnapshotDto = media,
+) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = new URL(String(input)).pathname
     if (path.endsWith('/bootstrap')) {
@@ -62,7 +66,7 @@ function mediaServer(enabled: boolean | undefined, mediaReads: () => void) {
     }
     if (path.endsWith('/media')) {
       mediaReads()
-      return json(media)
+      return json(snapshot)
     }
     return json(batch)
   })
@@ -111,3 +115,41 @@ test.each([true, false, undefined])(
     }
   },
 )
+
+test('an address naming a photo’s version opens the photo in Capture at that version', async () => {
+  const photo = '70000000-0000-4000-8000-000000000007'
+
+  const versionOf = (id: string, kind: 'original' | 'derived') => ({
+    id,
+    evidence_id: photo,
+    kind,
+    digest: 'a'.repeat(64),
+    byte_size: '100',
+    media_type: 'image/jpeg' as const,
+    state: 'ready' as const,
+    decoder_build: null,
+    recipe: null,
+    pages: [],
+  })
+
+  const crop = versionOf('90000000-0000-4000-8000-000000000009', 'derived')
+  const original = versionOf('80000000-0000-4000-8000-000000000008', 'original')
+  mediaServer(true, () => {}, {
+    ...media,
+    evidence: [
+      {
+        id: photo,
+        label: 'packet.jpg',
+        group_id: null,
+        linked_subject_ids: [],
+        versions: [original, crop],
+      },
+    ],
+  })
+  location.hash = `${batch.id}/capture/${photo}/${crop.id}`
+  render(<App />)
+
+  expect(
+    await screen.findByText('Linked version: packet.jpg · crop 1', undefined, { timeout: 5000 }),
+  ).toBeInTheDocument()
+})

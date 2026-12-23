@@ -154,6 +154,11 @@ const NOT_FOUND = {
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },
+  // Nor these: each detail view (company/api.py, stock/api.py) reads through the same `get_object`.
+  Company: { detail: 'No Company matches the given query.' },
+  ManufacturerPart: { detail: 'No ManufacturerPart matches the given query.' },
+  SupplierPart: { detail: 'No SupplierPart matches the given query.' },
+  StockLocation: { detail: 'No StockLocation matches the given query.' },
 }
 
 /**
@@ -189,6 +194,17 @@ export function generated(pk: string, range: keyof typeof FIRST_PKS) {
 /** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
 export async function partDeleted(client: Client, pk: string) {
   return (await client.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
+}
+
+/** Whether `deleteOwnRecord` deleted this location; unseeded ones answer as existing too. */
+export async function locationDeleted(client: Client, pk: string) {
+  const found = await client.query('SELECT 1 FROM fake_deleted_location WHERE pk = $1', [pk])
+  return found.rowCount === 1
+}
+
+/** DRF's refusal of a related field that names no row (rest_framework/relations.py; not recorded). */
+export function missingPk(pk: string) {
+  return `Invalid pk "${pk}" - object does not exist.`
 }
 
 /** Whether InvenTree has no such Part: it was deleted, or its PK was never given out. */

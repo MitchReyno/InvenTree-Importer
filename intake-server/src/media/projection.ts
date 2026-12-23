@@ -145,7 +145,7 @@ function projectEvidence(rows: MediaRows): MediaEvidenceDto[] {
   }))
 }
 
-/** A removed item shows only its label and the first page of its original, as a thumbnail. */
+/** A removed item shows its label, what its versions are and its original's first page, as a thumbnail. */
 function projectRemoved(
   evidence: MediaEvidenceDto,
   removal: MediaRows['removals'][number],
@@ -161,6 +161,11 @@ function projectRemoved(
     removed_revision: removal.revision,
     removed_at: removal.created_at.toISOString(),
     position,
+    removed_versions: evidence.versions.map(({ id, kind, media_type }) => ({
+      id,
+      kind,
+      media_type,
+    })),
   }
 }
 

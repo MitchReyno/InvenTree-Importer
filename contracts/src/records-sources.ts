@@ -1,4 +1,4 @@
-import type { MediaEvidenceDto } from './media.ts'
+import type { MediaSnapshotDto } from './media.ts'
 import type { ProcessingRelianceDto, ProcessingSourceDto, WebPageSourceDto } from './processing.ts'
 import type { RecordSourceEntryDto, RecordSourcesDto } from './records.ts'
 import { summariseSources, type ValueComparison } from './sources-summary.ts'
@@ -9,18 +9,20 @@ export type MediaKinds = ReadonlyMap<string, 'photo' | 'document'>
 
 const VALUE_MAX_CHARACTERS = 256
 
-/** Each version's kind: an image is a photo, anything else a document. */
-export function mediaKindsOf(evidence: readonly MediaEvidenceDto[]): MediaKinds {
-  const kinds = new Map<string, 'photo' | 'document'>()
-  for (const item of evidence) {
-    for (const version of item.versions) {
-      kinds.set(version.id, version.media_type.startsWith('image/') ? 'photo' : 'document')
-    }
-  }
-  return kinds
+/** Each version's kind, a removed file's too: an image is a photo, anything else a document. */
+export function mediaKindsOf(media: Pick<MediaSnapshotDto, 'evidence' | 'removed'>): MediaKinds {
+  const versions = [
+    ...media.evidence.flatMap((item) => item.versions),
+    ...(media.removed ?? []).flatMap((item) => item.removed_versions ?? []),
+  ]
+  return new Map(
+    versions.map((version) => [
+      version.id,
+      version.media_type.startsWith('image/') ? 'photo' : 'document',
+    ]),
+  )
 }
 
-// TODO(#1111): a removed photo is not in the read, so its source reads as a document.
 /** A version the read can't see is not known to be a photo, so it counts as a document. */
 function versionKind(media: MediaKinds, versionId: string) {
   return media.get(versionId) ?? 'document'
@@ -187,7 +189,15 @@ export function recordSources(input: {
   }
 }
 
-/** A value's level and sources summary, as a record value or origin carries them. */
-export function said(confidence: ConfidenceDto | undefined, sources: RecordSourcesDto) {
-  return { ...(confidence ? { confidence } : {}), sources }
+/** A value's level, sources summary and the agent's reason, as a record value or origin has them. */
+export function said(
+  confidence: ConfidenceDto | undefined,
+  sources: RecordSourcesDto,
+  reason?: string,
+) {
+  return {
+    ...(confidence ? { confidence } : {}),
+    sources,
+    ...(reason ? { stated_reason: reason } : {}),
+  }
 }

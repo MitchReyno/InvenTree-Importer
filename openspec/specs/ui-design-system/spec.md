@@ -258,13 +258,25 @@ The AI sparkle (`AiMark`, `ai` on `ai-weak`) SHALL mark the places where the ope
 
 ### Requirement: Short source chips with details on demand
 
-An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (a sources icon and their number, `!` No sources, or `×` and the number of values in conflict, as in "2 values conflict"), then an info indicator. A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place; for a conflict the number SHALL be the count of different values in conflict, the shown one included, and a value two steps both gave SHALL count once. Any other value's chip SHALL stay as it is: the source and an info indicator, plus a leading glyph when the certainty needs attention (`?` for an Estimate, `×` for Sources conflict, `✎` for the operator's edit). A chip SHALL be a button whose accessible name and tooltip give, for an agent's value, the confidence level and the state of the sources, including how many values conflict when they do, and for any other value its source and certainty. Activating it SHALL open a popover with the field and value, the confidence level (the certainty, for any other value), one sentence on why, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions.
+An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (a sources icon and their number, `!` No sources, or `×` and the number of values in conflict, as in "2 values conflict"), then an info indicator. A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place; for a conflict the number SHALL be the count of different values in conflict, the shown one included, and a value two steps both gave SHALL count once. Any other value's chip SHALL stay as it is: the source and an info indicator, plus a leading glyph when the certainty needs attention (`?` for an Estimate, `×` for Sources conflict, `✎` for the operator's edit). A chip SHALL be a button whose accessible name and tooltip give, for an agent's value, the confidence level and the state of the sources, including how many values conflict when they do, and for any other value its source and certainty. Activating it SHALL open a popover with the field and value, the confidence level (the certainty, for any other value), why, in the agent's own words where it gave a reason, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions.
 
 #### Scenario: Read why a value is trusted
 
 - **GIVEN** a Resistance value read from a packet label and the packing slip, given with High confidence
 - **WHEN** the operator activates its chip, which reads "High" and "2 sources"
 - **THEN** the popover says High confidence with the reason, lists both sources by kind, shows the label crop, and offers Open evidence
+
+#### Scenario: Two versions of one photo
+
+- **GIVEN** a value citing a photo's original and a crop of it
+- **WHEN** the operator opens its popover
+- **THEN** each source is named by its own version, such as "packet.jpg · original" and "packet.jpg · crop 1", and opens Capture's viewer at that version
+
+#### Scenario: A deleted photo
+
+- **GIVEN** a value citing a photo the operator has since deleted
+- **WHEN** the operator opens its popover
+- **THEN** the source still reads as a photo, by its name, and says it is deleted
 
 #### Scenario: Attention survives without colour
 

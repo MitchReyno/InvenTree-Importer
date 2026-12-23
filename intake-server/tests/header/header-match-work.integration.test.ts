@@ -310,9 +310,9 @@ describe('header-match-work', () => {
     ])
 
     const header = await outside(fixture, batchId)
-    const levelFive = forReadLevel({ [READ_LEVEL_HEADER]: '5' }, header)
-    assert.deepEqual(olderBuildIssues('HeaderWork', levelFive, 5), [])
-    assert.notDeepEqual(olderBuildIssues('HeaderWork', header, 5), [], 'it needs level 6')
+    const levelSix = forReadLevel({ [READ_LEVEL_HEADER]: '6' }, header)
+    assert.deepEqual(olderBuildIssues('HeaderWork', levelSix, 6), [])
+    assert.notDeepEqual(olderBuildIssues('HeaderWork', header, 6), [], 'it needs level 7')
   })
 
   test('outside its batch, a paused Match batch is counted and listed as going through Match', async (t) => {

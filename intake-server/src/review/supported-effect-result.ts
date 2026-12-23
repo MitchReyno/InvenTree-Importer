@@ -15,12 +15,13 @@ type ResultState = Pick<
   | 'key_owner'
   | 'attribution_unreadable'
   | 'target_deleted'
+  | 'parent_deleted'
 >
 
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
- * an unsent effect whose Part or stock item is proven deleted; a `/3` effect
+ * an unsent effect that needs a record proven deleted; a `/3` effect
  * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
  * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
  */
@@ -39,6 +40,7 @@ export function supportedEffectResultState(
     | 'dependencyUnconfirmed'
     | 'recordDeleted'
     | 'targetDeleted'
+    | 'parentDeleted'
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
   /** Every effect of the run: a resend is offered only while nothing else is unknown. */
@@ -63,20 +65,21 @@ export function supportedEffectResultState(
       state.kind === 'stock_attachment')
       ? { manual_inspection: true as const }
       : {}
+  const parent = state.parentDeleted ? { parent_deleted: true as const } : {}
   const unreadable = state.attributionUnreadable ? { attribution_unreadable: true as const } : {}
   if (!run.inactive) {
-    return { recovery_action: null, ...inspection, ...unreadable }
+    return { recovery_action: null, ...inspection, ...parent, ...unreadable }
   }
   const link = linkRecovery(state, states)
   if (link) {
     return { recovery_action: link }
   }
   if (state.certainty !== 'none' && state.remotePks.length === 1) {
-    return { recovery_action: 'verify_effect' }
+    return { recovery_action: 'verify_effect', ...parent }
   }
   // A `/4` step runs only after its line and link are confirmed, so until then it offers no resume.
   if (resumable(state) && !run.recoveryRequired) {
     return { recovery_action: 'resume_effect', ...unreadable }
   }
-  return { recovery_action: null, ...inspection, ...unreadable }
+  return { recovery_action: null, ...inspection, ...parent, ...unreadable }
 }

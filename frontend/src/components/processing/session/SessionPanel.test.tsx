@@ -132,8 +132,9 @@ test('a failed current attempt shows its failure summary from the history metada
             failure: {
               id: H.failure,
               category: 'provider_network',
-              summary: 'The provider connection or protocol failed.',
-              recovery: 'Start a fresh session later.',
+              summary: 'The provider had no capacity for the request.',
+              recovery:
+                "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
               details_available: false,
               cause: {
                 code: 'agent_turn_failed',
