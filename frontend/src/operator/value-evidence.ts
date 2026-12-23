@@ -108,9 +108,9 @@ export type KnownSources = {
   notes: { id: string; text: string }[]
 }
 
-/** An observation's reading in words: its text, or its markings when it has no text. */
+/** An observation's reading in words: its text, else its markings; one can have neither. */
 export function readingWords(readings: Observation['readings']) {
-  return readings.text ?? readings.markings.join(' · ')
+  return readings.text ?? (readings.markings.join(' · ') || 'No markings read')
 }
 
 /** An observation as a value's sources name it. */

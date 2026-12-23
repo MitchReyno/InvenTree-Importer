@@ -54,7 +54,7 @@ History: Mitch first asked for the waiting items to be carried in app tool resul
 - Capture runs its notices before taking the stream head ("Notices take job locks, so they come before the revision takes the stream head", `capture/capture.service.ts:1353`), so `valueNotices` must run there, not in `publish()`.
 - `groupPendingInbox` feeds both the wake decision and the `pending_inbox` count in tool results (`handlers.service.ts:931`), so the quiet period cannot go in it.
 - A Match decision tells only Research and Images (`selectOutcomeSessions`); the lead never hears that the operator chose a Part with another MPN.
-- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with `TODO(#1129)` at the site. Related: #1129.
+- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with a TODO at the site. Related: #1129.
 
 ### Adversarial pass before review round 1 (2026-12-21)
 
