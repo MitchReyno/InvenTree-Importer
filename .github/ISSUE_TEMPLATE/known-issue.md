@@ -1,6 +1,6 @@
 ---
 name: Known issue
-about: A defect in merged code, or arriving with your pull request, left for follow-up
+about: A defect, or debt one change can clear, in merged code or arriving with your pull request, left for follow-up
 title: ''
 labels: known-issue
 assignees: ''
