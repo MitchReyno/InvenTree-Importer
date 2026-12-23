@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search open and closed issues first, and do not file a duplicate. File this for a defect that exists in merged code, or that arrives with your pull request and is left for follow-up. The form sets the issue type to Bug; change it to Performance, Missing Functionality or Testing when that is the defect. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set the Effort field (XS, S, M, L or XL) when the size is clear from what you already know, and leave it unset when sizing would need investigation. Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. Leave the status as Backlog. When a change starts whose outcome is fixing the issue, set the status to In progress. See docs/KNOWN_ISSUES.md.
+        Search open and closed issues first, and do not file a duplicate. File this for a defect, or a piece of technical debt that one change can clear, that exists in merged code or arrives with your pull request and is left for follow-up. The form sets the issue type to Bug; change it to Performance, Missing Functionality, Testing or Tech Debt when that fits better. Link a related issue, and make this a sub-issue when it is one part of a larger issue. Each section below becomes a heading in the issue. After you create it, set the Priority field to the same value as the Priority section. Do not add a priority label. Set the Effort field (XS, S, M, L or XL) when the size is clear from what you already know, and leave it unset when sizing would need investigation. Leave Start date and Target date empty unless a real date applies. Then mark the code site with `TODO(#n)`. Leave the status as Backlog. When a change starts whose outcome is fixing the issue, set the status to In progress. See docs/KNOWN_ISSUES.md.
   - type: dropdown
     id: priority
     attributes:
@@ -32,14 +32,14 @@ body:
     id: reached-by
     attributes:
       label: Reached by
-      description: The sequence of events that reaches it.
+      description: The sequence of events that reaches it. For Tech Debt, the work that runs into it.
     validations:
       required: true
   - type: textarea
     id: impact
     attributes:
       label: Impact
-      description: What goes wrong, and how likely it is in normal use.
+      description: What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.
     validations:
       required: true
   - type: textarea

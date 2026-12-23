@@ -6,10 +6,10 @@
 
 **Exclude** — Keep proposed behaviour and limits of unbuilt changes in the [OpenSpec plan](openspec.md).
 
-Known issues are defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
+Known issues are defects, unhandled cases and single pieces of technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
 Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here.
 Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)).
-Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [OpenSpec changes](openspec.md); issues cross-link where they overlap.
+File a piece of debt as a Tech Debt issue when it sits in known code and one change can clear it. Recurring or cross-cutting design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [OpenSpec changes](openspec.md); issues cross-link where they overlap.
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
 
@@ -30,14 +30,14 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type        | Required. Bug, Performance, Missing Functionality or Testing. The form sets Bug; change it when the defect is a performance problem, missing functionality or a fault or gap in the tests. Task and Feature are not known issues.                                                                                                             |
+| Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
 | Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
 | Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
 | Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
 | Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                  |
 | Area        | The code and, where one applies, the spec capability whose behaviour the issue falls short of.                                                                                                                                                                                                                                                |
-| Reached by  | The sequence of events that reaches it.                                                                                                                                                                                                                                                                                                       |
-| Impact      | What goes wrong, and how likely it is in normal use.                                                                                                                                                                                                                                                                                          |
+| Reached by  | The sequence of events that reaches it. For Tech Debt, the work that runs into it.                                                                                                                                                                                                                                                                                                       |
+| Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                          |
 | Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                  |
 | Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                     |
 
@@ -80,7 +80,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    gh issue create --type Bug --label known-issue --title "..." --body-file issue.md
    ```
 
-   The form sets the type to Bug and applies `known-issue`. Change the type to Performance, Missing Functionality or Testing when that is the defect. A body file uses a heading for each section:
+   The form sets the type to Bug and applies `known-issue`. Change the type to Performance, Missing Functionality, Testing or Tech Debt when that fits better. A body file uses a heading for each section:
 
    ```markdown
    ### Priority

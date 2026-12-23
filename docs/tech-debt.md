@@ -4,7 +4,7 @@
 
 **Include** — Ranked risks, affected components, unresolved trade-offs and links to the changes that address them.
 
-**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and track individual defects through the [known issues workflow](KNOWN_ISSUES.md).
+**Exclude** — Keep delivery status in [OpenSpec](openspec.md) and track individual defects, and debt that one change can clear, through the [known issues workflow](KNOWN_ISSUES.md).
 
 Relative estimates use this scale: S is a small change within one area, M several related changes and L substantial cross-area work.
 
