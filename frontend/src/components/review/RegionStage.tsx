@@ -7,6 +7,7 @@ import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/components/ui'
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { regionLabel } from '#/operator/value-evidence'
 import type { CaptureEdit } from '#/capture/types'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
@@ -102,7 +103,7 @@ export function RegionStage({
   )
 
   const nameOf = (item: (typeof regions)[number], index: number) =>
-    item.readings?.markings?.find(Boolean) || item.readings?.text || `Region ${index + 1}`
+    regionLabel(item.readings, index)
 
   const scale = (sourceWidth: number) => (surfaceWidth ? surfaceWidth / sourceWidth : 0)
 

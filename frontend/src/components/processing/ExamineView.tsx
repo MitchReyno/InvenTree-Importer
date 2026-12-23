@@ -624,6 +624,7 @@ const LotBlock = styled.section`
 `
 
 const LotHead = styled.div`
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

@@ -112,13 +112,17 @@ export type KnownSources = {
 
 type Readings = Observation['readings']
 
+function markingsRead(readings: Readings) {
+  return readings.markings.filter((marking) => marking.trim())
+}
+
 /**
  * What a reading shows, one part standing in when the other is empty; empty when it has neither.
  * The lists of a batch's readings lead with markings. Session history and a value's sources lead
  * with text, which can say more than the markings.
  */
 function shownReading(readings: Readings, first: 'markings' | 'text') {
-  const markings = readings.markings.join(' · ').trim()
+  const markings = markingsRead(readings).join(' · ').trim()
   const text = readings.text?.trim() ?? ''
   return first === 'markings' ? markings || text : text || markings
 }
@@ -141,12 +145,16 @@ const NAME_TEXT_CHARACTERS = 80
 /** The same reading on one line, to name its controls and crop; empty when it has none. */
 export function readingName(readings: Readings) {
   const line = shownReading(readings, 'markings').replace(/\s+/g, ' ')
-  const marked = readings.markings.some((marking) => marking.trim())
   const characters = [...line]
-  if (marked || characters.length <= NAME_TEXT_CHARACTERS) {
+  if (markingsRead(readings).length || characters.length <= NAME_TEXT_CHARACTERS) {
     return line
   }
   return `${characters.slice(0, NAME_TEXT_CHARACTERS).join('').trimEnd()}…`
+}
+
+/** A region's short label on its photo: its first marking, else its text on one line, else its number. */
+export function regionLabel(readings: Readings, index: number) {
+  return markingsRead(readings)[0] ?? (readingName(readings) || `Region ${index + 1}`)
 }
 
 /** An observation as a value's sources name it. */

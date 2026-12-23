@@ -7,6 +7,7 @@ import {
   readingLine,
   readingName,
   readingWords,
+  regionLabel,
   sourcesCount,
 } from './value-evidence'
 
@@ -99,6 +100,11 @@ describe('readingLine', () => {
     expect(readingLine({ markings: [] })).toBe('No markings read')
     expect(readingLine({ markings: [' '], text: ' \n ' })).toBe('No markings read')
   })
+
+  it('passes over blank markings', () => {
+    expect(readingLine({ markings: [' ', ' '], text: 'RES 10K' })).toBe('RES 10K')
+    expect(readingLine({ markings: ['ST', ' ', '9834'] })).toBe('ST · 9834')
+  })
 })
 
 describe('readingName', () => {
@@ -117,6 +123,18 @@ describe('readingName', () => {
 
   it('is empty when the reading has neither, so each list words that itself', () => {
     expect(readingName({ markings: [] })).toBe('')
+  })
+})
+
+describe('regionLabel', () => {
+  it('is the first marking, else the text, else the region’s number', () => {
+    expect(regionLabel({ markings: ['', 'ST', '9834'], text: 'other' }, 1)).toBe('ST')
+    expect(regionLabel({ markings: [], text: 'RES 10K\nQTY 100' }, 1)).toBe('RES 10K QTY 100')
+    expect(regionLabel({ markings: [] }, 1)).toBe('Region 2')
+  })
+
+  it('cuts long text, as the Map names a new lot by it and a lot’s label takes 256 characters', () => {
+    expect(regionLabel({ markings: [], text: 'x'.repeat(2048) }, 0)).toBe(`${'x'.repeat(80)}…`)
   })
 })
 
