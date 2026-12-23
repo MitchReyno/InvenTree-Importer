@@ -70,6 +70,7 @@ describe('synthetic-lead.resume', () => {
       const save = saves
       saves += 1
       around.before?.(save)
+      // TODO(#1176): this can fail with ENOENT, the file just written gone.
       await rename(from, to)
       await around.after?.(save, to)
     }

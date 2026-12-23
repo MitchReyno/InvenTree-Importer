@@ -75,6 +75,10 @@ describe('readingWords', () => {
     expect(readingWords({ text: 'LM337T', markings: ['LM'] } as never)).toBe('LM337T')
     expect(readingWords({ markings: ['ST', '9834'] } as never)).toBe('ST · 9834')
   })
+
+  it('says when an observation has neither, so a link to it is never empty', () => {
+    expect(readingWords({ markings: [] })).toBe('No markings read')
+  })
 })
 
 describe('sourcesCount', () => {

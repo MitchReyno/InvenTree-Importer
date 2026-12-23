@@ -359,11 +359,11 @@ export function withNote(identity: MatchIdentityDto, proposalId: string): MatchI
   return { ...identity, notes: [...(identity.notes ?? []), proposalId] }
 }
 
-/** Every proposal a lot's identity rests on: Examine's base, the amendments and noted proposals. */
-export function identitySources(identity: MatchIdentityDto) {
-  return [
-    ...(identity.kind === 'examine' ? [identity.proposal_id] : []),
-    ...(identity.amendments ?? []),
-    ...(identity.notes ?? []),
-  ]
+/**
+ * The proposals that say what a lot is, which a stage starts from: Examine's identity and the
+ * amendments merged into it; an operator's identity has only its amendments.
+ */
+export function pinsOf(identity: MatchIdentityDto) {
+  const base = identity.kind === 'examine' ? [identity.proposal_id] : []
+  return [...base, ...(identity.amendments ?? [])]
 }

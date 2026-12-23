@@ -25,11 +25,10 @@ export const DEFAULT_LIMITS: ChildLimits = {
 }
 
 /**
- * Claude Code in a VM tool session echoes every tool result, so one line can carry a delivered
- * image (at most 1.25 MiB, about 1.7 MB as base64) and a long session prints far more than 2 MiB
- * in all. The Claude adapter reads frames as they arrive and keeps none, so the per-turn figure
- * is a runaway guard, not a working limit. Codex reports image views by path and keeps the
- * default limits, since its adapter holds every notification until the turn ends.
+ * A CLI that is given images inline repeats each tool result in its output, so one line can carry a
+ * delivered image (at most 1.25 MiB, about 1.7 MB as base64) and a long session prints far more
+ * than 2 MiB in all. The adapters keep no such frame, so the per-turn figure is a runaway guard,
+ * not a working limit.
  */
 export const TOOL_SESSION_LIMITS: ChildLimits = {
   // One image echo is about 1.7 MB; parsing a line costs many times its size in memory.
@@ -38,6 +37,16 @@ export const TOOL_SESSION_LIMITS: ChildLimits = {
   // A parsed frame takes many times its wire size in memory; this keeps a worker that waits
   // before reading well inside its 640 MiB container.
   queuedBytes: 8 * 1024 * 1024,
+}
+
+/**
+ * On the host a question preview comes inline too: up to 6 MiB of images in one result
+ * (`FIGURE_PREVIEW_MAX_BYTES`), 8 MiB as base64. No container bounds the worker's memory there.
+ */
+export const HOST_SESSION_LIMITS: ChildLimits = {
+  ...TOOL_SESSION_LIMITS,
+  frameBytes: 12 * 1024 * 1024,
+  queuedBytes: 24 * 1024 * 1024,
 }
 const REAP_DEADLINE_MS = 2000
 const ESCALATION_MS = 250

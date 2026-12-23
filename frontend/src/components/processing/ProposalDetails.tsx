@@ -4,6 +4,7 @@ import type {
   SessionHistoryEntryDto,
   SessionHistoryLinkDto,
   ConfidenceDto,
+  MediaKinds,
   SourceKindDto,
   RecordSourceEntryDto,
 } from '@invimport/contracts'
@@ -14,13 +15,22 @@ import {
   ValueChip,
   type KeyValueRow,
 } from '#/components/ui'
-import { evidenceWords, sourcesCount } from '#/operator/value-evidence'
+import { ObservationSource } from '#/components/operator/ObservationSource'
+import { evidenceWords, knownObservation, sourcesCount } from '#/operator/value-evidence'
 import { examineFields, type ExamineField } from '#/processing/examine-fields'
+import { choiceName, researchFields } from '#/processing/research-fields'
 import { DetailLabel, DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './history/HistoryLink'
 import { ProcessingSources } from './ProcessingSources'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>
+/** What names a proposal's sources: its entry's links and the observations it relies on. */
+type Naming = {
+  links: readonly SessionHistoryLinkDto[]
+  /** Absent before read level 4. */
+  observations?: ReturnType<typeof knownObservation>[]
+  context: HistoryContext
+}
 type Reliance = Details['proposal']['relies_on']['sources'][number]
 /** A retained catalogue value: its sources and its level. */
 type SaidValue = {
@@ -44,24 +54,17 @@ const RELIANCE_WORDS: Record<Reliance['kind'], string> = {
   proposal: 'another proposal',
 }
 
-/** A catalogue choice of a company or category: a new one by name, or an existing record. */
-type Choice =
-  { choice: 'proposed_new'; name: string } | { choice: 'existing'; reference: { pk: string } }
-
-/** A new choice by its name; an existing one by its InvenTree record, since only its pk is kept. */
-function choiceName(choice: Choice, model: 'company' | 'category') {
-  if (choice.choice === 'proposed_new') {
-    return `${choice.name} (new)`
+/** An observation by its reading, a photo or note by the entry's own link, or else in words. */
+function sourceView(source: Reliance, { links, observations, context }: Naming) {
+  if (source.kind === 'evidence_observation' && observations) {
+    return (
+      <ObservationSource
+        known={{ batchId: context.batchId, observations }}
+        observationId={source.evidence_observation_id}
+        revision={source.revision}
+      />
+    )
   }
-  return `Existing InvenTree ${model} #${choice.reference.pk}`
-}
-
-/** The entry's own link to a cited photo or note, or the source in words where it has none. */
-function sourceView(
-  source: Reliance,
-  links: readonly SessionHistoryLinkDto[],
-  context: HistoryContext,
-) {
   const link = links.find(
     (candidate) =>
       (source.kind === 'media_version' &&
@@ -72,54 +75,43 @@ function sourceView(
   return link ? <HistoryLink link={link} context={context} /> : RELIANCE_WORDS[source.kind]
 }
 
-function sourceList(
-  sources: readonly Reliance[],
-  links: readonly SessionHistoryLinkDto[],
-  context: HistoryContext,
-): ReactNode {
+function sourceList(sources: readonly Reliance[], naming: Naming): ReactNode {
   return (
     <DetailList>
       {sources.map((source, index) => (
-        <li key={index}>{sourceView(source, links, context)}</li>
+        <li key={index}>{sourceView(source, naming)}</li>
       ))}
     </DetailList>
   )
 }
 
-/** A value's source as the history entry links it, or in words where it has no link. */
-function entrySource(
-  entry: RecordSourceEntryDto,
-  links: readonly SessionHistoryLinkDto[],
-  context: HistoryContext,
-): ReactNode {
+/** A value's source as the history entry names it. */
+function entrySource(entry: RecordSourceEntryDto, naming: Naming): ReactNode {
   switch (entry.kind) {
     case 'photo':
     case 'document':
-      return sourceView(
-        { kind: 'media_version', version_id: entry.version_id } as Reliance,
-        links,
-        context,
-      )
+      return sourceView({ kind: 'media_version', version_id: entry.version_id } as Reliance, naming)
     case 'note':
-      return sourceView({ kind: 'note', note_id: entry.note_id } as Reliance, links, context)
-    // TODO(#1109): every observation reads alike, with no reading or link.
+      return sourceView({ kind: 'note', note_id: entry.note_id } as Reliance, naming)
     case 'observation':
-      return RELIANCE_WORDS.evidence_observation
+      return sourceView({ ...entry, kind: 'evidence_observation' }, naming)
     case 'answer':
       return RELIANCE_WORDS.inbox_item
     case 'web_page':
-      return entry.title ?? entry.url
+      return (
+        <HistoryLink
+          link={{ kind: 'external_url', url: entry.url, label: entry.title ?? entry.url }}
+          context={naming.context}
+        />
+      )
   }
 }
 
-/** An Examine value with a compact chip; a field it could not determine with its reason. */
-function examinedRow(
-  field: ExamineField,
-  links: readonly SessionHistoryLinkDto[],
-  context: HistoryContext,
-): KeyValueRow {
+/** A typed record's value with a compact chip; a field it could not determine with its reason. */
+function typedRow(field: ExamineField, naming: Naming): KeyValueRow {
   if (field.kind === 'undetermined') {
     return {
+      key: field.key,
       label: field.label,
       value: 'Could not determine',
       content: <UndeterminedValue field={field.label} why={field.why} />,
@@ -133,12 +125,13 @@ function examinedRow(
       ? entries.map((entry, index) => (
           <span key={index}>
             {index > 0 && ', '}
-            {entrySource(entry, links, context)}
+            {entrySource(entry, naming)}
           </span>
         ))
       : 'no sources'
 
   return {
+    key: field.key,
     label: field.label,
     value: field.value,
     state: 'plain',
@@ -153,7 +146,7 @@ function examinedRow(
         sourceList={
           <DetailList aria-label="Sources">
             {sources.entries.map((entry, index) => (
-              <li key={index}>{entrySource(entry, links, context)}</li>
+              <li key={index}>{entrySource(entry, naming)}</li>
             ))}
           </DetailList>
         }
@@ -190,8 +183,14 @@ export function ProposalDetails({
   context: HistoryContext
 }) {
   const { proposal, currentness } = details
-  // A typed stage output carries no catalogue block; its summary and sources still show.
+  // A typed stage output carries no catalogue block; its values are listed after it.
   const catalogue = 'catalogue' in proposal ? proposal.catalogue : undefined
+
+  const naming: Naming = {
+    links: entry.links,
+    observations: details.cited_observations?.map(knownObservation),
+    context,
+  }
 
   const row = (label: string, value: string, said: SaidValue): KeyValueRow => {
     const words = evidenceWords({ source_kind: said.source_kind, confidence: said.confidence })
@@ -207,7 +206,7 @@ export function ProposalDetails({
           field={label}
           value={value}
           why="The value as the agent's proposal retained it."
-          evidence={sourceList(said.sources, entry.links, context)}
+          evidence={sourceList(said.sources, naming)}
         />
       ),
     }
@@ -231,9 +230,13 @@ export function ProposalDetails({
     rows.push(row(parameter.name, parameter.value, parameter))
   }
   // A photo or document's kind is not in the history; the compact chip shows only the count.
-  // TODO(#1108): a Research record's values are not listed.
-  for (const field of examineFields(proposal, details.proposal_id, new Map()) ?? []) {
-    rows.push(examinedRow(field, entry.links, context))
+  const media: MediaKinds = new Map()
+  const typed =
+    examineFields(proposal, details.proposal_id, media) ??
+    researchFields(proposal, details.proposal_id, media) ??
+    []
+  for (const field of typed) {
+    rows.push(typedRow(field, naming))
   }
 
   return (
@@ -242,7 +245,7 @@ export function ProposalDetails({
       <DetailLabel>{CURRENTNESS[currentness.state]}</DetailLabel>
       {rows.length > 0 && <KeyValue rows={rows} />}
       <p>Relies on {proposal.relies_on.fields.join(', ')}, from:</p>
-      {sourceList(proposal.relies_on.sources, entry.links, context)}
+      {sourceList(proposal.relies_on.sources, naming)}
       <ProcessingSources proposal={proposal} />
     </>
   )

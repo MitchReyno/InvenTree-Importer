@@ -22,8 +22,7 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { identitySources } from './identity.service.ts'
-import { notesCurrent, questionAmendmentCurrent } from './modes.service.ts'
+import { identityPartsCurrent, notesCurrent, questionAmendmentCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
@@ -46,7 +45,6 @@ import {
   searchPending,
   type MatchRow,
 } from './state.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 import { insertMatchAnswer, selectBatchQuestion } from './questions.repository.ts'
 import { updateMatchDecided, updateMatchHeld } from './match.repository.ts'
@@ -141,10 +139,8 @@ export async function answerRefusal(
   }
   // Asked of an Examine identity no longer current (its lot regrouped, say): the next identity
   // is searched again before anything is decided for the lot.
-  // Every proposal the identity rests on, Research's amendments and notes included, since they
-  // supplied keys the question's candidates were found by.
   const identity = decodeIdentity(row)
-  if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
+  if (!(await identityPartsCurrent(client, identity))) {
     return 'match_waiting'
   }
   // Its candidates may have come from a note published under another identity or binding.

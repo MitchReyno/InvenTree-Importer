@@ -368,7 +368,14 @@ describe('records-proposed', () => {
   })
 
   /** Publish a weak identifier through the lot's active Research session and its normal note writer. */
-  async function publishBatchCode(batch: Awaited<ReturnType<typeof formedBatch>>, lotId: string) {
+  async function publishBatchCode(
+    batch: Awaited<ReturnType<typeof formedBatch>>,
+    lotId: string,
+    {
+      fields = ['identity'],
+      values = () => ({}),
+    }: { fields?: string[]; values?: (source: object) => object } = {},
+  ) {
     const { fixture } = batch
     const research = (await batch.successors(lotId)).find((job) => job.stage === 'research')
     assert.ok(research, 'expected the worker to claim the lot for Research')
@@ -393,10 +400,12 @@ describe('records-proposed', () => {
       figurePreviewWaitMs: 0,
     })
     const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {
-      result: { read_token: string }
+      result: { read_token?: string }
     }
-    assert.ok(inbox.result.read_token)
-    await tools.read_inbox(token, { after_seq: '0', read_token: inbox.result.read_token })
+    // A session started afresh under the decision has nothing to acknowledge.
+    if (inbox.result.read_token) {
+      await tools.read_inbox(token, { after_seq: '0', read_token: inbox.result.read_token })
+    }
     const proposed = (await tools.propose(token, {
       proposal: {
         schema_version: 'research/1',
@@ -404,7 +413,7 @@ describe('records-proposed', () => {
         summary: 'Packet batch code.',
         sources: [source],
         relies_on: {
-          fields: ['identity'],
+          fields,
           sources: [
             source,
             ...input.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
@@ -417,10 +426,113 @@ describe('records-proposed', () => {
             key: { kind: 'batch_code', value: 'LOT-A17' },
           },
         ],
+        ...values(source),
       },
-    })) as { result: { ok: boolean } }
+    })) as { result: { ok: boolean; id: string } }
     assert.strictEqual(proposed.result.ok, true, JSON.stringify(proposed.result))
+    return proposed.result.id
   }
+
+  test('a noted research/1 made stale by a quantity edit leaves the lot to prepare, without the values it gave', async (t) => {
+    const { manual, fixture: pipeline } = await pipelineFixture({
+      ...DIODE_3104,
+      categoryParameters: [{ pk: 311, category: 90, template: 201 }],
+    })
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      identify: true,
+      note: REEL,
+      fixture: pipeline,
+      store: manual.store,
+    })
+    const { fixture, batchId } = batch
+    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const research = (await batch.successors(reel.id)).find((job) => job.stage === 'research')!
+    await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    await settleMatch(fixture, manual.matchReader)
+    const question = (await matchOf(fixture, batchId)).questions.find(
+      (item) => item.lot_id === reel.id && item.state === 'open',
+    )!
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'fill_gaps_1' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    await settleMatch(fixture, manual.matchReader)
+    await readyToPrepare(fixture, manual, batchId, reel.id)
+
+    const observed = await fixture.http(`/batches/${batchId}/observations`, {
+      model: 'parameter_template',
+      pk: '201',
+    })
+    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+    const template = observed.value as CaptureObservationDto
+
+    // Gaps-mode Research gives the missing parameter and a search key, naming the quantity.
+    const noted = await publishBatchCode(batch, reel.id, {
+      fields: ['identity', 'quantity'],
+      values: (source) => ({
+        parameters: [
+          {
+            name: 'Reverse voltage',
+            value: '100 V',
+            template: {
+              observation_id: template.id,
+              target_context_id: template.target_context_id,
+              model: 'parameter_template',
+              pk: template.pk,
+            },
+            category_mapping: null,
+            sources: [source],
+            confidence: 'high',
+          },
+        ],
+      }),
+    })
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.deepEqual(await settleMatch(fixture, manual.matchReader), ['keep'])
+    await edit(fixture, batchId, {
+      kind: 'confirm_fill',
+      lot_id: reel.id,
+      part_pk: '3104',
+      template_pk: '201',
+      value: '100 V',
+      source: { kind: 'proposal', proposal_id: noted },
+    })
+    /** The prepared plan's fills, and whether any of it names Research's value. */
+    const planned = async () => {
+      const preview = await preparedLots(fixture, batchId, [reel.id])
+      const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
+        'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
+        [preview.id],
+      )
+      const text = stored.rows[0].plan_bytes.toString('utf8')
+      const { gapsFills } = JSON.parse(text) as { gapsFills: { value: string }[] }
+      return { fills: gapsFills.map((fill) => fill.value), named: text.includes('100 V') }
+    }
+    assert.deepEqual(await planned(), { fills: ['100 V'], named: true })
+
+    await edit(fixture, batchId, {
+      kind: 'lot',
+      id: reel.id,
+      quantity: { mode: 'set', value: '25' },
+    })
+    const stale = await fixture.db.pool.query(
+      'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
+      [noted],
+    )
+    assert.deepEqual(stale.rows, [{ reason: 'operator_correction' }])
+    assert.deepEqual(revisionOf(await matchOf(fixture, batchId), reel.id).identity.notes, [noted])
+    assert.deepEqual(await planned(), { fills: [], named: false })
+  })
 
   test('an MPN with a drafted manufacturer is the operator’s correction, searched with the drafted name', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
