@@ -735,7 +735,7 @@ One blocking finding, two others. No code defect.
 
 - **Fixed:** both subscription relay commands in `credentials.md`, and the relay sentence in `dispatch.md`, left out `INTAKE_VM_BUILTIN_TOOLS=1`. A relay started that way fails every turn. The first search looked for retired names, which these commands never mentioned.
 - **Fixed:** the first section of `dispatch.md` selected `/4` without naming `INTAKE_AGENT_PROTECTED_ORIGINS`, which the coordinator needs to start.
-- **Fixed:** the PR text named round 1's commit and said no round had run.
+- **Corrected with round 4:** the PR text named round 1's commit and said no round had run.
 
 **Impact and adversarial pass.** Searched every Markdown file, script, compose file and env example outside `openspec/` for `relay.mjs` and the three route flags. Each command that starts a relay now sets the tool flag, or runs under a script that exports it (`smoke.sh`, `live-tools.sh`). `personal-codex.sh` sets a route flag on a management container, not a relay.
 
@@ -747,9 +747,20 @@ One blocking finding, two others. No code defect.
 
 **VM runs on `bee04e40`'s code**, on a dedicated VM with no provider services. The default mode (O1) passes six times out of six, with the host's load average between 14 and 22. `controlled` (O2) and `greeting-cancel` pass. The guard found a record for every guest that started. The commits since change only Markdown and one comment.
 
-**#1293 is closed by this change.** Every selectable VM profile now runs tool turns, which wait 45 s for a guest. The 15 s wait serves only the plain lane, which only tests use. The original cause was never confirmed.
+**#1293 is closed by this change.** Every selectable VM profile now runs tool turns, which wait 45 s for a guest. The 15 s wait serves only the plain lane, which only tests use. The original cause was never confirmed. The keeper still allows a tool worker only 15 s to open its socket (`WORKER_SOCKET_WAIT_MS`), so a much slower VM can still fail a launch, with `worker_socket_missing`.
 
 **Impact and adversarial pass.** Read the mounts in `container-specs.mjs`: a tool turn mounts its own egress directory, never the long-lived one. `personal-claude.sh` mounts the long-lived one into the management and catalogue containers. No reader depends on the removed comment.
+
+### 2026-12-24T01:50:40+11:00: Review round 4 (Opus 5.6, on `1f5e1c1b`, the commits since round 3)
+
+0 blocking, 4 non-blocking. No code defect.
+
+- **Fixed:** `credentials.md` named only `codex-state` as holding Codex credentials. Turns read them from `codex-versions`, so a backup could have included them. Older text, corrected here because this change edits the paragraph.
+- **Fixed:** the #1293 entry above now names the keeper's own 15 s wait.
+- **Fixed:** the PR text records the rounds and VM runs.
+- **CI's known-issue check** failed on markers that `main` has since removed, and on two new issues without a Priority. Merged `main` again. The two issues are not from this change.
+
+**Impact and adversarial pass.** Checked each directory against `personal-codex.sh`'s mounts and the version mounts in `container-specs.mjs`.
 
 ## Open items
 
