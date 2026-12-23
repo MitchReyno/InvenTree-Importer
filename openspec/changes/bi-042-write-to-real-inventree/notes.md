@@ -984,7 +984,7 @@ One conflict: `runs.service.ts`'s imports. This branch added `selectionRevoked`,
 
 ### Review round 3 (#1152 fix, reviewed `5eb42f8b..fc6d97e7`), 2026-12-23T15:40+11:00
 
-The review model changed for this round: the owner chose GPT-6.3 Astra in place of Codex. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
+The review model changed for this round: reviews still run through Codex, and the owner changed its model from GPT-6.2 Sol to GPT-6.3 Astra. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
 
 **1. Untrue labels (fixed).** `recovery_required` with a queued or running dispatch isn't always a check. An ordinary apply reads that way while a create's reply is outstanding (`effects-state.service.ts`, `authority.service.ts`), and a barcode resend or settle is queued the same way. "Checking results in InvenTree" and "Checking now" could therefore show during a real write.
 - **Decision:** no new server field. The wording is true for all of them: "Request queued for the supervised runner", "Request queued, waiting for the writer check", "The runner is working on this round", the strip's "Working in InvenTree", and the banner's "The request starts once…". `activeCheck` is renamed `activeRequest`, and `Starts` takes `round` or `request`. The cancel comment no longer calls a running request read-only. Cancel stays on queued requests only.
@@ -1002,6 +1002,23 @@ The review model changed for this round: the owner chose GPT-6.3 Astra in place 
 - The server is unchanged, apart from the two TODO comments.
 - The test query changes only what counts as a second waiter.
 - Docs: design D9, the spec's check scenario plus a new scenario for a request under way, and the Risks now say "request". `ARCHITECTURE.md` speaks only of a revoked check being offered again, which is still true.
+
+### Coordinator's pre-review pass (`8b0a6ac2`), 2026-12-23T16:30+11:00
+
+The coordinator read three things:
+- For every run state: the round's heading, the strip, the waiting banner and whether Cancel is offered.
+- The race test's lock query: how it splits the advisory key into `classid`, `objid` and `objsubid`, and that it counts only the fixture's database.
+- The merge's resolution of the `runs.service.ts` imports.
+
+The pass found one thing: round 3's entry said the owner chose GPT-6.3 Astra in place of Codex. Only the model changed, and that entry now says so.
+
+### Owner's decisions, 2026-12-23
+
+- \#1172 is fixed in its own PR, after this one merges and before BI-042 is archived.
+- Functional tests run only in CI, not locally. These were left to CI for this round:
+  - `tests/execution/supported-effects.functional.test.ts` was stopped mid-run on the merge, so it has no local result.
+  - `src/review/manual-runner.functional.test.ts` was not run.
+  - `src/review/runner/runner.service.functional.test.ts` and `src/review/runner/dispatch-wait.dbos.functional.test.ts` ran on the merge `a27806f7` (6/6 and 4/4), before the rule arrived. Neither ran on `8b0a6ac2`.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
