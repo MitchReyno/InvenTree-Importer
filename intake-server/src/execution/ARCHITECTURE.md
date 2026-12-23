@@ -154,7 +154,7 @@ It is held by an owned-disposable target like the earlier owned-fake capabilitie
 
 A recorded run against a real server is the only evidence for a real-server claim. The `/4` fake proves only the behaviour it models.
 
-**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
+**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
 
 - a new Part (`create_part` with a name, description and existing category) and stock for it;
 - stock for an existing Part;

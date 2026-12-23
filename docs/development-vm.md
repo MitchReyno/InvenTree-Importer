@@ -97,7 +97,7 @@ With the two real-agent settings above enabled, `pnpm dev` manages the Lima inst
 | `INTAKE_VM_RUNNER_IMAGE` | `bench-intake-runner:personal`                                      | The personal runner image loaded into the VM's Docker.                             |
 | `INTAKE_VM_KEEP_RUNNING` | `false`                                                             | Switch. `true` leaves a VM this run booted running after the app stops.            |
 
-Explicit values always win. The startup summary names the VM and lists each value it filled in, for example `Defaults used: INTAKE_VM_NAME=bench-agent, …`. A non-default Lima home is taken from `LIMA_HOME` in the shell that runs `pnpm dev`, not from the env file.
+Explicit values always win. The startup summary names the VM and lists each value it filled in, for example `Defaults used: INTAKE_VM_NAME=bench-agent, …`. A non-default Lima home is taken from `LIMA_HOME` in the shell that runs `pnpm dev`, not from the env file. Refreshing a VM is refused with `vm_relays_running` while a relay for that name runs in the same Lima home, or in one that can't be read from its process.
 
 Before anything starts, `pnpm dev` checks that the pairing directory holds `ca.pem`, `cert.pem` and `key.pem`, and otherwise stops with `vm_pairing_missing`, telling you to run `pnpm vm:setup`.
 

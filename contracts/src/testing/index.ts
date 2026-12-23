@@ -32,3 +32,4 @@ export {
   type ContinuationVectorView,
 } from './vectors/continuation.ts'
 export { COMPANY_VECTORS, PART_NUMBER_VECTORS } from './vectors/identifiers.ts'
+export { followRefusal, refusedProposals, type KnownSources } from './refused-proposals.ts'
