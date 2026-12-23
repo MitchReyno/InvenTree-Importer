@@ -1360,7 +1360,7 @@ Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. It
 
 **3. Repeated reads under the lock (low).** Each attempt at a start or recovery of an effects plan loaded the run's states twice. `selectedLinks` now tells a link choice from its kinds before it loads any state, and the journal's snapshot is read only when neither a check nor a link choice decides. The rule is two pure functions, `selectionOffered` and `journalOffers`.
 
-**4. Lost and unreadable settle scans (low).** The design said both offer `verify_effect`. A lost reply records nothing, so the settle is offered again. The design's table and `effects.md` now separate them. No test covered a lost one: the fake gains `scan_lost`, `fourth-effects.integration.test.ts` a test beside the unreadable case, and the `/4` sequence test the fault.
+**4. Lost and unreadable settle scans (low).** The design said both offer `verify_effect`. A lost reply keeps its intent and a `transport_loss` result but adds no assessment, so the settle is offered again. The design's table and `effects.md` now separate them. No test covered a lost one: the fake gains `scan_lost`, `fourth-effects.integration.test.ts` a test beside the unreadable case, and the `/4` sequence test the fault.
 
 **Searches:**
 - `git grep -n "stillOffered\|linkSelection\|LinkSelection"`: the two modules, the runner, their tests, design D9 and its state table, `ARCHITECTURE.md` and the entries above, which keep the earlier names as history.
@@ -1372,3 +1372,19 @@ Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. It
 - A check no longer reads the journal before its claim, so a journal whose retained bytes are corrupt now fails in the check itself rather than before it.
 - The lock order, the release before the row lock and the settle are unchanged. Both callers of `readDispatch` use the same path.
 - `scan_lost` changes no existing fault. Adding it to the sequence test's list changes what its seeds generate.
+
+### Coordinator's pre-review pass (#1172 fix, `fe0ffec6`), 2026-12-23
+
+The coordinator compared the split rule (`selectionOffered`, `journalOffers`) with round 1's version for checks, link choices, starts, resumes and repairs, on every journal state. The outcomes are the same. No findings.
+
+### Review round 2 (#1172 fix, reviewed `230fb8fd..fe0ffec6`), 2026-12-23
+
+Codex found no fault in the code and two sentences to correct. Both are fixed.
+
+**1. A lost settle scan does leave records (blocking).** Round 1's text said nothing is recorded. The scan's intent and a `transport_loss` result are kept; only the assessment is missing. `effects.md`, the design's table, round 1's entry above and the test's title now say so.
+
+**2. The resend scenario still promised too much (blocking).** "Nothing else outstanding" allowed a line that settled unlinked, which leaves the run `settled_incomplete`. The scenario now needs every other operation and attachment to be confirmed.
+
+**Search:** `git grep -i "records nothing\|recorded nothing\|nothing is recorded\|nothing new is recorded"` in `intake-server`, `docs` and this change. Two more were wrong: `effects.md` and the design's state table said an item read that finds another barcode after a sent link "records nothing", but the read is kept, and it is what stops a resend. Both now say "records no conflict". The others, in the agent, capture and event code and design's note on a lost database, are about other records and are true.
+
+**Written lines.** Against `415bf3cd`, the unit tests run 12 of this fix's 14 written lines (85.7%). The two left are where `selectedLinks` loads a link's states. The fake journal holds no link, so only the database tests reach them.

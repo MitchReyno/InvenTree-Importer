@@ -733,7 +733,7 @@ describe('fourth-effects', () => {
     }
   })
 
-  test('a settle whose scan reply is lost records nothing, and settles when chosen again', async () => {
+  test('a settle whose scan reply is lost adds no assessment, and settles when chosen again', async () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId, key } = await settleOffered(f)

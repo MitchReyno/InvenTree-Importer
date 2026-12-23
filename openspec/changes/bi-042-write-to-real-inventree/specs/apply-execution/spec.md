@@ -140,7 +140,7 @@ Recovery SHALL be a selected action under the original run and approval: resume 
 #### Scenario: Resend chosen in the app
 
 - **GIVEN** a link whose response was lost, a read-back that found no owner, and `resend_link` chosen in the app
-- **WHEN** the runner takes the queued request, the writer check passes, the item still has no key, the confirming scan names it and nothing else in the run is outstanding
+- **WHEN** the runner takes the queued request, the writer check passes, the item still has no key, the confirming scan names it, and every other operation and attachment in the run is confirmed
 - **THEN** the request is claimed, the link is sent once more and confirmed on the created item, the run completes, and its source is free.
 
 #### Scenario: Link choice the run no longer offers
