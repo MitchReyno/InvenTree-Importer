@@ -198,7 +198,8 @@ describe('authority.service', () => {
       tables: { media_approval_pin: [] },
     })
     const changed = fakeExecutor({ plan: MEDIA_PLAN })
-    changed.tables.media_approval_pin![0]!.blob_digest = sha256('another photo')
+    // The approval pinned another version than its plan names.
+    changed.tables.media_approval_pin![0]!.id = testId('d', 9)
 
     assert.deepEqual((await loadRun(pinned.client, RUN.runId)).plan, MEDIA_PLAN)
     await expect(loadRun(unpinned.client, RUN.runId)).rejects.toThrow('approved_media_pin_missing')

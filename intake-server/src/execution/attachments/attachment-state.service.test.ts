@@ -55,6 +55,7 @@ describe('attachment-state.service', () => {
   })
 
   test('a check proves only the same file, attachment and item', async () => {
+    // `verifyAttachment` records no such match; the reader still refuses one it finds.
     for (const change of [{ bytes: 'another photo' }, { stock: '7102' }, { missing: true }]) {
       const { certainty } = await photo(SENT, [change])
       assert.strictEqual(certainty, 'unknown', JSON.stringify(change))

@@ -122,7 +122,11 @@ describe('cutover.service', () => {
       const retained = [MEDIA_PLAN.deploymentId]
       const unbound = await fenced(t, DONE, { claimRoot: null, retained })
       // A writer registers its directory before it sends, so this one never ran.
-      const never = await fenced(t, [], { claimRoot: null, approved: false })
+      const never = await fenced(t, [], {
+        claimRoot: null,
+        approved: false,
+        activeRun: null,
+      })
 
       assert.deepEqual(await unbound.blockers(), about('claim_location_unbound', null))
       assert.strictEqual((await never.run()).cutoverId, CUTOVER)
