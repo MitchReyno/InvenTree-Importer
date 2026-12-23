@@ -172,6 +172,10 @@
     "issue": 1101
   },
   {
+    "file": "intake-server/src/processing/lot-claim.service.test.ts",
+    "issue": 1101
+  },
+  {
     "file": "intake-server/src/capture/capture.service.test.ts",
     "issue": 1101
   },

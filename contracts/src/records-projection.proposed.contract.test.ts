@@ -482,6 +482,40 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
+test('a proposed category, manufacturer and parameter keep Research’s reasons, at full length', () => {
+  const reason = 'The other crystals are here.'
+  // The longest a proposal can give, which the read must still carry.
+  const chosen = 'x'.repeat(2048)
+  const [frequency] = (crystalResearch as unknown as { parameters: object[] }).parameters
+  const reasoned = research(crystalLot, {
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note], reason },
+    parameters: [{ ...frequency, chosen_because: chosen }],
+    manufacturer: {
+      company: {
+        choice: 'existing',
+        reference: ref(909, 'company'),
+        sources: [note],
+        confidence: 'high',
+        reason: 'The logo is theirs.',
+      },
+      mpn: 'HC49-16',
+      sources: [note],
+      confidence: 'high',
+    },
+  })
+  const result = project({
+    processing: processing([
+      job(700, crystalLot, 'research', [proposal(710, reasoned as typeof crystalResearch)]),
+    ]),
+  })
+  const values = byKey(result, `part:${crystalPart}`).proposed_values
+  const said = (field: string) => values?.find((value) => value.field === field)
+  assert.strictEqual(said('category')?.stated_reason, reason)
+  assert.strictEqual(said('parameter')?.stated_reason, chosen)
+  assert.strictEqual(said('mpn')?.manufacturer?.stated_reason, 'The logo is theirs.')
+  validate('BatchRecords', result)
+})
+
 test('a stale proposal and a retained /6 proposal fill no proposed value', () => {
   const retained = {
     schema_version: 'bench-intake-proposal/6',
@@ -537,6 +571,7 @@ test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn o
       proposal_id: id(740),
       confidence: 'medium',
       sources: proposed?.sources,
+      stated_reason: 'two rows of 20',
     },
   })
   assert.strictEqual(proposed?.step, 'examine')

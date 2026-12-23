@@ -9,6 +9,8 @@ type Read =
   | 'BatchAttention'
   | 'ProcessingActivity'
   | 'BatchActivity'
+  | 'BatchRecords'
+  | 'MediaSnapshot'
 
 /**
  * The fields each read level added. Checked against `origin/main`'s generated OpenAPI when each
@@ -25,12 +27,23 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   cited_observations: 4,
   revision_source: 4,
   change_kinds: 4,
+  stated_reason: 6,
+  removed_versions: 6,
 }
 
-/** The schemas a build at `level` validates these reads with: today's, without later fields. */
-function before(schema: unknown, level: number): unknown {
+/** The values each read level added to a field an older build already reads. */
+const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  source_kind: { manufacturer_page: 6, datasheet: 6 },
+  blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+}
+
+/** The schemas a build at `level` validates these reads with: today's, without later fields and values. */
+function before(schema: unknown, level: number, property?: string): unknown {
   if (Array.isArray(schema)) {
-    return schema.map((item: unknown) => before(item, level))
+    const values = property === undefined ? undefined : VALUES_ADDED_AT[property]
+    return schema
+      .filter((item: { const?: string } | null) => (values?.[item?.const ?? ''] ?? 0) <= level)
+      .map((item: unknown) => before(item, level, property))
   }
   if (schema === null || typeof schema !== 'object') {
     return schema
@@ -41,12 +54,14 @@ function before(schema: unknown, level: number): unknown {
         const kept = Object.entries(value as Record<string, unknown>).filter(
           ([name]) => (ADDED_AT[name] ?? 0) <= level,
         )
-        return [[key, before(Object.fromEntries(kept), level)]]
+        return [
+          [key, Object.fromEntries(kept.map(([name, item]) => [name, before(item, level, name)]))],
+        ]
       }
       if (key === 'required' && Array.isArray(value)) {
         return [[key, value.filter((name: string) => (ADDED_AT[name] ?? 0) <= level)]]
       }
-      return [[key, before(value, level)]]
+      return [[key, before(value, level, property)]]
     }),
   )
 }

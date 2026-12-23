@@ -26,6 +26,7 @@ export function CaptureWorkspace({
   operatorReview,
   settings,
   photoId,
+  versionId,
 }: CaptureWorkspaceProps) {
   const { observe, reload } = useBatchCommands()
   const { processing } = useApiClients()
@@ -171,6 +172,7 @@ export function CaptureWorkspace({
           notesSlot={setNotesTarget}
           afterActions={phone ? glance : undefined}
           photoId={photoId}
+          versionId={versionId}
         />
         <SettingsColumn>
           {!phone && glance}

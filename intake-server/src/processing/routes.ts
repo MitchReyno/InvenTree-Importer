@@ -1,4 +1,3 @@
-import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -101,12 +100,12 @@ export function registerProcessing(
     scope.get(
       '/api/v1/processing-activity',
       { schema: { response: { 200: schemas.ProcessingActivity } } },
-      async (request) => forReadLevel(request.headers, await repository.activity()),
+      () => repository.activity(),
     )
     scope.get(
       '/api/v1/batches/:id/processing',
       { schema: { response: { 200: schemas.ProcessingSnapshot } } },
-      async (request) => forReadLevel(request.headers, await repository.read(id(request))),
+      (request) => repository.read(id(request)),
     )
     scope.get(
       '/api/v1/batches/:id/field-questions',
@@ -161,15 +160,12 @@ export function registerProcessing(
           response: { 200: schemas.BatchActivity },
         },
       },
-      async (request) =>
-        forReadLevel(
-          request.headers,
-          await readBatchActivity(
-            pool,
-            config,
-            id(request),
-            request.query.limit === undefined ? undefined : Number(request.query.limit),
-          ),
+      (request) =>
+        readBatchActivity(
+          pool,
+          config,
+          id(request),
+          request.query.limit === undefined ? undefined : Number(request.query.limit),
         ),
     )
     scope.get<{ Querystring: { before?: string; attempt_id?: string } }>(
@@ -180,14 +176,11 @@ export function registerProcessing(
           response: { 200: schemas.SessionHistory },
         },
       },
-      async (request) =>
-        forReadLevel(
-          request.headers,
-          await readSessionHistory(pool, config, id(request), id(request, 'jobId'), {
-            before: request.query.before,
-            attemptId: request.query.attempt_id,
-          }),
-        ),
+      (request) =>
+        readSessionHistory(pool, config, id(request), id(request, 'jobId'), {
+          before: request.query.before,
+          attemptId: request.query.attempt_id,
+        }),
     )
     scope.get(
       '/api/v1/batches/:id/processing/images',

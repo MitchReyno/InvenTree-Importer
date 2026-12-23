@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+import { forReadLevel } from '#/api/read-level.ts'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { log } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
@@ -167,6 +168,10 @@ export function createServer(
       }
     }
   })
+  // Every response, so a read can't reach an older build in a shape it refuses.
+  app.addHook('preSerialization', async (req, _reply, payload) =>
+    forReadLevel(req.headers, payload),
+  )
   // Every response names its history, so a tab sees a restore on any read or command.
   const history = features.noDatabase ? 'none' : features.historyId
   if (history) {

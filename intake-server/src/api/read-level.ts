@@ -7,8 +7,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * and activity reads; level 3 added whether a model list is being read to the catalogue read;
  * level 4 added who made a revision or a reading, and a proposal's observations, to the session
  * history and batch activity reads; level 5 added what a turn was refused for to the failure
- * details read.
- * Each name is unique to its field across those reads.
+ * details read; level 6 added the agent's reason to a record's value and origin, and a removed file's
+ * versions to the media snapshot.
+ * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
   continuation: 1,
@@ -23,6 +24,35 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   revision_source: 4,
   change_kinds: 4,
   refused_tool: 5,
+  stated_reason: 6,
+  removed_versions: 6,
+  // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
+}
+
+/**
+ * The read level that added each later value of a field an older build already reads. Such a build
+ * refuses a value it doesn't know, so the field is taken out with it. Every read that can hold the
+ * value has the field optional. The header requires its `blocked_code`, but lists only claimed jobs,
+ * and these two codes belong to unclaimed ones.
+ */
+const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  source_kind: { manufacturer_page: 6, datasheet: 6 },
+  blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+}
+
+const LATEST = Math.max(
+  ...Object.values(FIELD_LEVEL),
+  ...Object.values(VALUE_LEVEL).flatMap((values) => Object.values(values)),
+)
+
+/** The level a build needs to read a field with this value. */
+function levelOf(key: string, value: unknown) {
+  const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
+  const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0
+
+  return typeof value === 'string' && values && Object.hasOwn(values, value)
+    ? Math.max(added, values[value])
+    : added
 }
 
 /** The read level a request declares; 0 for a build from before read levels. */
@@ -34,23 +64,31 @@ function readLevel(headers: IncomingHttpHeaders) {
 
 /**
  * A read in the shape the requesting build reads: an older build validates against schemas
- * without a later level's fields and refuses a response with them, so it gets each taken out.
+ * without a later level's fields and values and refuses a response with them, so it gets each
+ * taken out.
  */
 export function forReadLevel<T>(headers: IncomingHttpHeaders, value: T): T {
   const level = readLevel(headers)
-  return Object.values(FIELD_LEVEL).some((added) => added > level) ? within(value, level) : value
+  return level < LATEST ? within(value, level) : value
+}
+
+function isPlain(value: object) {
+  const prototype: unknown = Object.getPrototypeOf(value)
+
+  return prototype === Object.prototype || prototype === null
 }
 
 function within<T>(value: T, level: number): T {
   if (Array.isArray(value)) {
     return value.map((item: unknown) => within(item, level)) as T
   }
-  if (value === null || typeof value !== 'object') {
+  // A date or another class serialises itself; rebuilding it from its entries would empty it.
+  if (value === null || typeof value !== 'object' || !isPlain(value)) {
     return value
   }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => (FIELD_LEVEL[key] ?? 0) <= level)
+      .filter(([key, item]) => levelOf(key, item) <= level)
       .map(([key, item]) => [key, within(item, level)]),
   ) as T
 }

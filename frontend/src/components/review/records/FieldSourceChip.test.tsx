@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto, RecordFieldDto } from '@invimport/contracts'
 import { FieldSourceChip } from './FieldSourceChip'
@@ -48,6 +49,51 @@ describe('FieldSourceChip', () => {
         name: 'Condition: Medium confidence, no sources. Show details.',
       }),
     ).toHaveTextContent(/^Medium!No sources$/)
+  })
+
+  it('gives Examine’s reason for a fact, and what an estimate does after it', async () => {
+    const user = userEvent.setup()
+    const said = { proposal_id: id(9), confidence: 'high' as const, sources: sources(1) }
+    const view = render(
+      <FieldSourceChip
+        batch={batch}
+        label="Condition"
+        field={field({
+          kind: 'step',
+          step: 'examine',
+          ...said,
+          stated_reason: 'The leads are bright.',
+        })}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /^Condition: High confidence/ }))
+    expect(screen.getByText('The leads are bright.')).toBeInTheDocument()
+    view.unmount()
+
+    render(
+      <FieldSourceChip
+        batch={batch}
+        label="Quantity"
+        field={field(
+          {
+            kind: 'estimate',
+            step: 'examine',
+            ...said,
+            confidence: 'medium',
+            stated_reason: 'Two rows of 20?',
+            used: 'provisional',
+            reasons: ['medium'],
+          },
+          '40',
+        )}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /^Quantity: Medium confidence/ }))
+    expect(
+      screen.getByText(
+        'Two rows of 20? Examine’s estimate. Unconfirmed because its confidence is Medium. Not imported unless confirmed.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('keeps the attribution chip for a retained value with no level', () => {
