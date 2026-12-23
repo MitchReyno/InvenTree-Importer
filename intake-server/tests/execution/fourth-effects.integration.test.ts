@@ -1107,26 +1107,28 @@ describe('fourth-effects', () => {
     }
   })
 
-  test('a 404 for a route InvenTree doesn’t know leaves the attachment unknown', async () => {
+  test('a 404 for a route InvenTree doesn’t know proves neither the attachment nor its item gone', async () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       const [item] = await f.fixture.fake.items()
       await f.fixture.fake.deleteItem(item.pk)
-      await f.fixture.fake.fault('endpoint_not_found')
+      await f.fixture.fake.fault('own_read_unknown_route')
       const unknownRoute = await f.recover(runId, key, 'verify_effect')
       const stopped = await f.apply(runId, { recoveryIds: [unknownRoute] })
       assert.strictEqual(stopped.state, 'recovery_required')
-      await f.fixture.fake.fault('')
       const state = await stateOf(f, runId, key)
       assert.deepEqual([state.certainty, state.conflict], ['unknown', null])
       assert.strictEqual((await offer(f, runId, state)).recovery_action, 'verify_effect')
+
+      // Now only the item's read answers it: the attachment settles, without blaming its item.
+      await f.fixture.fake.fault('endpoint_not_found')
       const verify = await f.recover(runId, key, 'verify_effect')
       assert.strictEqual(
         (await f.apply(runId, { recoveryIds: [verify] })).state,
         'settled_incomplete',
       )
-      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'own_record_missing')
     } finally {
       await f.dispose()
     }

@@ -158,6 +158,12 @@ async function confirmedTransfer(
         'The earlier upload was withheld because a datasheet was already present. Check the Part before preparing again.',
       )
     }
+    if (output?.conflict === 'own_record_missing') {
+      throw new TransferRefusal(
+        'part_transfer_history_unconfirmed',
+        'The earlier upload of this file was deleted in InvenTree, and it isn’t sent there again. Remove the file from this Part, or choose another, before preparing again.',
+      )
+    }
     throw new TransferRefusal(
       'part_transfer_history_unconfirmed',
       'The previous upload has no confirmed result. Resolve it on the original run before preparing another upload.',

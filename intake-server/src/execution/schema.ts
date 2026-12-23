@@ -144,7 +144,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // Migration 0072 adds a `/4` stock line's key owned before its create, or a link's conflict;
 // 0073 adds the run's own key found on an item it never linked, a link settled unlinked, a link
 // never sent whose item is gone, and an unknown attachment whose record is gone.
-// 0081 adds an unknown Part image or parameter fill whose Part is gone.
+// 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
+// upload whose own record is gone.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -158,6 +159,7 @@ export type SupportedConflictReason =
   | 'attachment_parent_missing'
   | 'link_item_missing'
   | 'part_missing'
+  | 'own_record_missing'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

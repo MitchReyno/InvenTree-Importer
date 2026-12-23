@@ -2,7 +2,7 @@ import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN, newRecordsRun, recordsOf } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
-import { onCreate, written, type Instead } from '#test/support/fake-inventory.ts'
+import { deletedReply, onCreate, written, type Instead } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { selectSupportedRecovery } from './effects-recovery.service.ts'
 
@@ -48,6 +48,58 @@ describe('effects-apply.service', () => {
     })
   })
 
+  describe('a write whose record was deleted before it was confirmed', () => {
+    const KINDS = [
+      ['create_location', 'createLocation', '12001'],
+      ['create_company', 'createCompany', '12501'],
+      ['create_part', 'createPart', '8101'],
+      ['parameter', 'parameter', '9101'],
+      ['manufacturer', 'manufacturer', '9102'],
+      ['supplier', 'supplier', '9103'],
+      ['create_stock', 'newStock', '7101'],
+    ] as const
+
+    /** Checks an unknown create of each kind whose record's read answers `reply`. */
+    async function checked([kind, name, pk]: (typeof KINDS)[number], reply: ReturnType<Instead>) {
+      const lost = onCreate(kind, { status: 201, body: { pk } })
+      const run = await newRecordsRun({}, (call) =>
+        call[0] === 'readSupported' && call[1] === kind && call[2] === pk ? reply : lost(call),
+      )
+      await run.apply()
+      const sent = run.inventory.writes().length
+      const settled = await run.apply([await run.recover(run.keys[name], 'verify_effect')])
+      assert.lengthOf(run.inventory.writes(), sent, 'nothing is sent again')
+      return { settled: settled.state, state: await run.state(run.keys[name]) }
+    }
+
+    test('settles, and frees the run', async () => {
+      for (const each of KINDS) {
+        const { settled, state } = await checked(each, deletedReply(each[0]))
+        assert.deepInclude(
+          state,
+          { certainty: 'none', conflict: 'own_record_missing', remotePks: [each[2]] },
+          each[0],
+        )
+        assert.strictEqual(settled, 'settled_incomplete')
+      }
+    })
+
+    test('stays unknown while its read says anything else', async () => {
+      const [location] = KINDS
+      for (const reply of [
+        { status: 404, body: {} },
+        deletedReply('create_part'),
+        { ...deletedReply('create_location'), status: 403 },
+        { status: 200, body: { pk: location[2] } },
+        'drop',
+      ] as const) {
+        const { settled, state } = await checked(location, reply)
+        assert.deepInclude(state, { certainty: 'unknown', conflict: null })
+        assert.strictEqual(settled, 'recovery_required')
+      }
+    })
+  })
+
   test('a check says whether the record is as it was made', async () => {
     const read =
       (reply: ReturnType<Instead>): Instead =>
@@ -56,6 +108,7 @@ describe('effects-apply.service', () => {
     for (const [reply, verification] of [
       [{ status: 200, body: { pk: '8101', name: 'Renamed' } }, 'missing_or_changed'],
       [{ status: 404, body: {} }, 'missing_or_changed'],
+      [deletedReply('create_part'), 'missing_or_changed'],
       [{ status: 503, body: {} }, 'unavailable'],
       [{ status: 200, body: [] }, 'unavailable'],
     ] as const) {

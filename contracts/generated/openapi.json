@@ -20544,6 +20544,10 @@
           {
             "const": "part_missing",
             "type": "string"
+          },
+          {
+            "const": "own_record_missing",
+            "type": "string"
           }
         ]
       },
@@ -20819,6 +20823,10 @@
             "type": "boolean"
           },
           "target_deleted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "parent_deleted": {
             "const": true,
             "type": "boolean"
           },
