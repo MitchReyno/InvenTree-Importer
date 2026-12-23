@@ -14,12 +14,12 @@ The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning
 
 Measured on main at `a71a6fdd1`, on Mitch's development Mac, with scratch files that are not committed. Each stdout input is 6 MiB of frames, plus 5 KiB of stderr. "Small" is one-line text deltas (Claude `stream_event` text deltas, Codex `item/agentMessage/delta`). "Mixed" is a third each of 4 KiB JSON tool replies (MCP text, or Codex `commandExecution` output), assistant text with a `tool_use`, and 1.3 KiB plain tool output. Finalize is the median and max of 6 runs, under `tsx --test`. The three-hop path is a real tool worker (`toolWorkerListening`, handshake on), the guest's `serveGuestTurn` with `isolated: true` and `isolatedToolTurnAt`, and the coordinator's `awaitTrailer` over paired TLS. It is timed from the worker's terminal frame write to the coordinator's accepted record, over 6 runs, Claude subscription route with a file-backed store read.
 
-| Build | Finalize, median (max) ms | Three-hop, median (max) ms |
-| --- | --- | --- |
-| Today: 32 KiB head, 224 KiB tail, 4,096 lines | 176–219 (186–238) | 263 (370) |
-| 64 KiB head, 1 MiB tail, 16,384 lines | 775–1,537 (1,066–1,848); 3 of 4 cases hit the 500 ms backstop and come back `incomplete` | record lost: the worker's `RawOutputSink.take` stops waiting at 500 ms, so it sends no trailer |
-| As above, with two speed-ups | 295–557 (320–826) | lost at today's 500 ms waits; 483 (570) with `finalizeMs`, `waitMs` and `RAW_OUTPUT_TRAILER_WAIT_MS` raised |
-| 64 KiB head, 512 KiB tail, 16,384 lines, with the speed-ups | 159–315 (164–381) | 250 (264) at today's waits |
+| Build                                                       | Finalize, median (max) ms                                                                | Three-hop, median (max) ms                                                                                  |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Today: 32 KiB head, 224 KiB tail, 4,096 lines               | 176–219 (186–238)                                                                        | 263 (370)                                                                                                   |
+| 64 KiB head, 1 MiB tail, 16,384 lines                       | 775–1,537 (1,066–1,848); 3 of 4 cases hit the 500 ms backstop and come back `incomplete` | record lost: the worker's `RawOutputSink.take` stops waiting at 500 ms, so it sends no trailer              |
+| As above, with two speed-ups                                | 295–557 (320–826)                                                                        | lost at today's 500 ms waits; 483 (570) with `finalizeMs`, `waitMs` and `RAW_OUTPUT_TRAILER_WAIT_MS` raised |
+| 64 KiB head, 512 KiB tail, 16,384 lines, with the speed-ups | 159–315 (164–381)                                                                        | 250 (264) at today's waits                                                                                  |
 
 A CPU profile of the 1 MiB case put two thirds of finalization in the record's last check (`checked` → `leaksIn` → `Redactor.leaks`), mostly `jwtSpans` and the piece window loop, run on every view of every line. The two speed-ups don't change what any check finds. `jwtSpans` returns no spans at once for text without `eyJ`, which every span must contain. `leaks` finds pieces with a rolling hash, confirmed by the same set lookup, rather than a substring at every position. Together they cut one standalone run from 761 ms to about 220 ms.
 
@@ -51,12 +51,12 @@ The first version of `checkedLines` took a line from the iterator before asking 
   - PG files, run alone with the handover's `run-pg-file.sh`: the control-character record at every limit is refused by today's 768 KiB `CAPTURE_MAX_BYTES` (it replaces the old 200 KiB "too large when escaped" case, which the new limits store); the older writer's newline and control-character row reads whole; 53 others pass.
 - Task 1.6 on `b1409722b` (the final measure and check order), same harness and machine as task 1.2, 6 runs each:
 
-  | Case | Finalize, median (max) ms |
-  | --- | --- |
-  | Claude, small | 227.6 (242.8) |
-  | Claude, mixed | 145.2 (151.4) |
-  | Codex, small | 263.7 (271.2) |
-  | Codex, mixed | 155.4 (157.4) |
+  | Case          | Finalize, median (max) ms |
+  | ------------- | ------------------------- |
+  | Claude, small | 227.6 (242.8)             |
+  | Claude, mixed | 145.2 (151.4)             |
+  | Codex, small  | 263.7 (271.2)             |
+  | Codex, mixed  | 155.4 (157.4)             |
 
   No case came back `incomplete`. The three-hop Claude VM path: 239.8 (250.2) ms from the worker's terminal frame to the coordinator's acceptance, with the full record (512 KiB stored in the tail) accepted and complete, against 263 ms for today's build. The gate is met. The harness's own check moved from `bytes_kept` to the stored size, since escaped JSON now keeps fewer UTF-8 bytes than the stored budget.
 - Task 1.7: on `b1409722b`, `pnpm test:intake` passed (contracts 349, media-decoder 114, intake 1,627); `pnpm lint:readability` and `pnpm typecheck:intake` clean. Run alone: `raw-output-reads.test.ts` and `raw-output-storage.test.ts` (54 passed, then 17 with the case below), `tests/system/process/agents/shared-vm-raw-output.test.ts` (1 passed). `shared-vm-raw-output-vm.test.ts` needs real VM turns and was not run (bi-029-capture-agent-raw-output task 7.7 waits for Mitch). `pnpm test:known-issues` passed.
@@ -114,10 +114,10 @@ Six blocking findings and one non-blocking one, all fixed in the plan:
 Five blocking findings and one non-blocking one:
 
 1. and 2. The flat matching view missed a known value spelled only at an intermediate escape layer, and let a `Bearer` reach run past its JSON string into sibling fields. This was the third round in a row to find a redaction that the deleted embedded-JSON walk did. Rather than patch the view again, the design now keeps the walk for secret redaction and deletes only its reasoning parts, so redaction stays as reviewed and merged and the class can't recur. Rounds 1 and 2's view and leak-piece changes are withdrawn; the round-3 probes are added as tests that pass today and must still pass.
-3. The Claude fragment rule ran inside tool results too, and would have sized a `thinking_delta`-shaped tool result. The fragment rule, like the opaque registry, now applies only in the provider's own context.
-4. The stored-byte rule now covers only the kept head, tail and stderr; the live head and working limits count bytes as captured. The record is built only when settlement finalizes the capture.
-5. Task 1.2 measures with the new constants applied in the working tree only, since today's constants can't hold a 1 MiB tail.
-6. (non-blocking) PR-B repeats the timing measurement on its final head (task 2.6).
+2. The Claude fragment rule ran inside tool results too, and would have sized a `thinking_delta`-shaped tool result. The fragment rule, like the opaque registry, now applies only in the provider's own context.
+3. The stored-byte rule now covers only the kept head, tail and stderr; the live head and working limits count bytes as captured. The record is built only when settlement finalizes the capture.
+4. Task 1.2 measures with the new constants applied in the working tree only, since today's constants can't hold a 1 MiB tail.
+5. (non-blocking) PR-B repeats the timing measurement on its final head (task 2.6).
 
 **Pre-review impact check.** Keeping the walk restores every reader rounds 1 and 2 changed (`printedForms`, `leakPieces`, `cutStart` and `leaks` stay as merged). What PR-B deletes in `toolText`: the cut-JSON check, the residue checks and the `uncovered` text that only they read; `jsonSpans`, `embedded`, the attempt and level limits and the `uninspected` withholding stay. The provider-context gate reads `Context`, which `toolOutputKey` sets and embedded JSON never resets to `plain`. Searched with `grep -n "withheldToolText\|hasReasoningResidue\|hasCutReasoningJson\|fragmentField" raw-output-frames.ts`: each match is in the deletion list or gated by the context.
 
@@ -215,7 +215,7 @@ Open items: #720 (token saved during the turn not learned), #763 (trailer test f
 
 No blocking finding.
 
-1. NON-BLOCKING: stderr's omitted count is measured over the checked text, so withheld markers and placeholders longer than what they replace can make it exceed the bytes read. Mapping kept lines back to raw bytes is beyond a review fix; filed as #764 (Bug, Low) with a `TODO(#764)` in `stderrText`.
+1. NON-BLOCKING: stderr's omitted count is measured over the checked text, so withheld markers and placeholders longer than what they replace can make it exceed the bytes read. Mapping kept lines back to raw bytes is beyond a review fix; filed as #764 (Bug, Low), fixed in #1302.
 2. NON-BLOCKING: the "opening frame over the step limit" test fed 1.5 MiB of bare `a` bytes, which the child's parser rejects before the recorder sees them. It now sends a valid image-echo tool result of exactly 1.5 MiB; the same marker is asserted.
 
 Impact check of the fixes: a comment and a test fixture; no reader of either. The fixture's frame is `line()`'s usual path (`stdoutChunk`, then `stdoutLine` with the parsed frame), as every other frame in the file.
@@ -259,6 +259,7 @@ Scope: task 2's outcome and acceptance and task 3's docs: readable reasoning kep
 What the change does: sizes `signature`, `redacted_thinking` `data` and `signature_delta` strings only in the frame's own content blocks, start block and delta (by identity); sizes Claude `thinking_delta` and the two Codex reasoning deltas; keeps every other reasoning string as text through the redactor; deletes the residue, cut-JSON and key checks and the held-notification branch; charges every sized string first.
 
 Tried:
+
 - Shapes off position: a `redacted_thinking` or `thinking` object in a tool input, a `thinking_delta` and `signature_delta` in `tool_use_result`, Codex structured results with `encrypted_content` and a reasoning notification: kept as text (tests).
 - Positions: a `content_block_start` thinking block with an empty text and a signature; a `null` signature; `message.content` as a string (no positions); a `user` frame (no positions). Each behaves as the delta says.
 - Text the deleted checks withheld: cut JSON, sorted keys, escaped names, quoted JSON strings, a key holding a reasoning block, a stray bracket. All kept; secrets in them still redacted (property test, both halves of the secret rule).
@@ -268,7 +269,6 @@ Tried:
 - Names nothing else reads: `WalkRefused`'s `reasoning_key` reason and the `reasoning not separable` text have no readers outside the module (`git grep`).
 
 Found and fixed: the VM tool-turn test allows the printed line to be withheld whole, and the fake CLI's thinking block shares that line, so "reasoning is kept" now holds only when the line wasn't withheld.
-
 
 ### Round 1 (gpt-6.2-sol on `417e0b0ba`)
 
@@ -285,21 +285,22 @@ CI on `33ca84762`: the Closing references check first failed because `tasks.md` 
 ## Sync and archive (PR-Z)
 
 - `pnpm openspec:overlap --change bi-058-keep-agent-reasoning-in-raw-output`: no conflicts. Six other active changes touch `processing-agent-sessions` (`bi-022-agent-stage-inputs-outputs`, `bi-034-catch-version-skew-early`, `bi-031-explicit-agent-turn-state`, `bi-048-match-with-examine`, `bi-032-name-agent-failure-causes`, `bi-028-push-agent-activity-live`); none modifies any of this delta's four requirements, so the sync order does not matter.
+
 - The four MODIFIED requirements replace the main spec's whole; none drops a scenario the main spec had. `openspec validate --specs`: 38 passed. Its two "very long requirement" warnings are this delta's capture and redaction requirements, as the plan wrote them; four other requirements on main already exceed the same length.
 
 - `bi-029-capture-agent-raw-output` is still active (its real-VM task waits on a go-ahead), and its delta had carried the four requirements this change modifies. After the sync its overlap check reported its ADDED "VM turns carry their raw output" as differing from the main spec, so its delta now carries the synced text of all four, and its notes say why. Its overlap check reads 15 operations already applied, with no conflicts.
+
 - Task 4.6's box is checked in the PR's last commit, after review and CI on the commit before it, since the archive's acceptance allows no unchecked box.
 
 ## Open items
 
 All in merged code, as known issues:
 
-- #720: raw output's final Claude token read never sees a token saved during the turn.
-- #763: the VM trailer tests don't send a recorder-built record, or a new record to an old receiver.
-- #764: the stderr marker can count more bytes omitted than the CLI printed.
-- #765: raw output checks stderr lines it then discards.
-- #769: some fragment markers and per-route kept reasoning are not pinned by tests.
-
+- \#720: raw output's final Claude token read never sees a token saved during the turn.
+- \#763: the VM trailer tests don't send a recorder-built record, or a new record to an old receiver.
+- \#764: the stderr marker can count more bytes omitted than the CLI printed.
+- \#765: raw output checks stderr lines it then discards.
+- \#769: some fragment markers and per-route kept reasoning are not pinned by tests.
 
 ## PR-Z review
 
