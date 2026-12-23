@@ -193,11 +193,13 @@ export function scopeMediaInputs(
       selectedSubjects.includes(attachment.subject_id) &&
       (attachment.destination !== 'part_attachment' || attachment.mode === 'selected'),
   )
+
   const unavailable = (reason: MediaInputUnavailableError['reason']) =>
     new MediaInputUnavailableError(
       reason,
       selectedAttachments.some((attachment) => attachment.destination === 'part_attachment'),
     )
+
   const chosenVersions = new Set(
     selectedAttachments.flatMap((attachment) =>
       attachment.version_id ? [attachment.version_id] : [],
