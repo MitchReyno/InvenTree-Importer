@@ -589,5 +589,11 @@
     "reason": "outside-src",
     "subject": "test-kit/src/owned.ts",
     "why": "every case calls ownedResources or stoppable from @invimport/test-kit/owned and asserts release order and child stopping"
+  },
+  {
+    "file": "tests/review/manual-review-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0004_manual_review.sql",
+    "why": "the case applies migrations/0004_manual_review.sql directly to an isolated database and asserts native capture identity backfill and conflict rejection"
   }
 ]

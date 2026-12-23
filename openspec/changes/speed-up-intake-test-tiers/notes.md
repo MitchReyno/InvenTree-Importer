@@ -321,4 +321,15 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Restored the 200-region `evidence` entry surrounded by small notes, asserting `packed.length === 3`, page indices `[1, 2, 3]`, and middle page entry count `1`.
 - **Finding 3 (non-blocking) — Second outer `describe()` in `brief.service.test.ts` (`brief.service.test.ts:59`):**
   - **Fix:** Consolidated all 5 cases under a single outer `describe('brief.service', ...)` per `intake-server/TESTING.md`.
-- **Pre-round-10 impact check:** Verified `brief-pages.service.test.ts` (11/11), `brief.service.test.ts` (5/5), `typecheck:intake`, `lint:readability`, Prettier, and `remark`. Every fixture and assertion from both `origin/main` and pre-merge `599327ca0` is now present.
+- **Pre-round-10 impact check:** Verified `brief-pages.service.test.ts` (11/11), `brief.service.test.ts` (5/5), `typecheck:intake`, `lint:readability`, Prettier, and `remark`.
+
+### Round 10 — Codex (`gpt-6.2-sol`) on `feca2105e` (2026-12-24T00:31+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 0`. All Round 9 fixes confirmed.
+- **Finding 1 (blocking) — Multi-page brief keepability and sealed-digest assertions omitted on `multi`/`sealedTwo` (`brief-pages.service.test.ts:354`):**
+  - **Fix:** Added `assert.strictEqual(sealedTwo.sha256, briefDigest(multi))` and `assert.isTrue(briefViewKeepable(multi))`.
+- **Finding 2 (blocking) — Nonempty malformed token `'not-json'` omitted (`brief-pages.service.test.ts:297`):**
+  - **Fix:** Restored `'not-json'` in `readPageToken`'s malformed token list.
+- **Finding 3 (blocking) — Migration `0004_manual_review.sql` test placed in `src/review/manual.integration.test.ts` instead of `tests/review/` (`manual.integration.test.ts:475`):**
+  - **Fix:** Extracted the `0004_manual_review.sql` test into `intake-server/tests/review/manual-review-migration.integration.test.ts` and registered its `outside-src` subject (`intake-server/migrations/0004_manual_review.sql`) in `intake-server/tests/placement.json`.
+- **Pre-round-11 impact check:** Verified `brief-pages.service.test.ts` (11/11), `src/review/manual.integration.test.ts` (7/7), `tests/review/manual-review-migration.integration.test.ts` (1/1), `pnpm lint:tests`, `pnpm test:obligations`, `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark`.

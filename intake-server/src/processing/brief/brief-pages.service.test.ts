@@ -297,6 +297,7 @@ describe('brief-pages.service', () => {
     for (const token of [
       '',
       'x',
+      'not-json',
       encoded(null),
       encoded([]),
       encoded({ ...cursor, view: 'other' }),
@@ -352,6 +353,8 @@ describe('brief-pages.service', () => {
     const multiPages = briefPages(multi)
     assert.isAtLeast(multiPages.length, 3)
     const sealedTwo = sealBrief(multi, multiPages, 2)
+    assert.strictEqual(sealedTwo.sha256, briefDigest(multi))
+    assert.isTrue(briefViewKeepable(multi))
     const inlineEntries = [...multiPages[0]!.page.entries, ...multiPages[1]!.page.entries]
     const acrossTwo = openingBrief(
       sealedTwo,
