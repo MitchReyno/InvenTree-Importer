@@ -13,8 +13,10 @@ import type {
   ProviderSignInFailuresDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
+import { useRefusals } from '#/agents/useRefusals'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import { NOT_CHECKED, requestProblem } from './credential-failure'
 import {
   checkingPill,
   keyPill,
@@ -99,6 +101,9 @@ type SettlingState = {
   /** Fresh reads still out, kept with the scope so a remounted section still sees them. */
   freshOut: number
 }
+
+/** Each Check again whose refusal is said on its own. */
+type CheckAction = `${AgentProviderId}:${CheckedMethod}`
 
 const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 }
 
@@ -244,6 +249,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     gcTime: Infinity,
   }).data
   const needed = newer(settingsRevision ?? '0', learned)
+  const refusals = useRefusals<CheckAction>()
   const shown = useRef(settingsRevision)
   useEffect(() => {
     shown.current = settingsRevision
@@ -459,11 +465,14 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    * answering, and a status read's look at a key takes the one command the worker runs for a
    * provider, which would refuse the check as busy. The server asks for the checked version's
    * model list itself, so the list is only read again here.
+   *
+   * Answers why the check was refused, to every press that joined it, or null.
    */
-  function checkThenRead(provider: AgentProviderId, check: ProviderCheckDto) {
+  async function checkThenRead(provider: AgentProviderId, check: ProviderCheckDto) {
     const send = client.checkProvider
     if (!send) {
-      return readAfresh(nextFresh())
+      await readAfresh(nextFresh())
+      return null
     }
     const catalogKey = serverQueryKey(scope, 'model-catalog')
 
@@ -472,17 +481,19 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       // TODO(#1029): runs on after the scope resets.
       queryFn: async () => {
         await readAfresh(nextFresh())
+        let refused: string | null = null
         try {
+          // TODO(#1320): a check that ran but answered `unavailable` is not said.
           await send(provider, check)
           // A read of the list sent before the check can't say the read it started.
           await queryClient.cancelQueries({ queryKey: catalogKey })
           void queryClient.invalidateQueries({ queryKey: catalogKey })
-        } catch {
-          // TODO(#1023): the refusal or failure is not said on the card.
+        } catch (error) {
+          refused = requestProblem(NOT_CHECKED, error, 'sign-ins')
         }
         // Asked for only now, so its answer can't be from before the check.
         await readAfresh(nextFresh())
-        return true
+        return refused
       },
       retry: false,
       gcTime: 0,
@@ -497,15 +508,22 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    */
   async function checkAgain(provider: AgentProviderId, authentication: CheckedMethod) {
     const version = inPlace(provider).version[authentication]
+    // With no version to check too: this press is the next attempt.
+    const refused = refusals.press(`${provider}:${authentication}`)
 
     const count = (by: number) =>
       setReading((current) => ({ ...current, [provider]: current[provider] + by }))
 
     count(1)
     try {
-      await (typeof version === 'string'
-        ? checkThenRead(provider, { authentication, version_id: version })
-        : readAfresh(nextFresh()))
+      if (typeof version !== 'string') {
+        await readAfresh(nextFresh())
+        return
+      }
+      const problem = await checkThenRead(provider, { authentication, version_id: version })
+      if (problem !== null) {
+        refused(problem)
+      }
     } catch {
       // Only a cancelled wait: the reads record their own failures.
     } finally {
@@ -529,6 +547,10 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       }
       return { ...current, changes }
     })
+    // What was said of the credentials before the save says nothing of those it put in use.
+    for (const provider of providers) {
+      refusals.end(`${provider}:subscription`, `${provider}:api_key`)
+    }
     void readAfresh(freshAt)
   }
 
@@ -745,6 +767,9 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     /** Check again is running for the provider. */
     checking: checkingNow,
     checkAgain,
+    /** Why the last Check again for a sign-in method didn't run; `useRefusals` says until when. */
+    checkProblem: (provider: AgentProviderId, method: CheckedMethod) =>
+      refusals.said(`${provider}:${method}`),
     settingsAt,
     credentialsSaved,
   }

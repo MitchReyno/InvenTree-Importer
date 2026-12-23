@@ -215,10 +215,17 @@ describe('raw-output-property', () => {
     return turnFrom(generator(seed), `seed ${seed}`, previews)
   }
 
-  async function turnFrom(random: Random, name: string, previews: boolean) {
+  /** `unregistered` labels are printed like the rest, but the recorder is never given them. */
+  async function turnFrom(
+    random: Random,
+    name: string,
+    previews: boolean,
+    unregistered: readonly string[] = [],
+  ) {
     const known = secrets(random)
+    const registered = known.filter(({ label }) => !unregistered.includes(label))
     const provider = random.pick(['claude', 'codex'] as const)
-    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: known })
+    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: registered })
     rec.providerStarted()
     for (let n = random.int(6) + 1; n > 0; n -= 1) {
       const raw = Buffer.from(JSON.stringify(frame(random, provider, known, previews)))
@@ -285,6 +292,22 @@ describe('raw-output-property', () => {
       for (let seed = 1; seed <= SEEDS; seed += 1) {
         executed.add(seed, 6)
         assertNothingLeaked(`seed ${seed}`, await turn(seed, true))
+      }
+    } finally {
+      executed.report()
+    }
+  })
+
+  test('no piece of a Claude token the recorder was never given reaches the record', async () => {
+    const executed = executedTuples('intake/raw-output-property', 'unregistered')
+    try {
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        executed.add(seed, 6)
+        // Previews are left out: a piece without the `sk-ant-` prefix matches no pattern.
+        const made = await turnFrom(generator(seed), `seed ${seed}`, false, [
+          'CLAUDE_CODE_OAUTH_TOKEN',
+        ])
+        assertNothingLeaked(`seed ${seed}`, made)
       }
     } finally {
       executed.report()

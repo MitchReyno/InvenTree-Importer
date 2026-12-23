@@ -7,8 +7,9 @@ import { catalogLine, catalogViews, listRead, type CatalogReads } from './model-
 const NOW = new Date(2026, 10, 26, 10, 0).getTime()
 const YESTERDAY_1640 = new Date(2026, 10, 25, 16, 40).toISOString()
 const NONE = { claude: false, codex: false }
-const ASKED: CatalogReads = { asked: { claude: true, codex: false }, overdue: NONE }
-const OVERDUE: CatalogReads = { asked: NONE, overdue: { claude: true, codex: false } }
+const refused = { claude: null, codex: null }
+const ASKED: CatalogReads = { asked: { claude: true, codex: false }, overdue: NONE, refused }
+const OVERDUE: CatalogReads = { asked: NONE, overdue: { claude: true, codex: false }, refused }
 
 function claude(fields: Partial<AgentProviderCatalogDto>, reads?: CatalogReads) {
   const catalog = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, fields) })
@@ -77,7 +78,7 @@ test('one read at a time: a read the server runs, or one just asked for, is busy
   })
   // The other provider's read leaves this one free.
   expect(catalogViews(modelCatalog(), true, undefined, ASKED).codex.asked).toBe(false)
-  const codexOverdue = { asked: NONE, overdue: { claude: false, codex: true } }
+  const codexOverdue = { asked: NONE, overdue: { claude: false, codex: true }, refused }
   expect(listRead(builtin({ state: 'reading' }, codexOverdue)).busy).toBe(true)
 })
 
