@@ -7,13 +7,12 @@ import {
   type RawOutputRoute,
 } from '#/agents/raw-output/raw-output.ts'
 import { environmentSecrets } from '#/agents/raw-output/redaction.ts'
-import { claudeTokenReader } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
 
 /**
- * Where a turn's raw output may keep text. Only routes whose credentials the recorder can know
- * keep it: an API key from the environment, and the Claude VM subscription token with its store
- * read again at the end. Every other route, the Codex and host subscriptions included, keeps
- * totals only.
+ * Whether a turn's raw output may keep text. Only routes whose credential the app put in the
+ * CLI's environment, where the recorder learns it, keep text: an API key, and the Claude VM
+ * subscription token. Every other route, the Codex and host subscriptions included, keeps totals
+ * only.
  */
 export function rawOutputRoute(
   host: NativeAgentHost,
@@ -23,16 +22,8 @@ export function rawOutputRoute(
     return { kind: 'text' }
   }
   const claudeVmSubscription =
-    selection.provider === 'claude' &&
-    host.guestClaudeToken !== undefined &&
-    host.claudeTokenDirectory !== undefined
-  if (claudeVmSubscription) {
-    return {
-      kind: 'claude_vm_subscription',
-      readStore: claudeTokenReader(host.claudeTokenDirectory!),
-    }
-  }
-  return { kind: 'withheld' }
+    selection.provider === 'claude' && host.guestClaudeToken !== undefined
+  return { kind: claudeVmSubscription ? 'text' : 'withheld' }
 }
 
 /**

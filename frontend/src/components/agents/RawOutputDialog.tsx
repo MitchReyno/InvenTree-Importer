@@ -77,11 +77,15 @@ function outputNotes(meta: RawOutputMetaDto) {
   if (meta.stderr.bytes_omitted > 0) {
     notes.push(`The first ${bytes(meta.stderr.bytes_omitted)} of stderr were not kept.`)
   }
-  const refused = meta.stdout.bytes_refused + meta.stderr.bytes_refused
-  if (refused > 0) {
+  if (meta.stdout.bytes_refused > 0) {
+    const where = meta.withheld ? '' : '; markers in the text say where'
     notes.push(
-      `${bytes(refused)} of output the recorder refused were left out; markers in the text say where.`,
+      `${bytes(meta.stdout.bytes_refused)} of stdout the recorder refused were left out${where}.`,
     )
+  }
+  // Stderr's refusals leave no marker.
+  if (meta.stderr.bytes_refused > 0) {
+    notes.push(`${bytes(meta.stderr.bytes_refused)} of stderr the recorder refused were left out.`)
   }
   if (meta.redactions > 0) {
     notes.push(
@@ -93,6 +97,16 @@ function outputNotes(meta: RawOutputMetaDto) {
   }
   notes.push(REDACTION_LIMIT)
   return notes
+}
+
+/** Why a stream has no text to show, as far as the record's totals and flags say. */
+function emptyText(meta: RawOutputMetaDto, stream: Stream) {
+  const printed = meta[stream].bytes_read
+  if (printed === 0) {
+    return `Nothing was printed to ${stream}.`
+  }
+  const reason = meta.withheld ? 'Text was withheld' : 'No text was kept'
+  return `${reason}: this turn printed ${bytes(printed)} to ${stream}.`
 }
 
 function turnLabel(turn: RawOutputTurnSummaryDto) {
@@ -237,9 +251,8 @@ export function RawOutputDialog({
                   </Actions>
                 </Toolbar>
                 {copyMessage && <Muted role="status">{copyMessage}</Muted>}
-                {/* TODO(#701): a withheld turn that printed output reads as nothing printed. */}
                 <Output aria-label={stream} tabIndex={0}>
-                  {shownText || <Muted as="span">Nothing was printed to {stream}.</Muted>}
+                  {shownText || <Muted as="span">{emptyText(turnText.meta, stream)}</Muted>}
                 </Output>
                 <Notes aria-label="Notes on this output">
                   {outputNotes(turnText.meta).map((note) => (

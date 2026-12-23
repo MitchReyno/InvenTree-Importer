@@ -34,7 +34,7 @@ describe('turn-policy', () => {
     )
     assert.strictEqual(turnPolicy(manifest(), hosts).public_pages, false)
     // No other profile opens them, whatever it carries.
-    for (const profileId of ['shared-vm-agent/1', 'shared-vm-agent/3', 'shared-vm-agent/2']) {
+    for (const profileId of ['shared-vm-agent/1', 'native-agent/3']) {
       const other = manifest({ public_pages: true, prefer_datasheets: true }, profileId)
       assert.strictEqual(turnPolicy(other, hosts).public_pages, false, profileId)
     }

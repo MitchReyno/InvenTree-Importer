@@ -39,19 +39,22 @@ function mount(
   read: () => Promise<SessionHistoryDto>,
   chat: () => Promise<{ seq: string; item_id: string }> = () =>
     Promise.resolve({ seq: '9', item_id: H.inboxItem }),
-  props: { attemptId?: string; live?: boolean } = { attemptId: H.attempt },
+  props: { attemptId?: string; live?: boolean; sendUnavailable?: string } = {
+    attemptId: H.attempt,
+  },
 ) {
   const client = { history: vi.fn(read), chat: vi.fn(chat) }
   const cache = createServerQueryClient()
 
-  const panel = (shown: { attemptId?: string; live?: boolean }) => (
+  const panel = (shown: { attemptId?: string; live?: boolean; sendUnavailable?: string }) => (
     <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...shown} />
   )
 
   const view = render(panel(props), { cache })
   return Object.assign(client, {
     cache,
-    show: (shown: { attemptId?: string; live?: boolean }) => view.rerender(panel(shown)),
+    show: (shown: { attemptId?: string; live?: boolean; sendUnavailable?: string }) =>
+      view.rerender(panel(shown)),
   })
 }
 
@@ -528,6 +531,29 @@ test('an unconfirmed send stays with its session, and its retry names that sessi
       key,
     ),
   )
+})
+
+test('an unconfirmed send can’t be retried while a read is pending or the batch is archived', async () => {
+  const reply = vi.fn(() => Promise.reject(new Error('lost acknowledgement')))
+  const client = mount(() => Promise.resolve(history([])), reply)
+  await screen.findByLabelText('Message Research')
+  send('Check the reel')
+  const retry = await screen.findByRole('button', { name: 'Retry this message' })
+  expect(retry).toBeEnabled()
+
+  const reason = 'Resume the batch to send messages.'
+  client.show({ attemptId: H.attempt, sendUnavailable: reason })
+  expect(screen.getByRole('button', { name: 'Retry this message' })).toHaveAccessibleDescription(
+    reason,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(reply).toHaveBeenCalledTimes(1)
+  // What is typed is kept, with Send closed for the same reason.
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+
+  client.show({ attemptId: H.attempt })
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(2))
 })
 
 test('a send the session refuses says it wasn’t sent', async () => {

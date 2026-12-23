@@ -17,10 +17,10 @@ interface Pattern {
 }
 
 /**
- * Credential shapes caught without knowing the value. Every token the app accepts matches the
- * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it. No
- * pattern needs a word boundary before it, so no preceding character can hide a credential; a
- * rare word that happens to end in one is redacted too.
+ * Credential shapes caught without knowing the value. Every Claude token the app accepts matches
+ * the `sk-ant-` rule, which is all that catches one saved during a turn. No pattern needs a word
+ * boundary before it, so no preceding character can hide a credential; a rare word that happens to
+ * end in one is redacted too.
  */
 const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
@@ -296,6 +296,49 @@ export function startOf(mapped: MappedText, at: number) {
   return mapped.starts ? mapped.starts[at]! : at
 }
 
+/** A stretch of a text and what replaces it. */
+export interface TextEdit {
+  start: number
+  end: number
+  text: string
+}
+
+/** `text` with each edit made; edits are in order and don't overlap. */
+export function edited(text: string, edits: readonly TextEdit[]) {
+  let result = ''
+  let from = 0
+  for (const edit of edits) {
+    result += text.slice(from, edit.start) + edit.text
+    from = edit.end
+  }
+  return result + text.slice(from)
+}
+
+/**
+ * Where the character at `at` of an edited text comes from in the text before its edits. One
+ * inside a replacement comes from the start of what it replaced.
+ */
+export function editedFrom(edits: readonly TextEdit[], at: number) {
+  let grown = 0
+  for (const edit of edits) {
+    const start = edit.start + grown
+    if (at < start) {
+      break
+    }
+    if (at < start + edit.text.length) {
+      return edit.start
+    }
+    grown += edit.text.length - (edit.end - edit.start)
+  }
+  return at - grown
+}
+
+/** Redacted text, and where each of its characters comes from in the raw text. */
+export interface RedactedText {
+  text: string
+  rawStart: (at: number) => number
+}
+
 /** Each match of a global `pattern` replaced by one character, keeping every raw start. */
 function replacedMapped(
   mapped: MappedText,
@@ -360,9 +403,12 @@ export function decodedFully(text: string): string | undefined {
   return decodedWithStarts(text)?.text
 }
 
-/** The fixed marker for text escaped more deeply than redaction inspects. */
-export function tooDeeplyEscaped(text: string) {
-  return `[raw-output: too deeply escaped, ${new TextEncoder().encode(text).byteLength} bytes]`
+/** The fixed marker for text escaped more deeply than redaction inspects, `bytes` as printed. */
+export function tooDeeplyEscaped(
+  text: string,
+  bytes: number = new TextEncoder().encode(text).byteLength,
+) {
+  return `[raw-output: too deeply escaped, ${bytes} bytes]`
 }
 
 const JWT_PART = /[A-Za-z0-9_-]+/g
@@ -422,45 +468,21 @@ function printedForms(value: string) {
  * Counts each replacement. Overlapping matches, of any kind, are replaced as one span.
  */
 export class Redactor {
-  private secrets: KnownSecret[] = []
-  private labels = new Map<string, string>()
+  private readonly labels = new Map<string, string>()
   replacements = 0
   private pieces: Set<string> | undefined
 
   private readonly homes: RegExp[]
 
   constructor(secrets: readonly KnownSecret[], homes: readonly string[] = []) {
-    this.add(secrets)
     this.homes = homePrefixes(homes)
-  }
-
-  /** Adds values learned later, such as a token read from the credential store at the end. */
-  add(secrets: readonly KnownSecret[]) {
-    this.pieces = undefined
-    this.hashes = undefined
     for (const secret of secrets) {
-      if (secret.value.length && !this.labels.has(secret.value)) {
-        this.secrets.push(secret)
-      }
       for (const form of printedForms(secret.value)) {
         if (form.length && !this.labels.has(form)) {
           this.labels.set(form, secret.label)
         }
       }
     }
-  }
-
-  /** Every printed form of every known value, for checks against partial endings. */
-  knownForms(): readonly string[] {
-    return [...this.labels.keys()]
-  }
-
-  /**
-   * Known values only, in plain and JSON-escaped form. Used again on text already kept, once a
-   * value learned later is known.
-   */
-  redactValues(text: string): string {
-    return this.replaced(text, mergeSpans(this.knownValueSpans(text)))
   }
 
   /**
@@ -470,14 +492,16 @@ export class Redactor {
    * text as written, so this takes the raw text, never a kept form.
    */
   redact(text: string): string {
+    return this.redactTraced(text).text
+  }
+
+  /** `redact`, with where each character of its result starts in `text`. */
+  redactTraced(text: string): RedactedText {
     // Escapes undone first, so a value written as `\uXXXX` runs is still found.
     let kept = decodedWithStarts(text)
-    if (kept === undefined) {
-      return tooDeeplyEscaped(text)
-    }
-    const unquoted = quotingUndone(text)
-    if (!unquoted) {
-      return tooDeeplyEscaped(text)
+    const unquoted = kept && quotingUndone(text)
+    if (!kept || !unquoted) {
+      return { text: tooDeeplyEscaped(text), rawStart: () => 0 }
     }
     // Inspect quoting before the Unicode-only view loses its original escapes.
     // Use that mapped view when it reveals a credential, so replacement removes
@@ -485,20 +509,38 @@ export class Redactor {
     if (unquoted.text !== kept.text && this.leaks(unquoted.text)) {
       kept = unquoted
     }
-    return this.withoutHome(this.replaced(kept.text, this.spans(text, kept)))
+    const source = kept
+    // Each pass edits the text the one before it left.
+    const passes = [this.placeholders(this.spans(text, source))]
+    let redacted = edited(source.text, passes[0]!)
+    for (const home of this.homes) {
+      const matches = [...redacted.matchAll(home)]
+      const shortened = matches.map((match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+        text: '~',
+      }))
+      redacted = edited(redacted, shortened)
+      passes.push(shortened)
+    }
+    return {
+      text: redacted,
+      rawStart: (at) =>
+        startOf(
+          source,
+          passes.reduceRight((from, pass) => editedFrom(pass, from), at),
+        ),
+    }
   }
 
-  private replaced(text: string, spans: readonly SecretSpan[]) {
-    let result = ''
-    let from = 0
-    for (const span of spans) {
-      this.replacements += 1
-      const placeholder =
-        span.rank === 0 ? `[base64: ${span.end - span.start} bytes]` : `[redacted: ${span.label}]`
-      result += text.slice(from, span.start) + placeholder
-      from = span.end
-    }
-    return result + text.slice(from)
+  /** The placeholder each span is replaced with, counted. */
+  private placeholders(spans: readonly SecretSpan[]): TextEdit[] {
+    this.replacements += spans.length
+    return spans.map(({ start, end, rank, label }) => ({
+      start,
+      end,
+      text: rank === 0 ? `[base64: ${end - start} bytes]` : `[redacted: ${label}]`,
+    }))
   }
 
   /** Each known value's span in `text`, unmerged. */
@@ -583,7 +625,7 @@ export class Redactor {
     return [...this.labels.keys()].some((form) => form.length < LEAK_WINDOW && text.includes(form))
   }
 
-  /** The leak pieces' hashes, rebuilt with them when a value is added. */
+  /** The leak pieces' hashes, built once with them. */
   private hashes: Set<number> | undefined
 
   private pieceHashes() {
@@ -621,10 +663,6 @@ export class Redactor {
       /bearer/i.test(text) ||
       jwtSpans(text).length > 0
     )
-  }
-
-  private withoutHome(text: string) {
-    return this.homes.reduce((result, prefix) => result.replace(prefix, '~'), text)
   }
 
   /**

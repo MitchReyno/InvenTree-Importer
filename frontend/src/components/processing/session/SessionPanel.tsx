@@ -38,6 +38,8 @@ interface Props {
   attemptId?: string
   /** Whether the job's live session is still the one shown; a kept drawer's may have moved on. */
   live?: boolean
+  /** Why no message, new or retried, can be sent now: a read still landing or an archived batch. */
+  sendUnavailable?: string
 }
 
 const MOVED_ON =
@@ -59,6 +61,7 @@ export function SessionPanel({
   freshReason,
   attemptId,
   live = true,
+  sendUnavailable,
 }: Props) {
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
   // TODO(#461): the key changes when the session pins, so an unpinned draft disappears.
@@ -133,9 +136,8 @@ export function SessionPanel({
         state={sessionState}
         continuation={current?.continuation}
         newestInboxSeq={newestInboxSeq(entries)}
-        sendUnavailable={sendReason(attemptId, live, session)}
-        // TODO(#466): also wait for the Processing read and refuse in an archived batch.
-        retryUnavailable={attemptId ? undefined : UNPINNED}
+        sendUnavailable={sendUnavailable ?? sendReason(attemptId, live, session)}
+        retryUnavailable={sendUnavailable ?? (attemptId ? undefined : UNPINNED)}
         send={(text, key) =>
           client.chat(batchId, job.id, { idempotency_key: key, text, attempt_id: attemptId! }, key)
         }

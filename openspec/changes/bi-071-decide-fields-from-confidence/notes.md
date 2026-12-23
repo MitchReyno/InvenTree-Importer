@@ -1246,7 +1246,7 @@ This was the seventh round to find a way to lose an identity answer, so the case
 
 **Discards:** the form's own Discard, the batch's, loading a restored batch, and Records' "Discard changes". The last did not clear the store, so a refused answer came straight back. No round had found that; it is fixed for the lots of the record on screen.
 
-**A seeded sequence test** (`identity-answer.sequence.test.tsx`, 30 seeds of 40 events in CI) checks the invariant through Examine itself, on the last of seven lots: opening, editing, sending, accepted and refused saves on either side of the reload, changed and closed questions, reloads and discards. Six earlier defects were put back one at a time and each failed it within five seeds: the lot not listed, a refusal dropping the answer, the group gone, the form gone with its questions, a send left unguarded, and edits after a refusal kept in the form.
+**A seeded sequence test** (`identity-answer.sequence.test.tsx`, 10 seeds of 40 events in CI) checks the invariant through Examine itself, on the last of six lots: opening, editing, sending, accepted and refused saves on either side of the reload, changed and closed questions, reloads and discards. Six earlier defects were put back one at a time and each failed it within five seeds: the lot not listed, a refusal dropping the answer, the group gone, the form gone with its questions, a send left unguarded, and edits after a refusal kept in the form.
 
 ### PR-C: review round 9 (GPT-6.2 Sol, `ca4c9bdfd`)
 
@@ -1293,6 +1293,10 @@ If the batch keeps moving, the answer stays with a message and the next press is
 ### PR-C: review round 12 (Claude Opus 5.6, `dd84c08ff`)
 
 **Nothing blocking.** One finding, Low: an unchanged answer retried after a lost reply can still be refused as a different one, when it drafts a manufacturer or the batch has moved on in Review. The answer is kept and can be recovered from the page, so it is filed as #1317 and not fixed here.
+
+### PR-C: first full CI run
+
+The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component file and ran out of its two minutes at depth. It now renders six lots and runs 10 seeds, 100 at depth, choosing the steps that edit, save and try again more often. The six defects put back in round 8 were put back again: with fewer seeds alone two of them got through, and with the new weights each fails within five. The screens' code did not change.
 
 ## Open items
 

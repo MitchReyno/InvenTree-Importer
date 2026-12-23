@@ -80,7 +80,7 @@ The server SHALL create a session only when the ID token's subject, the user Inv
 
 ### Requirement: Permissions checked before workspace data
 
-In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when the user's InvenTree permissions cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
 
 #### Scenario: Signed out
 
@@ -94,15 +94,9 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 - **WHEN** they sign in
 - **THEN** access is refused, and no batch, media or setting is returned.
 
-#### Scenario: Scope missing
-
-- **GIVEN** an owner with every needed permission, and a token granted without a needed scope
-- **WHEN** access is checked
-- **THEN** it is not granted.
-
 ### Requirement: Access refusals name their cause
 
-Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. Otherwise, when no earlier grant may still be used, an unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`.
 
 #### Scenario: Missing permissions page
 
@@ -113,12 +107,22 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 #### Scenario: InvenTree unreachable at sign-in
 
 - **GIVEN** an InvenTree that can't be reached
-- **WHEN** the app loads with a session that has no recent check
+- **WHEN** the app loads with a session that has no completed check
 - **THEN** it says access couldn't be checked and offers to try again, without saying a permission is missing.
+
+### Requirement: Refusals reveal nothing about the workspace
+
+Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+
+#### Scenario: Refused bootstrap
+
+- **GIVEN** a workspace with batches, and an owner without a needed permission
+- **WHEN** the app loads
+- **THEN** the answer names the refusal and contains no batch data, credentials or inventory addresses.
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule, except where a requirement names another. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow this rule, except where another requirement needs a check made for the request. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree is unreachable, meaning no connection, a timeout or a 502, 503 or 504 answer, it SHALL remain usable for at most 15 minutes after it was made. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -146,9 +150,15 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 
 #### Scenario: Approvals become able to write
 
-- **GIVEN** a session made while approvals couldn't write, so its token lacks the scopes for writing
+- **GIVEN** a session granted while approvals couldn't write, whose owner lacks `stock` `add`
 - **WHEN** the server restarts with approvals able to write
-- **THEN** the owner is asked to sign in again, and isn't told that a permission is missing.
+- **THEN** the earlier check isn't used, and access is refused with `access_denied`.
+
+#### Scenario: InvenTree answers with an error
+
+- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with a 500, as it does for a deactivated owner
+- **WHEN** the owner opens a batch
+- **THEN** the request is refused with `access_unverified`, without the outage allowance.
 
 #### Scenario: Long InvenTree outage
 
@@ -156,9 +166,21 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`.
 
-### Requirement: A denial takes effect at once
+### Requirement: Only a granted check widens access
 
-A denied check SHALL take effect at once and end any outage allowance. The answer to a check that started earlier MUST NOT replace it.
+A denied check, or an answer that can't be used, SHALL take effect at once and end the use of any earlier granted check, including during an outage. After a denial, access SHALL stay `access_denied` until a later check grants it, whatever other answers come in between. The answer to a check that started earlier MUST NOT replace a later one.
+
+#### Scenario: Outage after an error answer
+
+- **GIVEN** a granted check made 4 minutes ago, followed by an identity read that InvenTree answered with a 500
+- **WHEN** InvenTree then becomes unreachable and the owner opens a batch
+- **THEN** the request is refused with `access_unverified`.
+
+#### Scenario: Error answer after a denial
+
+- **GIVEN** a denied check on an open page whose workspace is covered
+- **WHEN** the owner checks again and InvenTree answers with a 500
+- **THEN** access is still `access_denied`, and the workspace stays covered.
 
 #### Scenario: Slow answer from before a denial
 
@@ -190,7 +212,7 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 
 ### Requirement: Losing access keeps unsaved edits
 
-When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. While access is denied it SHALL cover workspace data. It MUST NOT resend a command by itself afterwards.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. Once a denial or a sign-out in another tab has covered workspace data, it SHALL stay covered until access is granted again, whatever refusals come in between. It MUST NOT resend a command by itself afterwards.
 
 #### Scenario: Session ends before saving
 
@@ -231,6 +253,18 @@ Signing out SHALL remove workspace data held by the app in memory and in browser
 - **GIVEN** an unsaved lot edit, or a message not yet confirmed, in one tab
 - **WHEN** the owner signs out in another
 - **THEN** the first tab covers its workspace and asks, signing in again brings the edit back, and discarding clears it.
+
+#### Scenario: Allowed answer from before a sign-out
+
+- **GIVEN** a tab with an unsaved lot edit that has asked for bootstrap
+- **WHEN** another tab signs out, and the first tab then receives an allowed answer to that earlier request
+- **THEN** the answer is ignored and the workspace stays covered.
+
+#### Scenario: Covered tab reads bootstrap again
+
+- **GIVEN** a tab covered after a sign-out elsewhere, with an unsaved lot edit
+- **WHEN** its live connection closes and bootstrap answers `sign_in_required`, `access_unverified` or `setup_required`
+- **THEN** the workspace stays covered and the edit is kept.
 
 ### Requirement: Sign-in secrets stay on the server
 

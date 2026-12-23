@@ -215,10 +215,17 @@ describe('raw-output-property', () => {
     return turnFrom(generator(seed), `seed ${seed}`, previews)
   }
 
-  async function turnFrom(random: Random, name: string, previews: boolean) {
+  /** `unregistered` labels are printed like the rest, but the recorder is never given them. */
+  async function turnFrom(
+    random: Random,
+    name: string,
+    previews: boolean,
+    unregistered: readonly string[] = [],
+  ) {
     const known = secrets(random)
+    const registered = known.filter(({ label }) => !unregistered.includes(label))
     const provider = random.pick(['claude', 'codex'] as const)
-    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: known })
+    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: registered })
     rec.providerStarted()
     for (let n = random.int(6) + 1; n > 0; n -= 1) {
       const raw = Buffer.from(JSON.stringify(frame(random, provider, known, previews)))
@@ -291,6 +298,22 @@ describe('raw-output-property', () => {
     }
   })
 
+  test('no piece of a Claude token the recorder was never given reaches the record', async () => {
+    const executed = executedTuples('intake/raw-output-property', 'unregistered')
+    try {
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        executed.add(seed, 6)
+        // Previews are left out: a piece without the `sk-ant-` prefix matches no pattern.
+        const made = await turnFrom(generator(seed), `seed ${seed}`, false, [
+          'CLAUDE_CODE_OAUTH_TOKEN',
+        ])
+        assertNothingLeaked(`seed ${seed}`, made)
+      }
+    } finally {
+      executed.report()
+    }
+  })
+
   test('the redaction steps hold the rule without the final check withholding a line', async () => {
     const executed = executedTuples('intake/raw-output-property', 'withheld')
     try {
@@ -302,6 +325,125 @@ describe('raw-output-property', () => {
     } finally {
       executed.report()
     }
+  })
+
+  /** One line of stderr, without its newline, and whether the record keeps it as printed. */
+  interface PrintedLine {
+    bytes: Buffer
+    plain: boolean
+  }
+
+  /** A stderr line that is kept as printed, redacted, withheld, unescaped or not UTF-8. */
+  function stderrLine(random: Random, secret: string): PrintedLine {
+    const filler = random.word(random.int(400))
+    const wide = random.pick(['é', '€', '😀', '']).repeat(random.int(60))
+    const plain = `${wide} ${filler} ${wide}`
+    return random.pick<() => PrintedLine>([
+      () => ({ bytes: Buffer.from(plain), plain: true }),
+      () => ({ bytes: Buffer.from(plain), plain: true }),
+      () => ({ bytes: Buffer.from(`${wide} ${secret} ${filler}`), plain: false }),
+      () => ({ bytes: Buffer.from(`${wide} ${unicodeEscaped(secret)}`), plain: false }),
+      // A piece of the secret, which redaction leaves and the last check withholds.
+      () => ({ bytes: Buffer.from(secret.slice(4, 16)), plain: false }),
+      // The same, in a line whose redacted text is shorter than what was printed.
+      () => ({
+        bytes: Buffer.concat([
+          Buffer.from(`${wide} \\u20ac /home/bench/ ${secret.slice(4, 16)} `),
+          Buffer.from([0xff]),
+        ]),
+        plain: false,
+      }),
+      () => ({ bytes: Buffer.from(`${wide} \\u20ac\\ud83d\\ude00\\/ ${filler}`), plain: false }),
+      () => ({ bytes: Buffer.from(`/home/bench/${filler} ${wide}`), plain: false }),
+      // Ill-formed: a stray byte, a cut-short sequence and an encoded surrogate.
+      () => ({
+        bytes: Buffer.concat([
+          Buffer.from([0xff, 0xe2, 0x82, 0x20, 0xf0, 0x9f, 0x98, 0x20, 0xed, 0xa0, 0x80, 0x20]),
+          Buffer.from(plain),
+        ]),
+        plain: false,
+      }),
+    ])()
+  }
+
+  test('stderr kept and stderr omitted add up to what was printed, wherever the chunks split', async () => {
+    const newline = Buffer.from('\n')
+    const executed = executedTuples('intake/raw-output-property', 'stderr bytes')
+    let exact = 0
+    let withheld = 0
+    try {
+      for (let seed = 1; seed <= Math.ceil(SEEDS / 8); seed += 1) {
+        executed.add(seed, 1)
+        const random = generator(seed)
+        const secret = `opaque-${random.word(24)}`
+        const rec = new RawOutputRecorder({
+          provider: 'claude',
+          route: { kind: 'text' },
+          secrets: [{ value: secret, label: 'A_LONG_LABEL_FOR_A_SECRET_VALUE' }],
+          homes: ['/home/bench'],
+        })
+        rec.providerStarted()
+        const printed: PrintedLine[] = []
+        for (let size = 0; size < 90 * 1024; size += printed.at(-1)!.bytes.length + 1) {
+          printed.push(stderrLine(random, secret))
+        }
+        // An early end cuts the unfinished token it stops in.
+        const unfinished = secret.slice(0, random.int(20) + 2)
+        const early = random.int(2) === 0
+        printed.push({ bytes: Buffer.from(early ? `end ${unfinished}` : 'end'), plain: !early })
+        const written = Buffer.concat(printed.flatMap(({ bytes }) => [bytes, newline])).subarray(
+          0,
+          -1,
+        )
+        for (let at = 0; at < written.length;) {
+          const size = random.int(3000) + 1
+          rec.stderrChunk(written.subarray(at, at + size), true)
+          at += size
+        }
+        if (early) {
+          rec.endedEarly()
+        }
+        const record = await rec.finalize(
+          new AbortController().signal,
+          rawOutputCutoff(performance.now() + 60_000),
+        )
+        assert.ok(record, `seed ${seed}: no record`)
+        const [marker, first, ...rest] = record.stderr.text.split('\n')
+        const omitted = record.stderr.bytes_omitted
+        assert.strictEqual(marker, `[raw-output: ${omitted} bytes omitted]`, `seed ${seed}`)
+        if (early) {
+          const cut = `end [raw-output: cut: ${unfinished.length} bytes]`
+          assert.strictEqual(rest.at(-1), cut, `seed ${seed}`)
+        }
+        // Lines are kept one for one, so the first one kept is this far from the end.
+        const firstLine = printed[printed.length - rest.length - 1]!
+        const after =
+          rest.length +
+          printed
+            .slice(printed.length - rest.length)
+            .reduce((sum, { bytes }) => sum + bytes.length, 0)
+        for (const [index, line] of rest.entries()) {
+          const size = /^\[raw-output: line withheld, (\d+) bytes\]$/.exec(line)?.[1]
+          if (size !== undefined) {
+            withheld += 1
+            const { bytes } = printed[printed.length - rest.length + index]!
+            assert.strictEqual(Number(size), bytes.length, `seed ${seed}: withheld line ${index}`)
+          }
+        }
+        const before = written.length - after - firstLine.bytes.length
+        assert.ok(omitted >= before, `seed ${seed}: ${omitted} omitted, ${before} before the tail`)
+        assert.ok(omitted + after <= written.length, `seed ${seed}: ${omitted} omitted`)
+        if (firstLine.plain) {
+          exact += 1
+          const kept = Buffer.byteLength(first!)
+          assert.strictEqual(omitted + kept + after, written.length, `seed ${seed}`)
+        }
+      }
+    } finally {
+      executed.report()
+    }
+    assert.ok(exact > 0, 'no seed cut a line kept as printed')
+    assert.ok(withheld > 0, 'no seed kept a withheld line')
   })
 
   // The same two rules, with fast-check choosing every draw, so a failure shrinks to a small turn.

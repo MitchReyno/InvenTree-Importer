@@ -158,5 +158,17 @@
   {
     "file": "intake-server/src/processing/field-questions.service.reads.test.ts",
     "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/approve-preparation.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/prepare-selection.service.refusals.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/operator-review/operator-review.service.test.ts",
+    "issue": 1101
   }
 ]

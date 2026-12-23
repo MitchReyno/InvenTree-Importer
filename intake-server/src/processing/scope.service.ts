@@ -16,8 +16,8 @@ export function commandScope(
   }
 }
 
+/** Serialises the actor's Start, Cancel and Start fresh until the transaction ends. */
 export async function lockLane(client: PoolClient, actorId: string) {
   await insertLane(client, { actorId })
-  const rows = await lockActorLane(client, actorId)
-  return rows[0]
+  await lockActorLane(client, actorId)
 }

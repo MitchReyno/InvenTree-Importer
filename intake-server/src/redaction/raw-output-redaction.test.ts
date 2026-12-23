@@ -207,17 +207,7 @@ describe('raw-output-redaction', () => {
       ])
 
       assert.strictEqual(redactor.redact(`a ${VALUE}`), 'a [redacted: FIRST]')
-      assert.deepEqual(redactor.knownForms(), [VALUE])
-    })
-
-    test('a value learned later is found in text already kept, patterns left alone', () => {
-      const redactor = known()
-      const text = `Bearer x ${VALUE}`
-      assert.isFalse(redactor.leaksKnownValue(text))
-      redactor.add([{ value: VALUE, label: 'LATER' }])
-
-      assert.isTrue(redactor.leaksKnownValue(text))
-      assert.strictEqual(redactor.redactValues(text), 'Bearer x [redacted: LATER]')
+      assert.isFalse(redactor.leaks('nothing known here'))
     })
 
     test('a home directory is shortened only as a whole path prefix', () => {
@@ -299,6 +289,27 @@ describe('raw-output-redaction', () => {
         assert.strictEqual(partialEnding(form, text), direct(form, text), `${form} in ${text}`)
       }
       assert.strictEqual(partialEnding('a', 'a'), 0)
+    })
+
+    test('each character of redacted text is traced to where it was printed', () => {
+      const value = 'canary-value-1234'
+      const redactor = new Redactor([{ value, label: 'TOKEN' }], ['/home/bench'])
+      // A value found as printed, one found only with its quoting undone, and a home directory.
+      for (const printed of [value, value.replaceAll('-', '\\\\u002d')]) {
+        const raw = `a \\u20ac ${printed} b /home/bench/x c`
+        const { text, rawStart } = redactor.redactTraced(raw)
+        assert.strictEqual(text, 'a € [redacted: TOKEN] b ~/x c')
+        const traced = (piece: string) => rawStart(text.indexOf(piece))
+        assert.strictEqual(traced('€'), raw.indexOf('\\u20ac'))
+        // Anywhere in a placeholder is the start of what it replaced.
+        assert.strictEqual(traced('[redacted'), raw.indexOf(printed))
+        assert.strictEqual(traced('TOKEN'), raw.indexOf(printed))
+        assert.strictEqual(traced(' b '), raw.indexOf(' b '))
+        assert.strictEqual(traced('~'), raw.indexOf('/home'))
+        assert.strictEqual(traced('/x'), raw.indexOf('/x'))
+        assert.strictEqual(traced(' c'), raw.length - 2)
+        assert.strictEqual(rawStart(text.length), raw.length)
+      }
     })
 
     const cut = (redactor: Redactor, raw: string) => {

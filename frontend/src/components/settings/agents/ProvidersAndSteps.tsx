@@ -66,6 +66,10 @@ export function ProvidersAndSteps({
               status={status[provider]}
               keyStatus={status.keys[provider]}
               checking={status.checking[provider]}
+              checkProblem={status.checkProblem(
+                provider,
+                values.providers[provider].authentication,
+              )}
               onCheckAgain={() =>
                 void status.checkAgain(provider, values.providers[provider].authentication)
               }

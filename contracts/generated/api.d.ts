@@ -8661,7 +8661,6 @@ export interface components {
                 stage: components["schemas"]["ProcessingStageV2"];
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean | null;
-                occupies_lane: boolean;
                 blocked_code: components["schemas"]["ProcessingBlocker"] | null;
                 /** @constant */
                 parked?: true;
@@ -8756,7 +8755,6 @@ export interface components {
             match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
-            lane_occupied: boolean;
         };
         InventoryCredentialReplace: {
             token: string;
@@ -11510,12 +11508,10 @@ export interface components {
                 attempt_id: string;
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean;
-                occupies_lane: boolean;
                 blocked_code?: components["schemas"]["ProcessingBlocker"];
                 /** @constant */
                 parked?: true;
             }[];
-            lane_occupied: boolean;
             truncated: boolean;
         };
         ProcessingStage: "research" | "images" | "inventory";
@@ -14877,6 +14873,12 @@ export interface components {
                 kind: "unknown" | "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" | "verification_required" | "billing_error" | "rate_limit" | "overloaded" | "invalid_request" | "model_not_found" | "server_error" | "max_output_tokens" | "cloud_credential_error" | "contextWindowExceeded" | "sessionBudgetExceeded" | "usageLimitExceeded" | "rateLimitExceeded" | "flexUnavailable" | "serverOverloaded" | "modelNotFound" | "policyCapacityUnavailable" | "cyberPolicy" | "misalignmentPolicyViolation" | "tooManyDenials" | "internalServerError" | "unauthorized" | "badRequest" | "threadRollbackFailed" | "sandboxError" | "other" | "httpConnectionFailed" | "responseStreamConnectionFailed" | "responseStreamDisconnected" | "responseTooManyFailedAttempts" | "activeTurnNotSteerable";
                 result: ("success" | "error_during_execution" | "error_max_turns") | null;
                 http_status: number | null;
+            };
+            refused_tool?: {
+                event: "item" | "request";
+                type: "unknown" | "userMessage" | "hookPrompt" | "agentMessage" | "functionCallOutput" | "plan" | "reasoning" | "commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "subAgentActivity" | "webSearch" | "imageView" | "sleep" | "imageGeneration" | "enteredReviewMode" | "exitedReviewMode" | "contextCompaction" | "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" | "item/tool/requestUserInput" | "mcpServer/elicitation/request" | "item/permissions/requestApproval" | "item/tool/call" | "account/chatgptAuthTokens/refresh" | "attestation/generate" | "applyPatchApproval" | "execCommandApproval";
+                server: ("unknown" | "intake" | "codex") | null;
+                tool: ("unknown" | "list_mcp_resources" | "list_mcp_resource_templates" | "read_mcp_resource") | null;
             };
         };
         SessionFailureSummary: {

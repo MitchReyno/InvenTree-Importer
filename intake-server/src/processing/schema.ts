@@ -87,15 +87,9 @@ export const processingLotWork = pgView('processing_lot_work', {
   sessionLineageId: uuid('session_lineage_id').notNull(),
 }).existing()
 
-export const processingDependencies = pgTable('processing_dependency', {
-  batchId: uuid('batch_id').notNull(),
-  attemptId: uuid('attempt_id').notNull(),
-  dependencyAttemptId: uuid('dependency_attempt_id').notNull(),
-})
-
+/** The actor's start, cancel and Start fresh lock; a row never changes. */
 export const processingLanes = pgTable('processing_lane', {
   actorId: uuid('actor_id').primaryKey(),
-  attemptId: uuid('attempt_id'),
 })
 
 export const processingMessages = pgTable('processing_message', {

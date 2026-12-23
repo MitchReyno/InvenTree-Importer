@@ -91,6 +91,15 @@ export function readLabel(provider: AgentProviderId, live: MenuLive) {
   return { action, busy: read.busy, readAt: shownAt ? inSentence(shownAt) : null }
 }
 
+/** The row that reads the list again, under why the last read asked for here didn't start. */
+function readRows(view: ProviderCatalogView, read: ModelOption): ModelOption[] {
+  if (view.refused === null) {
+    return [read]
+  }
+
+  return [{ kind: 'note', provider: view.provider, tone: 'warn', text: view.refused }, read]
+}
+
 /** The accessible text of an option, which its drawing below matches word for word. */
 export function modelOptionText(option: ModelOption, live: MenuLive) {
   switch (option.kind) {
@@ -209,7 +218,7 @@ function listNotes(view: ProviderCatalogView, read: ModelOption, now: number): M
   if (view.builtin) {
     return [
       { kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'warn' },
-      read,
+      ...readRows(view, read),
     ]
   }
   if (view.draft?.kind === 'checked') {
@@ -225,7 +234,7 @@ function listNotes(view: ProviderCatalogView, read: ModelOption, now: number): M
           tone: 'warn',
           text: `Couldn’t read ${name}’s models just now.${shownAt ? ` Showing the list from ${inSentence(shownAt)}.` : ''}`,
         },
-        read,
+        ...readRows(view, read),
       ]
     case 'stale_sign_in':
       return [
@@ -285,7 +294,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
       ...(view.draft?.kind === 'after_save' ? [afterSaveOption(view, view.draft.method)] : []),
       ...(saved ? [chosenOption(view, chosen)] : []),
       ...(acted.older ? [toggle] : []),
-      ...(acted.read ? [read] : []),
+      ...(acted.read ? readRows(view, read) : []),
     ]
   }
 
@@ -312,7 +321,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
   // TODO(#1019): a read row acted on under a note moves here, out of view in a long list.
   const footer = !query || acted.read
 
-  return footer ? [...notes, ...options, read] : [...notes, ...options]
+  return footer ? [...notes, ...options, ...readRows(view, read)] : [...notes, ...options]
 }
 
 /** Whether `query` is a model ID some provider's group already lists. */

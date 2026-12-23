@@ -39,7 +39,6 @@ function job(stage: string, state: HeaderWorkDto['work'][number]['state'], n: nu
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,
@@ -105,7 +104,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
     ...overrides,
   }
 }
@@ -186,7 +184,6 @@ describe('ActivityPopover stage rows', () => {
       workingBatch({
         work: [],
         active_sessions: [],
-        lane_occupied: false,
         batch_steps: [],
         paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
         match_batches: [batch],
@@ -208,7 +205,6 @@ describe('ActivityPopover stage rows', () => {
       workingBatch({
         work: [],
         active_sessions: [],
-        lane_occupied: false,
         batch_steps: [
           {
             batch_id: batch,
@@ -375,7 +371,6 @@ describe('ActivityPopover stage rows', () => {
           occupies_lane: false,
         }),
       ],
-      lane_occupied: false,
     })
     data.batch_steps![0].steps = {
       examine: { ...none, jobs: 1, waiting: 1, questions: 2 },
@@ -408,12 +403,11 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
-  it('says Working for a newer Match search, not an older read’s held slot', async () => {
-    // The header read still has a cancelled attempt holding its slot; attention since has Check
-    // again searching InvenTree.
-    const held = { ...job('research', 'queued', 1), occupies_lane: true }
+  it('says Working for a newer Match search over an older read’s queued job', async () => {
+    // The header read has one job queued; attention since has Check again searching InvenTree.
+    const queued = job('research', 'queued', 1)
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
-    await popover(workingBatch({ work: [held] }), {
+    await popover(workingBatch({ work: [queued], active_sessions: [] }), {
       attention: {
         batch_id: batch,
         revision: '5',
@@ -445,7 +439,6 @@ describe('ActivityPopover with counts newer than the session list', () => {
 
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
     expect(group.firstElementChild).toHaveTextContent('Working')
-    expect(group.firstElementChild).not.toHaveTextContent('slot held')
   })
 
   it('gives the heading no Working pill once the newer counts show every stage done', async () => {
@@ -578,7 +571,6 @@ describe('ActivityPopover Resume', () => {
     return workingBatch({
       work: [],
       active_sessions: [],
-      lane_occupied: false,
       // The header leaves an archived batch out of its paused list.
       paused_batches: [],
       batch_steps: [
@@ -655,7 +647,6 @@ describe('ActivityPopover Resume', () => {
       work: [],
       active_sessions: [],
       batch_steps: [],
-      lane_occupied: false,
       paused_batches: [
         { batch_id: batch, title: 'Heyyy' },
         { batch_id: other, title: 'Resistor tray' },

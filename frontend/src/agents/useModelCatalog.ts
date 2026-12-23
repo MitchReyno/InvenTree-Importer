@@ -9,7 +9,9 @@ import type {
 } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import { READ_NOT_STARTED, requestProblem } from '#/components/agents/credential-failure'
 import { catalogBusy, catalogViews, readUnderway } from './model-catalog'
+import { useRefusals } from './useRefusals'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
 export const CATALOG_SETTLING_POLL_MS = 1000
@@ -127,6 +129,7 @@ export function useModelCatalog(
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'model-catalog')
+  const refusals = useRefusals<AgentProviderId>()
 
   /** A read of the list; one cancelled meanwhile is never used. */
   async function readCatalog({ signal }: { signal: AbortSignal }) {
@@ -172,15 +175,16 @@ export function useModelCatalog(
       return
     }
     markAsked(provider, true)
+    const refused = refusals.press(provider)
     try {
       await client?.refreshModelCatalog?.({ provider })
       // Only a read the server took starts the 10 s over.
       setAskedAt((at) => ({ ...at, [provider]: Date.now() }))
       // A read of the list sent before the request can't say the read it started.
       await queryClient.cancelQueries({ queryKey })
-    } catch {
-      // TODO(#1015): the refusal is not said beside the action.
+    } catch (error) {
       // The list's own schedule reads it again; the card keeps showing the last read.
+      refused(requestProblem(READ_NOT_STARTED, error, 'model lists'))
     }
     try {
       await queryClient.invalidateQueries({ queryKey })
@@ -194,6 +198,7 @@ export function useModelCatalog(
    * save; a read sent before it is dropped and the lists are marked here until the next one lands.
    */
   async function signInsSaved(providers: readonly AgentProviderId[]) {
+    refusals.end(...providers)
     await queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData<CatalogRead>(queryKey, (read) => {
       if (!read) {
@@ -212,7 +217,14 @@ export function useModelCatalog(
   return {
     /** Each provider's list; one answered for another sign-in method than `authentication` waits. */
     viewsFor: (authentication?: CatalogAuthentication) =>
-      catalogViews(query.data?.catalog, current, authentication, { asked, overdue }),
+      catalogViews(query.data?.catalog, current, authentication, {
+        asked,
+        overdue,
+        refused: {
+          claude: refusals.said('claude'),
+          codex: refusals.said('codex'),
+        },
+      }),
     refresh,
     signInsSaved,
   }

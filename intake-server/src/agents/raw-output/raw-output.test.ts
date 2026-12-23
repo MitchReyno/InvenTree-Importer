@@ -13,7 +13,6 @@ import {
   RawOutputRecorder,
   RawOutputSink,
   type RawOutputRecorderOptions,
-  type RawOutputRoute,
 } from './raw-output.ts'
 import {
   bearerSpans,
@@ -774,12 +773,25 @@ describe('raw-output', () => {
     line(rec, { type: 'system', subtype: 'status', deep })
     line(rec, { type: 'system', subtype: 'status', wide: Array.from({ length: 100_001 }, () => 0) })
     rec.stdoutChunk(20)
-    rec.stdoutInvalidLine(19)
+    rec.stdoutInvalidLine(19, 0)
     const record = await finish(rec)
     const kept = lines(record)
     assert.match(kept[0]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     assert.match(kept[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     assert.strictEqual(kept[2], '[raw-output: line not valid JSON, 19 bytes]')
+  })
+
+  test('an invalid line is marked by its own size, and the rest of its chunk as refused', async () => {
+    const rec = recorder()
+    rec.stdoutChunk(30)
+    rec.stdoutInvalidLine(8, 21)
+    const record = await finish(rec)
+    assert.deepEqual(lines(record), [
+      '[raw-output: line not valid JSON, 8 bytes]',
+      '[raw-output: 21 bytes refused: after an invalid line]',
+    ])
+    assert.strictEqual(record.stdout.bytes_refused, 30)
+    assert.strictEqual(record.stdout.lines_read, 1)
   })
 
   test('an unrecognized layout keeps a fixed marker and nothing of its type or method', async () => {
@@ -850,13 +862,11 @@ describe('raw-output', () => {
 
   // 1.2.7 Credential routes.
 
-  test('withheld routes keep totals only and read no store', async () => {
-    let reads = 0
+  test('withheld routes keep totals only', async () => {
     const rec = recorder({ route: { kind: 'withheld' } })
     line(rec, { type: 'system', subtype: 'status', text: CANARY.opaque })
     err(rec, `${CANARY.opaque}\n`)
     const record = await finish(rec)
-    assert.strictEqual(reads, 0)
     assert.strictEqual(record.withheld, 'credentials_unestablished')
     assert.strictEqual(record.stdout.text, '')
     assert.strictEqual(record.stderr.text, '')
@@ -865,65 +875,84 @@ describe('raw-output', () => {
     noCanary(record, CANARY.opaque)
   })
 
-  function claudeVmRoute(
-    readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>,
-  ): RawOutputRoute {
-    return { kind: 'claude_vm_subscription', readStore }
+  /** Asserts no 10-character run past the token's public prefix is in the record. */
+  function noTokenPiece(record: RawOutputCaptureDto, token: string, name: string) {
+    const text = JSON.stringify(record)
+    const body = token.slice('sk-ant-oat01-'.length)
+    for (let at = 0; at + 10 <= body.length; at += 1) {
+      assert.ok(!text.includes(body.slice(at, at + 10)), `${name}: a piece of the token leaked`)
+    }
   }
 
-  for (const outcome of ['finished', 'failed'] as const) {
-    test(`the Claude VM route redacts both store reads and the pattern on a ${outcome} turn`, async () => {
-      const saved = 'sk-ant-oat01-savedDuringTurn0123456789'
-      const unseen = 'sk-ant-oat01-savedAndReplaced0123456789'
-      const rec = recorder({
-        route: claudeVmRoute(async () => saved),
-        secrets: [{ value: CANARY.oauth, label: 'CLAUDE_CODE_OAUTH_TOKEN' }],
-      })
-      line(rec, { type: 'system', subtype: 'status', text: `${CANARY.oauth} ${saved} ${unseen}` })
-      err(rec, `${CANARY.oauth} ${saved} ${unseen}\n`)
-      if (outcome === 'failed') {
-        rec.endedEarly()
-      }
+  /** A Claude token the recorder was never given, as one saved during the turn is. */
+  const UNREGISTERED = 'sk-ant-oat01-Saved_During-Turn0123456789xyz'
+
+  test('a Claude token the recorder was never given is redacted in every printed form', async () => {
+    const quoted = JSON.stringify(JSON.stringify({ token: UNREGISTERED }))
+    const forms = {
+      plain: `token ${UNREGISTERED} end`,
+      'after a letter': `x${UNREGISTERED}`,
+      'in JSON': JSON.stringify({ env: { TOKEN: UNREGISTERED } }),
+      'as a JSON key': JSON.stringify({ [UNREGISTERED]: 1 }),
+      'in JSON quoted twice': `out: ${quoted}`,
+      'as \\u escapes': unicodeEscaped(UNREGISTERED),
+      'as \\u escapes in JSON': `{"token":"${unicodeEscaped(UNREGISTERED)}"}`,
+    }
+    for (const [name, text] of Object.entries(forms)) {
+      const rec = recorder({ secrets: [] })
+      line(rec, claude.toolResult(text))
+      err(rec, `${text}\n`)
       const record = await finish(rec)
-      noCanary(record, CANARY.oauth, saved, unseen)
+      noTokenPiece(record, UNREGISTERED, name)
+      assert.ok(record.stdout.text.includes('[redacted: anthropic key]'), `${name}: stdout`)
+      assert.ok(record.stderr.text.includes('[redacted: anthropic key]'), `${name}: stderr`)
       assert.strictEqual(record.incomplete, false)
-    })
-  }
-
-  test('a final store read that throws or stalls leaves a redacted, incomplete record', async () => {
-    for (const readStore of [
-      async () => {
-        throw new Error('claude_store_read_failed')
-      },
-      () =>
-        new Promise<string | undefined>((_, reject) =>
-          setTimeout(() => reject(new Error('abandoned')), 50),
-        ),
-    ]) {
-      const rec = recorder({
-        route: claudeVmRoute(readStore),
-        secrets: [{ value: CANARY.oauth, label: 'CLAUDE_CODE_OAUTH_TOKEN' }],
-      })
-      err(rec, `${CANARY.oauth} and sk-ant-oat01-neverRead0123456789\n`)
-      const record = await finish(rec)
-      assert.strictEqual(record.incomplete, true)
-      assert.strictEqual(
-        record.stderr.text,
-        '[redacted: CLAUDE_CODE_OAUTH_TOKEN] and [redacted: anthropic key]\n',
-      )
     }
   })
 
-  test('the final store read is given at most 200 ms', async () => {
-    let given = -1
-    const rec = recorder({
-      route: claudeVmRoute(async (timeoutMs) => {
-        given = timeoutMs
-        return undefined
-      }),
-    })
-    await finish(rec)
-    assert.ok(given > 0 && given <= RAW_OUTPUT_LIMITS.storeReadMs)
+  test('stderr that ends early partway through an unregistered token keeps none of it', async () => {
+    for (let size = 1; size < UNREGISTERED.length; size += 1) {
+      const rec = recorder({ secrets: [] })
+      err(rec, `token ${UNREGISTERED.slice(0, size)}`)
+      rec.stderrChunk(Buffer.from(UNREGISTERED.slice(size)), false)
+      const record = await finish(rec)
+      assert.strictEqual(record.stderr.text, `token [raw-output: cut: ${size} bytes]`)
+    }
+  })
+
+  test('an unregistered token across the stderr tail cut leaves no part of itself', async () => {
+    // Spaces keep the filler from being base64.
+    const filler = 'a '.repeat(32 * KIB)
+    for (let shift = 0; shift <= UNREGISTERED.length; shift += 8) {
+      const rec = recorder({ secrets: [] })
+      // Stderr keeps its last 64 KiB less 64 bytes, so the cut falls inside the token.
+      err(rec, `${filler}${UNREGISTERED}${filler.slice(0, 64 * KIB - 64 - shift)}`)
+      const record = await finish(rec)
+      noTokenPiece(record, UNREGISTERED, `shift ${shift}`)
+      assert.ok(record.stderr.bytes_omitted > 0, 'stderr was cut')
+    }
+  })
+
+  test('an unregistered token across a cut stdout line leaves no part of itself', async () => {
+    // Several blocks, as a string over 256 KiB keeps only its size.
+    const block = { type: 'text', text: 'a '.repeat(100 * KIB) }
+    const before = JSON.stringify(claude.toolResult([block, block, { ...block, text: '' }])).length
+    // Steps shorter than the token, over every place the tail's reserve can put the cut.
+    for (let reserve = 260; reserve <= 460; reserve += 40) {
+      const rec = recorder({ secrets: [] })
+      const lead = block.text.slice(0, RAW_OUTPUT_LIMITS.tailBytes - reserve - before)
+      line(
+        rec,
+        claude.toolResult([
+          block,
+          block,
+          { ...block, text: lead + UNREGISTERED + ' b'.repeat(KIB) },
+        ]),
+      )
+      const record = await finish(rec)
+      assert.match(record.stdout.text, /\[raw-output: line cut, \d+ bytes before the cut\]/)
+      noTokenPiece(record, UNREGISTERED, `reserve ${reserve}`)
+    }
   })
 
   // 1.2.8 Home.
@@ -1103,8 +1132,9 @@ describe('raw-output', () => {
 
   test('a stalled capture is given up after the wait, and discard drops it', async () => {
     const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
-    const rec = recorder({ route: claudeVmRoute(() => new Promise(() => {})) })
+    const rec = recorder()
     line(rec, claude.result)
+    rec.finalize = () => new Promise(() => {})
     sink.collect(rec)
     const started = performance.now()
     assert.strictEqual(await sink.take(100), undefined)
@@ -1196,26 +1226,23 @@ describe('raw-output', () => {
     assert.strictEqual(await sink.take(), undefined)
   })
 
-  test('the final store read is bounded by the cutoff and cancelled by a discard', async () => {
-    let given = -1
-    let cancelled = false
-    const rec = recorder({
-      route: claudeVmRoute((timeoutMs, signal) => {
-        given = timeoutMs
-        return new Promise((_, reject) =>
-          signal?.addEventListener('abort', () => {
-            cancelled = true
-            reject(new Error('claude_store_read_abandoned'))
-          }),
-        )
-      }),
-    })
-    const stop = new AbortController()
-    const finishing = rec.finalize(stop.signal, rawOutputCutoff(performance.now() + 50))
-    stop.abort()
-    assert.strictEqual(await finishing, undefined)
-    assert.ok(given >= 0 && given <= 50)
-    assert.ok(cancelled)
+  test('a finalization under way gives no record once discarded or past the cutoff', async (t) => {
+    let now = 0
+    useClock(t, { ...systemClock, now: () => now })
+    const start = () => {
+      const rec = recorder()
+      line(rec, claude.result)
+      const stop = new AbortController()
+      return { stop, finishing: rec.finalize(stop.signal, rawOutputCutoff(50)) }
+    }
+    const kept = start()
+    assert.ok(await kept.finishing)
+    const discarded = start()
+    discarded.stop.abort()
+    assert.strictEqual(await discarded.finishing, undefined)
+    const late = start()
+    now = 50
+    assert.strictEqual(await late.finishing, undefined)
   })
 
   test('a line over the step limit enters the ring as its size alone', async () => {
@@ -1834,12 +1861,21 @@ describe('raw-output', () => {
       return indexOf.apply(this, args)
     }
     try {
-      const checkedLines = Reflect.get(rec, 'checkedLines') as (
+      const withheldLines = Reflect.get(rec, 'withheldLines') as (
         text: string,
         slice: () => Promise<boolean>,
-      ) => Promise<string[] | undefined>
+        printedBefore: (at: number) => number,
+      ) => Promise<unknown[] | undefined>
       // A slicer that refuses at once: nothing of the text may be scanned.
-      assert.strictEqual(await checkedLines.call(rec, text, async () => false), undefined)
+      assert.strictEqual(
+        await withheldLines.call(
+          rec,
+          text,
+          async () => false,
+          (at) => at,
+        ),
+        undefined,
+      )
       assert.strictEqual(scans, 0)
     } finally {
       String.prototype.indexOf = indexOf
@@ -2085,6 +2121,43 @@ describe('raw-output', () => {
     noCanary(record, CANARY.capability)
   })
 
+  test('stderr of short withheld lines reports no more bytes omitted than were printed', async () => {
+    const rec = recorder()
+    const piece = CANARY.capability.slice(3, 15)
+    const printed = `${piece}\n`.repeat(8000)
+    err(rec, printed)
+    const record = await finish(rec)
+    const [marker, ...kept] = record.stderr.text.split('\n')
+    // Every printed line is 13 bytes; the first one kept may be only the end of its marker.
+    const keptLines = kept.length - 1
+    assert.strictEqual(record.stderr.bytes_omitted, (8000 - keptLines) * 13)
+    assert.strictEqual(marker, `[raw-output: ${record.stderr.bytes_omitted} bytes omitted]`)
+    assert.ok(record.stderr.bytes_omitted < record.stderr.bytes_read)
+  })
+
+  test('stderr that is not UTF-8 reports the bytes printed, not their replacements', async () => {
+    const rec = recorder()
+    const line = Buffer.concat([Buffer.alloc(63, 0xff), Buffer.from('\n')])
+    rec.stderrChunk(Buffer.concat(Array.from({ length: 1500 }, () => line)), true)
+    const record = await finish(rec)
+    const kept = record.stderr.text.split('\n').slice(1).join('\n')
+    // Each replacement character stands for one byte here.
+    assert.strictEqual(record.stderr.bytes_omitted, record.stderr.bytes_read - kept.length)
+  })
+
+  test('stderr too deeply escaped to keep is omitted whole, as printed', async () => {
+    const rec = recorder()
+    let escaped = 'x'
+    for (let layer = 0; layer < 6; layer += 1) {
+      escaped = escaped.replaceAll('\\', '\\u005c').replace('x', '\\u0078')
+    }
+    rec.stderrChunk(Buffer.concat([Buffer.alloc(9, 0xff), Buffer.from(escaped)]), true)
+    const record = await finish(rec)
+    const size = record.stderr.bytes_read
+    assert.strictEqual(record.stderr.text, `[raw-output: too deeply escaped, ${size} bytes]`)
+    assert.strictEqual(record.stderr.bytes_omitted, size)
+  })
+
   test('escape-heavy stderr is cut to its budget as stored', async () => {
     const rec = recorder()
     // Tabs and quotes print as 1 byte and are stored as 2.
@@ -2138,7 +2211,7 @@ describe('raw-output', () => {
   }
 
   test("the last check's fast paths find exactly what the scans they replace find", () => {
-    const later = 'opaque-later-token-0d9c4b71'
+    const opaque = 'opaque-later-token-0d9c4b71'
     let state = 4242
     const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
     const pieces = [
@@ -2159,19 +2232,16 @@ describe('raw-output', () => {
       CANARY.capability.slice(0, 10),
       CANARY.capability.slice(7, 19),
       CANARY.capability.slice(-12),
-      later.slice(4, 16),
+      opaque.slice(4, 16),
       'short',
     ]
     const redactor = new Redactor([
       { value: CANARY.capability, label: 'CAP' },
+      { value: opaque, label: 'OPAQUE' },
       { value: 'short', label: 'SHORT' },
     ])
     for (let round = 0; round < 4000; round += 1) {
       // Every third text joins its pieces with dots, so whole tokens form.
-      // Halfway, a value learned late, so the piece hashes must follow the pieces.
-      if (round === 2000) {
-        redactor.add([{ value: later, label: 'LATER' }])
-      }
       const text = Array.from(
         { length: 1 + Math.floor(next() * 40) },
         () => pieces[Math.floor(next() * pieces.length)],

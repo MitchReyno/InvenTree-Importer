@@ -378,6 +378,22 @@ A guest turn that ends with a provider error SHALL send the provider's error kin
 - **WHEN** the host settles it
 - **THEN** it settles with the journaled outcome and no provider error, as before.
 
+### Requirement: Guest-reported refused tool
+
+A guest Codex turn that ends because the session refused a tool or request SHALL send what was refused with its failure outcome, using the same fixed lists as the session failure, never the call's arguments or result. In a tool session the tool worker passes it to its supervisor; the supervisor and the host SHALL each check it against the lists again, and SHALL drop it from any other outcome or provider. A turn settled from the guest journal SHALL settle with its outcome alone.
+
+#### Scenario: Tool refused in the guest
+
+- **GIVEN** a VM Codex turn refused for a read_mcp_resource call on the intake server
+- **WHEN** the guest sends its failure outcome
+- **THEN** the host retains `agent_tool_refused` with that item type, server and tool.
+
+#### Scenario: Unlisted refused tool from the guest
+
+- **GIVEN** a guest frame whose refused tool names a server or tool that is not on the fixed lists
+- **WHEN** the host settles the turn
+- **THEN** the failure is retained with that name as `unknown`.
+
 ### Requirement: Tool workers negotiate evidence release confirmation
 
 Before dispatching a tool-capable VM turn, the coordinator and guest SHALL negotiate support for confirming release of evidence to the provider. Either peer SHALL refuse dispatch if its counterpart lacks support. Both delivery modes SHALL grant new citation authority only after a matching confirmation on the active turn channel.

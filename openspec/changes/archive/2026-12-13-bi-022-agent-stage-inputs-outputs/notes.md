@@ -19,12 +19,17 @@ Pre-review impact check: searched the delivery map, dependency list, state table
 ### Brief revision and views
 
 - A brief's `revision` is the capture revision it was read at. A question asked or answered without a capture edit leaves the number unchanged but changes the brief, so `newer` compares the brief's digest, not the number, and reports the current capture revision.
+
 - Entries are packed into pages of about 32 KiB (`BRIEF_PAGE_MAX_BYTES`); an entry larger than that, such as a note of 8,192 four-byte characters, has a page of its own. One entry may be at most 192 KiB (`BRIEF_ENTRY_MAX_BYTES`), a stored page 256 KiB, and a brief at most 64 pages (`BRIEF_MAX_PAGES`); beyond those the brief is refused as `processing_input_capacity`.
+
 - A sealed input keeps as many leading pages in its manifest as fit the 240 KiB retained-input cap; the rest are in `processing_input_page`, each sealed by index and digest in the manifest.
+
 - Current views are kept whole in `processing_brief_view`, by digest, up to 2 MiB each. An attempt keeps the four it read most recently (`BRIEF_VIEWS_PER_ATTEMPT`), where continuing a view with its token counts as reading it (the view is kept again even if a read at once had dropped it), and drops the rest; a token for a dropped view, or a view past 2 MiB, is refused as `brief_revision_unavailable`.
+
 - Page tokens are the cursor (attempt, view, digest, page) as canonical JSON in base64url. They are not secret: a read checks that the token names the caller's own attempt and a view it still has, so a forged token can only reach that session's own briefs.
 
 - A read tool assembles a current view in one repeatable-read transaction, so a view never mixes two capture revisions. It takes no row locks and writes nothing there (a repeatable-read transaction can fail on a row changed since its snapshot); it checks that the capability names a running session whose attempt is running and current. A read that starts a current view keeps it afterwards in its own transaction, under a per-attempt advisory lock, so reads at once neither fail on each other's insert nor keep more than the bound. No test interleaves an edit inside one read: the interleaving needs a seam inside the read that the code doesn't have.
+
 - `read_batch` for a `/7` lead returns the revision of the brief it read as `revision`, the lead's `base_revision`, so a write based on an older page is checked against that page's revision. A `/6` lead's `read_batch` keeps its schema (no arguments) and description.
 
 - A read with a token never pages the current brief; only a read that starts a current view does, and a current brief past the page bounds or the 2 MiB view bound is refused there as `brief_revision_unavailable`, while the sealed brief and views already kept still page. A batch can reach that: a hundred group instructions of 8,192 four-byte characters are a hundred pages. Each saved instruction is its own entry, so no single entry grows with the number of groups, and a retired group's instruction is left out, so ungrouping brings such a brief back within bounds.
@@ -117,7 +122,6 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Corrections, `/7` only.** An operator's reading correction marks only `/7` proposals relying on the observation stale and tells only `/7` sessions: the lead, which the wake sweep then resumes as for any unread item, the lot's Research and Images sessions, and the owners of those proposals, each once. Earlier inputs keep today's behaviour, where a correction tells no session.
 
 ### Departures
-
 
 - **2026-11-25, task 2:** the PG tests were written after the implementation, not before it, and the contract tests with their schemas, as in task 5. So the tests did not fail first; the PR lists the negative controls run against them instead.
 - **2026-11-25, task 2:** a worktree whose `node_modules` are symlinks to the main checkout resolves `@invimport/contracts` to the main checkout's package (pnpm's workspace links are relative to their real location), so contract changes in the worktree are invisible to the server. The worktree was installed with `pnpm install --frozen-lockfile --offline` instead; the lockfile is unchanged.
@@ -266,7 +270,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
   2. **No carry-forward.** Settlement treats an outcome decided for another identity as absent and runs the whole decision table; the `renew` step and its per-case exceptions are gone. A decision carries forward only within the same identity revision. A match note changes keys but not the core, so it keeps the revision and the outcome, and the outputs published under it stay current.
   3. **One key derivation.** `aliasKey` maps every identifier kind to its key for Examine's notes, Research's amendment aliases and notes alike, and `searchKeysOf` builds the keys and core keys for every search request. A house or distributor number is a SKU key marked `house_number`: searched alongside a strong key, never strong alone, so a house-numbered reel is still identified first.
   4. **Operator-confirmed identifiers stand.** An amendment whose MPN differs from the operator's confirmed one (even a more specific one) or whose maker differs opens a conflict question instead of merging.
-  The spec delta adds "Outcomes are pinned to their identity", "No outcome carries across identities", "One key derivation" and "Operator-confirmed identifiers stand". From review round 8 a currentness finding blocks only when stale state gets past the outcome pin into a started successor, Review or approval.
+     The spec delta adds "Outcomes are pinned to their identity", "No outcome carries across identities", "One key derivation" and "Operator-confirmed identifiers stand". From review round 8 a currentness finding blocks only when stale state gets past the outcome pin into a started successor, Review or approval.
 - **After review round 8.** A question is kept only for the identity core and key set it was asked for (`questionPinned`); under others it is asked anew, and an answer from the old one is `stale_question`, so a decision is never stamped with a newer identity's pin. A Research or Images session whose lot Capture rebound, or whose outcome no longer matches the lot's identity, publishes nothing, and a `research/1` or `images/1` also records the binding it was published under and reads stale once Capture binds the lot otherwise. Examine's first search uses the same key builder as every later one, a strong key wins over a weak one with the same value, and an amendment is checked against the operator's confirmed identifiers as confirmed, whatever earlier amendments merged.
 - **After review round 9.** An amendment is checked against the MPN and maker the operator confirmed on the lot's draft Part whatever the identity's origin, so Examine's lots are protected too. Publication refuses reliance on a proposal published under a Match outcome, identity or binding its lot has moved on from, and reads show stale every proposal relying on one, at any depth (`movedOnMatch`).
 - **After review round 10.** The operator-confirmed check runs before any other, so even an unresolved amendment naming another MPN opens a conflict rather than entering the identity. An amendment can't rely on the lot's own `research/1` or `images/1` (merging it would move the identity those were published under), and the gate holds a lot whose merged amendments rest on an output from an earlier outcome. The merged MPN and maker are paired into a key only when an amendment supplied one of them, so two of Examine's candidates are never combined into a strong key neither had.
@@ -275,7 +279,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
   1. **Research note keys expire** when the lot's identity revision or Capture binding changes: `requestSearch` drops the notes from a new identity or binding and searches its core keys alone. The gate and answers take only notes published under the lot's identity revision now (and, at the gate, a binding the outcome's work carries on under), so a decision or answer never rests on a note from another identity. This partly reverses decision 2: a note-only change still keeps the revision and the outcome, but a note no longer survives into a new identity.
   2. **Identity notices are keyed by the work's proposal**, so two amendments superseded at the same revisions each tell their session (should-fix from round 12).
   3. **The shared-VM send point is deferred to PR-G2** (blocker 2 of round 12): a turn can pass the runner's pre-send Match check, then wait in the paired VM's startup queue while a question opens. `/7` doesn't run on the VM before PR-G2, so task 11 re-checks Match holds at the real send point, serialised against Match changes (task 11.4; now task 14.4, delivered by PR-G2a, #510).
-  The fix stayed contained (key expiry and the answer and gate checks), so PR-D is published without another review round.
+     The fix stayed contained (key expiry and the answer and gate checks), so PR-D is published without another review round.
 - **The synthetic driver** resolves identify mode from a delivered note scripting `MPN=`, `MAKER=` (underscores for spaces) and `ALIAS=` (a house number); without an MPN it publishes an unresolved amendment, as before. It acknowledges a `match` item before publishing in its mode.
 - **Tests that start after Examine.** Most earlier `/7` tests expect Examine's weak-key lots to clear at once. `formedBatch` now settles the lead's searches as remote searches that found nothing (`settleClear`), so those lots clear at once as before, unless a test asks for `identify: true`.
 
@@ -358,33 +362,50 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 ### Records and Review
 
 - **Proposed values.** Current `/7` typed outputs propose values on the Part they're about or their lot's Part (`proposed_values`, `contracts/src/records-proposed.ts`): Research's `research/1` name, category, description, parameters and MPN with its company; else the lot's merged identity MPN from the Match read (`via: 'match'`), with the observed manufacturer its maker names by Match's company rule. Research's values go through the `/5` catalogue shape (`researchCatalogue`), so attribution and BI-006's `assessCatalogue` apply unchanged. A value differing from the operator's is a `suggestion`; Confirm all applies only `proposed` ones.
+
 - **An agent-made lot has no Part subject** (the lead forms lots without one), so its proposed values sit on a proposed Part record (`part:proposed:<lot>`), confirmed by a new capture edit, `start_part` (label, first spec, lots), which creates the Part subject and links the lots in one revision. A Part with no spec needs an existing category before Confirm all can start it; single values are confirmable once it has a spec.
+
 - **Identity correction.** `recordIdentityCorrections` (`match/correction.ts`) runs in the Match capture hook: confirmed identifiers on a draft Part (an MPN with its company, a SKU with its supplier) that contradict a lot's merged identity (another MPN or maker, or a SKU where it names others) give every Examine lot on that Part subject an operator identity (`kind: 'operator'`), advancing its identity revision and committing a search for the sweep. NSN isn't a Part spec field, so it can't be confirmed or corrected here. An identifier the identity lacks isn't a contradiction: Examine's identity stands, and PR-D's conflict question protects the confirmed value. The correction stands while the draft keeps those identifiers: Check again, the drift sweep and an Examine republish use it.
+
 - **Part choice staleness narrowed** (PR-B's open item): a Part choice change stales linked lots' identities only when what identifies the Part changes, and not for a lot whose draft confirms nothing its merged identity doesn't already say, so confirming a description, a parameter or the identity's own MPN leaves Examine's identity current.
+
 - **The estimate is tied to its identity** (PR-B's open item): a lot's `/7` estimate shows only while an `examine-identity/1` giving that value is current, as a proposed quantity naming it; once stale the quantity reads unset and needs a decision. Preparation already refuses an AI lot taking an unaccepted estimate (`quantity_required`), so no `src/review/` change was needed.
+
 - **Label suggestions** (PR-D's open item) are on the Match read (`label_suggestion`, from the latest merged amendment still in the identity) and show as a suggestion on the lot's stock item.
+
 - **Existing-Part targets and fills.** A Part a lot adds stock to or fills carries `match_target` and `fills`: its image under either decision when Match found it image-less (ready once a Part image is confirmed), and under fill what's missing a datasheet (ready once a PDF is selected as the lot's or Part's Part attachment; a URL-only datasheet says to add the file) and key parameters Research proposes for a template Match found missing. Research's other values for an existing Part read "Changing fields of an existing Part is not supported yet".
+
 - **Key parameter fills (coordinator's decision, 2026-11-30).** For a lot decided fill what's missing, Records lists every key parameter Match found missing on the target Part, with Research's value when it proposed one. The operator confirms a value (Research's, or typed) or clears it with the capture edit `confirm_fill` (lot, Part PK, template PK, value or null, source: a proposal or the operator), retained in append-only `capture_fill_confirmation` (migration `0054`); the latest row per lot, Part and template is current. It is refused with `fill_not_decided` unless the lot's Match decision is fill what's missing for that Part, with `fill_template_not_missing` unless Match listed the template missing, and with `fill_source_mismatch` when a named proposal isn't a `research/1` of the batch giving that value. Preparation reads `confirmedFills` (`src/records/fills.ts`), which also returns each lot's confirmed datasheet by the same `datasheetVersions` rule Review uses.
+
 - **The datasheet's confirmation** is a PDF selected as the lot's, or its Part's, Part attachment (accepted by the coordinator).
+
 - **`/7` locations.** Match's candidate read now keeps the distinct locations of a Part's first stock page (`stock_locations`, at most 5, outside result equivalence). For a `/7` batch (`pipeline: 'match'`, from the Processing read, by Start's rule) a lot adding stock to an existing Part, with no location of its own, is proposed each of them ("from RES-0144’s existing stock"). Lots on the batch default stay as they are: the default is already Capture's, so it isn't proposed again. Confirming one Capture doesn't hold calls the observation command with the proposal's `target_context_id`, refused as `target_context_changed` unless it is the current context, before and after the read; then a lot edit sets the location.
 
 - **`/3` in Ready to add (review fix).** The preparation tree places a `/3` plan's Part images and datasheet fills as attachment nodes naming their evidence, and parameter fills as parameter nodes with template and value (`update` when filling an empty row), under the Part they write to, which reads as updated. The tree read carries `complete` (`accountsForPlan`: every effect, stock line and stock attachment has a node), and Ready to add approves only a preparation whose tree is complete; a preview alone never enables approval. Template names come from the batch's parameter-template observations, else "Parameter <pk>".
+
 - **Proposed locations follow the binding (review fix).** The Match read hides a lot's outcome and candidates while Capture binds it differently from Match, and its target unless the outcome is pinned to its identity revision and key digest with no search pending. Confirming a proposed location is a new capture edit, `confirm_location` (lot, Part, location), refused with `location_proposal_stale` unless the decision in force still targets that Part and proposes that location; each proposal reason names its Part (`part_pk`).
+
 - **Fills on a shared Part (review fix).** `existingPartFills` takes every lot deciding for the Part: the image and datasheet show once, and each fill lot lists its own key parameters with its own Research and confirmations; Review names the lot when several fill one Part.
 
 ### Mitch's decisions (2026-11-30)
 
 1. **Confirming a proposed Part keeps the binding** (Records and Review). `start_part` confirming an Examine lot's own proposed Part, with identifiers its merged identity already has (`confirmsMergedIdentity`, a draft confirming none included), records that draft as the lot's own (`processing_match_own_part`, migration `0054`: lot, Part subject and a digest of the draft's MPN with maker and SKU with supplier, `processing_match_part_identifiers`). `processing_match_binding` gives a lot on its own draft, while the draft keeps those identifiers, the binding of a lot with no Part, so the one comparison (`sameBinding` in TypeScript, `IS DISTINCT FROM` in the scans) used by the gate, queue scans, sweep, proposal currentness and answers sees no change: nothing is searched or requeued and Research's proposals stay current. Only an Examine lot qualifies, only the lots that `start_part` linked, and only on the subject it created, so a lot moved onto that draft later, a changed MPN, maker, SKU or supplier, or an existing Part chosen for it, is a different binding. The draft's name and other fields aren't identifiers here. The capture hook now receives the edit's change (`CaptureHooks.afterEdit(client, after, change)`) so Match knows which lots a `start_part` confirmed. The rows are recorded before the identity correction runs, so a correction's search records the kept binding.
 2. **Choosing an existing Part for an operator lot is a Match decision.** In the capture hook, an operator lot whose Part subject selects an existing Part in the current target context, when Match holds no outcome in force targeting that Part, gets a request (reason `operator_choice`, the lot's operator identity and the keys it was searched with, none for a new lot) settled at once with no reads (`settleWithoutReads`, shared with the amendment question), and an add stock decision recorded under it, pinned to its identity revision and key digest (`match/choice.ts`). Research is skipped and Images takes stock photos only (`part_image: false`, since Match read nothing about the Part); the stages are queued with media reserved before any Match lock. A later search that finds nothing keeps the choice while Capture still selects that Part (`choiceStands`), and a choice the operator has since moved off is never asked about as `target_lost`. Pass 3 records an `operator_choice` validation: no search, one journalled `get_part` of the chosen Part (blocking when unavailable, `target_not_found` when gone), whose `has_image` goes into the plan facts, and the contribution history as for any lot. Approval's checks are unchanged.
+
 - **Proposal-backed fills (review round 2).** A `confirm_fill` naming a proposal is accepted only for the deciding lot's own current Research: published for that lot under its current Match outcome, identity revision and binding (`processing_proposal_match`), not stale by `proposalCurrentnessFacts`, and giving that value for the template. `fillConfirmations` and `confirmedFills` re-check it when read, so a confirmation whose proposal has since gone stale is left out until the operator confirms again; an operator-typed value stands on its own.
 
 - **Confirmed identifiers Match didn't search (review round 3).** Decision 1 holds only while the confirmed identifiers were already searched as strongly (`confirmedSearched` in `match/correction.ts`): an MPN with an agreeing maker, and a SKU, among the keys of the lot's latest request. A maker added to a weak MPN, or a SKU Match never used, records no own Part and corrects the identity (an operator identity, its revision advancing, with a search), so pass 3 reruns the new keys. A contradiction still corrects every lot on the Part; an unsearched identifier corrects only the lots whose search lacked it, so a lot moved onto another lot's confirmed draft is corrected and searched while that lot keeps its identity. Before, an identifier the identity lacked was left to PR-D's conflict question; `identify.test.ts`'s confirmed-draft case now expects the operator's identity, and Research's amendment from before is refused as stale.
+
 - **A correction follows its draft (review round 6).** After each operator edit, an Examine lot whose identity is an operator correction and which is still on a draft is checked against the draft's confirmed identifiers (`followCorrections` in `match/correction.ts`). Identifiers left but fewer than its search used (a maker or supplier removed) search the correction again at a new revision; none left lapses it, returning the lot to Examine's current identity at a new revision with a search, or, with none current, searching an operator identity with no keys so Match asks. Either way the corrected outcome is no longer in force and preparation waits (`match_search_pending`). A lot a decision moved to an existing Part is left to Match's binding.
+
 - **Only an edit choosing the Part records the choice (review round 4).** The capture hook records an operator choice only when the edit sets that lot's Part, or its Part subject's choice, and Capture's binding then differs from Match's (or Match hasn't seen the lot) (`choiceChanged`). Before, any edit recorded a fresh choice for an operator lot whose search was pending, discarding a Check again. A lot a Review move put on an existing Part is still searched by the drift sweep.
+
 - **Questions show stock quantities (review round 4).** An open question's covered text (`questionCoveredOf`) includes each candidate's stock PKs with their quantities, so a Check again that reads another quantity asks anew and the old question's answer is `stale_question`. Pass 3 takes a decision's covered quantities from the question it answered, not from a later search.
+
 - **A stale identity offers nothing to act on (review round 3).** The Match read keeps a lot's candidates, verdict and outcome as history, but withholds its target, merged identity and label suggestion while `matchIdentityCurrent` fails, so Records offers no fills, locations or match target for the old Part.
 
 - **One snapshot for the records read (review round 5).** `recordsReader` reads Capture, Processing (`processingSnapshot`), Match (`batchMatchIn`, split out of `readBatchMatch`), fill confirmations and media in one repeatable-read transaction, with unreadable Processing or Match rolled back to a savepoint. The projection also drops a Match target, its fills and its proposed locations when the decision's Part isn't the one Capture maps the record or lot to. The unused capture-lock parameter is gone.
+
 - **Added shows conflicts and manual inspection (review round 5).** `EffectOutcome` names a recorded conflict's reason and, for `manual_inspection`, tells the operator to look at the Part in InvenTree; neither offers a recovery action.
 
 - **Fills promise only what this deployment applies (review round 6).** The records read takes `stageEffectsDeployed` (the deployment's capability is `owned-fake-effects/3`), and a confirmed Part image or fill on any other deployment reads `confirmed_unavailable` ("Confirmed; this deployment can't apply it yet") instead of `ready`. Absent, it is treated as unable.
@@ -631,14 +652,14 @@ Six blocking findings. Counts by round were 3, 3, 6, 4, 6, so the loop was not c
 
 **Per finding:**
 
-| Finding | Closed by |
-| --- | --- |
-| 1. A foreign or partial witness passed preflight | 3 |
-| 2. A symlink gate spelling passed | 2 |
-| 3. A binding arriving before the switch was caught only after commit | 4 |
-| 4. An output in another target's gate | 1 |
-| 5. A read-only destination found after the switch | 1, plus 2 for the gate and dev-state halves |
-| 6. Two targets' outputs colliding | 1 |
+| Finding                                                              | Closed by                                   |
+| -------------------------------------------------------------------- | ------------------------------------------- |
+| 1. A foreign or partial witness passed preflight                     | 3                                           |
+| 2. A symlink gate spelling passed                                    | 2                                           |
+| 3. A binding arriving before the switch was caught only after commit | 4                                           |
+| 4. An output in another target's gate                                | 1                                           |
+| 5. A read-only destination found after the switch                    | 1, plus 2 for the gate and dev-state halves |
+| 6. Two targets' outputs colliding                                    | 1                                           |
 
 The output-parent repoint race stays deferred, as before: a Low known issue at merge.
 
@@ -696,9 +717,9 @@ Six blocking findings, sorted under Mitch's runtime-guard review bar: guard esca
 **Fixed:**
 
 1. **An earlier writer could invalidate the witness check before the switch.** A writer draining after the checks could stop mid-witness, be reaped and release its claim, and the switch would then commit. Now `switchEffectsDeployment`, given the caller's `claimRoot`, reconciles that gate's journal again with `reconcileWitnesses`. This runs under the target lock, after the dispatch and host-claim checks and before any retirement or switch is written, and refuses with `claim_location_witnesses_refused`. Regression: a partial witness written between the checks and the switch is refused, with the fence kept and no switch or retirement recorded.
-3. **The dev migration could write an `app.json` its own reader rejects.** With `retained/` symlinked to another volume, the command returns resolved paths, which the reader refuses. The migration now stores the state's own `retained/<name>` spellings, after checking each resolves to the file the command wrote (`development_state_paths_changed` otherwise). It then validates the proposed state with the reader's own checks (`parseDevState`, split out of `readDevState`) before replacing `app.json`. Regression: a dev state whose `retained/` was moved to another volume and symlinked migrates, its reader accepts the result, and a rerun reports `current`.
-4. **Configurations the command writes skipped the runner's size check.** A compact earlier config near 16 KiB exceeds the limit once `verifyOnly` is added. Both exact serialisations now pass `parseRunnerConfig` (split out of `readRunnerConfig`: the reader's byte limit and parse checks) before either is written (`effects_runner_configuration_invalid`). Regression: an earlier config 10 bytes under the limit, whose verify-only config is over it, is refused before anything is written, with no fence.
-6. **The gate-directory regression didn't prove its claim.** That test now snapshots the other gate's root and `witnesses/` before and after each refused invocation.
+2. **The dev migration could write an `app.json` its own reader rejects.** With `retained/` symlinked to another volume, the command returns resolved paths, which the reader refuses. The migration now stores the state's own `retained/<name>` spellings, after checking each resolves to the file the command wrote (`development_state_paths_changed` otherwise). It then validates the proposed state with the reader's own checks (`parseDevState`, split out of `readDevState`) before replacing `app.json`. Regression: a dev state whose `retained/` was moved to another volume and symlinked migrates, its reader accepts the result, and a rerun reports `current`.
+3. **Configurations the command writes skipped the runner's size check.** A compact earlier config near 16 KiB exceeds the limit once `verifyOnly` is added. Both exact serialisations now pass `parseRunnerConfig` (split out of `readRunnerConfig`: the reader's byte limit and parse checks) before either is written (`effects_runner_configuration_invalid`). Regression: an earlier config 10 bytes under the limit, whose verify-only config is over it, is refused before anything is written, with no fence.
+4. **The gate-directory regression didn't prove its claim.** That test now snapshots the other gate's root and `witnesses/` before and after each refused invocation.
 
 **Deferred** (Low known issues to register at merge, with the output-parent race above):
 
@@ -706,6 +727,7 @@ Six blocking findings, sorted under Mitch's runtime-guard review bar: guard esca
 - **#5: gate writability doesn't prove hard links.** On a filesystem that renames but refuses hard links, publication moves the predecessor aside after the switch and can neither link the `/3` activation nor restore the predecessor. This depends on the storage. Fix: prove the exclusive link with scratch names in the gate before the fence. Registered as #681.
 
 **RED.**
+
 - The partial-witness test and the 16 KiB test failed with "the activation was not refused".
 - The symlinked-retained test failed with `invalid_dev_paths` from the reader after the migration had switched the target.
 - The strengthened gate-directory test passed, as the code already wrote nothing there.
@@ -824,6 +846,7 @@ Two blocking findings and one non-blocking finding, all fixed.
 - The root delegate first ran the inner `pnpm --filter` without `--silent`, so pnpm echoed the command line, arguments included, and the disabled test's "no path in the output" assertion failed. The delegate passes `--silent` now.
 
 **RED.**
+
 - The disabled test failed with no JSON line, because there was no root delegate.
 - The maintenance-login and scheduler tests failed with "the activation was not refused".
 
@@ -844,8 +867,8 @@ Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, t
 **Fixed:**
 
 1. **An empty or half-migrated `dbos` schema passed.** If DBOS 5.4.0 finds no version table (`dbos.dbos_migrations`, read by `getCurrentSysDBVersion` in `sysdb_migrations/migration_runner.js`), it migrates the schema from the start and creates its tables. With the schema present but that table missing, the scheduler login now needs CREATE on the schema. Regression: an empty precreated `dbos` schema with a USAGE-only scheduler login is refused before the fence.
-3. **The blocked-switch test didn't establish that the configurations precede the fence.** A test-only `beforeFence` hook now runs once the configurations are written, just before the fence. The test reads both there through the runner's own reader and sees no cutover row, then checks they remain after the blocked switch.
-4. **The dual-failure test didn't prove the restore was tried.** Publication and restore now have separate fault spies. The test asserts publication is tried first, on `activation.json`, and then the restore links the deployment's aside back to `activation.json`. It passed on the existing code: it proves the behaviour rather than finding a defect.
+2. **The blocked-switch test didn't establish that the configurations precede the fence.** A test-only `beforeFence` hook now runs once the configurations are written, just before the fence. The test reads both there through the runner's own reader and sees no cutover row, then checks they remain after the blocked switch.
+3. **The dual-failure test didn't prove the restore was tried.** Publication and restore now have separate fault spies. The test asserts publication is tried first, on `activation.json`, and then the restore links the deployment's aside back to `activation.json`. It passed on the existing code: it proves the behaviour rather than finding a defect.
 
 **Deferred** (a Low known issue to register at merge, with the others above):
 
@@ -868,11 +891,11 @@ Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, t
 
 `main` now places intake tests by kind, tier and area (#652). Merging it moved this task's three test files, classified by `intake-server/TESTING.md`'s rules:
 
-| Was | Now | Why |
-| --- | --- | --- |
-| `tests/pg/effects-activation.test.ts` | `tests/functional/pg/operations/effects-activation.test.ts` | It drives the HTTP app through the cutover helpers and runs the `apply:activate-effects` main program; it covers `src/operations` |
-| `tests/pg/dev-effects-migration.test.ts` | `tests/functional/pg/dev/dev-effects-migration.test.ts` | It drives the HTTP app through the same helpers; it covers `src/dev` |
-| `tests/process/effects-activation.test.ts` | `tests/system/process/operations/effects-activation.test.ts` | It starts real runner processes, as its sibling `system/process/execution/effects-cutover.test.ts` does |
+| Was                                        | Now                                                          | Why                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/pg/effects-activation.test.ts`      | `tests/functional/pg/operations/effects-activation.test.ts`  | It drives the HTTP app through the cutover helpers and runs the `apply:activate-effects` main program; it covers `src/operations` |
+| `tests/pg/dev-effects-migration.test.ts`   | `tests/functional/pg/dev/dev-effects-migration.test.ts`      | It drives the HTTP app through the same helpers; it covers `src/dev`                                                              |
+| `tests/process/effects-activation.test.ts` | `tests/system/process/operations/effects-activation.test.ts` | It starts real runner processes, as its sibling `system/process/execution/effects-cutover.test.ts` does                           |
 
 Earlier review rounds above name the files by their paths at the time. The disabled-command test now finds the workspace root through `tests/support/paths.ts`'s `PACKAGE_ROOT` instead of counting its own depth.
 
@@ -882,12 +905,12 @@ All ten PG tests and the process test failed on their assertions against stubs t
 
 ### Open items
 
-- #626: a retained deployment whose writer stopped before an unsent create's witness can never bind its gate or switch (16.1).
-- #679 (Low): a configuration directory replaced by a symlink mid-command can redirect a runner configuration into a gate's `witnesses/` (round 3).
-- #680 (Low): the dev migration can bind a claim location in a restored copy of a fresh dev database, through a mispointed pool, before the identity check (round 6).
-- #681 (Low): a gate on a filesystem that refuses hard links is left without an activation after the switch (round 6).
-- #682 (Low): a runtime login whose `search_path` omits `public` passes preflight and fails the runners' unqualified queries (round 10).
-- #683 (Low): a scheduler login with USAGE and CREATE on an empty precreated `dbos` schema but no CREATE on the database passes preflight; DBOS 5.4.0's first migration, `CREATE SCHEMA IF NOT EXISTS "dbos"`, needs CREATE on the database even when the schema exists (round 11, deferred under round 10's stopping decision).
+- \#626: a retained deployment whose writer stopped before an unsent create's witness can never bind its gate or switch (16.1).
+- \#679 (Low): a configuration directory replaced by a symlink mid-command can redirect a runner configuration into a gate's `witnesses/` (round 3).
+- \#680 (Low): the dev migration can bind a claim location in a restored copy of a fresh dev database, through a mispointed pool, before the identity check (round 6).
+- \#681 (Low): a gate on a filesystem that refuses hard links is left without an activation after the switch (round 6).
+- \#682 (Low): a runtime login whose `search_path` omits `public` passes preflight and fails the runners' unqualified queries (round 10).
+- \#683 (Low): a scheduler login with USAGE and CREATE on an empty precreated `dbos` schema but no CREATE on the database passes preflight; DBOS 5.4.0's first migration, `CREATE SCHEMA IF NOT EXISTS "dbos"`, needs CREATE on the database even when the schema exists (round 11, deferred under round 10's stopping decision).
 
 Each `TODO(#n)` sits at its one code site: #679, #681, #682 and #683 in `operations/effects-activation.ts`, #680 in `dev/effects-migration.ts`. The command ships disabled until task 11, so none is reachable yet.
 
@@ -897,25 +920,25 @@ Each `TODO(#n)` sits at its one code site: #679, #681, #682 and #683 in `operati
 
 Mapped on `main` at `c799fb60`, by searching `createSessionAttempt(`, `createAttempt(`, `queueJob(`, `queueSessionResume(`, `setSessionState(` with `'queued'` and raw `session_state='queued'` writes in `intake-server/src`. Every match is listed; a `/3` configuration seals `/6` inputs, so the `/7` paths can't create a `/3` attempt.
 
-| Boundary | Where | Fence |
-| --- | --- | --- |
-| Examine trigger's new lead | `processing/examine-trigger.ts`, `triggerExamine`'s `createSessionAttempt` | Skips the batch, which stays without a lead; an existing lead still gets its evidence notice, which stays pending |
-| `onLeadIdentity`'s successors | `processing/stable-identity.ts`, the `/6` path's `queueJob` | Returns `waiting` before the settings read, as with no provider on; revision notices to live successors are still written |
-| Start | `processing/commands.ts`, `startProcessing`'s `queueJob` | Refused `vm_agent_draining` (409) before the first write |
-| Replacement | `processing/session-replacement.ts`, `replaceSession`'s `createSessionAttempt` | Refused `vm_agent_draining` before the first write |
-| Answer and dependency continuations | `processing/answers.ts:283`, `processing/continuations.ts:69` (`createAttempt`) | Session profiles never take them (`createAttempt` refuses an answer or dependencies for a session profile); the backstop below covers them anyway |
-| Any `/3` attempt | `processing/session-attempts.ts`, `createSessionAttempt` | Refuses as the last check; the boundaries above refuse first |
-| `/7` lots and groups | `processing/match/start.ts`, `processing/match/queue.ts`, `processing/lot-claim.ts` | Not reachable on `/3`: `requireStageInputs` refuses `/3` |
-| Resume sweep and the wake on a new inbox item | `agents/session/session-runner.ts`, `queueSessionResume`, called only by `wakePendingSessions` (`agents/session/session-execution.ts`) | Returns without queueing; the item stays pending |
-| Resume sweep's queued scan | `wakePendingSessions` | Still wakes a queued, unparked `/3` session: that is the drain; skips a parked one |
-| Settlement: unstarted turn | `runSessionTurn`'s `settle`, `requeueUnstartedTurn` | Parked (`unstarted`), turn count put back |
-| Settlement: provider admission retry | `settle`, `requeueStartupTimeout` | Parked (`startup_timeout`), its count kept |
-| Settlement: unread inbox | `settle`, `pending > 0` | Settles `waiting_input` or `finished`; items stay pending |
-| Settlement: owed continuation | `settle`, `turnOwed` | Settles without it; the modes stay unspent. `/6` inputs never apply a mode, so a `/3` attempt can't reach it today |
-| Claim: paused or archived batch | `runSessionTurn`'s claim | Parked (`paused`, `archived`) |
-| Claim: Inventory gate | the claim's `claimGate`, `agents/session/claim-gate.ts` | Parked (`inventory_gate`) |
-| Claim: paired-profile wait, slot wait | the claim | Left queued and claimable |
-| Group, Match and identity waits | the claim | `/7` only |
+| Boundary                                      | Where                                                                                                                                  | Fence                                                                                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Examine trigger's new lead                    | `processing/examine-trigger.ts`, `triggerExamine`'s `createSessionAttempt`                                                             | Skips the batch, which stays without a lead; an existing lead still gets its evidence notice, which stays pending                                 |
+| `onLeadIdentity`'s successors                 | `processing/stable-identity.ts`, the `/6` path's `queueJob`                                                                            | Returns `waiting` before the settings read, as with no provider on; revision notices to live successors are still written                         |
+| Start                                         | `processing/commands.ts`, `startProcessing`'s `queueJob`                                                                               | Refused `vm_agent_draining` (409) before the first write                                                                                          |
+| Replacement                                   | `processing/session-replacement.ts`, `replaceSession`'s `createSessionAttempt`                                                         | Refused `vm_agent_draining` before the first write                                                                                                |
+| Answer and dependency continuations           | `processing/answers.ts:283`, `processing/continuations.ts:69` (`createAttempt`)                                                        | Session profiles never take them (`createAttempt` refuses an answer or dependencies for a session profile); the backstop below covers them anyway |
+| Any `/3` attempt                              | `processing/session-attempts.ts`, `createSessionAttempt`                                                                               | Refuses as the last check; the boundaries above refuse first                                                                                      |
+| `/7` lots and groups                          | `processing/match/start.ts`, `processing/match/queue.ts`, `processing/lot-claim.ts`                                                    | Not reachable on `/3`: `requireStageInputs` refuses `/3`                                                                                          |
+| Resume sweep and the wake on a new inbox item | `agents/session/session-runner.ts`, `queueSessionResume`, called only by `wakePendingSessions` (`agents/session/session-execution.ts`) | Returns without queueing; the item stays pending                                                                                                  |
+| Resume sweep's queued scan                    | `wakePendingSessions`                                                                                                                  | Still wakes a queued, unparked `/3` session: that is the drain; skips a parked one                                                                |
+| Settlement: unstarted turn                    | `runSessionTurn`'s `settle`, `requeueUnstartedTurn`                                                                                    | Parked (`unstarted`), turn count put back                                                                                                         |
+| Settlement: provider admission retry          | `settle`, `requeueStartupTimeout`                                                                                                      | Parked (`startup_timeout`), its count kept                                                                                                        |
+| Settlement: unread inbox                      | `settle`, `pending > 0`                                                                                                                | Settles `waiting_input` or `finished`; items stay pending                                                                                         |
+| Settlement: owed continuation                 | `settle`, `turnOwed`                                                                                                                   | Settles without it; the modes stay unspent. `/6` inputs never apply a mode, so a `/3` attempt can't reach it today                                |
+| Claim: paused or archived batch               | `runSessionTurn`'s claim                                                                                                               | Parked (`paused`, `archived`)                                                                                                                     |
+| Claim: Inventory gate                         | the claim's `claimGate`, `agents/session/claim-gate.ts`                                                                                | Parked (`inventory_gate`)                                                                                                                         |
+| Claim: paired-profile wait, slot wait         | the claim                                                                                                                              | Left queued and claimable                                                                                                                         |
+| Group, Match and identity waits               | the claim                                                                                                                              | `/7` only                                                                                                                                         |
 
 ### Decisions the task left open
 
@@ -1039,16 +1062,16 @@ Round 2 confirmed round 1's fixes. Three blocking findings and one Medium, all f
 
 #### Invariants the sequence test asserts, and the mutation each catches
 
-| Invariant | Mutation | Result |
-| --- | --- | --- |
-| No `/3` attempt created after the fence | Start and `createSessionAttempt` skip `drainFenced` | Fails seeds 1, 3, 4, 5, 7 and 8 ("Start under the fence: accepted") |
-| No requeue or resume after the fence | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8 |
-| A parked attempt is never claimed or run | The claim skips `sessionParked` | Fails seed 1 |
-| Nothing given to a post-fence turn | `turnPending` ignores `inboxWithheld` (fresh prompt only) | Fails seeds 2, 5, 6, 7 and 8, and the focused fresh-turn test |
-| Nothing given to a post-fence turn | `inboxWithheld` false plus the handler check removed | Round 1: failed seeds 1, 3, 5, 6 and 7 |
-| The completion check agrees with the rows | `drainComplete` ignores queued work | Fails seeds 1–8 |
-| The drain always finishes (only scheduled work runs) | The sweep never enqueues | Fails seed 7 ("the drain did not complete") |
-| The settle leaves pending items unread (round 0) | Settlement's pending-fence check removed | Round 0: failed seed 6 of 12 |
+| Invariant                                            | Mutation                                                  | Result                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| No `/3` attempt created after the fence              | Start and `createSessionAttempt` skip `drainFenced`       | Fails seeds 1, 3, 4, 5, 7 and 8 ("Start under the fence: accepted") |
+| No requeue or resume after the fence                 | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8                                                 |
+| A parked attempt is never claimed or run             | The claim skips `sessionParked`                           | Fails seed 1                                                        |
+| Nothing given to a post-fence turn                   | `turnPending` ignores `inboxWithheld` (fresh prompt only) | Fails seeds 2, 5, 6, 7 and 8, and the focused fresh-turn test       |
+| Nothing given to a post-fence turn                   | `inboxWithheld` false plus the handler check removed      | Round 1: failed seeds 1, 3, 5, 6 and 7                              |
+| The completion check agrees with the rows            | `drainComplete` ignores queued work                       | Fails seeds 1–8                                                     |
+| The drain always finishes (only scheduled work runs) | The sweep never enqueues                                  | Fails seed 7 ("the drain did not complete")                         |
+| The settle leaves pending items unread (round 0)     | Settlement's pending-fence check removed                  | Round 0: failed seed 6 of 12                                        |
 
 Mutations run on the final test code, each over seeds 1–8. Not mutated this round: "the fence stays set" and "an attempt runs at most once after the fence". No code path clears the fence, and a second run needs a second claim of one turn, which the claim-race regression covers. Every mutation was restored from a backup copy.
 
@@ -1104,26 +1127,26 @@ Two blocking findings and one Medium, all fixed here.
 
 The claim moved, so round 2's sequence mutations were rerun on this tree, each over seeds 1–8 and each restored from a backup copy. Every one fails the same seeds as in round 2:
 
-| Invariant | Mutation | Result |
-| --- | --- | --- |
-| No `/3` attempt created after the fence | Start and `createSessionAttempt` skip `drainFenced` | Fails seeds 1, 3, 4, 5, 7 and 8 |
-| The completion check agrees with the rows | `drainComplete` ignores queued work | Fails seeds 1–8 |
-| A parked attempt is never claimed or run | The claim skips `sessionParked` | Fails seed 1 |
-| No requeue or resume after the fence | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8 |
-| Nothing given to a post-fence turn | `turnPending` ignores `inboxWithheld` | Fails seeds 2, 5, 6, 7 and 8 |
-| The drain always finishes | The sweep never enqueues | Fails seed 7 |
+| Invariant                                 | Mutation                                                  | Result                          |
+| ----------------------------------------- | --------------------------------------------------------- | ------------------------------- |
+| No `/3` attempt created after the fence   | Start and `createSessionAttempt` skip `drainFenced`       | Fails seeds 1, 3, 4, 5, 7 and 8 |
+| The completion check agrees with the rows | `drainComplete` ignores queued work                       | Fails seeds 1–8                 |
+| A parked attempt is never claimed or run  | The claim skips `sessionParked`                           | Fails seed 1                    |
+| No requeue or resume after the fence      | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8             |
+| Nothing given to a post-fence turn        | `turnPending` ignores `inboxWithheld`                     | Fails seeds 2, 5, 6, 7 and 8    |
+| The drain always finishes                 | The sweep never enqueues                                  | Fails seed 7                    |
 
 Focused regressions added or changed this round, each proven the same way:
 
-| Regression | Mutation | Result |
-| --- | --- | --- |
-| The claim and the sweep take one lock order | Round 2's claim | `deadlock detected` |
-| A duplicate claim's park is seen | Round 1's claim | The parked attempt runs to `finished` |
-| A running session's claim never waits | No early refusal | "the claim waited" |
-| The shipped API refuses before its stores | Round 2's `main.ts` order | The secrets directory's mtime changes |
-| The shipped worker refuses before its state root | Round 2's worker order | The state root exists |
-| Recover-only sets no fence | The worker's recover-only guard removed | A `worker` fence is written |
-| `pnpm agents:reap` passes no drain setting | `recoverOnlyEnv` keeps the setting | The tooling test fails |
+| Regression                                       | Mutation                                | Result                                |
+| ------------------------------------------------ | --------------------------------------- | ------------------------------------- |
+| The claim and the sweep take one lock order      | Round 2's claim                         | `deadlock detected`                   |
+| A duplicate claim's park is seen                 | Round 1's claim                         | The parked attempt runs to `finished` |
+| A running session's claim never waits            | No early refusal                        | "the claim waited"                    |
+| The shipped API refuses before its stores        | Round 2's `main.ts` order               | The secrets directory's mtime changes |
+| The shipped worker refuses before its state root | Round 2's worker order                  | The state root exists                 |
+| Recover-only sets no fence                       | The worker's recover-only guard removed | A `worker` fence is written           |
+| `pnpm agents:reap` passes no drain setting       | `recoverOnlyEnv` keeps the setting      | The tooling test fails                |
 
 #### Checks on the round-3 fix commit
 
@@ -1172,50 +1195,50 @@ Two blocking findings, one Medium and one Low, all fixed here.
 
 Rounds 1, 2 and 4 each found a test that didn't exercise what it claimed, so every task-17 scenario and every test title in the changed test files was checked. Scenarios whose named path was stood in for by hand-set rows or direct helper calls were rewritten to drive it: the ended workflow (finding 2), chat to a finished session (now the real sweep, not a direct `queueSessionResume`), the retained-turn drain (now a real Start and dispatch), the inbox tests (now requeued by a real first turn, not a hand-set `turn_count`), the open-question settlement (now the real `ask` tool), completion at once (now a real finished turn), and the unconfirmed reap and held slot (now a real turn cancelled through `cancelProcessing`, with the reap pending, then released by `recoverHeldCapacity`). "Seeded" below marks a precondition row inserted with `lotSession` or `leadSession`. Each is a state the real system produces; the path under test is real.
 
-| Scenario | Test (file: title) | Seam driven | Mutation that fails it |
-| --- | --- | --- | --- |
-| Fence kept first-writer | PG: the fence keeps whichever setter wrote it first | `enterDrain` twice | Upsert `set_by`: fails |
-| Each boundary refuses under the fence | PG: with the fence set, Start and replacement refuse before writing and the trigger forms no lead | `startProcessing`, `replaceSession`, `triggerExamine` | Both Start checks removed: fails. Either one alone is covered by the other in the same transaction (removing only `refuseWhileDraining` passes) |
-| Setting off, no fence: as today | PG: with the setting off and no fence ever set, … work as today | Same functions | `drainFenced` always true for `/3`: fails, with the other controls (4 tests) |
-| Stable identity queues no successor | PG: under the fence a stable identity queues no /3 successor | Real lead turn through the lot pipeline (`formedBatch`) | Identity fence check removed: fails |
-| Chat to a finished lead stays pending | PG: chat to a finished /3 session stays pending under the fence | Real turn, chat via `submitSessionInbox` (the route's handler), real sweep | Wake's fence check removed: fails |
-| Control | PG: without the fence, chat to a finished /3 session queues its resume | Same | Always-fenced: fails |
-| Retained `/3` work drains | PG: a retained queued /3 attempt drains … | Start before the fence, dispatch, scheduled workflow run, chat mid-turn | Settle's unread fence check removed: fails |
-| Evidence during a running turn; nothing given after the fence | PG: a /3 turn claimed under the fence is given no inbox item … | Real requeue, real `read_inbox` and live delivery | `inboxWithheld` false: fails |
-| Control | PG: a /3 turn claimed before the fence keeps its inbox … | Same | Always-fenced: fails |
-| Fresh opening counts nothing | PG: a fresh /3 turn claimed under the fence counts no pending item … | Real claim and prompt | Round 2: `turnPending` ignores the withhold: fails |
-| Unread items settle without requeue | PG: a turn settling with unread items under the fence waits on its open question | Real `ask` tool, real settle | Settle's unread fence check removed: fails |
-| Control | PG: without the fence a turn with unread items goes back to the queue | Real settle | Always-fenced: fails |
-| Unstarted turn and admission timeout parked | PG: under the fence an unstarted turn and an admission timeout are parked | Real errors through the runner | Unstarted park removed: fails. Round 2: timeout park removed fails seeds 5 and 8 |
-| Paused batch and gated Inventory parked; unpause keeps it | PG: a fenced claim parks a paused batch's attempt and a gated Inventory | Real claim and `setBatchPause` | `parkable` false: fails |
-| Control | PG: without the fence a paused batch's attempt stays queued | Real claim | Always-fenced: fails |
-| Ended workflow parked by the pass | PG: a paused batch's command workflow ends with its attempt queued … | Start, dispatch, workflow run, edits route, `enterDrain`, sweep, pass | Pass no-op: fails |
-| Other profiles hold no place | PG: during the drain, queued work of a profile this worker can't run holds no place … | Real sweep, scheduled run, real slot claim | Slot filter removed; scan filter removed: each fails |
-| Pass ordered against Resume | PG: the parking pass waits for a Resume committing | Competing transaction as `setBatchPause` | Round 1: combined statement fails |
-| Duplicate claim's park seen | PG: a claim waits for a duplicate claim that parks the attempt | Competing transaction as a claim | Round 3: round 1's claim fails |
-| Running session never waited on | PG: a claim of a running session refuses without waiting | Competing transaction as a tool call | Round 3: no early refusal fails |
-| Claim and sweep lock order | PG: a claim and the cancellation sweep … take its locks in one order | Real sweep and claim | Round 3: round 2's claim deadlocks |
-| Stale claim writes no mark | PG: a stale claim that finds its session already running … | Real claim, competing transaction | Park without the state check: fails |
-| Completes at once | PG: the drain completes at once with no unfinished /3 session | Real turn, `requireDrainComplete` | Counting `finished` as running: fails |
-| Cancelled, reap unconfirmed | PG: a cancelled attempt whose reap is unconfirmed keeps the drain incomplete … | Real turn, `cancelProcessing`, reap pending, `recoverHeldCapacity` | Treating a cancelled attempt's session and slot as gone: fails |
-| Switched start refuses, then admits | PG: the switched start refuses retained /3 work with no fence ever set … | Real turn; a real `/1` turn holding the slot | Held slots ignored: fails |
-| Stamp once | PG: a set fence is stamped completed once … | `stampDrainCompleted`, real sweep | Stamp without `completed_at IS NULL`: fails |
-| Fresh actor admits | PG: a genuinely fresh actor admits a switched start | `requireDrainComplete` on all three pools | Control |
-| Sequence | Sequence: drain sequence, seed N | Real tool handlers, Review events, scripted scheduler | The six sequence mutations below |
-| Shipped build refuses the setting | Process: the shipped build refuses a drain start in both children | Real children | The `vm_agent_drain_disabled` refusal removed: fails (times out waiting for the refusal) |
-| Shipped build refuses a fenced actor | Process: the shipped build refuses to start either child on an actor whose fence is set | Real children | Round 3: old start orders fail |
-| Recover-only sets no fence | Process: the recover-only check sets no fence … | Real worker check mode | Round 3: guard removed fails |
-| Drain launch, restart with setting off | Process: a drain launch fences the actor and drains a retained /3 turn … | Real API, worker and guest; command workflow ended first; the retained resume is seeded with the state a settle with unread items leaves (cited) | Pass no-op: fails |
-| Worker first fences before its first claim | Process: a drain worker started first fences an unfenced actor … | Real worker and guest; retained resumes seeded as above | Worker's `enterDrain` removed: fails |
-| Switched API refuses before `web_ready` | Process: the switched API refuses before web_ready … | Real API child | API admission removed: fails (times out waiting for the refusal) |
-| Switched worker refuses, then stamps | Process: the switched worker refuses under its lock … | Real worker child | Worker admission removed: fails (times out) |
-| Cutover phase | Unit: the four `cutoverPhase` tests | `cutoverPhase` | Disabled refusal removed; `/3`-only check removed; switched phase removed: each fails |
-| Setting accepted from `.env` | Tooling: the switches load from the file … | `developmentEnvironment` on a real file | Dropped from the dotenv allowlist: fails |
-| `dev:intake` API child gets it | Tooling: dev:intake passes the drain setting to its API child | `apiEnvironment`, which `tooling/dev/api.cjs` calls | Dropped from `API_SETTINGS`: fails |
-| Launcher's drain row | Tooling: the drain setting serves shared-vm-agent/3 with the fence … | `resolveDevelopmentSettings` | Refusal removed: fails |
-| Both `pnpm dev` children get it | Tooling: a drain launch gives both children the drain setting … | `apiChildEnvironment` and `agentChildEnvironment`, which `tooling/dev.cjs` calls | `drainSetting` empty: fails |
-| Recover-only gets none | Tooling: the recover-only check never gets the drain setting … | `recoverOnlyEnv` | `withoutDrain` dropped: fails |
-| `agents:reap` launch | Tooling: pnpm agents:reap ignores a drain setting … | `tooling/dev.cjs --reap-agents` entry | Old launcher: fails |
+| Scenario                                                      | Test (file: title)                                                                                | Seam driven                                                                                                                                      | Mutation that fails it                                                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fence kept first-writer                                       | PG: the fence keeps whichever setter wrote it first                                               | `enterDrain` twice                                                                                                                               | Upsert `set_by`: fails                                                                                                                          |
+| Each boundary refuses under the fence                         | PG: with the fence set, Start and replacement refuse before writing and the trigger forms no lead | `startProcessing`, `replaceSession`, `triggerExamine`                                                                                            | Both Start checks removed: fails. Either one alone is covered by the other in the same transaction (removing only `refuseWhileDraining` passes) |
+| Setting off, no fence: as today                               | PG: with the setting off and no fence ever set, … work as today                                   | Same functions                                                                                                                                   | `drainFenced` always true for `/3`: fails, with the other controls (4 tests)                                                                    |
+| Stable identity queues no successor                           | PG: under the fence a stable identity queues no /3 successor                                      | Real lead turn through the lot pipeline (`formedBatch`)                                                                                          | Identity fence check removed: fails                                                                                                             |
+| Chat to a finished lead stays pending                         | PG: chat to a finished /3 session stays pending under the fence                                   | Real turn, chat via `submitSessionInbox` (the route's handler), real sweep                                                                       | Wake's fence check removed: fails                                                                                                               |
+| Control                                                       | PG: without the fence, chat to a finished /3 session queues its resume                            | Same                                                                                                                                             | Always-fenced: fails                                                                                                                            |
+| Retained `/3` work drains                                     | PG: a retained queued /3 attempt drains …                                                         | Start before the fence, dispatch, scheduled workflow run, chat mid-turn                                                                          | Settle's unread fence check removed: fails                                                                                                      |
+| Evidence during a running turn; nothing given after the fence | PG: a /3 turn claimed under the fence is given no inbox item …                                    | Real requeue, real `read_inbox` and live delivery                                                                                                | `inboxWithheld` false: fails                                                                                                                    |
+| Control                                                       | PG: a /3 turn claimed before the fence keeps its inbox …                                          | Same                                                                                                                                             | Always-fenced: fails                                                                                                                            |
+| Fresh opening counts nothing                                  | PG: a fresh /3 turn claimed under the fence counts no pending item …                              | Real claim and prompt                                                                                                                            | Round 2: `turnPending` ignores the withhold: fails                                                                                              |
+| Unread items settle without requeue                           | PG: a turn settling with unread items under the fence waits on its open question                  | Real `ask` tool, real settle                                                                                                                     | Settle's unread fence check removed: fails                                                                                                      |
+| Control                                                       | PG: without the fence a turn with unread items goes back to the queue                             | Real settle                                                                                                                                      | Always-fenced: fails                                                                                                                            |
+| Unstarted turn and admission timeout parked                   | PG: under the fence an unstarted turn and an admission timeout are parked                         | Real errors through the runner                                                                                                                   | Unstarted park removed: fails. Round 2: timeout park removed fails seeds 5 and 8                                                                |
+| Paused batch and gated Inventory parked; unpause keeps it     | PG: a fenced claim parks a paused batch's attempt and a gated Inventory                           | Real claim and `setBatchPause`                                                                                                                   | `parkable` false: fails                                                                                                                         |
+| Control                                                       | PG: without the fence a paused batch's attempt stays queued                                       | Real claim                                                                                                                                       | Always-fenced: fails                                                                                                                            |
+| Ended workflow parked by the pass                             | PG: a paused batch's command workflow ends with its attempt queued …                              | Start, dispatch, workflow run, edits route, `enterDrain`, sweep, pass                                                                            | Pass no-op: fails                                                                                                                               |
+| Other profiles hold no place                                  | PG: during the drain, queued work of a profile this worker can't run holds no place …             | Real sweep, scheduled run, real slot claim                                                                                                       | Slot filter removed; scan filter removed: each fails                                                                                            |
+| Pass ordered against Resume                                   | PG: the parking pass waits for a Resume committing                                                | Competing transaction as `setBatchPause`                                                                                                         | Round 1: combined statement fails                                                                                                               |
+| Duplicate claim's park seen                                   | PG: a claim waits for a duplicate claim that parks the attempt                                    | Competing transaction as a claim                                                                                                                 | Round 3: round 1's claim fails                                                                                                                  |
+| Running session never waited on                               | PG: a claim of a running session refuses without waiting                                          | Competing transaction as a tool call                                                                                                             | Round 3: no early refusal fails                                                                                                                 |
+| Claim and sweep lock order                                    | PG: a claim and the cancellation sweep … take its locks in one order                              | Real sweep and claim                                                                                                                             | Round 3: round 2's claim deadlocks                                                                                                              |
+| Stale claim writes no mark                                    | PG: a stale claim that finds its session already running …                                        | Real claim, competing transaction                                                                                                                | Park without the state check: fails                                                                                                             |
+| Completes at once                                             | PG: the drain completes at once with no unfinished /3 session                                     | Real turn, `requireDrainComplete`                                                                                                                | Counting `finished` as running: fails                                                                                                           |
+| Cancelled, reap unconfirmed                                   | PG: a cancelled attempt whose reap is unconfirmed keeps the drain incomplete …                    | Real turn, `cancelProcessing`, reap pending, `recoverHeldCapacity`                                                                               | Treating a cancelled attempt's session and slot as gone: fails                                                                                  |
+| Switched start refuses, then admits                           | PG: the switched start refuses retained /3 work with no fence ever set …                          | Real turn; a real `/1` turn holding the slot                                                                                                     | Held slots ignored: fails                                                                                                                       |
+| Stamp once                                                    | PG: a set fence is stamped completed once …                                                       | `stampDrainCompleted`, real sweep                                                                                                                | Stamp without `completed_at IS NULL`: fails                                                                                                     |
+| Fresh actor admits                                            | PG: a genuinely fresh actor admits a switched start                                               | `requireDrainComplete` on all three pools                                                                                                        | Control                                                                                                                                         |
+| Sequence                                                      | Sequence: drain sequence, seed N                                                                  | Real tool handlers, Review events, scripted scheduler                                                                                            | The six sequence mutations below                                                                                                                |
+| Shipped build refuses the setting                             | Process: the shipped build refuses a drain start in both children                                 | Real children                                                                                                                                    | The `vm_agent_drain_disabled` refusal removed: fails (times out waiting for the refusal)                                                        |
+| Shipped build refuses a fenced actor                          | Process: the shipped build refuses to start either child on an actor whose fence is set           | Real children                                                                                                                                    | Round 3: old start orders fail                                                                                                                  |
+| Recover-only sets no fence                                    | Process: the recover-only check sets no fence …                                                   | Real worker check mode                                                                                                                           | Round 3: guard removed fails                                                                                                                    |
+| Drain launch, restart with setting off                        | Process: a drain launch fences the actor and drains a retained /3 turn …                          | Real API, worker and guest; command workflow ended first; the retained resume is seeded with the state a settle with unread items leaves (cited) | Pass no-op: fails                                                                                                                               |
+| Worker first fences before its first claim                    | Process: a drain worker started first fences an unfenced actor …                                  | Real worker and guest; retained resumes seeded as above                                                                                          | Worker's `enterDrain` removed: fails                                                                                                            |
+| Switched API refuses before `web_ready`                       | Process: the switched API refuses before web_ready …                                              | Real API child                                                                                                                                   | API admission removed: fails (times out waiting for the refusal)                                                                                |
+| Switched worker refuses, then stamps                          | Process: the switched worker refuses under its lock …                                             | Real worker child                                                                                                                                | Worker admission removed: fails (times out)                                                                                                     |
+| Cutover phase                                                 | Unit: the four `cutoverPhase` tests                                                               | `cutoverPhase`                                                                                                                                   | Disabled refusal removed; `/3`-only check removed; switched phase removed: each fails                                                           |
+| Setting accepted from `.env`                                  | Tooling: the switches load from the file …                                                        | `developmentEnvironment` on a real file                                                                                                          | Dropped from the dotenv allowlist: fails                                                                                                        |
+| `dev:intake` API child gets it                                | Tooling: dev:intake passes the drain setting to its API child                                     | `apiEnvironment`, which `tooling/dev/api.cjs` calls                                                                                              | Dropped from `API_SETTINGS`: fails                                                                                                              |
+| Launcher's drain row                                          | Tooling: the drain setting serves shared-vm-agent/3 with the fence …                              | `resolveDevelopmentSettings`                                                                                                                     | Refusal removed: fails                                                                                                                          |
+| Both `pnpm dev` children get it                               | Tooling: a drain launch gives both children the drain setting …                                   | `apiChildEnvironment` and `agentChildEnvironment`, which `tooling/dev.cjs` calls                                                                 | `drainSetting` empty: fails                                                                                                                     |
+| Recover-only gets none                                        | Tooling: the recover-only check never gets the drain setting …                                    | `recoverOnlyEnv`                                                                                                                                 | `withoutDrain` dropped: fails                                                                                                                   |
+| `agents:reap` launch                                          | Tooling: pnpm agents:reap ignores a drain setting …                                               | `tooling/dev.cjs --reap-agents` entry                                                                                                            | Old launcher: fails                                                                                                                             |
 
 The `pnpm dev` child environments are tested at the functions `tooling/dev.cjs` calls, not through a full `pnpm dev` run, which needs PostgreSQL, the VM and the services. The `agents:reap` entry test stops at Docker, after the settings are resolved.
 
@@ -1223,14 +1246,14 @@ The `pnpm dev` child environments are tested at the functions `tooling/dev.cjs` 
 
 The six sequence mutations of round 3 were rerun on this tree, each over seeds 1–8 and restored from a backup copy. Each fails the same seeds as in round 3:
 
-| Invariant | Mutation | Result |
-| --- | --- | --- |
-| No `/3` attempt created after the fence | Start and `createSessionAttempt` skip `drainFenced` | Fails seeds 1, 3, 4, 5, 7 and 8 |
-| The completion check agrees with the rows | `drainComplete` ignores queued work | Fails seeds 1–8 |
-| A parked attempt is never claimed or run | The claim skips `sessionParked` | Fails seed 1 |
-| No requeue or resume after the fence | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8 |
-| Nothing given to a post-fence turn | `turnPending` ignores `inboxWithheld` | Fails seeds 2, 5, 6, 7 and 8 |
-| The drain always finishes | The sweep never enqueues | Fails seed 7 |
+| Invariant                                 | Mutation                                                  | Result                          |
+| ----------------------------------------- | --------------------------------------------------------- | ------------------------------- |
+| No `/3` attempt created after the fence   | Start and `createSessionAttempt` skip `drainFenced`       | Fails seeds 1, 3, 4, 5, 7 and 8 |
+| The completion check agrees with the rows | `drainComplete` ignores queued work                       | Fails seeds 1–8                 |
+| A parked attempt is never claimed or run  | The claim skips `sessionParked`                           | Fails seed 1                    |
+| No requeue or resume after the fence      | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8             |
+| Nothing given to a post-fence turn        | `turnPending` ignores `inboxWithheld`                     | Fails seeds 2, 5, 6, 7 and 8    |
+| The drain always finishes                 | The sweep never enqueues                                  | Fails seed 7                    |
 
 #### Checks on the round-4 fix commit
 
@@ -1288,28 +1311,28 @@ Three blocking findings and one Low, all fixed here. Codex confirmed round 4's f
 
 Each row of the round-4 audit was checked for whether its test drives the transition the scenario names. Rows not listed drive it as the round-4 table says.
 
-| Row | Transition named | Finding | Action |
-| --- | --- | --- | --- |
-| Worker first fences before its first claim | Drain incomplete at shutdown, then the same attempt drained on restart | The second attempt was created after shutdown | Rewritten (finding 2) |
-| Evidence during a running turn | Evidence uploaded mid-turn stays pending | The upload happened only between turns in the sequence | Focused PG case and sequence events (finding 3) |
-| Newer lead behind the scan limit | Sweep wakes the lead | Not covered | New PG regression (finding 1) |
-| Pass ordered against Resume | Resume commits while the pass waits | A competing transaction runs `setBatchPause`'s statements (`agents/pause.ts`): lock the batch, delete the pause row | Kept: the real Resume can't be held mid-transaction |
-| Duplicate claim's park seen; running session never waited on; stale claim writes no mark | A claim or tool call racing the one under test | Competing transactions stand in for the racer | Kept, same reason; the claim under test is real |
-| Paused batch and gated Inventory parked | Claim parks them | Real claim and `setBatchPause`; the Inventory is a seeded queued lot | Kept: the seeded state is one the gate produces |
-| Stamp once | Stamp written once | `stampDrainCompleted` called directly in PG | Kept: the process switched-worker test drives the real stamp |
-| Switched API and worker admit once done | Admission after completion | Completion is set by hand before "starts once done" | Kept: the transition tested is admission; completion is driven by the drain tests |
-| Drain launch, restart with setting off | Retained turn drained | Retained resume seeded with `turn_count=1`, as a settle with unread items leaves it (cited); its ended workflow is real | Kept |
+| Row                                                                                      | Transition named                                                       | Finding                                                                                                                 | Action                                                                            |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Worker first fences before its first claim                                               | Drain incomplete at shutdown, then the same attempt drained on restart | The second attempt was created after shutdown                                                                           | Rewritten (finding 2)                                                             |
+| Evidence during a running turn                                                           | Evidence uploaded mid-turn stays pending                               | The upload happened only between turns in the sequence                                                                  | Focused PG case and sequence events (finding 3)                                   |
+| Newer lead behind the scan limit                                                         | Sweep wakes the lead                                                   | Not covered                                                                                                             | New PG regression (finding 1)                                                     |
+| Pass ordered against Resume                                                              | Resume commits while the pass waits                                    | A competing transaction runs `setBatchPause`'s statements (`agents/pause.ts`): lock the batch, delete the pause row     | Kept: the real Resume can't be held mid-transaction                               |
+| Duplicate claim's park seen; running session never waited on; stale claim writes no mark | A claim or tool call racing the one under test                         | Competing transactions stand in for the racer                                                                           | Kept, same reason; the claim under test is real                                   |
+| Paused batch and gated Inventory parked                                                  | Claim parks them                                                       | Real claim and `setBatchPause`; the Inventory is a seeded queued lot                                                    | Kept: the seeded state is one the gate produces                                   |
+| Stamp once                                                                               | Stamp written once                                                     | `stampDrainCompleted` called directly in PG                                                                             | Kept: the process switched-worker test drives the real stamp                      |
+| Switched API and worker admit once done                                                  | Admission after completion                                             | Completion is set by hand before "starts once done"                                                                     | Kept: the transition tested is admission; completion is driven by the drain tests |
+| Drain launch, restart with setting off                                                   | Retained turn drained                                                  | Retained resume seeded with `turn_count=1`, as a settle with unread items leaves it (cited); its ended workflow is real | Kept                                                                              |
 
 #### Mutations on the final tree
 
 Each was restored from a backup copy and checked with `git status`.
 
-| Rule or path | Mutation | Result |
-| --- | --- | --- |
-| A: scan in claim order | `wakeCandidates` reads oldest first under the fence | PG lead-starvation regression fails; sequence fails seed 10 |
-| Restart: worker fences before its first claim | Worker's `enterDrain` not awaited or called | Restart process test fails at the fence check |
+| Rule or path                                        | Mutation                                                 | Result                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A: scan in claim order                              | `wakeCandidates` reads oldest first under the fence      | PG lead-starvation regression fails; sequence fails seed 10             |
+| Restart: worker fences before its first claim       | Worker's `enterDrain` not awaited or called              | Restart process test fails at the fence check                           |
 | Restart: the stored fence, not the setting, governs | `inboxWithheld` false when `INTAKE_VM_AGENT_DRAIN=false` | Restart process test fails at the retained attempt's fenced-claim check |
-| Mid-turn evidence stays pending | Settle requeues on unread items under the fence | Evidence focused case fails (`queued`, not `finished`) |
+| Mid-turn evidence stays pending                     | Settle requeues on unread items under the fence          | Evidence focused case fails (`queued`, not `finished`)                  |
 
 The six sequence mutations of round 4 were not rerun: the generator now draws more events from the same seeds, but each invariant's mutation is unchanged, and seeds 1–40 pass on the final tree.
 
@@ -1339,18 +1362,18 @@ Two blocking findings, both fixed here. Codex confirmed round 5's claim order, t
 
 Every input state of the claim with no fence ever set, compared with `main`'s claim. "Same" means the same return or error.
 
-| Input | `main` | This change | Note |
-| --- | --- | --- | --- |
-| No session, or lineage mismatch | `session_not_queued` | Same | Unchanged code |
-| Command bound to another account | `session_command_binding_invalid` | Same | Unchanged code |
-| Archived batch, any session state | `archived` | Same | Round 5 threw for a running session |
-| Paused batch, any session state | `paused` | Same | Round 5 threw for a running session |
-| `/2` attempt, queued | `retired` | Same | |
-| `/2` attempt, running or cancelling | `cancelled`, after waiting on the session row | `cancelled`, without waiting | Same outcome |
-| `/2` attempt, superseded or cancelled | `cancelled` | Same | |
-| Profile this worker doesn't run | `waiting` | Same | `workerRuns` is `main`'s rule, round 4 |
-| Instruction digest or tool profile invalid | `agent_input_invalid` | Same | Round 5 threw `session_not_queued` for a running session |
-| Stage pack, superseded or cancelled attempt, state not `queued`, lot group, Inventory gate, withdrawn resume, slot, start | As `main` | Same | Unchanged code on the unlocked row |
+| Input                                                                                                                     | `main`                                        | This change                  | Note                                                     |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------- | -------------------------------------------------------- |
+| No session, or lineage mismatch                                                                                           | `session_not_queued`                          | Same                         | Unchanged code                                           |
+| Command bound to another account                                                                                          | `session_command_binding_invalid`             | Same                         | Unchanged code                                           |
+| Archived batch, any session state                                                                                         | `archived`                                    | Same                         | Round 5 threw for a running session                      |
+| Paused batch, any session state                                                                                           | `paused`                                      | Same                         | Round 5 threw for a running session                      |
+| `/2` attempt, queued                                                                                                      | `retired`                                     | Same                         |                                                          |
+| `/2` attempt, running or cancelling                                                                                       | `cancelled`, after waiting on the session row | `cancelled`, without waiting | Same outcome                                             |
+| `/2` attempt, superseded or cancelled                                                                                     | `cancelled`                                   | Same                         |                                                          |
+| Profile this worker doesn't run                                                                                           | `waiting`                                     | Same                         | `workerRuns` is `main`'s rule, round 4                   |
+| Instruction digest or tool profile invalid                                                                                | `agent_input_invalid`                         | Same                         | Round 5 threw `session_not_queued` for a running session |
+| Stage pack, superseded or cancelled attempt, state not `queued`, lot group, Inventory gate, withdrawn resume, slot, start | As `main`                                     | Same                         | Unchanged code on the unlocked row                       |
 
 Without the fence, `drainFenced` takes the drain key's shared lock and reads no fence. `setDrainFence` takes the exclusive key only in `enterDrain`'s own transaction, which holds no other locks, so this adds no lock cycle. `inboxWithheld` and the settlement's fence are false. A parked mark is read only under the fence; marks are written only under it.
 
@@ -1358,15 +1381,15 @@ Without the fence, `drainFenced` takes the drain key's shared lock and reads no 
 
 All rows are process tests in `tests/system/process/agents/vm-agent-drain.test.ts` that start the real children (`src/main.ts`, `session-worker-main.ts`).
 
-| Row | API | Worker |
-| --- | --- | --- |
-| No fence ever set, a queued claimable `/3` attempt: refuses before admitting work | "both switched children refuse … queued /3 attempt" and "the switched API refuses before web_ready …" | "both switched children refuse … queued /3 attempt" |
-| No fence ever set, a held slot only: refuses | "… only a held slot is retained …" (`vm_agent_drain_incomplete`) | Same test (`agent_reap_confirmation_required`, the worker's capacity check, before admission) |
-| Fence set, drain incomplete: refuses | "both switched children refuse while a set fence's drain is incomplete …" | Same test |
-| Drain complete: allows, the worker stamps the fence | Same test (API after the stamp); the two unfenced tests (no stamp) | Same test (stamp); the two unfenced tests |
-| Switched API refuses before `web_ready`, so it takes no Start | Every API refusal above checks no `web_ready` and no health response | — |
-| Genuinely fresh actor: both start as today | "on a genuinely fresh actor …" | Same test |
-| Setting off, no fence ever set: every boundary as today | The control start in "the shipped build refuses a drain start …"; the boundaries themselves are PG tests ("without the fence …", including the two duplicate-wake regressions) | The first `/3` worker in "a drain launch fences the actor …", started with the setting off before any fence |
+| Row                                                                               | API                                                                                                                                                                            | Worker                                                                                                      |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| No fence ever set, a queued claimable `/3` attempt: refuses before admitting work | "both switched children refuse … queued /3 attempt" and "the switched API refuses before web_ready …"                                                                          | "both switched children refuse … queued /3 attempt"                                                         |
+| No fence ever set, a held slot only: refuses                                      | "… only a held slot is retained …" (`vm_agent_drain_incomplete`)                                                                                                               | Same test (`agent_reap_confirmation_required`, the worker's capacity check, before admission)               |
+| Fence set, drain incomplete: refuses                                              | "both switched children refuse while a set fence's drain is incomplete …"                                                                                                      | Same test                                                                                                   |
+| Drain complete: allows, the worker stamps the fence                               | Same test (API after the stamp); the two unfenced tests (no stamp)                                                                                                             | Same test (stamp); the two unfenced tests                                                                   |
+| Switched API refuses before `web_ready`, so it takes no Start                     | Every API refusal above checks no `web_ready` and no health response                                                                                                           | —                                                                                                           |
+| Genuinely fresh actor: both start as today                                        | "on a genuinely fresh actor …"                                                                                                                                                 | Same test                                                                                                   |
+| Setting off, no fence ever set: every boundary as today                           | The control start in "the shipped build refuses a drain start …"; the boundaries themselves are PG tests ("without the fence …", including the two duplicate-wake regressions) | The first `/3` worker in "a drain launch fences the actor …", started with the setting off before any fence |
 
 #### Impact check before round 7
 
@@ -1388,12 +1411,12 @@ All rows are process tests in `tests/system/process/agents/vm-agent-drain.test.t
 
 Each was restored from a backup copy and checked with `git status`.
 
-| Rule or path | Mutation | Result |
-| --- | --- | --- |
-| Fence-off claim order matches `main` | Round 5's claim (fast exit before the archive and pause reads) | Both duplicate-wake regressions fail (`session_not_queued`) |
-| Worker admission doesn't depend on a fence | `requireDrainComplete` in the worker only when a fence row exists | The queued-attempt case fails: the switched worker never refuses (within 60 seconds). The fenced and held-slot cases still pass, as they should |
-| A running session is never waited on | The fenced row locks taken for a running session too | Round 3's never-waited test fails; the two fence-off regressions still pass, since they take no locks |
-| A fenced claim rechecks the locked state before parking | `parkable` without `row.state === 'queued'` | Round 4's stale-claim test fails (a parked mark is written) |
+| Rule or path                                            | Mutation                                                          | Result                                                                                                                                          |
+| ------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fence-off claim order matches `main`                    | Round 5's claim (fast exit before the archive and pause reads)    | Both duplicate-wake regressions fail (`session_not_queued`)                                                                                     |
+| Worker admission doesn't depend on a fence              | `requireDrainComplete` in the worker only when a fence row exists | The queued-attempt case fails: the switched worker never refuses (within 60 seconds). The fenced and held-slot cases still pass, as they should |
+| A running session is never waited on                    | The fenced row locks taken for a running session too              | Round 3's never-waited test fails; the two fence-off regressions still pass, since they take no locks                                           |
+| A fenced claim rechecks the locked state before parking | `parkable` without `row.state === 'queued'`                       | Round 4's stale-claim test fails (a parked mark is written)                                                                                     |
 
 Round 2's duplicate-claim park, round 3's claim-and-sweep lock order and the parking pass against Resume still drive what they claim: each runs the fenced path, whose lock order and recheck are unchanged, and passes on the final tree.
 
@@ -1443,8 +1466,8 @@ The API refused startup (`web_startup_refused`, caused by `permission denied for
 
 ### Open items
 
-- #753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; `TODO(#753)` at `wakeCandidates` and `queuedAhead`.
-- #754 (Low, Testing): round 7's three drain-test gaps.
+- \#753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; `TODO(#753)` at `wakeCandidates` and `queuedAhead`.
+- \#754 (Low, Testing): round 7's three drain-test gaps.
 - **For task 11 or 18:** a mixed launch (a `/4` API beside a `/3` worker, or a drain API started while a switched worker is past its check) can create `/3` work after admission. `pnpm dev` starts both children with one profile, so a normal launch can't reach it.
 
 ### Review round 8 (Codex, on `3a80a1d0a`)
@@ -1545,7 +1568,6 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 
 ### Open items
 
-
 - An extra crop has no way to be attached; attaching one to the Part would need a selection role and a PR-F effect.
 - The coordinator doesn't yet refuse image tools without a dispatcher socket; that comes with mounting the socket (task 11; now task 14.2, delivered by PR-G2a, #510).
 - The relay accepts any image type listed in a reply's `images`; the host sends only PNG or JPEG.
@@ -1624,6 +1646,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 **Not converging (rounds 3 to 5).** Each round found one more place where a row, fold, link or drawer pointed at something its page or state didn't show: round 3 the folded attempts' anchor links, round 4 a legacy record holding a slot and the first-start window, round 5 the drawer's questions from other lots, a legacy folded attempt's link and the step card's count. The shared rule: everything the list or the Processing read points at is on the page it points to, and a group's drawer shows every lot of its live attempt. `assertPagesShowRows` (`tests/functional/pg/processing/lot-groups.test.ts`) now states the whole server side of that rule and runs in five group scenarios: a row's job opens its session, naming the same lots in the same states, a folded attempt with a session is on its lot's page and one without is on none, and each step card's `earlier_sessions` matches its page. The drawer's side became attempt scoping in round 6 (below).
 
 **Round 5 (Codex, on 8e07a1ea), fixed.**
+
 - (Important) The group drawer asked only the row's lot's questions. It now takes every lot sharing the live attempt; the closed and Answered groups follow the same helper, found by the impact check.
 - A legacy (no session state) folded attempt linked to a page that never lists it; it has no link now (`foldedPageHref`).
 - The step card hid its fold on a lot whose group numbers attempts on another lot. The read carries `earlier_sessions`, counted by the session history's rule, and the card reads it.
@@ -1633,6 +1656,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 **Round 6 impact check (before round 6).** `groupOf`: readers are the open list, `questionLink`, `DrawerAnswers` and the closed and Answered groups; a drawer kept for an unsaved draft after its session left uses the kept job and any lots still sharing its attempt. `earlier_sessions`: set only for jobs with a session state and skipped when the read skips sessions (summaries); its only reader is the card; `attempt_number` keeps its other reader, the card's "Attempt N" label, which names the attempt's own number. `foldedPageHref`: its only caller is `earlierFromList`. Wording: no other copy used the old label.
 
 **Round 6 (Codex, on c6c79ebc): four Important, same class again.** Codex named the cause: a lot job is the route to a session, not its identity. Mitch's decision (2026-12-08): rework the drawer and page so the attempt is the session's identity, rather than narrow the drawer to one lot.
+
 - A session view shows exactly what its attempts asked: `questionsInSessions` (`processing/source.ts`) picks questions by `attempt_id`, whichever lot's job holds them. The drawer passes its attempt, for its open, closed and answered questions; the page passes the attempts its history lists, for its Answered group. This replaces `groupOf`, which took every question of a job sharing the attempt, an earlier session's included.
 - A page's history includes another lot's inbox items (answers, chat, evidence) that arrived while both lots were in one of its sessions, by their memberships' `joined_at` and `ended_at` (`historyRows`). Each such row is read against its own lineage's cursor, and the lineage, not a constant, breaks ordering ties, since lineages number their items separately.
 - The drawer titles a group as its row does ("Research · 2 lots", `SessionDrawerSubject`), lists its lots as the page does (`groupLots`, now in `processing/source.ts`), and names each question's lot on its form, visibly and in its accessible name, while the session serves several lots.
@@ -1642,6 +1666,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 **Round 7 impact check.** `questionsInSessions` readers: the drawer's open list, `questionLink`, `DrawerAnswers`, closed and Answered groups, and the page's Answered group; the step page's Answered group still takes the step's jobs. A question from an attempt with no session (the earlier native runner's) is no longer in a page's Answered group, since no page lists that attempt. `historyRows` peer items: read only by the history route; `activity.ts` builds its own rows and keeps its constant tie-breaker; an old cursor holding the constant is read as the page's own lineage (`readCursor`, added in round 7). `SessionPage`'s `answered` became a function; its only caller is the workspace. `SessionDrawerTop`'s new props have one caller. Searched `answeredGroup(`, `storedHistoryRow(`, `INBOX_ORDER_ATTEMPT` and `attempt.number <`: no other site compares attempt numbers or reads a job's questions for a session view.
 
 **Round 7 (Codex, on 8a808690): four Important, no Critical. All fixed.**
+
 - Two lineages' inbox items with the same sequence number had the same entry ID on a page. A peer lineage's entry is now `inbox:<lineage>:<seq>`; the page's own keeps `inbox:<seq>`, which pending-send receipts match.
 - An open drawer took the job's next session when a requeue moved the job on. The drawer now keeps the attempt it opened on (from its row, or the first read that holds the job live), carries it through the answer reload, and closes once the job's live attempt differs, unless it holds an unsaved answer.
 - A group whose anchor lot was cancelled routed its row, and so its drawer and composer, through the cancelled lot. The row is keyed by a lot still in the session first (`listed` in `agents/session/sessions.ts`). A lot whose membership ended while the session goes on can't send from its page or drawer, and says why (`leftSessionReason`); a session that ended for every lot keeps its composer as before.
@@ -1655,6 +1680,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 **Round 8 impact check.** `listed` order: its readers are the row's `job_id` (drawer, page link, composer) and `NOT EXISTS (… listed …)` for orphan counts; neither depends on which member keys the row, and each job still keys at most one row, since `served` holds only each job's newest attempt. `assertPagesShowRows` runs on the new scenario. Peer entry IDs: read by the page's conversation keys, `newestInboxSeq` (own lineage only, by its `^inbox:(\d+)$` pattern) and the contract pattern, which was widened and regenerated. Drawer attempt: `setSessionJobId` has two callers, the row opener (passes the row's attempt) and the close (null); a route change and a session link start unpinned and pin on the first live read; `sessionLeft` already closes a drawer whose live job is gone and keeps one with an unsaved answer; `drawerRestore` carries the attempt. `leftSessionReason`: read by `SessionPage` and the drawer's `SessionPanel`; it also disables the unconfirmed-send retry, through `sendUnavailable`. Unclaimed questions: the step page's Answered group now includes a waiting lot's earlier answers, as it did while the lot was claimed; open counts skip superseded questions; figure states and the per-job cap cover the waiting jobs; summaries (`sessions` false) still read no questions. Searched `unclaimedJobs(`, `staleOpenQuestion(`, `sendUnavailable` and `setDrawer(`; every match is listed above.
 
 **Round 8 (Codex, on df114ecf): two Important, two Minor, the same class.** A drawer kept for an unsaved answer read the job's history, so after the lot moved on its header, activity, composer and link showed the next session; and a group's row and composer could route through a lot Match holds, whose lineage the group skips. Mitch's decision (2026-12-08): finish the redesign so a session view reads and sends through the session it shows, with up to two more review rounds.
+
 - The drawer reads its job's history pinned to its attempt (`attempt_id` on the history read): the attempt's own outbox and the inbox items of its lots while each was in it, with that attempt as the read's current one. A kept drawer keeps showing the session it opened on.
 - A send names the session it is for (`attempt_id` on the inbox submission). The server refuses it (`session_not_reading`) unless the job's current attempt is that session, its membership is active and Match isn't holding it. The composers say why a lot can't send, before trying.
 - A group's row is keyed by a lot still working in it (active and not held), then any active lot, then as before.
@@ -1662,6 +1688,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 - Departure from the plan put to Mitch: the server refuses a send through a lot that can't deliver it rather than choosing another lot. A send's receipt, pending-send matching and idempotency are all per lineage; routing a send to another lot would have needed them rebuilt across lineages. The composer names a lot to send from instead.
 
 **Round 9 impact check.** Searched `CLASSIFIED_SESSIONS`, `scopeParameters(`, `submitSessionInbox(`, `readSessionHistory(`, `useNewestHistory(`, `readNewestHistory(`, `'newest'`, `leftSessionReason` and `setSessionJobId(`.
+
 - `listed` now takes `$9`, the held lot jobs (`heldGroupLots`); the page, count, batch-summary and earlier-attempt queries shift their own parameters by one; only `listed` reads `$9`, and the counts don't depend on which lot keys a row.
 - `submitSessionInbox` has one caller, the inbox route, which passes `attempt_id` only when the request names one; Ask and Tell Examine send without it, so they are unchanged. The check runs after the receipt replay, in the submission's transaction.
 - `readSessionHistory` has one caller; without `attempt_id` it reads as before, and the 404 check applies only to a pinned read. Nothing pages a pinned read: the drawer reads only its newest page, and the page reads unpinned.
@@ -1670,6 +1697,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 - `setSessionJobId` has two callers: the row opener, which pins only from a verified read, and the close. The in-render pin waits for a verified read too, and `drawerRestore` carries only a pin set that way.
 
 **Round 9 (Codex, on d3d57af7): five Important, the same class.** The attempt still dropped out of navigation, retries and some projections. Fixed, each test first with a negative control:
+
 - "Open full session" opened the lot's next session: the page route takes an attempt (`…/sessions/<job>/<attempt>`); the drawer's links name its pinned session, and that page reads only that session's newest and older pages.
 - The page sent without naming a session, and the drawer could send before it pinned: every send now names its session. The page sends to the session it shows (the route's, or the history's current one) only while the verified Processing read shows the lot in it; the drawer sends only once pinned. A `session_not_reading` refusal says the message wasn't sent instead of leaving it unconfirmed.
 - A retry could send a lost message to the lot's next session, and a session's pending text could show in another's drawer: pending sends are kept per session (`pendingSendKey` takes the attempt), so a retry replays the same request and only reads of that session, or of all the job's sessions, show or retire it. Rows are numbered per lot, so the matching floor stays the lot's. On the server, a replay that names a session returns the receipt only when the saved item belongs to that session, by the history's own-item rule (`session-spans.ts`), derived rather than stored.
@@ -1681,6 +1709,7 @@ Limits left: a replay without `attempt_id` of a message sent naming a session st
 Found while checking: #458, an App test of Settings' back link that fails since 2026-12-08 on `d3d57af7` too, likely time-dependent; not part of this change.
 
 **Round 10 impact check.** Searched `pendingSendKey(`, `usePendingSendKey(`, `SessionChatPanel`, `sessionPageHref(`, `'page'`, `earlierAttemptsOf(`, `historyRows(`, `sessionSpans(`, `ownItemInSession(` and `appendSessionInbox(`.
+
 - `usePendingSendKey` has two callers, the drawer's panel and the page, both now passing the session; `pendingSendKey`'s other caller is its test. `retireCoveredSends` reads the session from the store and filters reads by the key segment after `newest`/`page`; a key without one counts as all sessions.
 - `sessionPageHref`'s other callers (rows, step cards, Images, answered items, history links) pass no attempt, so they open the job-level page as before; only the drawer's two links name one.
 - The `'page'` key is read only by `useSessionPageHistory` and `settledReads`.
@@ -1690,6 +1719,7 @@ Found while checking: #458, an App test of Settings' back link that fails since 
 **Round 10 (Codex, on 7a2a3ec1): five Important, one Minor; stopped for Mitch.** Four are the same class (a session view's content or links still depend on the lot that opened it, or on the job): a pinned page's dividers, header and Answered fold use every attempt's headers; history-row folds and Processing/Agents row links still open the job-level page; a pinned group read through a lot that left omits the other members' later answers and proposals; and an unconfirmed send can't be retried once the lot moves on, though the server would replay its receipt. The fifth is separate: the session page's answer forms don't name their lot when two members get the same question. Minor: the retirement tests use only legacy keys, so they don't exercise the attempt filter. Rounds 3–10 have each found more cases of the first class, so the loop isn't converging case by case. The rule to test directly: a session view is a function of its attempt alone, so a pinned read through any of its lots is the same, and every link and send from it names that attempt.
 
 **Round 10 fixes (Mitch's decision, 2026-12-08: test the rule, fix, one more round).** The rule is now tested directly: a PG test reads one group session pinned through each of its lots, after one left and another was answered and messaged, and requires the same content; `sessionPageHref` takes `attemptId: string | null`, so every link chooses one session or the lot's whole history, and a DOM sweep checks a pinned drawer's session links. Fixes, each test first with a negative control:
+
 - A pinned read selects by session: the attempt's whole outbox, every lot's proposals included (`members` in the resolver's context), and each member lot's own items that belong to it by the span rule. Unpinned reads keep the opening lot's view.
 - A pinned page narrows the read to its session's header, so its header, dividers and Answered fold show that session alone.
 - History-row folds, the failure link, Processing and Agents rows, earlier-attempt links, Images' "Open session" and answered questions' links name their session; only a link with no session in hand opens the lot's whole history.
@@ -1698,24 +1728,27 @@ Found while checking: #458, an App test of Settings' back link that fails since 
 - The retirement test exercises per-session keys.
 
 **Round 11 impact check.** Searched `historyRows(`, `resolveHistoryEntries(`, `context.jobs`, `sessionPageHref(`, `retryUnavailable`, `sendUnavailable`, `nameLots` and `onlySession`.
+
 - `historyRows` has one caller; only a pinned read sets `members`, which the resolver reads only for proposals; inbox IDs still follow `jobs`, so the activity read and unpinned reads are unchanged.
 - Every `sessionPageHref` caller passes an attempt or `null` (checked by the type); `null` is passed only where no session is in hand: a workspace opening a job with no row, and links whose context or proposal names no attempt.
 - `retryUnavailable` is set by the drawer's panel (unpinned only) and the page (the workspace's read and archive reasons); `sendUnavailable` is unchanged.
 - `nameLots` is set by the drawer and now the page; `onlySession` is used only by the page.
 
 **Merging `interactive-app` (restored-history boundary, #369).** That change gates chat sends with a write gate, keeps unsent chat text as a draft, and renders a cancelled session through the same panel. The merged panel keeps both:
+
 - `deliver` takes the gate and returns `saved`, `refused` or `unconfirmed`; a send discarded or fenced off by a boundary counts as unconfirmed.
 - A retry is blocked by the gate or `retryUnavailable`, not by the session no longer reading the lot, and shows in a cancelled session as well.
 - The chat route passes `outdatedWrite(request)` and the named attempt.
 - Closing the drawer clears its session's draft, and any draft typed before the session was pinned (`UNPINNED_SESSION`, now shared by the drawer and the page).
 
 **Round 11 (Codex, on 3061888d): no Critical, five Important, three Minor; stopped for Mitch.** The shared cause is the same class: the opening lot still controls some of a session's behaviour.
+
 1. A named send is checked against its session when accepted but stored by lot lineage, so after the lot leaves the group an unread message can reach the lot's next session.
 2. A group's unconfirmed send is held under the lot it went through, so reopening the session through another lot hides its Retry.
 3. A draft typed in an unpinned drawer vanishes when the first verified read pins the session, and closing then deletes it.
 4. A row drawn from a restored snapshot can link to its stand-in attempt ID, which the history read doesn't know.
 5. A pinned page's opening brief and first divider come from the lot in the URL, not the session.
-Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt folds name attempts without linking them; the drawer's retry isn't gated on archive or a pending read, and the notes overstate `sessionPageHref`'s `null` callers.
+   Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt folds name attempts without linking them; the drawer's retry isn't gated on archive or a pending read, and the notes overstate `sessionPageHref`'s `null` callers.
 
 **Round 11 decision (Mitch, 2026-12-08): register all eight and merge.** No round-11 finding was Critical. The five Important and three Minor findings are #459 to #466, each marked with a `TODO` at its code site; a follow-up change would make the session, not the lot, own sends, drafts and the opening brief.
 
@@ -1724,15 +1757,15 @@ Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt fo
 ### Open items
 
 - `App.feature.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
-- #454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
-- #452: the header summary and the activity popover count only claimed work.
-- #449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
+- \#454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
+- \#452: the header summary and the activity popover count only claimed work.
+- \#449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
 - A group's session page has one "Open lot in Review" link, for the lot the row opens.
 - The stored Processing snapshot replaced every attempt ID with one placeholder, which would have merged unrelated sessions into one row after a reload; each attempt now gets its own stand-in.
 - A Processing session row opens its drawer only when the Processing read holds that row's attempt live; otherwise, as for a failed group whose lots wait for another claim, a lot that has left the read, or a row older than the lot's live session, it opens the row's session page.
-- #448: a folded attempt's link opens its lot's session page, which lists the attempt as a conversation divider once its history is loaded that far back; it doesn't scroll to the attempt or load its history first. A one-lot retry's fold has always worked this way.
-- #450: a row that reappears above an issued cursor, because a lot moved between page reads, isn't returned by later pages; the next first-page read shows it. Paging isn't tied to a list revision.
-- #451: lots that joined a group in the same claim share `joined_at` and list by job ID, not in the claim's queue order; keeping that order needs a stored ordinal (a migration).
+- \#448: a folded attempt's link opens its lot's session page, which lists the attempt as a conversation divider once its history is loaded that far back; it doesn't scroll to the attempt or load its history first. A one-lot retry's fold has always worked this way.
+- \#450: a row that reappears above an issued cursor, because a lot moved between page reads, isn't returned by later pages; the next first-page read shows it. Paging isn't tied to a list revision.
+- \#451: lots that joined a group in the same claim share `joined_at` and list by job ID, not in the claim's queue order; keeping that order needs a stored ordinal (a migration).
 - The page, counts and batch summaries each classify the scoped sessions. The cost on a long retained history isn't measured.
 - Processing's Sessions cards take their visibility and count from the loaded Agents list where it has loaded, so a failed group stays visible while its lots wait for another claim. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
 
@@ -1745,6 +1778,7 @@ Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behin
 After PR-I2 merged, a read of the code against task 11 found almost none of it built, so Mitch split PR-G2 into three PRs: PR-G2a (task 14, the VM stage profile behind the test switch), PR-G2b (task 15, the activity popover's Match row) and PR-G2c (task 11, the switch-on, cutover, effects activation and live run). He also chose to revise `/4`'s pack web lines now, to cut `pnpm dev`'s owned fake over to `/3` effects at switch-on, and to keep the route setting; the design's "Switch-on decisions" records them. He asked that the VM be what this change delivers working, so the VM live run is the acceptance test.
 
 What the read found:
+
 - Only the building blocks exist: the `/4` and `synthetic-session/1` profile rows, the test switch `INTAKE_TEST_STAGE_INPUTS=local` read by `configuredInputVersion` and the bridge refusal, PR-F2's effects fence and switch with no caller, and the evidence-image release confirmation on `/3`.
 - "Admission" isn't a profile list in `session-admission.ts` any more; that file checks the provider CLI only. A profile is checked in `processingConfig`, the bridge configuration and driver map, and the coordinator, guest and tool-worker routes, so task 14 lists those.
 - The web gates named in the plan are still the right ones after `bi-017-simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
@@ -1754,13 +1788,13 @@ What the read found:
 
 PR-G2c (task 11) was the last unbuilt part of the change and too large for one PR: the effects activation, the drain, the upgrade action, the lead-less transition, the route setting and the live run each carry their own retained-state risks. Claude split it on 2026-12-11, under Mitch's standing go-ahead to continue planned work, so that each part is reviewable and mergeable alone and the switch-on and the live run come last, after every part they switch on has merged.
 
-| Task | PR | Branch | What it took from task 11 |
-| --- | --- | --- | --- |
-| 16 | PR-G2c1 | `feat/agent-stage-inputs-outputs-effects-activation` | The `/3` effects activation: a trusted operator command over PR-F2's fence and switch, `pnpm dev`'s migration of its owned fake to `owned-fake-effects/3`, the provisioning checks, both refused until switch-on (split review round 1). Independent of agent profiles. |
-| 17 | PR-G2c2 | `feat/agent-stage-inputs-outputs-drain` | `INTAKE_VM_AGENT_DRAIN`, the persisted per-actor fence and its boundary checks, the completion check over `agents/held-capacity.ts`, parking unrunnable `/3` attempts, `pnpm dev`'s `/3` drain phase. Ships behind `VM_AGENT_DRAIN_ENABLED`, false; only PR-G2c enables it to write a fence. |
-| 18 | PR-G2c3 | `feat/agent-stage-inputs-outputs-upgrade` | The upgrade action (server, contract, route, session drawer), superseding successors with their inbox and questions carried over, the switched-actor refusal of Start and replacement, the resume sweep's sealed-profile check. Tested with `/4` under the test switch. |
-| 19 | PR-G2c4 | `feat/agent-stage-inputs-outputs-lead-less` | The lead-less transition at activation, Start waiting for the `/7` lead, evidence-free batches entering Match directly. Still behind the test switch; shares task 18's helpers. |
-| 11 | PR-G2c | `feat/agent-stage-inputs-outputs-activation` | The route setting replacing `INTAKE_TEST_STAGE_INPUTS`, the default profile changes, `tooling/dev` selecting `/4`, the Compose and README defaults, the effects activation's switch-on calls and README steps, the end-to-end activation test, the activated UI's checks and demo, and the live requalification. |
+| Task | PR      | Branch                                               | What it took from task 11                                                                                                                                                                                                                                                                                        |
+| ---- | ------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 16   | PR-G2c1 | `feat/agent-stage-inputs-outputs-effects-activation` | The `/3` effects activation: a trusted operator command over PR-F2's fence and switch, `pnpm dev`'s migration of its owned fake to `owned-fake-effects/3`, the provisioning checks, both refused until switch-on (split review round 1). Independent of agent profiles.                                          |
+| 17   | PR-G2c2 | `feat/agent-stage-inputs-outputs-drain`              | `INTAKE_VM_AGENT_DRAIN`, the persisted per-actor fence and its boundary checks, the completion check over `agents/held-capacity.ts`, parking unrunnable `/3` attempts, `pnpm dev`'s `/3` drain phase. Ships behind `VM_AGENT_DRAIN_ENABLED`, false; only PR-G2c enables it to write a fence.                     |
+| 18   | PR-G2c3 | `feat/agent-stage-inputs-outputs-upgrade`            | The upgrade action (server, contract, route, session drawer), superseding successors with their inbox and questions carried over, the switched-actor refusal of Start and replacement, the resume sweep's sealed-profile check. Tested with `/4` under the test switch.                                          |
+| 19   | PR-G2c4 | `feat/agent-stage-inputs-outputs-lead-less`          | The lead-less transition at activation, Start waiting for the `/7` lead, evidence-free batches entering Match directly. Still behind the test switch; shares task 18's helpers.                                                                                                                                  |
+| 11   | PR-G2c  | `feat/agent-stage-inputs-outputs-activation`         | The route setting replacing `INTAKE_TEST_STAGE_INPUTS`, the default profile changes, `tooling/dev` selecting `/4`, the Compose and README defaults, the effects activation's switch-on calls and README steps, the end-to-end activation test, the activated UI's checks and demo, and the live requalification. |
 
 - **Order:** PR-G2c1 needs only PR-F2 and can run beside PR-G2c2; then PR-G2c2 → PR-G2c3 → PR-G2c4 → PR-G2c, and PR-Z (task 20) syncs and archives last (split review round 1).
 - **Live run:** Mitch gave the go-ahead for the live requalification on `bench-agent-m1-local` on 2026-12-11.
@@ -1782,11 +1816,12 @@ The review found eight blocking findings; each was checked against the cited lin
 8. **No archive task or PR.** Fix: task 20 and PR-Z (`docs/agent-stage-inputs-outputs-archive`, `docs(agent-stage-inputs-outputs): sync specs and archive`), wave 9, with checkboxes for reconciliation, the two moved reconciliation items (split into 20.2 to 20.4), overlap, sync, final open items, archive and index links. The two items were moved out of "Delivery evidence and lifecycle follow-up", not copied.
 
 **Pre-review impact check.**
+
 - `grep -rn 'unused until switch-on\|unused by default\|without calling them'` over the change and `docs/`: one match, this section's "Keeping the 2026-12-08 decisions"; updated. The design's "Rollout is forward-only" and "Switch-on decisions" lines, matched by `PR-G2c1`, were updated too.
 - `grep -rn 'environment.cjs'` over the change: tasks 17 and 11 (fixed); `design.md:106` and notes line 10, which describe the test switch's absence from the allowlist and still hold.
 - `grep -rn '11\.4\|11\.5'` over the change: task 14's "was 11.4/11.5" and notes' send-point entry (now pointing to 14.4); no new box reuses either number.
 - `grep -rn 'PR-G2[^a-z0-9]'` over `docs/` and `openspec/changes` outside this change: the index's BI-038 and BI-034 lines (fixed); `bi-034-catch-version-skew-early`, `bi-031-explicit-agent-turn-state` and `bi-036-prepared-vm-guests` plans and an archived change. Those are other changes' records: not rewritten. Only BI-034's index line points through its plan, whose task risk note already covers BI-022's guest change merging first.
-- `grep -rn 'owned-fake-effects/1\|/2` dev'` over the change: task 16 and 11 (fixed); task 6, notes' "Older deployments" and the spec scenarios describe effects capabilities, not dev state, and still hold.
+- `grep -rn 'owned-fake-effects/1\|/2` dev'\` over the change: task 16 and 11 (fixed); task 6, notes' "Older deployments" and the spec scenarios describe effects capabilities, not dev state, and still hold.
 - Readers of the new state rows: each row names its readers; the claim, the resume sweep, Start, replacement and answer handling are each in the scope of task 17, 18 or 19.
 
 **Decision for Mitch:** the drain fence has no abort. If he wants one, it would be an explicit operator command that clears an incomplete fence, added to task 17.
@@ -1804,6 +1839,7 @@ The review found five blocking findings. Each cited location was checked on `ori
 Also fixed while checking the citations: the cutover and upgrade bullets cited `session-runner.ts:764-793`, `:497-507`, `:450-470,535-542`, `:282-305`, `session-execution.ts:112-144` and `session-answers.ts:68-75`, which have moved on `main`; they now cite the lines above.
 
 **Pre-review impact check.**
+
 - Readers of drain completion: `grep -n 'completion check\|supervisor'` over the change. Matches: design's state paragraph, fence row, "Admission after the drain" and "Cutover" (all now say retained work and the switched start); tasks 17 (outcome, scope, tests, 17.2, 17.3) and the delivery-map rows (titles only, still accurate). The apply-execution and sessions spec matches are the effects supervisor and capacity rules, unrelated. Applies to all the change's own matches.
 - Effects call sites: `grep -n 'dev migration\|activation command\|EFFECTS_ACTIVATION_ENABLED\|switch-on sequence'`. Task 16 (builds the functions, calls none, so the switch-phase rule doesn't apply to it); task 11 outcome, scope, tests and 11.6 (fixed); design rollout and switch-on decisions (say "at switch-on", still true). The admission check sits in task 11's wiring, not task 16's command, since task 16 doesn't depend on task 17.
 - Carry-over state: `grep -n 'carried\|reissued\|closed by the\|moving its items\|moves the pending'`. Design table rows, the upgrade bullet (now points at the handoff), tasks 18 and 19 outcome, state, tests and GREEN lines (fixed). Task 18's lead upgrade reissue (361) stays: the lead's handoffs are delivered in the upgrade's own transaction. Specs' "carries it into the `/7` attempt" lines are about the lead, unchanged.
@@ -2273,7 +2309,7 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - Round 22's fixes held. As decided, its findings are registered, not fixed in the loop:
   - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. `TODO(#588)` at `focusBatch`.
   - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. `TODO(#589)` at `shownWork`.
-  - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". `TODO(#590)` at the compact word.
+  - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". Since fixed.
   - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. `TODO(#591)` at the tests.
 
 ### PR-G2b open items

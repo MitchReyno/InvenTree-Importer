@@ -39,10 +39,10 @@ const generator = (seed: number) => {
   }
 }
 
-/** The answer's lot comes last of seven, so Examine leaves it out until asked to show the rest. */
-function sevenLots(): CaptureSnapshotDto {
+/** The answer's lot comes last of six, so Examine leaves it out until asked to show the rest. */
+function sixLots(): CaptureSnapshotDto {
   const batch = identityBatch()
-  const others = Array.from({ length: 6 }, (_, index) => ({
+  const others = Array.from({ length: 5 }, (_, index) => ({
     ...batch.lots[0],
     id: identityId(400 + index),
     label: `Lot ${index}`,
@@ -112,7 +112,7 @@ const recordsOf = ({ fields }: Asking) =>
     },
   ] as unknown as BatchRecordDto[]
 
-// Looked up directly: role queries over seven lots take most of a second a run.
+// Looked up directly: role queries over every lot take most of a second a run.
 const shown = <T extends HTMLElement>(selector: string, matches: (item: T) => boolean) =>
   [...document.querySelectorAll<T>(selector)].find(
     (item) => !item.closest('[hidden]') && matches(item),
@@ -130,6 +130,16 @@ const typed = (name: string) =>
 
 const canPress = (name: string | RegExp) => button(name)?.disabled === false
 
+const LIKELY = new Set([
+  'type an MPN',
+  'type a manufacturer',
+  'send',
+  'plan it again',
+  'accept',
+  'refuse',
+  'load current values',
+])
+
 async function run(seed: number, steps: number) {
   const random = generator(seed)
 
@@ -137,7 +147,7 @@ async function run(seed: number, steps: number) {
 
   const log: string[] = []
   // The batch as the page holds it, and as the server does.
-  let batch = sevenLots()
+  let batch = sixLots()
   let server = batch
   let asking: Asking = { fields: FIELDS, basis: 'a' }
   let mount = 0
@@ -357,9 +367,9 @@ async function run(seed: number, steps: number) {
   try {
     for (let step = 0; step < steps; step += 1) {
       const able = Object.keys(events).filter((key) => events[key].can())
-      // The steps of a save are likelier, so that most runs finish one.
-      const saving = able.filter((key) => ['send', 'plan it again', 'accept'].includes(key))
-      const name = pick([...able, ...saving, ...saving])
+      // Editing, saving and trying again are likelier, so most runs refuse and save an edited answer.
+      const likely = able.filter((key) => LIKELY.has(key))
+      const name = pick([...able, ...likely, ...likely])
       log.push(name)
       await events[name].act()
       const held = differs() || out !== null

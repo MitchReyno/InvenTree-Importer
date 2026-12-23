@@ -8,8 +8,10 @@ import {
   NativeSessionError,
   providerError,
   recoveryFor,
+  refusedTool,
   retainedCause,
   retainedProviderError,
+  retainedRefusedTool,
   sessionFailure,
 } from './failure-model.ts'
 
@@ -157,6 +159,37 @@ describe('failure-model', () => {
       assert.isUndefined(retainedProviderError('claude', other))
     }
     assert.isUndefined(retainedProviderError(null, value))
+  })
+
+  test('a refused tool is retained for a Codex refusal only, and checked again', () => {
+    const codex = { provider: 'codex' } as const
+    const named = refusedTool({
+      event: 'item',
+      type: 'mcpToolCall',
+      server: 'codex',
+      tool: 'read_mcp_resource',
+    })
+    const refused = new NativeSessionError('agent_tool_refused', { refusedTool: named })
+    assert.deepEqual(failure(refused, codex).refused_tool, named)
+    // A Claude turn, another code and a refusal that names nothing keep no field.
+    const other = new NativeSessionError('agent_timeout', { refusedTool: named })
+    assert.notProperty(failure(refused, { provider: 'claude' }), 'refused_tool')
+    assert.notProperty(failure(other, codex), 'refused_tool')
+    assert.notProperty(failure(new NativeSessionError('agent_tool_refused'), codex), 'refused_tool')
+
+    const forged = { event: 'item', type: 'secret', server: 'intake', tool: 'secret', extra: 'x' }
+    assert.deepEqual(retainedRefusedTool('codex', forged), {
+      event: 'item',
+      type: 'unknown',
+      server: null,
+      tool: null,
+    })
+    // An item's type is not a request's method.
+    assert.strictEqual(refusedTool({ event: 'request', type: 'mcpToolCall' }).type, 'unknown')
+    for (const value of [null, 'text', [named], { ...named, event: 'secret' }]) {
+      assert.isUndefined(retainedRefusedTool('codex', value))
+    }
+    assert.isUndefined(retainedRefusedTool(null, named))
   })
 
   test('the most specific typed code is the cause, and an untyped error has none', () => {

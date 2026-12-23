@@ -68,9 +68,8 @@ describe('shared-vm-raw-output-vm', () => {
       for (const token of SAVED_TOKENS) {
         await saveClaudeToken(token)
       }
-      // A tool that reads the store prints both, with the starting token from its environment.
-      // TODO(#720): a saved token's body without its prefix isn't printed, as the final store read
-      // never learns a token saved during the turn; the prefixed tokens match the `sk-ant-` pattern.
+      // The turn mounts only the version it started with, so the test hands the saved tokens to the
+      // CLI, which prints both with the starting token. Only the `sk-ant-` pattern covers them.
       await writeSessionFile(session, 'saved-tokens', SAVED_TOKENS.join(' '))
       await writeSessionFile(session, 'release-turn')
       assert.equal(await before(run, by, 'the turn'), 'finished')

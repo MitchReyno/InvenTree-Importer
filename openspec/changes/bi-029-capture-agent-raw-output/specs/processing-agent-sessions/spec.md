@@ -166,7 +166,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the turn's token, from its environment and from the token version mounted for the turn (read at turn start and again at finalization), and every `sk-ant-` token by pattern; the pattern is what covers a token saved during the turn. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -176,15 +176,9 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 #### Scenario: Claude token saved during a turn
 
-- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a tool that prints each token it can read
+- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a CLI that prints both and the token it started with
 - **WHEN** the record is finalized, stored and read
 - **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
-
-#### Scenario: The credential store can't be read at the end
-
-- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized well before the capture cutoff
-- **WHEN** the turn finishes, and in a second case fails
-- **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
 
 #### Scenario: Routes without fixed credentials
 
@@ -436,6 +430,8 @@ Processing and session history SHALL display a failure category, an actionable s
 
 **Provider errors.** When a provider ends a turn with a structured error, the details SHALL include the provider's error kind from a fixed list, its result type and HTTP status when it gives them, and never the provider's message text.
 
+**Refused tools.** When a Codex turn ends because it used a tool or sent a request the session doesn't allow, the details SHALL include whether it was an item or a request, and its type from a fixed list. For an MCP tool call they SHALL also include the server and tool, each from a fixed list. An unlisted type, server or tool SHALL be recorded as `unknown`, and the name itself, the call's arguments and its result SHALL NOT be stored in the diagnostic. A build that doesn't know the field SHALL get the details without it.
+
 **Legacy and unknown failures.** These SHALL identify unavailable information without inventing a cause or retry guarantee.
 
 #### Scenario: Operator inspects a failed session
@@ -467,6 +463,12 @@ Processing and session history SHALL display a failure category, an actionable s
 - **GIVEN** a provider error kind, result type or HTTP status outside its fixed list or range
 - **WHEN** the failure is retained
 - **THEN** each field is checked on its own: an unlisted kind is recorded as `unknown`, an unlisted result type or out-of-range status as null, and a listed value beside them is kept. The unrecognized value is not stored.
+
+#### Scenario: Codex turn refused for a tool
+
+- **GIVEN** debug mode on, and a Codex turn that ended for a read_mcp_resource call on the intake server, for a command on the host, or for a call to a server and tool the lists don't have
+- **WHEN** the operator opens Show details
+- **THEN** the panel shows `agent_tool_refused` with, in turn, the item type `mcpToolCall`, server `intake` and tool `read_mcp_resource`; the item type `commandExecution` alone; and `mcpToolCall` with server and tool `unknown`
 
 #### Scenario: Legacy and unknown failures
 

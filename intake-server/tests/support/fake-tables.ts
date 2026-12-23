@@ -67,6 +67,8 @@ export interface Schema {
   keys?: Record<string, readonly string[]>
   /** The columns the database fills in for a row that leaves them out. */
   defaults?: (table: string) => Row
+  /** What the database does after each row a statement writes: its triggers. */
+  written?: (table: string, row: Row) => void
   /** What `now()` answers. */
   now?: () => string
 }
@@ -182,6 +184,13 @@ class Statement {
       read = () => null
     } else if (this.schema.now && this.take('now', '(', ')')) {
       read = this.schema.now
+    } else if (this.take('coalesce', '(')) {
+      const items = this.list(() => this.operand())
+      this.need(')')
+      read = (scope, values) =>
+        items.map((item) => item(scope, values) ?? null).find((found) => found !== null) ?? null
+    } else if (this.take('case', 'when')) {
+      read = this.choice()
     } else if (this.take('true')) {
       read = () => true
     } else if (this.take('false')) {
@@ -191,6 +200,17 @@ class Statement {
     }
     const cast = this.cast()
     return (scope, values) => cast(read(scope, values))
+  }
+
+  /** What follows `case when`: one test and its two answers. */
+  private choice(): Read {
+    const test = this.condition()
+    this.need('then')
+    const chosen = this.operand()
+    this.need('else')
+    const other = this.operand()
+    this.need('end')
+    return (scope, values) => (test(scope, values) === true ? chosen : other)(scope, values)
   }
 
   private column(): Read {
@@ -242,6 +262,11 @@ class Statement {
     }
     if (this.take('is', 'null')) {
       return (scope, values) => (left(scope, values) ?? null) === null
+    }
+    if (this.take('is', 'distinct', 'from')) {
+      const other = this.operand()
+      return (scope, values) =>
+        comparable(left(scope, values) ?? null) !== comparable(other(scope, values) ?? null)
     }
     const negated = this.take('not')
     if (this.take('in')) {
@@ -322,7 +347,19 @@ class Statement {
     return rows
   }
 
+  /** The columns after `distinct on`, of which only the first row of each is kept. */
+  private distinct(): Read[] {
+    if (!this.take('distinct', 'on')) {
+      return []
+    }
+    this.need('(')
+    const reads = this.list(() => this.operand())
+    this.need(')')
+    return reads
+  }
+
   private select() {
+    const distinct = this.distinct()
     const items = this.list(() => {
       const item = this.item()
       if (this.take('as')) {
@@ -355,18 +392,32 @@ class Statement {
         const read = this.operand()
         const sign = this.take('desc') ? -1 : 1
         this.take('asc')
-        return { read, sign }
+        // Unless told, nulls follow the direction, as the highest value.
+        const nulls = this.take('nulls', 'first') ? -1 : this.take('nulls', 'last') ? 1 : sign
+        return { read, sign, nulls }
       })
       const order = (a: Scope, b: Scope) =>
         keys
-          .map(({ read, sign }) => sign * ordered(read(a, this.values), read(b, this.values)))
+          .map(({ read, sign, nulls }) => {
+            const [left, right] = [read(a, this.values) ?? null, read(b, this.values) ?? null]
+            return (left === null || right === null ? nulls : sign) * ordered(left, right)
+          })
           .find((result) => result !== 0) ?? 0
       scopes = [...scopes].sort(order)
+    }
+    if (distinct.length) {
+      const seen = new Set<string>()
+      scopes = scopes.filter((scope) => {
+        const key = JSON.stringify(distinct.map((read) => comparable(read(scope, this.values))))
+        return !seen.has(key) && seen.add(key)
+      })
     }
     if (this.take('limit')) {
       scopes = scopes.slice(0, Number(this.operand()({}, this.values)))
     }
-    this.take('for', 'update')
+    if (this.take('for', 'update') && this.take('of')) {
+      this.name()
+    }
     if (items.some((item) => 'group' in item)) {
       return [items.map((item) => ('group' in item ? item.group!(scopes) : this.refuse()))]
     }
@@ -411,6 +462,7 @@ class Statement {
       return !taken
     })
     rows.push(...kept)
+    kept.forEach((row) => this.schema.written?.(table, row))
     return this.returning(kept, table)
   }
 
@@ -433,6 +485,7 @@ class Statement {
       // Every value is worked out from the row as it was.
       const set = changes.map(({ column, read }) => [column, read({ [table]: row }, this.values)])
       Object.assign(row, Object.fromEntries(set))
+      this.schema.written?.(table, row)
     }
     return this.returning(rows, table)
   }
