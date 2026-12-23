@@ -2,23 +2,26 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { cancelRun, selectRecovery } from '#/execution/authority.service.ts'
+import { cancelRun, selectRecovery, type StockSnapshot } from '#/execution/authority.service.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
 import { ownedProfile } from '#test/support/executor-run.ts'
 import { fenceTarget, journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import {
   attemptManualDispatch,
   dispatchManualCommands,
   executeManualDispatch,
   settleRevokedDispatches,
+  type DispatchWork,
   type ManualRunnerConfig,
 } from './runner.service.ts'
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
 const MISMATCH = 'manual_dispatch_binding_mismatch'
 
-/** A dispatch waiting for the runner. No attempt here may launch: that starts a real child. */
+/** A dispatch waiting for the runner, whose applies and source releases are only recorded. */
 function runner(
   dispatch: Parameters<typeof dispatchRow>[0] = {},
   { verifyOnly = false, complete = false } = {},
@@ -39,26 +42,38 @@ function runner(
     ...(verifyOnly ? { verifyOnly: true as const } : {}),
   }
   const command = tables.command![0]!
+  const released: string[] = []
   const attempt = ({
     payload = JSON.parse(String(command.payload_bytes)) as unknown,
     checkWriter = async () => undefined as void,
     stopping = true,
     changes = {} as Partial<ManualRunnerConfig>,
+    apply = refusing('apply_unexpected') as DispatchWork['apply'],
+    using = pool,
   } = {}) =>
     attemptManualDispatch(
-      pool,
+      using,
       { ...config, ...changes },
       command.workflow_id as string,
       payload,
       checkWriter,
       () => stopping,
+      {
+        apply,
+        release: async (_config, { runId }) => {
+          released.push(runId)
+        },
+      },
     )
   const latest = () => run.dispatches()[0]!
-  return { ...run, config, command, attempt, latest }
+  return { ...run, config, command, attempt, latest, released }
 }
+
 const refusing = (message: string, code?: string) => async () => {
   throw Object.assign(new Error(message), code ? { code } : {})
 }
+
+useSystemClock()
 
 describe('runner.service', () => {
   describe('an attempt that cannot start yet', () => {
@@ -199,22 +214,96 @@ describe('runner.service', () => {
         [true, { state: 'finished', safe_code: null }],
         [false, { state: 'interrupted', safe_code: 'original_run_inspection_required' }],
       ] as const) {
-        const { attempt, events, latest } = runner({ state: 'running' }, { complete })
+        const { attempt, events, latest, released } = runner({ state: 'running' }, { complete })
 
         const outcome = await attempt({ stopping: false })
 
         assert.strictEqual(outcome.kind, 'decided')
         assert.deepInclude(latest(), expected)
         assert.lengthOf(events(), 1)
+        assert.deepEqual(released, [RUN.runId], 'its apply may have ended before its own release')
       }
     })
 
     test('stays as it was settled', async () => {
-      const { attempt, events, latest } = runner({ state: 'interrupted', safeCode: 'why' })
+      const { attempt, events, latest, released } = runner({
+        state: 'interrupted',
+        safeCode: 'why',
+      })
 
       assert.strictEqual((await attempt({ stopping: false })).kind, 'decided')
       assert.deepInclude(latest(), { state: 'interrupted', safe_code: 'why' })
       assert.lengthOf(events(), 0)
+      assert.deepEqual(released, [])
+    })
+  })
+
+  describe('a launched dispatch', () => {
+    const RESULT = { state: 'settled_complete' } as StockSnapshot
+    const INTERRUPTED = 'apply_interrupted_inspect_original_run'
+
+    test('is finished with what its apply returned', async () => {
+      const { attempt, latest, released } = runner()
+      const applied = await attempt({ stopping: false, apply: async () => RESULT })
+
+      assert.deepEqual(applied, { kind: 'decided', result: RESULT })
+      assert.deepInclude(latest(), { state: 'finished', safe_code: null })
+      assert.deepEqual(released, [], 'apply released it')
+    })
+
+    test('whose apply failed is settled by its journal, and its settled source released', async () => {
+      for (const [complete, state] of [
+        [true, 'finished'],
+        [false, 'interrupted'],
+      ] as const) {
+        const { attempt, latest, released, tables } = runner()
+        const apply = async () => {
+          if (complete) {
+            journalCreate(tables, FIRST, { id: testId('9', 1) })
+            journalCreate(tables, SECOND, { id: testId('9', 2), remotePk: '7102' })
+          }
+          throw new Error('child_killed')
+        }
+
+        await expect(attempt({ stopping: false, apply })).rejects.toThrow(INTERRUPTED)
+        assert.strictEqual(latest().state, state)
+        assert.deepEqual(released, [RUN.runId])
+      }
+    })
+
+    test('that cannot be settled waits, is logged, and is never launched again', async (t) => {
+      const logs = captureLogs(t)
+      for (const fails of [false, true]) {
+        const { attempt, latest, pool } = runner()
+        let launches = 0
+        const apply = async () => {
+          launches += 1
+          if (fails) {
+            throw new Error('child_killed')
+          }
+          return RESULT
+        }
+        const losing = new Proxy(pool, {
+          get: (target, name) =>
+            name === 'connect' && launches
+              ? refusing('connect ECONNREFUSED', 'ECONNREFUSED')
+              : Reflect.get(target, name, target),
+        })
+        assert.deepEqual(await attempt({ stopping: false, apply, using: losing }), {
+          kind: 'waiting',
+          reason: 'database_unavailable',
+        })
+        const record = logs.records
+          .filter(({ event }) => event === 'manual_dispatch_settle_failed')
+          .at(-1)
+        assert.deepInclude(record, { run_id: RUN.runId, dispatch_id: latest().id })
+        assert.strictEqual('apply_error' in record!, fails)
+        assert.strictEqual(latest().state, 'running')
+
+        assert.strictEqual((await attempt({ stopping: false, apply })).kind, 'decided')
+        assert.strictEqual(launches, 1)
+        assert.strictEqual(latest().state, 'interrupted')
+      }
     })
   })
 

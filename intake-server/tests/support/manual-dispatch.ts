@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import type { manualFixture } from './manual.ts'
-import { attemptManualDispatch } from '#/review/runner/runner.service.ts'
+import { attemptManualDispatch, type DispatchWork } from '#/review/runner/runner.service.ts'
 import { applyInProcess } from './in-process-apply.ts'
 
 // A started run's dispatch and the runner's attempts at it. The owned fixture has no designated
@@ -122,9 +122,19 @@ export async function linkEffect(fixture: Fixture, runId: string) {
 export async function chooseLink(fixture: Fixture, runId: string, choice: LinkChoice) {
   const link = await linkEffect(fixture, runId)
   assert.strictEqual(link.recovery_action, choice)
+  return chooseEffect(fixture, runId, link)
+}
+
+/** Chooses the recovery the run offers for one effect, as the round's button does. */
+export async function chooseEffect(
+  fixture: Fixture,
+  runId: string,
+  effect: { operation_key: string; recovery_action?: string | null },
+) {
+  const keys = effect.recovery_action === 'verify_effect' ? 'assessment_keys' : 'effect_keys'
   const chosen = await fixture.http(`/runs/${runId}/recover`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
-    effect_keys: [link.operation_key],
+    [keys]: [effect.operation_key],
   })
   assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
   return newestDispatch(fixture, runId)
@@ -170,6 +180,7 @@ export function attemptDispatch(
   checkWriter: () => Promise<void>,
   pool = fixture.runner.pool,
   stopping = () => false,
+  work?: DispatchWork,
 ) {
   return attemptManualDispatch(
     pool,
@@ -178,6 +189,7 @@ export function attemptDispatch(
     dispatch.payload,
     checkWriter,
     stopping,
+    work,
   )
 }
 

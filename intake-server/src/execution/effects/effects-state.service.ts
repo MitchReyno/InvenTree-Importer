@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { deletedRecords } from './deleted-records.ts'
@@ -20,6 +21,7 @@ import {
   withDeletedTargets,
   withUnconfirmedDependencies,
 } from './state-rules.ts'
+import { writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
@@ -67,7 +69,7 @@ export async function supportedStates(
   runId: string,
   plan: EffectsPlan,
 ): Promise<SupportedState[]> {
-  const attempts = await selectSupportedCreateAttempts(client, runId)
+  const attempts = (await selectSupportedCreateAttempts(client, runId)).map(withWriteTarget)
   for (const row of attempts) {
     if (row.outcome === 'response') {
       if (!row.responseBytes || !row.responseDigest) {
@@ -159,7 +161,6 @@ export async function supportedStates(
     const confirmed = rows.find(
       (row) => (row.certainty === 'confirmed' && !transfer) || positiveReceipt(row),
     )
-    // TODO(#1157): an update interrupted before its result is kept has no PK here, so no check.
     const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
     const certainty = unresolved ? 'unknown' : confirmed ? 'confirmed' : 'none'
     const latest = rows.at(-1)
@@ -193,8 +194,23 @@ export async function supportedStates(
       parentDeleted: false,
     }
   })
-  const linked = withDeletedTargets(plan, withLinkedItems(plan, states), deleted)
-  return withUnconfirmedDependencies(plan, linked)
+  return withUnconfirmedDependencies(plan, withDeletedTargets(plan, states, deleted))
+}
+
+type CreateAttempt = Awaited<ReturnType<typeof selectSupportedCreateAttempts>>[number]
+
+/**
+ * A write interrupted before its result was kept may have been sent, and only a result carries
+ * PKs. An update or link can only have changed the record its saved request names, so it is
+ * attributed to that record and can be checked; a create or upload names none.
+ */
+function withWriteTarget(row: CreateAttempt): CreateAttempt {
+  if (row.outcome !== null) {
+    return row
+  }
+  verifyBytes(row.requestBytes, row.requestDigest)
+  const target = writeTarget(strictJson(row.requestBytes.toString('utf8')))
+  return target === null ? row : { ...row, remotePks: [target] }
 }
 
 /** The records this run's journal proves deleted, from its own retained replies. */
@@ -211,23 +227,6 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
     }
   }
   return deletedRecords(replies)
-}
-
-/**
- * A link can only have keyed the item it names, so one interrupted before its result is still
- * attributed to its line's created item and can be read back.
- */
-function withLinkedItems(plan: EffectsPlan, states: SupportedState[]) {
-  return states.map((state) => {
-    if (state.kind !== 'link_stock_barcode' || state.remotePks.length || !state.createIntentId) {
-      return state
-    }
-    const line = plan.effects.find((effect) => effect.operationKey === state.operationKey)
-    const stock = states.find((item) => item.operationKey === line?.dependencies[0])
-    return stock?.certainty === 'confirmed' && stock.remotePks.length === 1
-      ? { ...state, remotePks: stock.remotePks }
-      : state
-  })
 }
 
 /** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */

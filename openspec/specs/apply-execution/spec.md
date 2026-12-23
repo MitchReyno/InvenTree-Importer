@@ -103,6 +103,12 @@ Physical apply SHALL start only from the explicit runner process after a durable
 - **WHEN** the scheduler recovers that workflow
 - **THEN** no new physical writer is started and the run is reported from its journal.
 
+#### Scenario: Database lost as apply ends
+
+- **GIVEN** a claimed dispatch whose apply has ended
+- **WHEN** the intake database is unreachable as the runner settles the dispatch
+- **THEN** the runner tries again until the database returns, launches nothing more, settles the dispatch from the journal and releases the source if no result is unknown.
+
 ### Requirement: Apply single physical writer
 
 Before any of a run's requests, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. The read-only verification entry point for an earlier run is exempt: it holds no writer claim, sends only reads, journals each read intent before sending it, and can't dispatch a mutation; every mutation-capable path keeps both claims.
@@ -179,6 +185,12 @@ Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separate
 - **WHEN** it is checkpointed
 - **THEN** it records `proven_not_sent` with certainty `none`.
 
+#### Scenario: Update interrupted before its result
+
+- **GIVEN** an update of an existing record whose writer was killed after the intent committed and before a result was recorded
+- **WHEN** the run is read
+- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update is never sent again.
+
 ### Requirement: Apply unknown outcomes block further creates
 
 An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode. A run MAY look up only its own exact keys: a `/4` link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and an owned-fake stock attachment of a media or `/1`–`/3` plan is found by its artifact key. A key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
@@ -210,6 +222,12 @@ Cancellation SHALL be a durable, idempotent request on the run, checked before e
 - **GIVEN** a queued run with a pending operation
 - **WHEN** cancellation is recorded before that operation is authorized
 - **THEN** no request is sent, and only that original pending operation may later be resumed.
+
+#### Scenario: Cancel after a recovery was claimed
+
+- **GIVEN** a recovery of a `/4` effect that the runner has claimed
+- **WHEN** cancellation is recorded before its next request is authorized
+- **THEN** no further request is sent, the dispatch finishes, and the source is released unless a result is unknown.
 
 ### Requirement: Apply original-run recovery
 

@@ -18,6 +18,7 @@ import {
 import { selectCommandById } from '#/db/command.repository.ts'
 import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import type { KeyedFailureRun } from '#/events/failure-run.ts'
+import { log } from '#/events/log.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import {
   loadRun,
@@ -139,8 +140,10 @@ async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, 
  * attempts. Before the claim, a failure that can pass leaves the dispatch queued and returns
  * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch
  * that will never run (`neverRuns`) is settled, never claimed, and an attempt that sees the
- * runner's stop before its claim claims nothing.
- * `checkWriter` is the designated writer's identity check, replaceable only by controlled tests.
+ * runner's stop before its claim claims nothing. After the launch, a dispatch that can't be
+ * settled also returns `waiting`, so a later attempt inspects it rather than leaving it running.
+ * `checkWriter` is the designated writer's identity check; it and `work` are replaceable only by
+ * controlled tests.
  */
 export async function attemptManualDispatch(
   pool: Pool,
@@ -150,12 +153,13 @@ export async function attemptManualDispatch(
   checkWriter: () => Promise<void> = () =>
     requireDesignatedWriter(pool, config.deploymentId, config.profile),
   stopping: () => boolean = () => false,
+  work: DispatchWork = DISPATCH_WORK,
 ): Promise<DispatchAttempt<StockSnapshot>> {
   const writerWait = await writerWaitReason(checkWriter)
   let retained: Retained
   try {
     retained = await transaction(pool, (client) =>
-      retainDispatch(client, config, workflowId, payload, writerWait, stopping),
+      retainDispatch(client, config, workflowId, payload, writerWait, stopping, work),
     )
   } catch (error) {
     if (waitReason(error) === 'database_unavailable') {
@@ -169,32 +173,37 @@ export async function attemptManualDispatch(
   if (!retained.launch) {
     return { kind: 'decided', result: await snapshot(pool, retained.runId) }
   }
+  const launched = retained
+  const applied = await work.apply(config, launched).then(
+    (result) => ({ result }),
+    (error: unknown) => ({ error }),
+  )
   try {
-    const result = retained.readOnly
-      ? await verifyInProcess(config, retained.runId, retained.recoveryIds)
-      : await superviseApply(config, retained.runId, retained.recoveryIds)
     await transaction(pool, async (client) => {
-      const changed = await settleRunningDispatch(client, retained, 'finished', null)
+      if ('error' in applied) {
+        await retainDispatch(client, config, workflowId, payload, null, stopping, work)
+        return
+      }
+      const changed = await settleRunningDispatch(client, launched, 'finished', null)
       if (changed.rowCount) {
-        await publishManualRun(client, retained.runId)
+        await publishManualRun(client, launched.runId)
       }
     })
-    return { kind: 'decided', result }
   } catch (error) {
-    // TODO(#1154): a database lost here leaves the dispatch running and its workflow in ERROR.
-    await transaction(pool, async (client) => {
-      const changed = await settleRunningDispatch(
-        client,
-        retained,
-        'interrupted',
-        'original_run_inspection_required',
-      )
-      if (changed.rowCount) {
-        await publishManualRun(client, retained.runId)
-      }
+    // Still claimed, so the next attempt inspects it and launches nothing.
+    log.error({
+      event: 'manual_dispatch_settle_failed',
+      run_id: launched.runId,
+      dispatch_id: launched.dispatchId,
+      error,
+      ...('error' in applied ? { apply_error: applied.error } : {}),
     })
-    throw new Error('apply_interrupted_inspect_original_run', { cause: error })
+    return { kind: 'waiting', reason: 'database_unavailable' }
   }
+  if ('error' in applied) {
+    throw new Error('apply_interrupted_inspect_original_run', { cause: applied.error })
+  }
+  return { kind: 'decided', result: applied.result }
 }
 
 /**
@@ -232,17 +241,35 @@ async function writerWaitReason(checkWriter: () => Promise<void>) {
   }
 }
 
+interface Launched {
+  kind: 'retained'
+  launch: true
+  runId: string
+  dispatchId: string
+  recoveryIds: string[]
+  readOnly: boolean
+}
+
 type Retained =
   | { kind: 'waiting'; reason: DispatchWait }
   | { kind: 'retained'; launch: false; runId: string; dispatchId: string; recoveryIds: string[] }
-  | {
-      kind: 'retained'
-      launch: true
-      runId: string
-      dispatchId: string
-      recoveryIds: string[]
-      readOnly: boolean
-    }
+  | Launched
+
+/** What an attempt does with apply's own role, outside the runner's connection. */
+export interface DispatchWork {
+  /** Applies a claimed dispatch; resolves or rejects only once nothing of it can still send. */
+  apply(config: ManualRunnerConfig, launched: Launched): Promise<StockSnapshot>
+  /** Releases the run's source if its journal is safely settled. */
+  release(config: ManualRunnerConfig, authority: RunAuthority): Promise<void>
+}
+
+const DISPATCH_WORK: DispatchWork = {
+  apply: (config, { readOnly, runId, recoveryIds }) =>
+    readOnly
+      ? verifyInProcess(config, runId, recoveryIds)
+      : superviseApply(config, runId, recoveryIds),
+  release: releaseSettledSource,
+}
 
 interface CheckedDispatch {
   row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
@@ -258,15 +285,17 @@ interface ReadDispatch extends CheckedDispatch {
 
 /**
  * Takes the run's dispatch-decision lock, then locks the workflow's dispatch and checks it against
- * its command and run; a mismatch is refused. The source of a dispatch that will never run is
- * released between the two, so the target is never locked while the dispatch row is held. Under the
- * decision lock a queued dispatch stays queued and its revocation cannot change.
+ * its command and run; a mismatch is refused. The source of a dispatch that will never run, or
+ * that was claimed and is now only inspected, is released between the two where its journal is
+ * settled, so the target is never locked while the dispatch row is held. Under the decision lock a
+ * queued dispatch stays queued and its revocation cannot change.
  */
 async function readDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
   workflowId: string,
   payload: unknown,
+  work: DispatchWork = DISPATCH_WORK,
 ): Promise<ReadDispatch> {
   // The payload's run is checked against the dispatch below; a false one is refused there.
   await lockRunDispatchDecision(client, payloadRunId(payload))
@@ -285,10 +314,11 @@ async function readDispatch(
   // Decided once: a journal an earlier apply child still moves on after this is apply's to refuse.
   const refusal =
     seen.row.state === 'queued' ? await neverRuns(client, seen, verificationOnly) : null
-  if (refusal) {
-    // No other dispatch of the run can need the source: the run offers no new start or recovery
-    // while its latest dispatch is queued, and checks that under the decision lock.
-    await releaseSettledSource(config, seen.authority)
+  if (refusal || seen.row.state === 'running') {
+    // A claimed one's apply may have ended before its own release. No other dispatch of the run can
+    // need the source: the run offers no new start or recovery while its latest dispatch is
+    // active, and checks that under the decision lock.
+    await work.release(config, seen.authority)
   }
   const read = await checkedDispatch(
     client,
@@ -400,8 +430,9 @@ async function retainDispatch(
   payload: unknown,
   writerWait: DispatchWait | null,
   stopping: () => boolean,
+  work: DispatchWork,
 ): Promise<Retained> {
-  const read = await readDispatch(client, config, workflowId, payload)
+  const read = await readDispatch(client, config, workflowId, payload, work)
   const { row, authority, recoveryIds, verificationOnly } = read
   // Once the target has switched, an earlier run's verification runs read-only in this process,
   // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
