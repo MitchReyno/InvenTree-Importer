@@ -589,6 +589,17 @@ The written-lines rule found that unit tests ran 8 of the 39 lines this change w
 
 **Adversarial pass.** `reapCommand` returns the recorded command with its keys in the same order, since the guest compares the command's digest. `routeKey` of a connection that has greeted without a provider matches no route, and only greeted turn connections are looked up. `git grep -n "guestRoute\|routeKey" -- intake-server/src` shows the coordinator as the only caller; `lane-offers.ts` builds the same keys from an offer's route and kind.
 
+### 2026-12-23T23:16:17+11:00: PR-C review round 1 (Codex gpt-6.2-sol, on `b8e7f987`)
+
+0 blocking, 4 non-blocking, all fixed.
+
+- `docs/development-vm.md` now says to rerun `pnpm vm:setup` after an update and how to upgrade from scripted turns in the VM. The wipe comes before the update, since the updated command refuses the old settings.
+- `tasks.md` said the process fixture runs `/7` and that functional files and previews ran locally. It now matches this file.
+- Four descriptions still named retired behaviour: the provider proxy's comment, `.env.example`'s credential tunnel, the smoke cleanup's container names, and which refusal scripted agents in the VM get.
+- Two session worker cases left their temporary directories behind. They were like that before the move.
+
+**Impact and adversarial pass.** The directories are registered before the worker, so the worker is stopped before its files go. `git grep -n -i "synthetic guest\|credential tunnel\|general relay"` outside `openspec/` finds only a test name that says there is no tunnel.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.

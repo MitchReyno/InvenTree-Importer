@@ -107,6 +107,7 @@ describe('session-worker', () => {
       own(() => fixture.dispose())
       const capture = await fixture.seedCapture()
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
+      own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')
       await mkdir(stateRoot, { mode: 0o700 })
       const worker = syntheticWorker(fixture, root, stateRoot)
@@ -267,6 +268,7 @@ describe('session-worker', () => {
         }),
       )
       const root = await mkdtemp(join(tmpdir(), 'session-slots-test-'))
+      own(() => rm(root, { recursive: true, force: true }))
       const executable = join(root, 'provider.cjs')
       await writeFile(
         executable,
