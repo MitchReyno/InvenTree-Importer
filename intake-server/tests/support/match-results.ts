@@ -3,6 +3,7 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import type { MatchResult } from '#/processing/match/outcome.ts'
 import type { processingMatches } from '#/processing/match/schema.ts'
+import type { Row } from './fake-tables.ts'
 
 export const LOT = testId('a', 1)
 export const PROPOSAL = testId('b', 1)
@@ -60,6 +61,25 @@ export const UNBOUND: MatchBindingDto = {
   part_pk: null,
   operator: false,
   draft: null,
+}
+
+/** The Match row as stored, of a lot cleared by its first search. */
+export function storedMatch(lot_id: string, identity: MatchIdentityDto, change: Row = {}): Row {
+  return {
+    lot_id,
+    batch_id: testId('c', 2),
+    search_generation: '1',
+    settled_generation: '1',
+    outcome_revision: '1',
+    state: 'clear',
+    waits: [],
+    identity_bytes: Buffer.from(canonicalRecord(identity)),
+    binding: UNBOUND,
+    question_id: null,
+    updated_at: '2026-01-01 00:00:00+00',
+    identity_revision: '1',
+    ...change,
+  }
 }
 
 /** A lot's Match row, settled on its first search and nothing decided. */
