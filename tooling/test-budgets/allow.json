@@ -192,6 +192,10 @@
     "issue": 643
   },
   {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-raw-output.test.ts",
+    "issue": 643
+  },
+  {
     "file": "intake-server/src/agents/shared-vm/shared-vm-turn-end.test.ts",
     "issue": 643
   }

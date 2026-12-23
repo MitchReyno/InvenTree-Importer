@@ -5,7 +5,7 @@ The plan merged on `main` (#1087). Task 1 (PR-A) is in progress.
 ## Changes to the plan
 
 - **2026-12-19T19:08+11:00, task 1 (PR-A):** Both measured per-case costs turned out to live in production code rather than test support (`startSessionToolServer` and `readContinuations`/`startFreshEligibility`). Per design D8, the two small behavior-preserving production fixes (`startSessionToolServer`'s `preClose` socket cleanup and `readGates` skipping unread wake/idle checks plus reusing group delivery lookups) land in PR-A with regressions, and the remaining `startFreshEligibility` brief-sealing and per-view `readGates` SQL cost is filed as #1097.
-- **2026-12-24T01:21+11:00, task 3 (PR-C):** Switching `pairedCertificates` to committed fixtures also removed the last process from six additional functional files not named in `tasks.md`'s initial sweep (`shared-vm-terminal`, `shared-vm-deliveries`, `shared-vm-claude-catalog`, `shared-vm-tool-images`, `turns/guest-turn.claim`, and 5 of 6 cases in `credential-process`). All six moved so `intake-guard.mjs` stays green. Non-DB, non-app files moved to `unit` (`.test.ts`) as required by `test-placement` (`pg-without-db`), with the 9 real-wait files added to `tooling/test-budgets/allow.json` under #643 until task 7 (PR-G) shortens their waits. Two small macOS `intake-guard.mjs` incompatibilities were resolved: `mcp-proxy.ts` and `model-catalog.test.ts` now pass `join(tmpdir(), ...)` instead of hardcoded `'/tmp/...'` (unchanged on Linux/containers where `tmpdir() === '/tmp'`), and `shared-vm-turn-end.test.ts` asserts `assert.isFalse(worker.proxy.listening)` after proxy close (matching `decoder-dispatcher.test.ts:196`) because `intake-guard.mjs` forbids unit tests from connecting to a closed port.
+- **2026-12-24T01:21+11:00, task 3 (PR-C):** Switching `pairedCertificates` to committed fixtures also removed the last process from additional functional files not named in `tasks.md`'s initial sweep (`shared-vm-terminal`, `shared-vm-deliveries`, `shared-vm-claude-catalog`, `shared-vm-tool-images`, `shared-vm-raw-output`, `turns/guest-turn.claim`, and 5 of 6 cases in `credential-process`; `shared-vm-synthetic-failure.functional.test.ts` was deleted on `origin/main` in `2eedee814`). All moved so `intake-guard.mjs` stays green. Non-DB, non-app files moved to `unit` (`.test.ts`) as required by `test-placement` (`pg-without-db`), with the 10 real-wait files added to `tooling/test-budgets/allow.json` under #643 until task 7 (PR-G) shortens their waits. Two small macOS `intake-guard.mjs` incompatibilities were resolved: `mcp-proxy.ts` and `model-catalog.test.ts` now pass `join(tmpdir(), ...)` instead of hardcoded `'/tmp/...'` (unchanged on Linux/containers where `tmpdir() === '/tmp'`), and `shared-vm-turn-end.test.ts` asserts `assert.isFalse(worker.proxy.listening)` after proxy close (matching `decoder-dispatcher.test.ts:196`) because `intake-guard.mjs` forbids unit tests from connecting to a closed port.
 
 ## Unexpected challenges
 
@@ -223,3 +223,18 @@ Impact check: `report.cjs` is the list's only reader. On the two failed CI speed
 Review round 1 (GPT-6.2 Sol on `32d00b25e`): 2 blocking, both fixed. #1101 was missing from the open items, and its priority was Low where a CI-only defect is Medium; the issue is now Medium.
 
 Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section records the rounds. The loop stops here; nothing left touches the code.
+
+## PR-C review
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `2e3b01e9e` (2026-12-24T01:32+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 2`.
+- **Finding 1 (blocking) — Moving 1 case overwrote 8 existing cases in `provider-status.service.integration.test.ts`:**
+  - **Fix:** Restored all 8 base cases from `ccbf863d5` and appended the moved case (9/9 passing via `pnpm db:intake test:files`).
+- **Finding 2 (blocking) — Moving 1 case overwrote 2 existing `guestCatalogAnswer` cases in `model-catalog.test.ts`:**
+  - **Fix:** Restored both base cases beside the moved case (3/3 passing in `unit`).
+- **Finding 3 (blocking) — `shared-vm-raw-output.functional.test.ts` and `shared-vm-synthetic-failure.functional.test.ts` started no process after removing `openssl`:**
+  - **Fix:** Moved `shared-vm-raw-output.functional.test.ts` to `shared-vm-raw-output.test.ts` (31/31 passing in `unit`, added to `allow.json` under #643), merged `origin/main` (`9f15aa14f`) which deleted `shared-vm-synthetic-failure.functional.test.ts` in `2eedee814`, and updated the Changes-to-the-plan note.
+- **Finding 4 (non-blocking) — Stale comment in `turns/turn-end.codec.test.ts:4`:**
+  - **Fix:** Updated the comment to `shared-vm-turn-end.test.ts`.
+- **Finding 5 (non-blocking) — Duplicated test helpers across 3 split pairs:** Deferred as non-blocking to avoid touching unchanged test helpers outside this move PR.
