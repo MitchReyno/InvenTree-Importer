@@ -254,8 +254,7 @@ export type StockFact = 'date_code' | 'packaging' | 'condition'
 
 /**
  * A fact's value as Review's Confirm takes it: the stock selection it sets and its text, or why it
- * can't be confirmed as it stands. A blank value, or packaging whose kind has a control character,
- * is not shown at all (null).
+ * can't be confirmed as it stands. A blank value is not shown at all (null).
  */
 export function stockFactConfirm(
   field: StockFact,
@@ -278,10 +277,19 @@ export function stockFactConfirm(
   }
   if (field === 'packaging') {
     const kind = (value as Packaging).kind.trim()
-    if (!kind || hasControl(kind)) {
+    if (!kind) {
       return null
     }
     const packaging = examinePackaging(value as Packaging)
+    if (hasControl(kind)) {
+      return {
+        text: clip(packagingText(packaging)),
+        confirm: {
+          blocked:
+            'This packaging has a control character, so it can’t be set as it is; set it on the lot.',
+        },
+      }
+    }
     return {
       text: clip(packagingText(packaging)),
       confirm: packagingFits(packaging)

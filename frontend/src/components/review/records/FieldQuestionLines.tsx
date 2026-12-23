@@ -14,6 +14,7 @@ import { space } from '#/theme/generated/tokens'
 import { useDraft, type Save } from './draft'
 import { IdentityAnswer } from './IdentityAnswer'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
+import { QuestionOption } from './QuestionOption'
 
 type Asked = NonNullable<BatchRecordDto['asked']>[number]
 type Answered = FieldAnswerDto['field']
@@ -198,13 +199,12 @@ function AnswerRow({
         {question &&
           step.answer.kind === 'choice' &&
           step.answer.options.map((option) => (
-            <Button
+            <QuestionOption
               key={option.id}
+              option={option}
               disabled={off}
-              onClick={() => void send({ kind: 'choice', option_id: option.id }, question.basis)}
-            >
-              {option.label}
-            </Button>
+              onChoose={() => void send({ kind: 'choice', option_id: option.id }, question.basis)}
+            />
           ))}
         {canType && (
           <>

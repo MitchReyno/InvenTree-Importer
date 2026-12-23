@@ -274,6 +274,21 @@ describe('fieldQuestions', () => {
     assert.isDefined(questions.find((question) => question.field === 'mpn'))
   })
 
+  test('packaging read over two lines is asked, and named as read rather than offered', () => {
+    const facts = examineFacts({
+      packaging: {
+        value: { kind: 'Cut\ntape', seal: 'sealed' },
+        confidence: 'low',
+        sources: [photo],
+        question: material('What is it packed in?'),
+      },
+    })
+    const [packaging] = asked(PROVISIONAL, { facts }).map((item) => item.question)
+    assert.strictEqual(packaging.field, 'packaging')
+    assert.strictEqual(packaging.step.answer.kind, 'text')
+    assert.deepEqual(packaging.read_as, ['Cut tape, sealed'])
+  })
+
   test('a field that is High, or that nobody asks about, has no question', () => {
     assert.deepEqual(
       asked(PROVISIONAL, { facts: examineFacts({}), identity: examineIdentity({}) }),

@@ -528,7 +528,7 @@ describe('facts', () => {
     const blank = examineFacts({
       date_code: { value: ' ', confidence: 'high', sources: [photoRef] },
       packaging: {
-        value: { kind: 'Cut\ttape', seal: 'sealed' },
+        value: { kind: ' ', seal: 'sealed' },
         confidence: 'low',
         sources: [photoRef],
       },
@@ -551,6 +551,24 @@ describe('facts', () => {
       assert.strictEqual(valueOutcome(other, HOLDING).used, 'shown')
       assert.isFalse(valueOutcome(other, HOLDING).asked)
     }
+  })
+
+  test('packaging read over two lines keeps its field, and holds as any Low value does', () => {
+    const lines = examineFacts({
+      packaging: {
+        value: { kind: 'Cut\ntape', seal: 'sealed' },
+        confidence: 'low',
+        sources: [photoRef],
+        question: { prompt: 'What is it packed in?', free_text: true },
+      },
+    })
+    const all = fields({ processing: processing([examineJob(proposal(640, lines))]) })
+    const packaging = byKey(all, 'packaging')
+    assert.isFalse(packaging.editable)
+    assert.deepEqual(packaging.notImportable, ['edit_refuses'])
+    const outcome = valueOutcome(packaging, { ...HOLDING, important_fields: ['packaging'] })
+    assert.strictEqual(outcome.used, 'held')
+    assert.isTrue(outcome.asked)
   })
 
   test('each fact holds its typed value and alternatives, and every one asks', () => {

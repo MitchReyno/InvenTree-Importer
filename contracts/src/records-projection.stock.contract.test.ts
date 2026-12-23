@@ -576,6 +576,18 @@ test('a date code with a control character is refused as such, not as too long',
   assert.match(batch?.blocked ?? '', /control character/)
 })
 
+test('packaging read over two lines is shown and refused, not dropped', () => {
+  const record = stockRecord({
+    capture: capture(),
+    processing: processing([
+      job(702, 'examine', examined(740, { packaging: { kind: 'Cut\ntape', seal: 'sealed' } })),
+    ]),
+  })
+  const packaging = record.proposed_values?.find((value) => value.field === 'packaging')
+  assert.strictEqual(packaging?.confirm, null)
+  assert.match(packaging?.blocked ?? '', /control character/)
+})
+
 test('the batch’s notes join the lot’s in the proposed stock notes', () => {
   const at = '2026-11-30T00:00:00.000Z'
   const record = stockRecord({

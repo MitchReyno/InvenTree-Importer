@@ -1052,6 +1052,15 @@ This is the third round to find the same class, and my round 2 search missed it:
 - Three commits; only `gaps.txt` conflicted.
 - Main's new `correction.service.test.ts` pinned that an MPN with a drafted manufacturer is not confirmed. That is the behaviour this change set out to replace (see the review notes on `confirmedIdentifiers`), so its expectation now follows the design.
 
+### PR-B: review round 10 on `14b55d7d4` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **Low packaging read over two lines lost its question.** Review's Confirm mapping dropped packaging with a control character, so the field, its question and its hold went with it. An earlier round had settled this by giving a dropped value no field, which stopped a hold nobody could see but also hid the doubt. `stockFactConfirm` now treats such packaging as it treats a date code: shown, and refused with a reason. The question names what was read and takes a typed answer. Only a blank value is still dropped.
+2. **Options showed no evidence.** Both forms drew the label alone. `QuestionOption` now shows an option's level, sources and reason beside its button.
+
+**Impact check.** `stockFactConfirm` has five readers. The stock record, `valueInForce`, `lotFields` and the field answer already handle a refused date code, and the typed-answer path still refuses such packaging. No other form draws question options in Review.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

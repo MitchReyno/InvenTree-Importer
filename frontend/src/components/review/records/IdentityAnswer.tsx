@@ -8,6 +8,7 @@ import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answ
 import { space } from '#/theme/generated/tokens'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
+import { QuestionOption } from './QuestionOption'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -147,32 +148,30 @@ export function IdentityAnswer({
     <li>
       <Form role="group" aria-label="Answer: identity">
         {choicesOf(mpnQuestion).map((option) => (
-          <Button
+          <QuestionOption
             key={`mpn:${option.id}`}
+            option={option}
             disabled={off}
-            onClick={() => {
+            onChoose={() => {
               edit({
                 mpn: option.value,
                 ...(makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
               })
               start()
             }}
-          >
-            {option.label}
-          </Button>
+          />
         ))}
         {choicesOf(makerQuestion).map((option) => (
-          <Button
+          <QuestionOption
             key={`maker:${option.id}`}
+            option={option}
             disabled={off}
-            onClick={() => {
+            onChoose={() => {
               setMakerSet(true)
               edit({ manufacturer: option.value })
               start()
             }}
-          >
-            {option.label}
-          </Button>
+          />
         ))}
         {!open && (
           <Button disabled={off} onClick={start}>
