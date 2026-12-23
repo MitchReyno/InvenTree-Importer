@@ -21,7 +21,7 @@ import {
   type BatchCounts,
   type RetainedState,
 } from '#/header/workSegments'
-import { openBatchView, type OpenBatchView } from '#/header/openBatch'
+import { countedElsewhere, openBatchView, type OpenBatchView } from '#/header/openBatch'
 import {
   EventTime,
   media,
@@ -84,6 +84,8 @@ export function ActivityPopover({
   const processing = work.filter((item) => item.kind === 'processing')
   const imports = work.filter((item) => item.kind === 'import')
   const paused = data?.paused_batches ?? []
+  // Counted work no job or session stands for, such as a match choice.
+  const elsewhere = data ? countedElsewhere(data, batchId) : []
   // One Processing entry per batch, the open batch first; each import run is its own entry. A
   // paused batch gets one even with no work listed, so it can be resumed, and so does a batch whose
   // work was cut from the bounded list while its sessions were not.
@@ -92,6 +94,7 @@ export function ActivityPopover({
       ...processing.map((item) => item.batch_id),
       ...paused.map((entry) => entry.batch_id),
       ...sessions.map((session) => session.batch_id),
+      ...elsewhere,
       // The open batch's counted work, Match's or jobs queued for a claim, is listed with or
       // without an agent job.
       ...(batchId && view.listed ? [batchId] : []),
@@ -122,6 +125,7 @@ export function ActivityPopover({
     !!data &&
     !work.length &&
     !sessions.length &&
+    !elsewhere.length &&
     !data.work_truncated &&
     !data.sessions_truncated
 
@@ -151,14 +155,12 @@ export function ActivityPopover({
             moving={moving}
             view={batch === batchId && view.counts ? view : undefined}
             workKey={workKey}
-            // Resume sends only for a batch the header read lists as paused, which leaves out
-            // archived batches; the button says the same.
+            // Resume sends only for a batch the header read lists as paused; the button says so.
             resumeUnavailable={
               resumeUnavailable ??
               (paused.some((entry) => entry.batch_id === batch)
                 ? undefined
-                : // TODO(#579): only Match work says a batch is archived, so this can't tell one apart.
-                  'The workflow read doesn’t list this batch as paused. If it is archived, resume the archived batch from its page first.')
+                : 'The workflow read doesn’t list this batch as paused.')
             }
           />
         )
@@ -177,6 +179,12 @@ export function ActivityPopover({
         {data?.work_truncated && (
           <Small>
             Work coverage is partial. Open the owning views for additional retained work.
+          </Small>
+        )}
+        {data?.waiting_truncated && (
+          <Small>
+            More batches have work waiting than are listed here. Open them from{' '}
+            <Link href="#">Batches</Link>.
           </Small>
         )}
         {data?.paused_truncated && (
@@ -260,7 +268,7 @@ function ProcessingJob({
       {paused && (
         <PausedRow>
           <StatePill state="paused" />
-          {counts?.match?.archived_batch ? (
+          {counts?.archived ? (
             // Restoring an archived batch leaves its agents paused, so both steps are needed.
             <span>
               Resume archived batch from its page, then resume its agents here before any session

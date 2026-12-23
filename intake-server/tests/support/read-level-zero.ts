@@ -29,6 +29,8 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   change_kinds: 4,
   stated_reason: 6,
   removed_versions: 6,
+  batch_archived: 7,
+  waiting_truncated: 7,
 }
 
 /** The values each read level added to a field an older build already reads. */

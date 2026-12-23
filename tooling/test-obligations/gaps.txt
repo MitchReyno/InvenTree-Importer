@@ -583,7 +583,6 @@ intake-server/src/processing/match/attempt-modes.repository.ts integration-test
 intake-server/src/processing/match/held.repository.ts integration-test
 intake-server/src/processing/match/identity-work.repository.ts integration-test
 intake-server/src/processing/match/local-reads.repository.ts integration-test
-intake-server/src/processing/match/match.repository.ts integration-test
 intake-server/src/processing/match/match.service.ts integration-test
 intake-server/src/processing/match/match.service.ts unit-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test

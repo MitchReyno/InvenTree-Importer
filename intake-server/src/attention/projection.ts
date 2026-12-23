@@ -27,8 +27,8 @@ export type AttentionSources = {
   match?: BatchMatchDto
   /** The batch's Match work, counted in the same snapshot as `match`. */
   matchWork?: MatchWorkDto
-  /** Live lots and stage counts from the same snapshot as `processing` and `matchWork`. */
-  stageWork?: { lots: number; steps: ReturnType<typeof countStageWork> }
+  /** Live lots, stage counts and whether the batch is archived, from the same snapshot as `processing` and `matchWork`. */
+  stageWork?: { lots: number; archived: boolean; steps: ReturnType<typeof countStageWork> }
 }
 
 const STEP_LABEL: Record<string, string> = {
@@ -243,6 +243,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       running: (sources.processing?.jobs ?? []).filter((job) => job.state === 'running').length,
       lots: sources.stageWork?.lots ?? sources.review.lots.length,
       paused: sources.processing?.paused === true,
+      ...(sources.stageWork?.archived ? { batch_archived: true as const } : {}),
       steps: sources.stageWork?.steps ?? stepWork(sources),
       ...(sources.match?.pipeline === 'match'
         ? {
