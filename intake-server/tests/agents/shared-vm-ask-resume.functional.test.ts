@@ -112,6 +112,8 @@ describe('shared-vm-ask-resume', () => {
         mode: 'ask-steps',
         toolProfile: true,
         subjectId,
+        // An answer about the identity would hold the lot until Examine publishes a new one.
+        fields: ['quantity'],
         log: EVENTS,
       })
       progress('ask-resume: the turn that asks')

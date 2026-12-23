@@ -293,7 +293,7 @@ function steppedQuestion(subjectId) {
     schema_version: 'bench-intake-question/2',
     subject_id: subjectId,
     reason: 'Two packets look alike and the count is unclear.',
-    fields: ['identity', 'quantity'],
+    fields: settings.fields ?? ['identity', 'quantity'],
     title: 'Same Part, how many left and where it goes',
     steps: [
       {

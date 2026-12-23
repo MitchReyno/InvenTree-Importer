@@ -160,6 +160,8 @@ export function configureFakeCli(
     toolProfile?: true
     /** The lot `ask-steps` asks about, which a stage opening does not name. */
     subjectId?: string
+    /** The fields that question affects. */
+    fields?: string[]
     /** The file, in the session's directory, the CLI logs its events to. */
     log?: string
   },
