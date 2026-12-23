@@ -80,7 +80,6 @@ probe() {
 }
 
 # This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
-# TODO(#478): the default mode's synthetic general guest is still outside this check.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
     awk '$2=="plain" { print "bench-turn-" $1; print "bench-turn-" $1 "-egress"; next }
@@ -309,10 +308,6 @@ check_launches() {
     wait "$sibling" 2>/dev/null || true
     sibling=''
   fi
-  if [[ -n $key_relay ]]; then
-    kill "$key_relay" 2>/dev/null || true
-    wait "$key_relay" 2>/dev/null || true
-  fi
   witness_finish "$marker" "$image" || return 1
   "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
 }
@@ -417,7 +412,6 @@ run_body() {
   set +m
   relay=''
   sibling=''
-  key_relay=''
   guard_vm
   # Status and catalogue forwarding starts processes in the provider's containers. A VM that
   # already holds containers (a personal installation's services) gets none: forwarding is off,
@@ -499,24 +493,23 @@ run_body() {
     scenarios
     exit
   fi
-  # Their error output, guest launches included, is kept for the launch check.
-  "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
-  relay=$!
   cd "$root/intake-server"
+  # The relays' error output, guest launches included, is kept for the launch check.
   if [[ $lifecycle == controlled ]]; then
+    "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+    relay=$!
     "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
     sibling=$!
     "${test_node[@]}" --import tsx --test tests/agents/shared-vm-cancellation.functional.test.ts
     check_launches
     exit
   fi
-  # The general relay serves synthetic sessions only. Each fake provider gets its own key lane.
+  # Each fake provider gets its own key lane.
   INTAKE_VM_API_KEY_PROVIDER=claude "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
-  sibling=$!
+  relay=$!
   INTAKE_VM_API_KEY_PROVIDER=codex "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
-  key_relay=$!
+  sibling=$!
   "${test_node[@]}" --import tsx --test tests/agents/shared-vm.functional.test.ts
-  "${test_node[@]}" --import tsx --test --test-name-pattern='^(?:.+ )?the session worker runs a synthetic session, waits for an answer and resumes with it$' tests/agents/session-worker.functional.test.ts
   limactl shell --workdir=/ "$vm" sudo sh -s -- "$remote" \
     < "$root/tooling/deployment/tests/dispatch/check-journals.sh"
   check_launches

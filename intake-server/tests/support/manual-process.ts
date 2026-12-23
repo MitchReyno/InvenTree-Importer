@@ -17,6 +17,11 @@ export async function manualProcess(
     records?: boolean
     retainedIpv6?: boolean
     /**
+     * Runs `src/main.ts` itself, whose batches are `/7`. The default entry seals `/6`, because a
+     * `/7` lot needs confirmed photos before it can be prepared.
+     */
+    stageInputs?: boolean
+    /**
      * Starts the web and runner children in their own process groups, watching this process, so a
      * group signal aimed at the fixture does not reach them. The end-to-end fixture uses this
      * because Playwright stops it with a signal to its process group.
@@ -108,30 +113,32 @@ export async function manualProcess(
   async function startWeb(extraEnv: NodeJS.ProcessEnv = {}) {
     webDiagnostic = ''
     webStderr = ''
-    web = spawn(process.execPath, nodeArgs('src/main.ts'), {
-      cwd: SERVER_ROOT,
-      env: {
-        ...baseEnv,
-        // The bridge route keeps the pipeline that starts stage sessions without Match.
-        INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
-        INTAKE_SYNTHETIC_ROUTE: 'bridge',
-        INTAKE_ORIGIN: fixture.config.origin,
-        INTAKE_DATABASE_URL: fixture.api.url,
-        INTAKE_ACTOR_ID: fixture.identity.actor,
-        INTAKE_TARGET_ID: fixture.identity.target,
-        INTAKE_TARGET_CONTEXT_ID: fixture.identity.context,
-        INTAKE_CREDENTIAL_REF: 'owned_manual_fixture',
-        INTAKE_DEV_API_KEY: 'owned-fake-token',
-        INTAKE_READ_ORIGIN: fixture.config.readOrigin,
-        INTAKE_DEPLOYMENT_ID: fixture.runnerConfig.deploymentId,
-        ...(fixture.runnerConfig.mediaBlobRoot
-          ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }
-          : {}),
-        ...extraEnv,
+    web = spawn(
+      process.execPath,
+      nodeArgs(options.stageInputs ? 'src/main.ts' : 'tests/fixtures/web-bridge.ts'),
+      {
+        cwd: SERVER_ROOT,
+        env: {
+          ...baseEnv,
+          INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
+          INTAKE_ORIGIN: fixture.config.origin,
+          INTAKE_DATABASE_URL: fixture.api.url,
+          INTAKE_ACTOR_ID: fixture.identity.actor,
+          INTAKE_TARGET_ID: fixture.identity.target,
+          INTAKE_TARGET_CONTEXT_ID: fixture.identity.context,
+          INTAKE_CREDENTIAL_REF: 'owned_manual_fixture',
+          INTAKE_DEV_API_KEY: 'owned-fake-token',
+          INTAKE_READ_ORIGIN: fixture.config.readOrigin,
+          INTAKE_DEPLOYMENT_ID: fixture.runnerConfig.deploymentId,
+          ...(fixture.runnerConfig.mediaBlobRoot
+            ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }
+            : {}),
+          ...extraEnv,
+        },
+        detached: separateGroup,
+        stdio: ['ignore', 'pipe', 'pipe'],
       },
-      detached: separateGroup,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    )
     own?.(stopChild(web, childGraceMs))
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()

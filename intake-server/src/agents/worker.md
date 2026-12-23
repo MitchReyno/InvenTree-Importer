@@ -44,7 +44,7 @@ Only the provider container mounts the selected API key, read-only. Key session 
 Probes mount the keeper’s removal records read-only. Key probes and missing-key greetings run without a credential or provider sidecar.
 
 Each relay carries up to `INTAKE_VM_RELAY_TURNS` turn connections at once (1–8, default 8, the most slots a session limit can set), and starts guests only on demand (`lane-offers.ts`).
-A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>` (or `bench-lane/2 none none plain`), with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
+A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>`, with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
 An older relay's offer, one with an earlier `bench-lane/` version by the same rule as the guest services (`guest-services.ts`), is refused and logged once per route as `vm_lane_outdated`. A turn or probe registers as a waiter with its selector (`lane-binding.ts`): `default`, or the version the worker read as in use (`credentialVersion`) for a turn, and `probe` for a probe.
 On each 100 ms poll the coordinator writes `go <selector>` on one offer of the route for a waiter that has no guest starting (and, on any route, not within 30 s of a guest that closed before it was admitted, the time its relay may take to remove a guest still starting on the shared VM; the relay confirms nothing, so this is a time bound).
 The relay then starts the guest on that connection and offers its next lane. Only a guest started from an offer is a turn peer: it must greet with a `lane` naming the start line's selector, the offer's route, the keeper's `run_id`, the version mounted and whether it was missing, consistent with the selector; one that connects without an offer, greets without a lane (an older guest image, also logged as outdated) or names another lane is refused.
@@ -67,12 +67,12 @@ The VM's size bounds its turns (`turns/turn-capacity.ts`). Each turn greeting ca
 With no report yet, or from an older guest, it is 1. The session worker passes it to the runner, and the slot claim uses the smaller of Sessions at once and it, so a session past it stays queued without a slot.
 The coordinator logs `vm_turn_capacity` when it changes.
 
-One turn at a time starts on the VM (`startup-gate.ts`): the driver enters a FIFO gate before it asks for a connection and leaves it at the guest's first `provider`, `sentEffort` or synthetic `started` frame, when the turn ends, or after 120 s.
+One turn at a time starts on the VM (`startup-gate.ts`): the driver enters a FIFO gate before it asks for a connection and leaves it at the guest's first `provider` or `sentEffort` frame, when the turn ends, or after 120 s.
 MCP and progress frames come during admission and don't release it. A turn that waits 180 s for the gate, or is still waiting for the gate or a connection when the bridge closes, throws `SessionCapacityUnavailable` and is requeued as above; cancellation ends the wait.
 Probes don't take the gate.
 
 The coordinator logs four timing events, each a record of its log with a monotonic `at_ms` (`turns/turn-timing.ts`). `vm_turn_acquiring` marks a turn starting to look for a connection, under a sample ID of its own, so a requeued turn's retry is a new sample.
-`vm_turn_admitted` is logged once per sample, at the provider's first validated frame (`provider`, `sentEffort` or synthetic `started`), never for a gate release on failure, timeout or cleanup.
+`vm_turn_admitted` is logged once per sample, at the provider's first validated frame (`provider` or `sentEffort`), never for a gate release on failure, timeout or cleanup.
 It names the route, the peer, whether that peer was already idle when the sample began, and who started its guest. Since each guest serves only the waiter it was started for, that is always this sample and the peer was never idle; the other values (`another_attempt`, `probe`, `older_relay`) are no longer produced.
 `vm_guest_go` marks the coordinator writing a start line on an offer and `vm_guest_greeted` that guest's validated greeting.
 Both carry a launch ID assigned at `go`, the peer, and whether a turn (with its sample ID) or a probe asked. The launch rides from the offer through the TLS greeting to the claim and is dropped when its connection closes; it never changes a lane or gate decision.
@@ -103,7 +103,7 @@ One login is pending at a time. A held sign-in's start from the database that ow
 A start from another database is refused while that login is live. Once that login has run out, the start cancels and abandons it and starts nothing; when that clean-up succeeds it is answered `codex_sign_in_expired`, and the next start begins a login.
 A sign-in stages its own home, so a running Codex subscription turn keeps the version it resolved. To delete a version the guest first asks the turn keeper to retire it, which the keeper refuses (`in_use`) while a turn runs on it; once retired the version is logged out and removed, and the keeper then releases the retirement (`CodexAccount.deleteVersion` in `shared-vm/credentials/codex-login.ts`).
 A credential process whose versions store holds a `sign_out` or `remove_replaced` change, which only earlier builds recorded, stops at start with `version_store_unfinished_change` in its `process_stopped` record and writes no ready file (`decodePending` in `shared-vm/credentials/credential-versions.ts`).
-These turns receive the managed Codex home and a provider-specific outbound proxy. The general relay and Claude relay have neither mount.
+These turns receive the managed Codex home and a provider-specific outbound proxy. A Claude relay's turns have neither mount.
 
 ## Native tools in the shared VM
 

@@ -11,13 +11,15 @@ useSystemClock()
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {
     test(`the direct API replaces a synthetic lead on the ${route} route with the profile unset`, async (t) => {
-      const fixture = await manualProcess(undefined, { media: true }, ownedResources(t))
+      const fixture = await manualProcess(
+        undefined,
+        { media: true, stageInputs: route === 'local' },
+        ownedResources(t),
+      )
       const channelSecret = 'disposable-synthetic-channel-secret'
       await fixture.startWeb({
         INTAKE_PROCESSING_PROFILE: undefined,
         INTAKE_PROCESSING_CHANNEL_SECRET: channelSecret,
-        // Unset for the local route, which is the server's own default.
-        INTAKE_SYNTHETIC_ROUTE: route === 'bridge' ? route : undefined,
       })
       const { batch } = await fixture.seedCapture()
       await seedPhoto(fixture, batch.id, { width: 768, height: 512 }, 'label', 60)

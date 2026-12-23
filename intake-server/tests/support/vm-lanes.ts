@@ -46,7 +46,7 @@ import type { TurnChild } from '#/agents/session/slots.service.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 
 export type LaneProvider = 'claude' | 'codex'
-export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key' | 'none'
+export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key'
 export type LaneKind = 'tools' | 'plain'
 
 export type { LaneBinding }
@@ -78,7 +78,7 @@ export const TIMING: TurnTiming = {
 
 /** The guest store and the keeper's journal and removal records. */
 export class FakeKeeper {
-  readonly defaults: Record<Exclude<LaneRoute, 'none'>, string | null> = {
+  readonly defaults: Record<LaneRoute, string | null> = {
     claude: null,
     codex: null,
     'claude-key': null,
@@ -99,7 +99,7 @@ export class FakeKeeper {
     const runId = randomUUID()
     let version: string | null = null
     let missing = false
-    if (selector !== 'probe' && route !== 'none') {
+    if (selector !== 'probe') {
       const wanted = selector === 'default' ? this.defaults[route] : selector
       const usable =
         wanted !== null &&
@@ -302,7 +302,7 @@ export function laneRelay(
     sockets.add(lane)
     lane.on('error', () => lane.destroy())
     await once(lane, 'connect')
-    const method = route === 'none' ? 'none' : route.endsWith('-key') ? 'api_key' : 'subscription'
+    const method = route.endsWith('-key') ? 'api_key' : 'subscription'
     lane.write(offerLine ?? `bench-lane/2 ${route.replace('-key', '')} ${method} ${kind}\n`)
     const startLine = new Promise<string>((settle, fail) => {
       let received = Buffer.alloc(0)
@@ -428,7 +428,7 @@ export function realGuest(
   const tools = started.kind === 'tools'
   const route = started.binding.route
   return serveGuestTurn(started.socket, {
-    provider: route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex',
+    provider: route.startsWith('claude') ? 'claude' : 'codex',
     isolated: tools,
     reapProof: tools,
     sessionsRoot: world.sessionsRoot,

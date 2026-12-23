@@ -332,6 +332,22 @@ Both cases pass on a dedicated VM with the `controlled-provider` runner built fr
 - **First run:** the turn asked and its question was stored, then the answer never waited for the session. The fake's question covers `identity`, and an answer about the identity makes Examine's record stale, so the lot waits for a new one (`fieldsSuperseded`, `memberBlock`). That is the documented behaviour. The test's question now covers `quantity` only, through `settings.fields`.
 - **Departure from D6:** the plan had the fake refuse a steer. The test offers no delivery during a turn instead, so none is sent.
 
+### 2026-12-23T22:31:09+11:00: The synthetic bridge removed (tasks 4.3 to 4.5)
+
+**RED.** Tooling: 6 failures, 181 passes (sign-in with the route set, a relay with no route flag, the keeper's selector and route refusals, the children's route, the local-only route, scripted VM agents). Intake unit: 6 failures, 18 passes (`catalogRoute`, a lane bound to `none`, two offer cases, a synthetic manifest reaching the guest (#506), a turn policy without a provider). The cases that refuse the route from an env file or the shell already passed.
+
+**GREEN.** Typecheck, lint and test obligations pass, with 2,689 intake unit tests, the catalogue integration file and the tooling tests. `lint:tests` still reports that `session-worker.functional.test.ts` is on no VM run, which its move in task 4.6 closes. The new functional files run in CI only; the commands they start were run by hand and refuse with the codes the tests expect.
+
+- **Fallback taken for `manual-process.ts`.** On `/7`, a lot whose stock is added to a Part cannot be prepared until its photos are confirmed (`stock_image_required`, `part_image_required`). Nearly every caller prepares such a lot, so design D6's fallback applies: `tests/fixtures/web-bridge.ts` starts the app from a config object that seals `/6`. `main.ts` exports `startWeb` for it and starts itself only when it is the process's entry. The environment still cannot choose the route, in that entry either. `stage-replacement.functional`'s local case runs `main.ts` itself (`stageInputs`). There is no settled-Match wait, since no caller prepares a `/7` lot.
+- **Checked by hand:** two rounds of prepare, approve and apply on the plain and the records deployments, and the attachment preview's setup, all on a free port. `preview:manual` and `preview:attachments` themselves were not run: another process held port 4330. CI runs the end-to-end journeys.
+- **An old synthetic command after an upgrade.** `confirmReaped` answers "not confirmed" for a manifest no guest runs. It does not throw, so the worker stops with `agent_reap_confirmation_required`, as design D6's upgrade note says.
+- **The keeper's old runs.** Recovery and removal go by run ID and never check the route against `ROUTES`, so a run journaled on route `none` by an older keeper is still removed.
+- **The worker's refusal code.** The worker reported the route as `session_agent_startup_refused`. It now prints `unsupported_synthetic_route`, as the web process does.
+- **#478 closes.** The smoke guard records every key and tool launch. The synthetic guest was the only one outside it.
+- **Seen, not caused here:** `dev-tailnet.test.cjs` hung once under a loaded `pnpm test:tooling` and was killed at 300 s. Alone it passes in 2 s.
+
+**Adversarial pass.** A web process started some other way than by its own path would not start at all, with `import.meta.main` false: the launcher, the image, the compose file and every test start it by path, and `git grep` finds no import of it but the new fixture. A relay with an empty key provider still fails, on the provider check. An offer for the retired route is closed with nothing written back. A worker given a pairing with scripted agents, or a VM profile without one, refuses before it opens a database.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").

@@ -12,6 +12,9 @@ const key = process.env.INTAKE_VM_API_KEY_PROVIDER
 const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
 const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
 const [vm, port, directory, image, coordinator] = process.argv.slice(2)
+if (key === undefined && !codex && !subscription) {
+  throw new Error('expected one provider route')
+}
 if (
   (key !== undefined && (codex || subscription || !['claude', 'codex'].includes(key))) ||
   (codex && subscription) ||
@@ -264,7 +267,7 @@ const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 const UNCLAIMED_RETRY_MS = 500
 
 /** This relay's route, as the turn keeper names it (tooling/deployment/keeper/container-specs.mjs). */
-const ROUTE = key ? key + '-key' : codex ? 'codex' : subscription ? 'claude' : 'none'
+const ROUTE = key ? key + '-key' : codex ? 'codex' : 'claude'
 
 /**
  * The guest command for one turn connection. The turn keeper creates and removes the launch's
@@ -348,12 +351,9 @@ function watchGuestErrors(stream, onClaimed) {
  * and nothing else until it says `go`.
  */
 const LANE_OFFER =
-  [
-    'bench-lane/2',
-    key ?? ROUTE,
-    key ? 'api_key' : ROUTE === 'none' ? 'none' : 'subscription',
-    tools ? 'tools' : 'plain',
-  ].join(' ') + '\n'
+  ['bench-lane/2', key ?? ROUTE, key ? 'api_key' : 'subscription', tools ? 'tools' : 'plain'].join(
+    ' ',
+  ) + '\n'
 /**
  * The coordinator's request to start this lane's guest for one waiter, naming what the turn keeper
  * mounts: the route's default, one credential version, or nothing for a probe.

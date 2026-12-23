@@ -26,17 +26,15 @@ export const MAX_OFFER_BYTES = 64
 const LANE_PROTOCOL = 'bench-lane/2'
 
 /** What a current offer says after its protocol: provider, sign-in method and kind of guest. */
-const CURRENT_OFFER =
-  /^(?:(claude|codex) (subscription|api_key) (tools|plain)|(none) none (plain))$/
+const CURRENT_OFFER = /^(claude|codex) (subscription|api_key) (tools|plain)$/
 
 /** What an earlier relay's offer says after its protocol: its provider and the kind of guest. */
-const EARLIER_OFFER = /^(claude|codex|none) (tools|plain)$/
+const EARLIER_OFFER = /^(claude|codex) (tools|plain)$/
 
 /**
  * The route key a relay lane's offer names, as `routeKey` in the coordinator spells it, or
  * undefined. The offer is the first line a lane writes, before any guest exists: `bench-lane/2`,
- * the provider, its sign-in method (`none` with the general relay) and whether its guests have
- * tools.
+ * the provider, its sign-in method and whether its guests have tools.
  */
 export function offerRoute(line: string) {
   const prefix = `${LANE_PROTOCOL} `
@@ -47,7 +45,7 @@ export function offerRoute(line: string) {
   if (!match) {
     return undefined
   }
-  return `${match[1] ?? 'none'}${match[2] === 'api_key' ? '-key' : ''}:${match[3] ?? match[5]}`
+  return `${match[1]}${match[2] === 'api_key' ? '-key' : ''}:${match[3]}`
 }
 
 /** The route key an earlier relay's offer names, so it can be reported outdated; else undefined. */

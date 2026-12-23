@@ -156,15 +156,11 @@ async function commandNotConfigured(command: CredentialCommand): Promise<WorkerC
  * effect, so a misconfigured worker refuses before it recovers or touches retained sessions.
  */
 function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
-  const vmProfile = vmAgentProfile(profileId)
-  if (!env.INTAKE_VM_PAIR) {
-    if (vmProfile) {
-      throw new Error('session_agent_configuration_required')
-    }
-    return undefined
-  }
-  if (!vmProfile && profileId !== 'synthetic-session/1') {
+  if (vmAgentProfile(profileId) !== !!env.INTAKE_VM_PAIR) {
     throw new Error('session_agent_configuration_required')
+  }
+  if (!env.INTAKE_VM_PAIR) {
+    return undefined
   }
   const port = Number(env.INTAKE_VM_PORT)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -187,14 +183,6 @@ async function main() {
     throw new Error('session_agent_configuration_required')
   }
   const vmBridge = vmBridgeConfiguration(process.env, config.profileId)
-  // The synthetic profile's paired guest runs `/6` inputs only, so its route keeps today's
-  // pipeline; the stage profile runs `/7` in the VM.
-  if (
-    config.profileId === 'synthetic-session/1' &&
-    !!vmBridge !== (config.syntheticRoute === 'bridge')
-  ) {
-    throw new Error('session_agent_configuration_required')
-  }
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(process.env)
   const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
@@ -413,7 +401,7 @@ async function main() {
     })
     // Started only once raw output's connection is settled: its LISTEN connection then comes from
     // the pool's open connections, never a dial still in flight while the budget is counted.
-    if (bridge && vmAgentProfile(config.profileId)) {
+    if (bridge) {
       const send = bridge.credentialCommand
       cleanup = scheduleCleanup(
         () =>
@@ -460,10 +448,7 @@ async function main() {
           .catch(() => undefined)
       },
       drivers: {
-        'synthetic-session/1':
-          config.profileId === 'synthetic-session/1' && bridge
-            ? bridge.driver
-            : syntheticSessionDriver,
+        'synthetic-session/1': syntheticSessionDriver,
         'shared-vm-agent/1': bridge?.driver,
         'shared-vm-agent/4': bridge?.driver,
       },
@@ -750,6 +735,7 @@ function sessionStopCode(error: unknown) {
     'agent_supervisor_already_running',
     'agent_reap_confirmation_required',
     'session_agent_configuration_required',
+    'unsupported_synthetic_route',
     'private_agent_state_required',
     'agent_database_required',
     'local_agent_database_required',

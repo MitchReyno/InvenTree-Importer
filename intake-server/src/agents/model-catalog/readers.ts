@@ -509,22 +509,13 @@ export function hostCodexApiReader(
 }
 
 /**
- * Where a profile reads a sign-in mode's list: in the guest, on the host, or nowhere, which keeps
- * the built-in list. VM profiles read both methods in the guest. A synthetic bridge serves
- * subscriptions only.
- * Host profiles read every mode. The API answers the built-in list for a mode with no route, so
- * a list stored under another profile is never served.
+ * Where a profile reads its model lists: in the guest, on the host, or nowhere, which keeps the
+ * built-in ones. The API answers the built-in list for a profile with no route, so a list stored
+ * under another profile is never served.
  */
-export function catalogRoute(
-  profileId: string | undefined,
-  authentication: CatalogAuthentication,
-): 'guest' | 'host' | undefined {
+export function catalogRoute(profileId: string | undefined): 'guest' | 'host' | undefined {
   if (vmAgentProfile(profileId)) {
     return 'guest'
-  }
-  const guestProfile = profileId === 'synthetic-session/1'
-  if (guestProfile) {
-    return authentication === 'subscription' ? 'guest' : undefined
   }
   return profileId === 'native-agent/2' ? 'host' : undefined
 }
@@ -550,14 +541,13 @@ export function profileCatalogReaders(options: {
   const key = (name: string) => () => host.env[name]
 
   const readers = new Map<string, CatalogReader>()
-  if (guest && catalogRoute(options.profileId, 'subscription') === 'guest') {
+  const route = catalogRoute(options.profileId)
+  if (guest && route === 'guest') {
     readers.set('claude:subscription', guestReader(guest, 'claude'))
     readers.set('codex:subscription', guestReader(guest, 'codex'))
-    if (catalogRoute(options.profileId, 'api_key') === 'guest') {
-      readers.set('claude:api_key', guestReader(guest, 'claude', 'api_key'))
-      readers.set('codex:api_key', guestReader(guest, 'codex', 'api_key'))
-    }
-  } else if (catalogRoute(options.profileId, 'subscription') === 'host') {
+    readers.set('claude:api_key', guestReader(guest, 'claude', 'api_key'))
+    readers.set('codex:api_key', guestReader(guest, 'codex', 'api_key'))
+  } else if (route === 'host') {
     readers.set('claude:subscription', hostClaudeSubscriptionReader(host))
     readers.set('codex:subscription', hostCodexSubscriptionReader(host))
     readers.set('claude:api_key', hostClaudeApiReader(secret, key('ANTHROPIC_API_KEY'), fetcher))

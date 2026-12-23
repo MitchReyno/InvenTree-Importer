@@ -45,6 +45,7 @@ describe('stage-profile-admission', () => {
     const sealed = (publicPages: boolean) =>
       ({
         profile_id: 'shared-vm-agent/4',
+        agent: { provider: 'claude', authentication: 'subscription' },
         web: { public_pages: publicPages, prefer_datasheets: true },
       }) as SessionInputDto
     assert.strictEqual(turnPolicy(sealed(true), hosts).public_pages, true)
@@ -56,9 +57,12 @@ describe('stage-profile-admission', () => {
     assert.throws(() => bridgeProtectedHosts({}, 'shared-vm-agent/4'))
   })
 
-  test('shared-vm-agent/4 reads subscription model lists in the guest', () => {
-    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
-    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
+  test('shared-vm-agent/4 reads model lists in the guest', () => {
+    assert.strictEqual(catalogRoute('shared-vm-agent/4'), 'guest')
+  })
+
+  test('a scripted profile reads no model list, so both providers keep the built-in ones', () => {
+    assert.strictEqual(catalogRoute('synthetic-session/1'), undefined)
   })
 
   test('a session worker never launches decoders itself for its image tools', () => {

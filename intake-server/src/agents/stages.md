@@ -9,7 +9,7 @@
 ## Stage briefs (`bench-intake-input/7`)
 
 A `/7` session starts from a brief sealed into its input, so a successor sees what earlier stages and the operator established instead of redoing it.
-The local synthetic route and `shared-vm-agent/4` seal `/7` inputs. The synthetic bridge route seals `/6`. The API and worker share `INTAKE_SYNTHETIC_ROUTE`; a worker checks its actual pairing against that setting and refuses a local `/7` input on the synthetic bridge.
+The scripted profile (`synthetic-session/1`) and `shared-vm-agent/4` seal `/7` inputs. Scripted sessions run only on the host: a worker given a VM pairing with that profile refuses to start.
 
 - **Version by lineage** (`processing/stage-policy.service.ts`): Start, a stable identity's successors, replacement and the Start-fresh check seal the version of the batch's Examine lead input, or the configuration's when the batch has no lead.
   A retained `/6` lead never gets `/7` successors. Under `/7`, Start queues Research and Images only, and only what Match allows, in the modes its outcome sets and pinned to the identity Match searched; there is no Inventory session (see the [Processing architecture](../processing/ARCHITECTURE.md#match-bench-intake-input7)).
