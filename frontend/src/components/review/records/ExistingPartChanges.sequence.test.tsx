@@ -60,6 +60,7 @@ const LIKELY = [
   'the reply comes',
   'Match decides',
 ]
+const ANSWERS = Array.from({ length: 5 }, () => ['keep mine', 'take theirs']).flat()
 const PARTS = { '144': 'RES-0144', '200': 'RES-0200' } as const
 type PartPk = keyof typeof PARTS
 
@@ -359,7 +360,12 @@ async function run(seed: number, reached: Set<string>) {
       })
       return true
     },
-    'another tab clears': () => store.delete(`${target}:${labelOf(pick(LOTS))}`),
+    'another tab clears': () => {
+      const confirmed = LOTS.map((lot) => `${target}:${labelOf(lot)}`).filter((key) =>
+        store.has(key),
+      )
+      return confirmed.length > 0 && store.delete(pick(confirmed))
+    },
     'the reply comes': async () => {
       const waiting = reply
       reply = null
@@ -427,7 +433,10 @@ async function run(seed: number, reached: Set<string>) {
   try {
     await settle()
     for (let step = 0; step < STEPS; step += 1) {
-      const name = pick([...Object.keys(events), ...LIKELY, ...LIKELY])
+      // Another tab's change under a draft is rare, so it is answered often once one is on screen.
+      const asked = document.querySelector('[aria-label$="changed since you started editing"]')
+      const answers = asked ? ANSWERS : []
+      const name = pick([...Object.keys(events), ...LIKELY, ...LIKELY, ...answers])
       const decision = `${target}:${decided.length > 0}`
       if (await events[name]()) {
         log.push(name)
