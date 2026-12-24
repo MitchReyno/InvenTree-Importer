@@ -150,6 +150,7 @@ export type MatchListOperation =
   | ({ kind: 'list_stock'; part?: string; batch?: string; nsn_tag?: string } & MatchPage)
   | ({ kind: 'list_part_parameters'; part: string } & MatchPage)
   | ({ kind: 'list_part_attachments'; part: string } & MatchPage)
+  | ({ kind: 'list_manufacturer_part_attachments'; manufacturer_part: string } & MatchPage)
   | { kind: 'list_category_parameters'; category: string }
   /** The categories directly under one parent, and those at the top level. */
   | ({ kind: 'list_child_categories'; parent: string; name?: string; search?: string } & MatchPage)
@@ -260,6 +261,16 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
     query: [
       fixed('model_type', 'part'),
       filter('part', 'model_id', 'pk', true),
+      fixed('ordering', 'upload_date'),
+    ],
+  },
+  list_manufacturer_part_attachments: {
+    path: '/api/attachment/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      fixed('model_type', 'manufacturerpart'),
+      filter('manufacturer_part', 'model_id', 'pk', true),
       fixed('ordering', 'upload_date'),
     ],
   },
@@ -933,6 +944,20 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /** A manufacturer part's datasheet: one multipart create naming `manufacturerpart`. */
+    async sendManufacturerDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'manufacturer_datasheet')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('manufacturer_datasheet_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
@@ -1178,6 +1203,7 @@ export type SupportedMutationKind =
   | 'link_stock_barcode'
   | 'stock_tags'
   | 'stock_attachment'
+  | 'manufacturer_datasheet'
 /** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
 type CatalogueMutationKind =
   'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'

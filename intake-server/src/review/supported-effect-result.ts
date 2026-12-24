@@ -24,7 +24,7 @@ type ResultState = Pick<
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record, resuming
  * one proven not sent, or nothing. A recorded conflict offers nothing, and neither does an unsent
- * effect that needs a record proven deleted, or a manufacturer part that conflicted; a `/3` effect
+ * effect that needs a record proven deleted, or a step of its run that conflicted; a `/3` effect
  * left unknown with no attributed record can only be inspected in InvenTree. An unknown link or
  * tags step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle.
  */
@@ -73,7 +73,8 @@ export function supportedEffectResultState(
     unattributedUnknown &&
     (STAGE_EFFECT_KINDS.includes(state.kind as StageEffectKind) ||
       isCompanyPartKind(state.kind) ||
-      state.kind === 'stock_attachment')
+      state.kind === 'stock_attachment' ||
+      state.kind === 'manufacturer_datasheet')
       ? { manual_inspection: true as const }
       : {}
   const parent = state.parentDeleted ? { parent_deleted: true as const } : {}

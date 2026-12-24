@@ -103,6 +103,18 @@ describe('source-policy', () => {
     }
   })
 
+  test('a protected server is refused by name before its name is looked up', async () => {
+    const looked: string[] = []
+    const resolve = async (hostname: string) => {
+      looked.push(hostname)
+      return [PUBLIC]
+    }
+    await expect(
+      pinSource('https://inventory.example/a.pdf', PROTECTED, resolve),
+    ).rejects.toMatchObject({ code: 'datasheet_address_refused' })
+    assert.deepEqual(looked, [])
+  })
+
   test('a host with no answer is unreachable, and so is a protected one that can’t be compared', async () => {
     const failing = (failed: string) => async (hostname: string) => {
       if (hostname === failed) {

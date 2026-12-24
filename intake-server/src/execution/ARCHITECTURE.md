@@ -180,7 +180,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a new Part's tags; recorded: a Part create stores its tags;
 - a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;
 - a new Part's manufacturer and supplier records (`manufacturer`, `supplier`); recorded: their Part lists, not their creates;
-- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload;
+- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload. A manufacturer part's (`manufacturer_datasheet`) is `/5` only; recorded: its upload and its list;
 - new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
 - a key already taken; recorded: the link refused for a key another item holds;
 - `link_item_missing`, `attachment_parent_missing`, `part_missing` and `own_record_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not another record's;

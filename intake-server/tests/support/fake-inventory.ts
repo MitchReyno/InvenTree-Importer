@@ -140,8 +140,18 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
+    // A manufacturer part's files are those sent to it (`manufacturer_part_attachment_list.json`).
     // Only the fills of a Part already in InvenTree list its rows; their test gives the page.
-    matchList: () => ({ status: 503, body: {} }),
+    matchList: ({ kind, manufacturer_part: owner }: Record<string, string>) => {
+      if (kind !== 'list_manufacturer_part_attachments') {
+        return { status: 503, body: {} }
+      }
+      const results = [...records.entries()]
+        .filter(([key]) => key.startsWith('attachment:'))
+        .filter(([, row]) => row.model_type === 'manufacturerpart' && row.model_id === owner)
+        .map(([, row]) => ({ link: null, ...row, pk: Number(row.pk), model_id: Number(owner) }))
+      return found({ count: results.length, next: null, previous: null, results })
+    },
     readSupported: (kind: string, pk: string) => {
       const row = records.get(`${family(kind)}:${pk}`)
       return row ? found(row) : deletedReply(kind)
@@ -178,6 +188,7 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     sendPartAttachment: attach as never,
     sendStockAttachment: attach as never,
+    sendManufacturerDatasheet: attach as never,
     readPartAttachmentMetadata: (pk: string) => {
       const row = records.get(`attachment:${pk}`)
       return row ? found(row) : gone('attachment')

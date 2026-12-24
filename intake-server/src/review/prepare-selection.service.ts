@@ -11,6 +11,7 @@ import {
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import {
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -104,7 +105,12 @@ import {
   type MatchGateDeps,
 } from './match/match-gate.service.ts'
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
-import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
+import {
+  EMPTY_STAGE_SCOPE,
+  datasheetLots,
+  datasheetSubjects,
+  stageScope,
+} from './stage-plan.service.ts'
 import { changeReads } from './change-requests.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { log } from '#/events/log.ts'
@@ -524,6 +530,7 @@ export async function prepareSelection(
               selected.material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              datasheetPlacementAdmitted(binding.capability),
             )
           : { transfers: [], issue: null }
         if (selectedTransfers.issue) {
@@ -611,7 +618,14 @@ export async function prepareSelection(
     retained.matchStandings,
     deadline,
     existingPartChangesAdmitted(retained.binding.capability)
-      ? changeReads(retained.material, retained.matchStandings, retained.catalogue)
+      ? changeReads(
+          retained.material,
+          retained.matchStandings,
+          retained.catalogue,
+          datasheetPlacementAdmitted(retained.binding.capability)
+            ? datasheetLots(retained.capture.snapshot, retained.material)
+            : undefined,
+        )
       : undefined,
   )
   const notes = readIssues.length
@@ -656,6 +670,7 @@ export async function prepareSelection(
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue: retained.catalogue,
           },
         )

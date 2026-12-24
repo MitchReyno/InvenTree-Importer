@@ -168,6 +168,7 @@ export const activeRun = (run: ManualRunDto) =>
   (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
 const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
+const PART_FILES = new Set(['part_attachment', 'manufacturer_datasheet'])
 
 /** Values InvenTree refused as invalid; no record came of them. */
 export function refused(run: ManualRunDto) {
@@ -343,7 +344,7 @@ function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
     const lot = { tab: 'review', view: 'lots', lotId: effect.part_subject_id } as const
     return { place: 'Review' as const, href: batchHref(batch.id, lot) }
   }
-  if (PART_VALUES.has(effect.kind) || effect.kind === 'part_attachment') {
+  if (PART_VALUES.has(effect.kind) || PART_FILES.has(effect.kind)) {
     const href = batchHref(batch.id, {
       tab: 'review',
       view: 'records',

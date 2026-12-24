@@ -1,6 +1,10 @@
 import type { ManualIssueDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import type { CatalogueBinding, CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
+import type {
+  CatalogueBinding,
+  CatalogueRef,
+  CatalogueTarget,
+} from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
   type ExistingPartChange,
@@ -22,6 +26,15 @@ export interface LotChanges {
   partSubjectId: string
   changes: LotPartChanges
   facts: ChangeFacts | undefined
+}
+
+/** The manufacturer part a lot's choice comes to: the one InvenTree has, or the plan's step. */
+export interface LotMaker {
+  lotId: string
+  partSubjectId: string
+  part: string
+  manufacturerPart: CatalogueTarget
+  datasheet: 'present' | 'absent' | 'unknown'
 }
 
 /** A lot's gaps fill of one parameter, which a change of the same one conflicts with. */
@@ -172,6 +185,7 @@ interface PlannedCompany {
   number: string
   /** The company part InvenTree has already, which is planned as nothing. */
   row: string | null
+  datasheet: LotMaker['datasheet']
   /** The same lot's manufacturer part, which its supplier part is of. */
   maker: string | null
 }
@@ -205,13 +219,14 @@ function plannedCompanies(
       draftId: 'draft_id' in choice.company ? choice.company.draft_id : null,
       number: choice.number,
       row: fact?.row ?? null,
+      datasheet: fact?.datasheet ?? 'unknown',
       maker: choice.role === 'supplier' && maker ? keyOf(maker) : null,
     })
   }
   return { issues, planned }
 }
 
-function grouped<T>(items: readonly T[], keyOf: (item: T) => string) {
+export function grouped<T>(items: readonly T[], keyOf: (item: T) => string) {
   const groups = new Map<string, T[]>()
   for (const item of items) {
     groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item])
@@ -286,7 +301,23 @@ function companyAdditions(planned: readonly PlannedCompany[]) {
       expected: { row: null },
     } satisfies SupplierPartAddition)
   }
-  return { issues, additions }
+  const lotMakers = agreed.flat().flatMap((lot): LotMaker[] => {
+    const manufacturerPart = makerTarget(makers.get(lot.key))
+    const { lotId, partSubjectId, part, datasheet } = lot
+    return manufacturerPart
+      ? [
+          {
+            lotId,
+            partSubjectId,
+            part,
+            manufacturerPart,
+            // One this plan adds can have no files yet.
+            datasheet: 'pk' in manufacturerPart ? datasheet : 'absent',
+          },
+        ]
+      : []
+  })
+  return { issues, additions, lotMakers }
 }
 
 function makerTarget(maker: ManufacturerPartAddition | { row: string } | undefined) {
@@ -349,17 +380,19 @@ export function parameterChoiceIssue(lotId: string, templates: readonly string[]
 /**
  * The changes a preparation plans for its lots' existing Parts, one for each parameter and company
  * part, or the issues that block them. What InvenTree already holds as confirmed plans nothing.
+ * `makers` is each lot's manufacturer part, for the datasheet that goes on it.
  */
 export function existingPartScope(
   lots: readonly LotChanges[],
   fills: readonly LotFill[],
   catalogue: readonly CatalogueBinding[],
-): { changes: ExistingPartChange[]; issues: ManualIssueDto[] } {
+): { changes: ExistingPartChange[]; issues: ManualIssueDto[]; makers: LotMaker[] } {
   const values = changedValues(lots, fills)
   const companies = lots.map((lot) => plannedCompanies(lot, catalogue))
   const parts = companyAdditions(companies.flatMap(({ planned }) => planned))
   return {
     changes: [...values.planned, ...parts.additions],
     issues: [...values.issues, ...companies.flatMap(({ issues }) => issues), ...parts.issues],
+    makers: parts.lotMakers,
   }
 }

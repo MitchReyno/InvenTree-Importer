@@ -312,6 +312,7 @@ test('an unsent effect names the record it needed, or both when either could hav
     ['create_location', 'the location it was to go in'],
     ['stock_attachment', 'its stock item'],
     ['stock_tags', 'its stock item'],
+    ['manufacturer_datasheet', 'the manufacturer part'],
   ] as const) {
     const view = render(
       <EffectOutcome
@@ -525,5 +526,36 @@ test('an effect that waits for changed records names each', () => {
   )
   expect(screen.getByText(/^Not sent: it waits for/)).toHaveTextContent(
     'the new category “EPROM”, the new manufacturer “SEEQ”. The latest inspection found each changed',
+  )
+})
+
+test('a manufacturer part’s datasheet says what was there, or what it needed', () => {
+  const file = (extra: Partial<SupportedEffectResultDto>) =>
+    fill({
+      kind: 'manufacturer_datasheet',
+      label: 'Attach “Datasheet” to the manufacturer part',
+      inputs: { manufacturer_part: '88', comment: 'Datasheet' },
+      ...extra,
+    })
+
+  const text = (effect: SupportedEffectResultDto) => {
+    const view = render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+    const status = view.container.querySelector('p')!.textContent
+    view.unmount()
+    return status
+  }
+
+  expect(text(file({ conflict: 'datasheet_present' }))).toBe(
+    'Not written: manufacturer part #88 had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
+  )
+  expect(text(fill({ kind: 'datasheet_fill', conflict: 'datasheet_present' }))).toMatch(
+    /^Not written: the Part had a datasheet/,
+  )
+  const waits = { inputs: { manufacturer_part_operation_key: id(9) }, dependency_conflict: true }
+  expect(text(file(waits as Partial<SupportedEffectResultDto>))).toBe(
+    'Not sent, and never will be: the manufacturer part, or the datasheet this goes beside, wasn’t added.',
+  )
+  expect(text(file({ certainty: 'unknown', manual_inspection: true }))).toMatch(
+    /Look at manufacturer part #88 in InvenTree/,
   )
 })

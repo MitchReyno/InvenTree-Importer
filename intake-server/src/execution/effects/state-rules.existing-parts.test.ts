@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, supportedState } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
+import { datasheetPlan, placedKeys } from '#test/support/manufacturer-datasheets.ts'
 import { catalogueCreateKey } from './catalogue-plan.ts'
 import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
@@ -77,6 +78,46 @@ describe('state-rules for changes to an existing Part', () => {
     assert.isEmpty(marked(run({ makerPart: conflicted, supplierPart: made('9') })))
     // The deleted record says more.
     assert.isEmpty(marked(run({ makerPart: conflicted, supplierPart: { targetDeleted: true } })))
+  })
+
+  test('a datasheet waits for its manufacturer part, and is ruled out when that is', () => {
+    const [pages, book] = placedKeys('added')
+    const { plan: files } = datasheetPlan('added')
+    const [adds] = files.effects
+    const states = (maker: Partial<SupportedState>, datasheet: Partial<SupportedState> = {}) =>
+      files.effects.map(({ operationKey, kind }) => {
+        const sent = operationKey === adds!.operationKey ? maker : {}
+        const placed = operationKey === pages ? datasheet : {}
+        return supportedState({ operationKey, kind, ...sent, ...placed })
+      })
+    const marked = (key: keyof SupportedState, found: SupportedState[]) =>
+      found.flatMap((state) =>
+        state[key] && state.operationKey !== files.effects.at(-1)!.operationKey
+          ? [state.operationKey]
+          : [],
+      )
+
+    assert.deepEqual(
+      marked('dependencyUnconfirmed', withUnconfirmedDependencies(files, states({}))),
+      [pages, book],
+    )
+    const after = states(made('88'))
+    assert.deepEqual(marked('dependencyUnconfirmed', withUnconfirmedDependencies(files, after)), [
+      book,
+    ])
+    assert.deepEqual(
+      marked('dependencyConflict', withDependencyConflicts(files, states(conflicted))),
+      [pages, book],
+    )
+    const present = { conflict: 'datasheet_present' } as const
+    const beside = withDependencyConflicts(files, states(made('88'), present))
+    assert.deepEqual(marked('dependencyConflict', beside), [book])
+    for (const key of [pages, book]) {
+      const step = after.find(({ operationKey }) => operationKey === key)!
+      assert.deepEqual(writtenTo(files, step, after), { model: 'ManufacturerPart', pk: '88' })
+    }
+    const gone = { has: (record: TargetRecord | null) => record?.model === 'ManufacturerPart' }
+    assert.deepEqual(marked('targetDeleted', withDeletedTargets(files, after, gone)), [pages, book])
   })
 
   test('a supplier part waits for its manufacturer part, but not once it is ruled out', () => {

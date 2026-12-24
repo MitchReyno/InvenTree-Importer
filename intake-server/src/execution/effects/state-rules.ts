@@ -11,9 +11,13 @@ import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
+import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
-/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
+/**
+ * A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from
+ * its expected Part, stock item or manufacturer part, which `part` names or `partOperationKey` makes.
+ */
 export function fileExpectation(
   plan: EffectsPlan,
   operation: { operationKey: string; kind: string },
@@ -59,7 +63,25 @@ export function fileExpectation(
       ? { part: fill.part, partOperationKey: null, blobDigest: fill.version.blobDigest }
       : undefined
   }
+  const datasheet = datasheetStep(plan, operation)
+  if (datasheet) {
+    const { manufacturerPart, version } = datasheet
+    return {
+      part: 'pk' in manufacturerPart ? manufacturerPart.pk : null,
+      partOperationKey: 'pk' in manufacturerPart ? null : manufacturerPart.operationKey,
+      blobDigest: version.blobDigest,
+    }
+  }
   return undefined
+}
+
+/** The manufacturer part's datasheet a step uploads, if it is one. */
+export function datasheetStep(plan: EffectsPlan, step: { operationKey: string; kind: string }) {
+  return step.kind === 'manufacturer_datasheet'
+    ? plan.manufacturerDatasheets?.find(
+        (item) => manufacturerDatasheetKey(item) === step.operationKey,
+      )
+    : undefined
 }
 
 const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
@@ -91,7 +113,7 @@ function madeBy(states: readonly SupportedState[], key: string | null | undefine
 }
 
 /**
- * The Part or stock item an effect is written to: the one the plan names, or the one an earlier
+ * The record an effect is written to: the one the plan names, or the one an earlier
  * create of this run made. Null while that isn't known, and for a create that is written to none.
  * A link is left out: its own item read settles it as `link_item_missing`.
  */
@@ -127,6 +149,13 @@ export function writtenTo(
   )
   if (change) {
     return part(change.part, null)
+  }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    const { manufacturerPart } = datasheet
+    return 'pk' in manufacturerPart
+      ? { model: 'ManufacturerPart', pk: manufacturerPart.pk }
+      : madeBy(states, manufacturerPart.operationKey)
   }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
@@ -261,19 +290,23 @@ export function resumable(
   )
 }
 
-/** The manufacturer part a new supplier part is of, when this run adds that too. */
-function neededManufacturerPart(effect: EffectOperation, states: readonly SupportedState[]) {
+/**
+ * The steps of this run an effect can't go without: the manufacturer part a new supplier part is
+ * of, or a datasheet goes on, and the datasheet a whole document goes beside.
+ */
+function neededSteps(effect: EffectOperation, states: readonly SupportedState[]) {
+  const needed = states.filter((item) => effect.dependencies.includes(item.operationKey))
+  if (effect.kind === 'manufacturer_datasheet') {
+    return needed
+  }
   return effect.kind === 'add_supplier_part'
-    ? states.find(
-        (item) =>
-          item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operationKey),
-      )
-    : undefined
+    ? needed.filter((item) => item.kind === 'add_manufacturer_part')
+    : []
 }
 
 /**
- * Marks a supplier part never sent whose manufacturer part settled as a conflict, so was never
- * made. One that needs a deleted record is already ruled out for that, which says more.
+ * Marks a step never sent whose needed step (`neededSteps`) settled as a conflict, so was never
+ * written. One that needs a deleted record is already ruled out for that, which says more.
  */
 export function withDependencyConflicts(plan: EffectsPlan, states: SupportedState[]) {
   return states.map((state) => {
@@ -281,7 +314,7 @@ export function withDependencyConflicts(plan: EffectsPlan, states: SupportedStat
       return state
     }
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    return effect && neededManufacturerPart(effect, states)?.conflict
+    return effect && neededSteps(effect, states).some(({ conflict }) => conflict)
       ? { ...state, dependencyConflict: true }
       : state
   })
@@ -289,7 +322,7 @@ export function withDependencyConflicts(plan: EffectsPlan, states: SupportedStat
 
 /**
  * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names, and a manufacturer part it is of. Until
+ * `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
  * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
  * still offered beside the Part.
@@ -304,12 +337,11 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
     if (!effect || state.dependencyConflict) {
       return false
     }
-    const manufacturerPart = neededManufacturerPart(effect, states)
     const needs = isStockStepKind(state.kind)
       ? effect.dependencies
       : [
           ...neededCatalogueCreates(plan, effect),
-          ...(manufacturerPart ? [manufacturerPart.operationKey] : []),
+          ...neededSteps(effect, states).map(({ operationKey }) => operationKey),
         ]
     return needs.some(
       (key) =>

@@ -4,6 +4,51 @@ import {
   existingPartChangeKey,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
+import {
+  datasheetComment,
+  manufacturerDatasheetKey,
+  type ManufacturerDatasheet,
+} from '#/execution/effects/manufacturer-datasheets.ts'
+
+/** Where a manufacturer part's datasheet is shown, by its step's own key. */
+export const datasheetNodeKey = (operationKey: string) => `manufacturer_datasheet:${operationKey}`
+
+/**
+ * Each datasheet under its manufacturer part, which has its own row unless InvenTree has it
+ * already. `partKey` names the row of the Part one of those is of.
+ */
+export function manufacturerDatasheetNodes(
+  datasheets: readonly ManufacturerDatasheet[],
+  { evidence, partKey }: { evidence: (id: string) => string; partKey: (part: string) => string },
+) {
+  return datasheets.flatMap((item) => {
+    const { manufacturerPart, part, version } = item
+    const key = datasheetNodeKey(manufacturerDatasheetKey(item))
+    const role = datasheetComment(item.document)
+    const file = {
+      key,
+      kind: 'attachment' as const,
+      label: `${role} · ${evidence(version.evidenceId)}`,
+      state: 'new' as const,
+      part_subject_id: item.partSubjectId,
+    }
+    if ('operationKey' in manufacturerPart) {
+      const parent = part
+        ? changeNodeKey(manufacturerPart.operationKey)
+        : `manufacturer_part:${item.partSubjectId}`
+      return [{ ...file, parent_key: parent }]
+    }
+    const held = {
+      key: `manufacturer_part:pk:${manufacturerPart.pk}`,
+      kind: 'manufacturer_part' as const,
+      label: `Manufacturer part #${manufacturerPart.pk}`,
+      state: 'exists' as const,
+      part_subject_id: item.partSubjectId,
+      parent_key: partKey(part!),
+    }
+    return [held, { ...file, parent_key: held.key }]
+  })
+}
 
 type Change = NonNullable<PreparationNodeDto['changes']>[number]
 

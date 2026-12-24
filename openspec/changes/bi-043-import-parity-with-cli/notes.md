@@ -1226,3 +1226,116 @@ Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated 
 
 - **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
 - **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
+
+## PR-F: datasheet extracts, Fetch PDF and placement (2026-12-24)
+
+Task 6. The design is D6 and its state table rows, rewritten against the code before the build.
+
+### Findings before the build
+
+- **`pdf-lib` fails the maintenance check.** Version 1.17.1 (MIT) is its latest release, from 2021-11-06, with one maintainer and 320 open issues. No advisory names it. That is too little for a parser of untrusted files, so D6's fallback applies. `@cantoo/pdf-lib`, a fork, and WebAssembly builds of `qpdf` were considered and not chosen.
+- **`qpdf` 12.4.4** (Apache-2.0, 2026-12-20) comes from its official release, by digest for each platform. Debian's 11.3.0 has two unpatched CVEs, CVE-2024-24246 and CVE-2026-147285.
+- **The CLI attaches to an existing Part too.** A stock line's datasheet goes on its Part and the line's manufacturer part, whether the import made them or found them, with the whole document beside an extract. Only a file of the same name is left out (`stockimport.py`, `datasheets.py`). The specs settle this differently for an existing Part: one gaps fill, when it has no datasheet. Its manufacturer part follows the same rule.
+- **A PDF over 30 pages had no usable state.** The decoder opened it, gave no previews and marked it `limit_exceeded`, so a data book couldn't be linked or cut.
+- **Nothing says which manufacturer part a lot means** when its existing Part has several. The company chosen in Records is the only sign.
+
+### Decisions
+
+1. **`qpdf` runs in the decoder container,** under its limits and without network. It has its own toolchain name, so the digests of image and preview results don't change.
+2. **Any encrypted PDF is refused,** including one that opens without a password.
+3. **A range is one run of up to 30 pages.** Annotations, links, actions and forms are dropped.
+4. **A refusal has a reason.** A range past the last known page is refused when it is asked for, and one only the decoder can find is kept on its result.
+5. **One rule for a usable version** (`isUsableVersion`). A PDF over 30 pages can now be linked, cut and chosen whole. Examine's lead still isn't given it.
+6. **A fetched copy isn't linked to its lot,** since new input would run the lot's agents again. The record names it, and the operator selects it in Lots.
+7. **The address must be the lot's current one** before the fetch and again after it. A protected host whose name can't be resolved refuses the fetch.
+8. **One datasheet for each manufacturer part.** One with a datasheet gets none, silently, and a list that couldn't be read whole blocks the lot. Lots that share one must choose the same PDF.
+9. **The comment is in the plan** because approval shows it, but not in the transfer's key, so an upload made earlier is still found and checked against the comment its own run gave.
+10. **An extract may be a `/3` or `/4` fill or attachment.** No existing plan holds one, so their bytes don't change.
+11. **Read level 11** keeps extracts, their reasons, a copy's source and the Fetch PDF offer from older tabs.
+
+### Departures
+
+- **`qpdf` instead of `pdf-lib`,** and 30 pages a range, the decoder's own page limit.
+- **Less than the CLI on existing Parts,** as the specs say: no second datasheet, no whole document on the Part, and an existing manufacturer part only when its company is chosen in Records. The CLI finds it by its number.
+- **`ipaddr.js` 2.5.0** (MIT) is a new direct dependency. It was in the lockfile through another package.
+- **Tests were often written after the code they cover,** not before it. The guards below were proved by taking each out.
+- **The fake deletes a manufacturer part's attachments with it,** from `InvenTreeAttachmentMixin.delete` (InvenTree/models.py), and stores an upload that names a deleted company part, as `AttachmentSerializer.save` and `Attachment.save` don't look the record up. Neither is recorded from a server.
+
+### Deferred limits
+
+Follow-ups for the PR body. None is built behaviour that breaks.
+
+- **CLI lists such as `3, 5-6`** can't be cut in one extract.
+- **A data book over 10 MiB** can't be used for a new Part, even for its extract, since InvenTree's upload limit refuses the whole document. Preparation says `attachment_exceeds_server_limit`.
+- **An address that can't be fetched** still blocks a new Part, until a PDF is added by hand. Nothing waives it.
+- **A Part an earlier approval made** gets no datasheet on its manufacturer part from a later one.
+- **A fill lot whose Part has a datasheet** is blocked with `datasheet_present`, as before, so its PDF can't go on the manufacturer part alone.
+- **A whole document uploaded earlier as `Datasheet`** keeps that comment when an extract is chosen later, since a file is never uploaded twice.
+- **The write window.** A datasheet someone, or another batch's run, adds between the last list and the upload stays beside this one. InvenTree has no conditional create.
+
+### Decoder checked by hand
+
+The decoder image was run with its production limits. Cut and ready: ranges of a 190-page PDF, a truncated file whose pages survive, and two pages of 19 MiB (5.3 seconds). Refused by name: a range past the end, a PDF with either kind of password, one whose page count lies, and junk. The `amd64` image was only asked for `qpdf --version`, under emulation.
+
+### Pre-review impact check
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Readers of a version's state** (`state === 'ready'`, `limit_exceeded`, `shownVersion`): Capture's attachment choice, `inputs.service`, `edit.service`, the evidence repository's SQL and `media-plan` follow `isUsableVersion`. `readyEvidence`, which feeds Examine's lead, stays with `ready`, since it reads previews. Image recipes need a ready original. `EvidenceViewer` opens a ready extract when no version is named, and names its pages.
+- **Readers of derived versions** (`media_derivation`, the recipe version): each takes any recipe or names its own. The field questions' material (`fills.service`) accepts any PDF version, an extract included.
+- **Places that name a step kind** (`datasheet_fill`, `part_attachment`, `stock_attachment`, `add_supplier_part`). In `contracts/src`: `effects.ts`. In `execution/`: the schema, `effects-capability`, `effects-plan`, `effects-request`, `effects-apply`, `state-rules`, `stage-effects-apply`, `deleted-parent` and `part-attachment-index`. In `inventory/`: `transport.ts`. In `review/`: `effects-preview`, `supported-effect-result` and `preparation-tree`. In the frontend: `EffectOutcome` and `RoundOutcome`. Each covers `manufacturer_datasheet` or can't get one: `part-attachment-index` is about Part uploads, `effects-body` and `effects-sent-body` about steps whose body is built from an earlier create, and `stage-effects-scope` about `/3` sections.
+- **Readers of a plan's sections** (`existingPartChanges`, `gapsFills`): the encoder, decoder, upload limit, evidence names and preparation tree read `manufacturerDatasheets`. `media-preparation` doesn't need to: every file there is already in a lot's retained manifest, so leaving it out is the stricter check.
+- **Callers that build a Part upload** (`partAttachmentMultipart`, `verifyPartAttachment`): Part transfers, datasheet fills, stock files and manufacturer parts all give the comment they send, and a transfer without one sends the bytes it always did.
+- **`/1` to `/4`:** the decoder refuses a `comment` or a `manufacturerDatasheets` in one. Their byte, digest and fingerprint tests pass unchanged.
+- **Rules shared by preparation and the executor:** `isDatasheetAttachment` for the comment. `datasheetFinding` for a list is shared by the fill and the manufacturer part in the executor; preparation uses it for the manufacturer part.
+
+### Adversarial pass
+
+What can land between a datasheet's calls:
+
+| Between                               | Event                                                 | Result                                                                                        |
+| ------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Asking for Fetch PDF, the copy's save | Research gives another address, or the lot changes    | Refused, and nothing is kept                                                                  |
+| The same                              | The same address is fetched twice                     | One evidence entry for each request. The record shows the newest                              |
+| Selecting an extract, preparation     | It fails, or isn't ready                              | The lot is blocked                                                                            |
+| Review, approval                      | Another PDF is selected                               | The review no longer counts                                                                   |
+| Preparation, the manufacturer's list  | Someone adds a datasheet                              | `datasheet_present`; nothing is sent, the whole document included, and the stock goes on      |
+| The pages, their whole document       | Someone adds a datasheet                              | The pages stay, and the whole document is `datasheet_present`                                 |
+| The last list, the upload             | Someone adds a datasheet                              | Both stay; no conditional create                                                              |
+| The same                              | The manufacturer part is deleted                      | InvenTree keeps a file on nothing. The check finds the parent gone                            |
+| The upload, its confirmation          | Crash, stop, cancel or lost reply                     | Unknown, never sent again, and the run waits for someone to look                              |
+| An upload, its check                  | The file is deleted, renamed or given another comment | Its check says so; the file isn't uploaded again                                              |
+| Two rounds of one batch               | A later round while this one is unsettled             | Refused: the batch's guard is still held                                                      |
+| Two batches                           | Both add a datasheet to one manufacturer part         | Whichever lists second finds the first's. If both list before either uploads, both files stay |
+
+Also tried:
+
+- **Placement:** two lots on one manufacturer part with the same file, other files, and one with none; a manufacturer drafted in the batch; a Part from an earlier approval; an image chosen instead of a PDF.
+- **Lists** refused, miscounted, longer than a page, and naming another record's file.
+- **Plan bytes** with a target not in the plan, an extract without its whole document or beside another's, two datasheets on one target, an image, and the section in a `/4` plan. The decoder refuses each.
+- **Fetch PDF:** a redirect, a private address behind a public name, a protected host by name and by address, a reply that is HTML or lies about its type, one that is too long with and without a stated length, and one that stalls. Each has its own reason.
+
+What it found, each fixed before the first review: the plan encoder threw on a whole document without its pages instead of leaving that to the decoder; a new Part's early return skipped the web address check; and the fake answered 501 to an upload naming a deleted manufacturer part, where 1.5.0's source stores it.
+
+### Guards proved by removing them
+
+Each was taken out alone, a unit test failed, and it was put back.
+
+| Guard removed                                                                                                          | Fails in                                           |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| The executor's datasheet conflict, whole-list proof, own uploads and stop on an unknown, each                          | `manufacturer-datasheet-apply.service.test.ts`     |
+| Its read of the manufacturer part                                                                                      | The same                                           |
+| Ruling out after a conflict                                                                                            | The same, and `state-rules.existing-parts.test.ts` |
+| The plan decoder's rules: a whole document beside its own pages, one datasheet on a target, a target in the plan, each | `manufacturer-datasheets.test.ts`                  |
+| Preparation's rules: a datasheet there already, an unread list, lots that disagree, a Part made earlier, each          | `datasheet-placement.test.ts`                      |
+| Its block on a web address alone                                                                                       | `stage-plan.service.test.ts`                       |
+| The fetch's public address, protected name, protected address and redirect refusals, PDF check and deadline, each      | `source-policy.test.ts`, `source-fetch.test.ts`    |
+| The check that the address is still the lot's                                                                          | `datasheet-fetch.service.test.ts`                  |
+| The extract's refusals: encrypted, too many pages, past the end, too large, a second reader's page count, each         | `extract.test.ts`                                  |
+| Dropping what a page doesn't need to draw                                                                              | `extract.test.ts`                                  |
+
+Two had no test until this pass: a protected server refused by name before any lookup, and pages beside a book they weren't cut from.
+
+### Seed search
+
+`apply.service.existing-parts-sequence.integration.test.ts` gained a plan that puts pages and their book on a manufacturer part it adds, an event that adds a datasheet at any point, and five seeds that aim at those steps. The default seeds, now 1 to 48, reach every outcome. They took 12 minutes on a machine running two other agents' suites, against 6 for the 43 before, so the time isn't comparable; CI's is the one to watch.

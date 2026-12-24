@@ -2,7 +2,7 @@
 
 This project is licensed under the GNU General Public License v3.0 (see `LICENSE`). That covers the code in this repository. The materials below are third-party and remain under their own terms.
 
----
+***
 
 ## InvenTree OpenAPI specification
 
@@ -38,7 +38,7 @@ SOFTWARE.
 
 The full upstream licence is at <https://github.com/inventree/InvenTree/blob/master/LICENSE>.
 
----
+***
 
 ## DigiKey API specifications and data — deliberately not included
 
@@ -55,16 +55,18 @@ This is enforced by `.gitignore` in two places: `docs/digikey-api/*.json` for th
 
 DigiKey is a trademark of Digi-Key Corporation. This project is not affiliated with, endorsed by, or sponsored by Digi-Key Corporation.
 
----
+***
 
 ## Runtime dependencies
 
 Installed from PyPI, not vendored here. Licences as published by each project:
 
 | Package           | Licence      |
-|-------------------|--------------|
+| ----------------- | ------------ |
 | requests          | Apache-2.0   |
 | inventree         | MIT          |
 | pandas            | BSD-3-Clause |
 | python-dotenv     | BSD-3-Clause |
 | pytest (dev only) | MIT          |
+
+The media decoder's container image downloads qpdf's official release when it is built, by digest. qpdf is Apache-2.0 and isn't vendored here.

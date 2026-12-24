@@ -4,6 +4,7 @@ import { assert, expect, test, describe } from 'vitest'
 import type {
   CaptureSnapshotDto,
   ManualIssueDto,
+  ManualPreviewDto,
   PreparationIssuePageDto,
 } from '@invimport/contracts'
 import { matchSearch } from '#/processing/match/search.service.ts'
@@ -21,6 +22,7 @@ import {
   decided,
   draftLots,
   lotPhoto,
+  MAKER,
   matchOf,
   mediaCommand,
   plan,
@@ -35,6 +37,7 @@ import {
   stageFixture,
   type StageFixture,
 } from '#test/support/stage-preparation.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { researchDatasheet } from '#test/support/research-datasheet.ts'
 import {
   confirmImages,
@@ -42,6 +45,7 @@ import {
   seedCrop,
   seedDecodedCrop,
   seedOriginal,
+  seedPages,
 } from '#test/support/stage-images.ts'
 
 useSystemClock()
@@ -667,6 +671,68 @@ describe('stage-preparation', () => {
       'stock_images_unavailable',
     ])
   })
+
+  test('a /5 new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
+    const stage = await stageFixture(t, {}, 'fifth')
+    const yageo = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
+    await stage.fake.seedCatalogue({ companies: [yageo] })
+    const { batchId, lots } = await draftLots(stage)
+    await settle(stage)
+    const [a] = lots
+    await confirmImages(stage, batchId, a, null, await crops(stage, batchId, a, 1))
+    await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf', sources: [] })
+    assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['datasheet_file_required'])
+
+    const book = await seedOriginal(stage, batchId, 'application/pdf')
+    const pages = await seedPages(stage, batchId, book)
+    await selectDatasheet(stage, batchId, a, pages)
+    const preview = await prepared(stage, batchId, [a])
+    const { manufacturerDatasheets, partAttachments } = await plan(stage, preview)
+    const comments = [
+      ['Datasheet', pages.version],
+      ['Datasheet (full document)', book.version],
+    ]
+    assert.sameDeepMembers(
+      partAttachments.map(({ comment, version }) => [comment, version.versionId]),
+      comments,
+    )
+    assert.deepEqual(
+      manufacturerDatasheets!.map(({ version }) => version.versionId),
+      [pages.version, book.version],
+    )
+    const tree = await stage.http(`/preparations/${preview.id}/tree`)
+    assert.isTrue(tree.value.complete)
+    const run = await approveAndApply(stage, preview)
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
+    const { rows } = await stage.db.pool.query(
+      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type, comment",
+    )
+    assert.deepEqual(
+      rows.map((row) => [row.model_type, row.comment]),
+      [
+        ['manufacturerpart', 'Datasheet'],
+        ['manufacturerpart', 'Datasheet (full document)'],
+        ['part', 'Datasheet'],
+        ['part', 'Datasheet (full document)'],
+      ],
+    )
+  })
+
+  async function approveAndApply(stage: Fixture, preview: ManualPreviewDto) {
+    const { status, value } = await stage.http(
+      `/preparations/${preview.id}/approvals`,
+      {
+        preparation_id: preview.id,
+        expected_plan_sha256: preview.plan_sha256,
+        expected_review_fingerprint: preview.review_fingerprint,
+        selected_lot_ids: preview.selected_lot_ids,
+        expected_target_revision: preview.target_revision,
+      },
+      randomUUID(),
+    )
+    assert.strictEqual(status, 200, JSON.stringify(value))
+    return applyInProcess(stage, value.run_id as string)
+  }
 
   /** A representative Examine lead sealed `/6`: only the rows the pipeline-version rule reads. */
   async function sixLead(fixture: Fixture, batchId: string) {

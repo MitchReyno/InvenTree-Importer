@@ -310,7 +310,7 @@ async function deleteOwnedStockAttachments(client: { query: Pool['query'] }, ite
 
 async function deleteAttachments(
   client: { query: Pool['query'] },
-  modelType: 'part' | 'stockitem',
+  modelType: 'part' | 'stockitem' | 'manufacturerpart',
   modelId: string,
 ) {
   if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
@@ -369,6 +369,12 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     await pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [pk])
   }
   if (model === 'manufacturer') {
+    // Its own files go first (`InvenTreeAttachmentMixin.delete`), though a cascade leaves them.
+    await deleteAttachments(pool, 'manufacturerpart', pk)
+    await pool.query(
+      "DELETE FROM fake_match_attachment WHERE model_type = 'manufacturerpart' AND model_id = $1",
+      [pk],
+    )
     await pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk = $1', [pk])
     await pool.query(
       "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",

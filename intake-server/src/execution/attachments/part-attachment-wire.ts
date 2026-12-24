@@ -7,10 +7,10 @@ export interface PartAttachmentWire {
   artifactKey: string
   partPk: string
   version: MediaPlanEvidence
-  /** A datasheet fill's "Datasheet"; other Part attachments name their artifact. */
+  /** What a datasheet is attached as; other attachments name their artifact. */
   comment?: string
-  /** A `/4` stock attachment names `stockitem`; `partPk` is then the stock item's PK. */
-  modelType?: 'stockitem'
+  /** The model a file goes on when it isn't a Part; `partPk` is then that record's PK. */
+  modelType?: 'stockitem' | 'manufacturerpart'
 }
 export interface PartAttachmentMetadata {
   pk: string

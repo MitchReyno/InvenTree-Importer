@@ -1,6 +1,8 @@
 import { assert, describe, test } from 'vitest'
 import { validate, type ManualPreviewDto } from '@invimport/contracts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { datasheetPlan } from '#test/support/manufacturer-datasheets.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   changesPlan,
   manufacturerPartAddition,
@@ -15,8 +17,9 @@ const names = {
     model === 'company' && pk === '72' ? 'DigiKey' : undefined,
 }
 
-function treeOf(...input: Parameters<typeof changesPlan>) {
-  const { plan } = changesPlan(...input)
+const treeOf = (...input: Parameters<typeof changesPlan>) => treeFor(changesPlan(...input).plan)
+
+function treeFor(plan: EffectsPlan) {
   const preview = {
     effects: [
       {
@@ -69,6 +72,39 @@ describe('existing-part-tree', () => {
       nodes,
       complete: true,
     })
+  })
+
+  test('a manufacturer part’s datasheet is under it, whether it is new or already there', () => {
+    for (const on of ['added', 'held'] as const) {
+      const { plan, nodes } = treeFor(datasheetPlan(on).plan)
+      const parent = nodes.find(({ kind }) => kind === 'manufacturer_part')!
+      const files = nodes.filter(({ kind }) => kind === 'attachment')
+      assert.deepEqual(
+        files.map((node) => [node.label, node.state, node.parent_key]),
+        [
+          ['Datasheet · Datasheet PDF', 'new', parent.key],
+          ['Datasheet (full document) · Datasheet PDF', 'new', parent.key],
+        ],
+      )
+      assert.strictEqual(parent.parent_key, `part:pk:${plan.operations[0]!.part}`)
+      if (on === 'held') {
+        assert.deepInclude(parent, { label: 'Manufacturer part #88', state: 'update' })
+        assert.lengthOf(parent.changes!, 2)
+      }
+      assert.isTrue(accountsForPlan(plan, nodes), on)
+      assert.isFalse(
+        accountsForPlan(
+          plan,
+          nodes.filter((node) => node !== files[1]),
+        ),
+      )
+      validate('PreparationTree', {
+        preparation_id: id(50),
+        plan_version: plan.version,
+        nodes,
+        complete: true,
+      })
+    }
   })
 
   test('ten lots with their own companies on one Part still fit the tree', () => {

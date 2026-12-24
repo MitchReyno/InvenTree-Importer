@@ -11,7 +11,7 @@
 - **Reuse:**
   - the `/3` layering;
   - the research source fetch policy;
-  - the media decoder with `pdf-lib` added (checked in task 6);
+  - the media decoder with `qpdf` added (task 6);
   - a store-only zip writer.
 - **Before writing code,** read `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md` and `frontend/CODE_GUIDELINES.md`. The `media-decoder` follows the shared guidelines. Pass them to any delegated implementer or reviewer.
 
@@ -413,15 +413,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 6.1 Check `pdf-lib` as described and record the outcome.
 
-- [ ] 6.2 Baseline: run the decoder, media derivation and research fetch tests.
+- [x] 6.2 Baseline: run the decoder, media derivation and research fetch tests.
 
-- [ ] 6.3 RED: add the decoder, fetch, placement and frontend tests.
+- [x] 6.3 RED: add the decoder, fetch, placement and frontend tests.
 
-- [ ] 6.4 GREEN: implement the extract, Fetch PDF, placement and UI.
+- [x] 6.4 GREEN: implement the extract, Fetch PDF, placement and UI.
 
-- [ ] 6.5 Refactor; verify crop derivation and research fetch tests unchanged.
+- [x] 6.5 Refactor; verify crop derivation and research fetch tests unchanged.
 
-- [ ] 6.6 Update `media-decoder/README.md` and the capture media docs.
+- [x] 6.6 Update `media-decoder/README.md` and the capture media docs.
 
 - [ ] 6.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

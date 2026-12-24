@@ -5,13 +5,15 @@ import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
+import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
-import { mediaInputs, originalVersion, selected } from '#test/support/media-inputs.ts'
+import { mediaInputs, originalVersion, pagesFrom, selected } from '#test/support/media-inputs.ts'
 import type { ManualConfig } from './authority.service.ts'
 import type { LotPartChanges, ParameterState } from './existing-part-choices.ts'
 import { evidenceVersion } from './media/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
 import {
+  datasheetLots,
   datasheetSubjects,
   EMPTY_STAGE_SCOPE,
   selectedDatasheet,
@@ -72,8 +74,13 @@ function facts(target: Partial<Target> = {}, decision: StageFacts['decision'] = 
 
 interface Options {
   files?: (MediaInputVersion | undefined)[]
+  /** The first lot's media, in place of `files`. */
+  media?: ReturnType<typeof mediaInputs>
   confirmed?: Record<string, ConfirmedParameter[]>
   capable?: boolean
+  placesDatasheets?: boolean
+  /** The Parts the plan creates or an earlier run did, which `newParts` lots go on. */
+  parts?: Partial<PartBinding>[]
   /** What each lot changes of its Part, by lot. */
   changes?: Record<string, LotPartChanges>
   changesExistingParts?: boolean
@@ -85,10 +92,13 @@ async function plan(
   lots: StageFacts[],
   {
     files = [],
+    media,
     confirmed = {},
     capable = true,
     changes = {},
     changesExistingParts = false,
+    placesDatasheets,
+    parts = [],
     proposals = [],
   }: Options = {},
 ) {
@@ -105,6 +115,7 @@ async function plan(
   const effects = lots.map((lot, index) => ({
     lot_id: LOTS[index]!,
     part_id: lot.target?.pk ?? null,
+    part_operation_key: logicalEffectKey(PARTS[index]!, 'create_part'),
   }))
   const scope = await stageScope(
     pool as unknown as PoolClient,
@@ -112,16 +123,18 @@ async function plan(
     snapshot,
     {
       ...material(...files),
+      ...(media ? { mediaInputs: new Map([[PARTS[0]!, media]]) } : {}),
       partChanges: new Map(Object.entries(changes)),
       effects,
     } as unknown as ManualMaterial,
-    [],
+    parts as PartBinding[],
     new Map(lots.map((lot, index) => [LOTS[index]!, lot])),
     capable,
     {
       confirmedFills: async (_client, _batch, lotIds) =>
         new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
       changesExistingParts,
+      placesDatasheets,
     },
   )
   const issues = scope.issues
@@ -227,6 +240,69 @@ describe('stage-plan.service', () => {
     ])
     assert.deepEqual(differing.gapsFills, [])
     assert.deepEqual(present.codes, [['datasheet_present', LOTS[0]]])
+  })
+
+  test('pages cut as the datasheet bring the PDF they were cut from as evidence', async () => {
+    const pages = pagesFrom(pdf, 5)
+    const inputs = mediaInputs(
+      PARTS[0]!,
+      [pdf, pages],
+      [selected(0, PARTS[0]!, pages, 'part_attachment')],
+    )
+    const media = { mediaInputs: new Map([[PARTS[0]!, inputs]]) } as unknown as ManualMaterial
+    assert.deepInclude(selectedDatasheet(media, PARTS[0]!)!, { version: pages, document: pdf })
+    assert.deepEqual([...datasheetLots(snapshot, media)], [LOTS[0]])
+
+    const scope = await plan([facts({ datasheet: 'absent' })], { media: inputs })
+    assert.deepEqual(scope.versions, [pages, pdf])
+    assert.deepInclude(scope.gapsFills[0]!, { version: evidenceVersion(pages, [pages, pdf]) })
+    const { manufacturerDatasheets } = await plan([created], {
+      media: inputs,
+      parts: [newPart],
+      placesDatasheets: true,
+    })
+    const ids = stageEvidenceIds({ ...EMPTY_STAGE_SCOPE, manufacturerDatasheets })
+    assert.deepEqual([...ids], [pages.versionId, pdf.versionId])
+  })
+
+  const created = { decision: 'new_part', target: null } as unknown as StageFacts
+  const newPart = {
+    subjectId: PARTS[0]!,
+    prior: null,
+    spec: { manufacturer: { mpn: 'MPN-1' } },
+  } as unknown as PartBinding
+
+  test('a new Part whose datasheet is only an address asks for the file, where /5 attaches it', async () => {
+    const proposals = [
+      { schema_version: 'research/1', datasheet: { url: 'https://a.example/d.pdf' } },
+    ]
+    const codes = async (options: Options) =>
+      (await plan([created], { proposals, parts: [newPart], placesDatasheets: true, ...options }))
+        .codes
+    assert.deepEqual(await codes({}), [['datasheet_file_required', LOTS[0]]])
+    assert.isEmpty(await codes({ files: [pdf] }))
+    assert.isEmpty(await codes({ placesDatasheets: false }))
+    assert.isEmpty(await codes({ proposals: [] }))
+    const prior = { runId: testId('f', 1), intentId: testId('f', 2), pk: '155' }
+    assert.isEmpty(await codes({ parts: [{ ...newPart, prior }] }))
+  })
+
+  test('a new Part’s datasheet goes on its manufacturer part even when no lot was decided', async () => {
+    const effects = [
+      { lot_id: LOTS[0]!, part_operation_key: logicalEffectKey(PARTS[0]!, 'create_part') },
+    ]
+    const scope = await stageScope(
+      fakePool([]).pool as unknown as PoolClient,
+      {} as ManualConfig,
+      snapshot,
+      { ...material(pdf), effects } as unknown as ManualMaterial,
+      [newPart],
+      new Map(),
+      true,
+      { placesDatasheets: true },
+    )
+    assert.lengthOf(scope.manufacturerDatasheets, 1)
+    assert.deepEqual(scope.versions, [pdf])
   })
 
   test("a datasheet Research found asks for its file, by the lot's newest research only", async () => {

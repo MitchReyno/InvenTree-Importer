@@ -19,7 +19,6 @@ import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from './manual.ts'
 import { seedStoredPhoto } from './media-removal.ts'
-import type { Original } from './stage-images.ts'
 
 export type StageFixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -192,7 +191,9 @@ export async function plan(fixture: StageFixture, preview: ManualPreviewDto) {
     version: string
     effects: { kind: string; input: Record<string, string> }[]
     attachments: { stockOperationKey: string; versionId: string }[]
+    manufacturerDatasheets?: { version: { versionId: string } }[]
     partAttachments: {
+      comment?: string | null
       version: { versionId: string }
       prior: { artifactKey: string; runId: string; operationKey: string; pk: string } | null
     }[]
@@ -273,7 +274,7 @@ export async function selectDatasheet(
   fixture: StageFixture,
   batchId: string,
   lotId: string,
-  pdf: Original,
+  pdf: { version: string },
 ) {
   const partSubjectId = (await snapshot(fixture, batchId)).lots.find(
     (lot) => lot.id === lotId,

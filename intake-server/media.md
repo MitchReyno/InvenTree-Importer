@@ -98,6 +98,17 @@ The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Remov
 On a deployment whose capability is `owned-fake-effects/3`, preparation seals a `/7` lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
 On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained `/6` lot keeps its single attachment. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
 
+### PDF page extracts
+
+The media edit `derive` also cuts one run of up to 30 pages from a retained PDF. The cut is a derivation like a crop, with recipe `pdf-page-extract/1` naming the range and the source's digest, and a queued or ready one of the same range is used again. A failed one keeps its reason (`media_decode_result.reason`, migration `0100`), which Capture explains.
+An extract is a PDF version of its source's evidence, so it can be selected wherever a PDF can. `isUsableVersion` (`@invimport/contracts/media`) is the one rule for that: a ready version, or an original PDF the decoder opened but has too many pages to preview.
+
+### Fetched datasheets
+
+`POST /api/v1/batches/:batchId/media/datasheets` (`media/fetch/`) retains the PDF at a lot's current Research datasheet address. The request names the lot and the address, which must be the current one before the fetch and again after it.
+The fetch keeps Research's source policy: a public address, no redirect, and limits on size and time. It also refuses the app's own and InvenTree's origins. Each refusal has a reason the operator can act on.
+Only a reply typed `application/pdf` that starts as a PDF is kept, with its address and time (`source_url`, `fetched_at`). It is then decoded like an upload. It isn't linked to the lot, since new input would run the lot's agents again; the lot's record shows it.
+
 ### Field-question figures
 
 A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.

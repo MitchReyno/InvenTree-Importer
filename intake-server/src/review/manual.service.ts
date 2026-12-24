@@ -70,7 +70,7 @@ async function draftNames(
 }
 
 /**
- * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
+ * The names a plan keeps only as keys: its Part images' and datasheets' evidence labels, and
  * its parameter fills' and changes' templates as the batch observed them.
  */
 async function stageNames(
@@ -86,6 +86,7 @@ async function stageNames(
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
+    ...(plan.manufacturerDatasheets ?? []).map((item) => item.version.evidenceId),
   ]
   const templates = [...(plan.gapsFills ?? []), ...(plan.existingPartChanges ?? [])].flatMap(
     (item) => ('template' in item ? [item.template] : []),

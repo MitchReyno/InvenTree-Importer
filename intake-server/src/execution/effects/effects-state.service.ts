@@ -75,7 +75,7 @@ export interface SupportedState {
   recordDeleted: boolean
   /** Never sent, and a record it would be written to or name is proven deleted. */
   targetDeleted: boolean
-  /** A supplier part never sent, whose manufacturer part this run should have added conflicted. */
+  /** Never sent, and a step of this run it can't go without conflicted (`neededSteps`). */
   dependencyConflict: boolean
   /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
   parentDeleted: boolean

@@ -9,12 +9,18 @@ import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKey, type EffectStep } from './effects-step.ts'
 
-/** The Part or stock item an effect was written to, and how to read it. */
+/** The record an effect was written to, and how to read it. */
 export interface EffectParent {
-  kind: 'get_part' | 'get_stock'
+  kind: keyof typeof PARENT_MODELS
   pk: string
   read: () => Promise<Response>
 }
+
+const PARENT_MODELS = {
+  get_part: 'Part',
+  get_stock: 'StockItem',
+  manufacturer: 'ManufacturerPart',
+} as const satisfies Record<string, GoneModel>
 
 /** The state read, the journalled request and the conflict record, replaceable in unit tests. */
 const JOURNAL = {
@@ -53,6 +59,7 @@ const OWN_MODELS: Readonly<Record<string, GoneModel>> = {
   part_attachment: 'Attachment',
   datasheet_fill: 'Attachment',
   stock_attachment: 'Attachment',
+  manufacturer_datasheet: 'Attachment',
   stock_tags: 'StockItem',
 }
 
@@ -116,7 +123,7 @@ export async function settleDeletedParent(
     parent.read,
     recovery,
   )
-  const model = parent.kind === 'get_part' ? 'Part' : 'StockItem'
+  const model = PARENT_MODELS[parent.kind]
   if (!read || !recordGone(read.status, read.bytes, model)) {
     if (gone) {
       await journal.record(

@@ -14,6 +14,8 @@ interface Held {
   parameters?: { pk: string; template: string; data: string }[]
   /** MPNs or SKUs, by row PK. */
   company?: Record<string, string | null>
+  /** The comments of manufacturer part 3001's files. */
+  attachments?: string[]
   /** The total a list states, when it isn't what it brought. */
   count?: number
   /** Lists that fail. */
@@ -27,7 +29,14 @@ interface Held {
 }
 
 /** InvenTree as `held` says, and what was read of it, in order. */
-function target({ parameters = [], company = {}, count, refused = [], ...held }: Held = {}) {
+function target({
+  parameters = [],
+  company = {},
+  attachments = [],
+  count,
+  refused = [],
+  ...held
+}: Held = {}) {
   const read: string[] = []
   const reader = {
     ...unreadRecords,
@@ -36,6 +45,11 @@ function target({ parameters = [], company = {}, count, refused = [], ...held }:
       read.push(kind)
       if (refused.includes(kind)) {
         return FAILED
+      }
+      if (kind === 'list_manufacturer_part_attachments') {
+        const owner = { model_type: 'manufacturerpart', model_id: '3001' }
+        const files = attachments.map((comment, index) => ({ pk: `${index}`, comment, ...owner }))
+        return { kind: 'found', count: count ?? files.length, rows: files }
       }
       const rows =
         kind === 'list_part_parameters'
@@ -126,6 +140,26 @@ describe('change-reads.service', () => {
     // Nothing was there to change, so its template is what went.
     const gone = { template: { kind: 'not_found' } } as const
     assert.strictEqual(await parameterState(gone, fill), 'template_deleted')
+  })
+
+  test('a manufacturer part’s datasheet is read only when one is to be added to it', async () => {
+    const wanted = { ...maker, datasheet: true } as const
+    const held = { company: { 3001: 'MPN-1' } }
+    assert.notProperty(await company(held), 'datasheet')
+    assert.notProperty(await company({}, wanted), 'datasheet')
+    assert.notProperty(await company({ company: { 3001: 'OTHER' } }, wanted), 'datasheet')
+
+    const list = 'list_manufacturer_part_attachments'
+    const cases: [Held, string][] = [
+      [{ attachments: [] }, 'absent'],
+      [{ attachments: ['Drawing'] }, 'absent'],
+      [{ attachments: ['Datasheet from the maker'] }, 'present'],
+      [{ refused: [list] }, 'unknown'],
+    ]
+    for (const [files, datasheet] of cases) {
+      const fact = await company({ ...held, ...files }, wanted)
+      assert.deepEqual([fact.state, fact.datasheet], ['held', datasheet])
+    }
   })
 
   test('nothing more is read of a value already held', async () => {

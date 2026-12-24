@@ -13,6 +13,7 @@ import {
 import type { EffectOperation, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { sha256 } from '#/digest.ts'
 import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { EXISTING_PART, fileBytes } from './effects-run-plan.ts'
 import { ownedProfile } from './executor-run.ts'
@@ -52,6 +53,12 @@ export async function recordsOf(
   }
 }
 
+/** The bytes of whichever of the plans' files `digest` names. */
+async function approvedFile(digest: string) {
+  const files = [501, 502, 503].map(fileBytes)
+  return files.find((bytes) => sha256(bytes).toString('hex') === digest) ?? files[0]!
+}
+
 /** An approved run of an effects plan, indexed as approval leaves it, and the inventory it writes to. */
 export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: FakeExecutor = {}) {
   const db = fakeExecutor({ ...state, plan })
@@ -75,7 +82,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
       effectsCapability: plan.capability as never,
     },
     stopped: () => false,
-    mediaStore: { read: async () => fileBytes(501) } as unknown as ApplyDependencies['mediaStore'],
+    mediaStore: { read: approvedFile } as unknown as ApplyDependencies['mediaStore'],
   }
   /** Runs `runId`, or only its `selected` recoveries, and reads what the journal then says. */
   const applyRun = (

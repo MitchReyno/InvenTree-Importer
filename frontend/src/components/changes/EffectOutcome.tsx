@@ -7,6 +7,8 @@ import { Link, Paragraph, Small, Button } from '#/components/ui'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
+const MAKER_FILE = 'manufacturer_datasheet'
+
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
  * intake barcode belonged to another item, a link was settled without the barcode, a stock item
@@ -54,6 +56,9 @@ function conflictReason(effect: SupportedEffectResultDto, conflict: Conflict) {
   if (ownItemRelabelled) {
     return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
   }
+  if (conflict === 'datasheet_present' && effect.kind === MAKER_FILE) {
+    return `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
+  }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
   return `${CONFLICTS[conflict]}${owner}`
 }
@@ -65,6 +70,10 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   }
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
+  }
+  if (effect.kind === MAKER_FILE) {
+    const { manufacturer_part: pk } = effect.inputs
+    return pk ? `manufacturer part #${pk}` : 'the manufacturer part'
   }
   // The run names a photo's or tags step's item only while that item's create is confirmed.
   if (effect.kind === 'stock_attachment' || effect.kind === 'stock_tags') {
@@ -214,6 +223,8 @@ export function EffectOutcome({
     status = conflictStatus(effect, effect.conflict)
   } else if (effect.target_deleted) {
     status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
+  } else if (effect.kind === MAKER_FILE && effect.dependency_conflict) {
+    status = `Not sent, and never will be: ${inspectionTarget(effect)}, or the datasheet this goes beside, wasn’t added.`
   } else if (stockNeverAdded) {
     status = 'Not sent, and never will be: its stock item can’t be added.'
   } else if (waitingFor.length > 0) {

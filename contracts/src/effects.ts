@@ -83,6 +83,7 @@ export const SupportedEffectKind = Type.Union(
       'parameter_change',
       'add_manufacturer_part',
       'add_supplier_part',
+      'manufacturer_datasheet',
       'link_stock_barcode',
       'stock_tags',
       'stock_attachment',

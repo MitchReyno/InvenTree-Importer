@@ -16,7 +16,11 @@ import { issue } from './model.ts'
 import { retainedEvidence } from './media/media-plan.ts'
 import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { isDatasheetExtract } from '#/execution/effects/manufacturer-datasheets.ts'
+import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
+  fullDocumentArtifactKey,
   partDestinationKey,
   partTransferKey,
   type PartTransfer,
@@ -45,6 +49,8 @@ export async function selectedPartTransfers(
   material: ManualMaterial,
   parts: PartBinding[],
   stageTransfers: boolean,
+  /** Whether a new Part's PDF is attached as its datasheet, as `/5` does. */
+  placesDatasheets = false,
 ) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
   const transfers: PartTransfer[] = []
@@ -67,38 +73,42 @@ export async function selectedPartTransfers(
     if (!version) {
       fail('part_attachment_evidence_missing', 409)
     }
-    const transfer: PartTransfer = {
-      artifactKey: selection.id,
+    const destination = {
       partSubjectId: subjectId,
       destinationKey: partDestinationKey(subjectId, part, binding),
       part,
       partOperationKey: part === null ? logicalEffectKey(subjectId, 'create_part') : null,
-      version,
       prior: null,
     }
-    try {
-      transfer.prior = await priorPartTransfer(client, source, transfer)
-    } catch (error) {
-      if (!(error instanceof TransferRefusal)) {
-        throw error
+    const files = placesDatasheets
+      ? placedFiles(selection.id, version, evidence, binding !== undefined)
+      : [{ artifactKey: selection.id, version }]
+    for (const file of files) {
+      const transfer: PartTransfer = { ...destination, ...file }
+      try {
+        transfer.prior = await priorPartTransfer(client, source, transfer)
+      } catch (error) {
+        if (!(error instanceof TransferRefusal)) {
+          throw error
+        }
+        return { transfers, issue: issue(error.code, error.message) }
       }
-      return { transfers, issue: issue(error.code, error.message) }
-    }
-    // Earlier runners verify the original subject, destination, version and digest via this key.
-    if (
-      !stageTransfers &&
-      transfer.prior &&
-      transfer.prior.operationKey !== partTransferKey(transfer)
-    ) {
-      return {
-        transfers,
-        issue: issue(
-          'part_transfer_upgrade_required',
-          'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
-        ),
+      // Earlier runners verify the original subject, destination, version and digest via this key.
+      if (
+        !stageTransfers &&
+        transfer.prior &&
+        transfer.prior.operationKey !== partTransferKey(transfer)
+      ) {
+        return {
+          transfers,
+          issue: issue(
+            'part_transfer_upgrade_required',
+            'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
+          ),
+        }
       }
+      transfers.push(transfer)
     }
-    transfers.push(transfer)
   }
   return {
     transfers: transfers.sort((left, right) =>
@@ -106,6 +116,28 @@ export async function selectedPartTransfers(
     ),
     issue: null,
   }
+}
+
+/** A new Part's PDF as its datasheet, with the whole document when it is pages cut from one. */
+function placedFiles(
+  selectionId: string,
+  version: MediaPlanEvidence,
+  evidence: readonly MediaPlanEvidence[],
+  newPart: boolean,
+): Pick<PartTransfer, 'artifactKey' | 'version' | 'comment'>[] {
+  if (!newPart || version.mediaType !== 'application/pdf') {
+    return [{ artifactKey: selectionId, version, comment: null }]
+  }
+  const datasheet = { artifactKey: selectionId, version, comment: DATASHEET_COMMENT }
+  if (!isDatasheetExtract(version)) {
+    return [datasheet]
+  }
+  const whole = evidence.find((item) => item.versionId === version.originalVersionId)
+  if (!whole) {
+    fail('part_attachment_evidence_missing', 409)
+  }
+  const artifactKey = fullDocumentArtifactKey(selectionId)
+  return [datasheet, { artifactKey, version: whole, comment: FULL_DATASHEET_COMMENT }]
 }
 
 /** One new upload per destination and file, including when the same approval fills a datasheet. */

@@ -73,8 +73,9 @@ describe('supported-effect-result', () => {
     })
   })
 
-  test('a company part sent with no record to show is looked for by hand', () => {
-    for (const kind of ['add_manufacturer_part', 'add_supplier_part']) {
+  test('a record or datasheet sent with nothing to show is looked for by hand', () => {
+    const kinds = ['add_manufacturer_part', 'add_supplier_part', 'manufacturer_datasheet']
+    for (const kind of kinds) {
       assert.deepEqual(result({ kind, certainty: 'unknown' }), {
         recovery_action: null,
         manual_inspection: true,

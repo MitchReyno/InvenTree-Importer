@@ -22435,6 +22435,10 @@
             "type": "string"
           },
           {
+            "const": "manufacturer_datasheet",
+            "type": "string"
+          },
+          {
             "const": "link_stock_barcode",
             "type": "string"
           },

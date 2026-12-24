@@ -20,6 +20,8 @@ import { researchDatasheet } from '#/processing/research-datasheet.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
+import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
+import { manufacturerDatasheetScope, newPartMakers } from './datasheet-placement.ts'
 import type { ChangeFacts, ParameterState } from './existing-part-choices.ts'
 import {
   existingPartScope,
@@ -66,6 +68,8 @@ export interface StageScope {
   gapsFills: GapsFill[]
   /** The changes to what existing Parts already hold; only a `/5` plan has any. */
   existingPartChanges: ExistingPartChange[]
+  /** The lots' datasheets on their manufacturer parts; only a `/5` plan has any. */
+  manufacturerDatasheets: ManufacturerDatasheet[]
   /** Each confirmed stock image as its own stock attachment, beside the lot's single selection. */
   attachments: AttachmentOperation[]
   /** The derived crops, their originals and the datasheet PDFs those effects name. */
@@ -77,6 +81,7 @@ export const EMPTY_STAGE_SCOPE: StageScope = {
   partImages: [],
   gapsFills: [],
   existingPartChanges: [],
+  manufacturerDatasheets: [],
   attachments: [],
   versions: [],
   issues: [],
@@ -103,7 +108,13 @@ export function selectedDatasheet(material: ManualMaterial, partSubjectId: strin
   if (!selection || !version || version.mediaType !== 'application/pdf') {
     return undefined
   }
-  return { artifactKey: selection.id, version }
+  const originalId = version.recipe?.source_version_id ?? version.versionId
+  const document = inputs!.versions.find((item) => item.versionId === originalId)
+  if (!document) {
+    throw new Error('media_original_authority_missing')
+  }
+  // The whole PDF, which is the version itself unless pages were cut from it.
+  return { artifactKey: selection.id, version, document }
 }
 
 /**
@@ -123,6 +134,15 @@ export function datasheetSubjects(
     }
   }
   return subjects
+}
+
+/** The lots whose Part has a datasheet PDF chosen, which their manufacturer part may take too. */
+export function datasheetLots(snapshot: CaptureSnapshotDto, material: ManualMaterial) {
+  return new Set(
+    snapshot.lots
+      .filter((lot) => lot.part_subject_id && selectedDatasheet(material, lot.part_subject_id))
+      .map(({ id }) => id),
+  )
 }
 
 /** A key parameter value the operator confirmed for a fill lot. */
@@ -165,6 +185,8 @@ export interface StageOptions {
   confirmedFills?: ConfirmedFillReader
   /** Whether the deployment changes what existing Parts hold, as `/5` does. */
   changesExistingParts?: boolean
+  /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
+  placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
   catalogue?: readonly CatalogueBinding[]
 }
@@ -201,16 +223,24 @@ export async function stageScope(
   {
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
+    placesDatasheets = false,
     catalogue = [],
   }: StageOptions = {},
 ): Promise<StageScope> {
+  const newParts = placesDatasheets ? newPartMakers(material, parts) : []
   if (!lots.size) {
     // Only Match's validation reads what a change expects.
     const issues = changesUnavailable(
       material,
       'Changes to an existing Part need the Match step, which this batch doesn’t have.',
     )
-    return issues.length ? { ...EMPTY_STAGE_SCOPE, issues } : EMPTY_STAGE_SCOPE
+    const placed = manufacturerDatasheetScope(newParts, (subject) =>
+      selectedDatasheet(material, subject),
+    )
+    const all = [...issues, ...placed.issues]
+    return all.length || placed.versions.length
+      ? { ...EMPTY_STAGE_SCOPE, ...placed, issues: all }
+      : EMPTY_STAGE_SCOPE
   }
   const issues: ManualIssueDto[] = []
   const batchId = snapshot.id
@@ -224,6 +254,7 @@ export async function stageScope(
     partSubjectId: string
     part: string
     pdf: MediaInputVersion
+    document: MediaInputVersion
     artifactKey: string
   }[] = []
   const parameters: {
@@ -348,6 +379,15 @@ export async function stageScope(
         })
       }
     }
+    const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
+    const lacksDatasheet =
+      placesDatasheets &&
+      created?.prior === null &&
+      !selectedDatasheet(material, created.subjectId) &&
+      (await researchDatasheet(client, lotId, facts))
+    if (lacksDatasheet) {
+      issues.push(datasheetFileRequired(lotId))
+    }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
       const selected = selectedDatasheet(material, partSubjectId)
       const datasheet = facts.target.datasheet
@@ -359,6 +399,7 @@ export async function stageScope(
           partSubjectId,
           part: facts.target.pk,
           pdf: selected.version,
+          document: selected.document,
           artifactKey: selected.artifactKey,
         })
       } else if (selected) {
@@ -479,13 +520,13 @@ export async function stageScope(
       continue
     }
     const first = planned[0]
-    versions.push(first.pdf)
+    versions.push(...new Set([first.pdf, first.document]))
     gapsFills.push({
       kind: 'datasheet',
       partSubjectId: first.partSubjectId,
       part: first.part,
       artifactKey: first.artifactKey,
-      version: evidenceVersion(first.pdf, [first.pdf]),
+      version: evidenceVersion(first.pdf, [first.pdf, first.document]),
       expected: { datasheet: null },
     })
   }
@@ -519,6 +560,7 @@ export async function stageScope(
     issues.push(parameterChoiceIssue(lotId, templates))
   }
   let existingPartChanges: ExistingPartChange[] = []
+  let makers = newParts
   if (changesExistingParts) {
     const changed = effects.flatMap(({ lot_id: lotId }): LotChanges[] => {
       const changes = material.partChanges.get(lotId)
@@ -529,6 +571,7 @@ export async function stageScope(
     })
     const scope = existingPartScope(changed, parameters, catalogue)
     existingPartChanges = scope.changes
+    makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
     issues.push(...scope.issues)
   } else {
     issues.push(
@@ -538,6 +581,11 @@ export async function stageScope(
       ),
     )
   }
+  const placed = manufacturerDatasheetScope(makers, (subject) =>
+    selectedDatasheet(material, subject),
+  )
+  versions.push(...placed.versions)
+  issues.push(...placed.issues)
   if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
     if (partImages.length) {
       issues.push(
@@ -576,6 +624,7 @@ export async function stageScope(
     partImages,
     gapsFills,
     existingPartChanges,
+    manufacturerDatasheets: placed.manufacturerDatasheets,
     attachments: attachments.sort((a, b) => a.artifactKey.localeCompare(b.artifactKey)),
     versions,
     issues,
@@ -630,7 +679,7 @@ function factUnknown(code: string, what: string, lotId: string) {
 function datasheetFileRequired(lotId: string) {
   return issue(
     'datasheet_file_required',
-    'Research found a datasheet, but none is selected as the Part’s attachment. Add the datasheet PDF in Capture and select it.',
+    'Research found a datasheet, but none is selected as the Part’s attachment. Use Fetch PDF on its record or add the PDF in Capture, then select it in Lots.',
     lotId,
   )
 }
@@ -639,6 +688,7 @@ function datasheetFileRequired(lotId: string) {
 export function stageEvidenceIds(scope: {
   partImages: readonly { version: MediaPlanEvidence }[]
   gapsFills: readonly GapsFill[]
+  manufacturerDatasheets?: readonly ManufacturerDatasheet[]
   attachments: readonly AttachmentOperation[]
 }) {
   const ids = new Set<string>()
@@ -655,6 +705,9 @@ export function stageEvidenceIds(scope: {
     if (fill.kind === 'datasheet') {
       add(fill.version)
     }
+  }
+  for (const datasheet of scope.manufacturerDatasheets ?? []) {
+    add(datasheet.version)
   }
   for (const attachment of scope.attachments) {
     if (

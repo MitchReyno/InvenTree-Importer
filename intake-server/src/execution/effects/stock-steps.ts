@@ -85,13 +85,19 @@ export function isStockStepKind(kind: string): kind is StockStepKind {
 }
 
 /**
- * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock attachments, Part
- * attachments, Part images, datasheets and new suppliers' logos. A stock attachment names its lot.
+ * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock and Part
+ * attachments, Part images, datasheets (a manufacturer part's included) and new suppliers' logos.
+ * A stock attachment names its lot.
  */
 export function uploadsOverServerLimit(
   plan: Pick<
     EffectsPlan,
-    'attachments' | 'partAttachments' | 'partImages' | 'gapsFills' | 'companies'
+    | 'attachments'
+    | 'partAttachments'
+    | 'partImages'
+    | 'gapsFills'
+    | 'companies'
+    | 'manufacturerDatasheets'
   >,
 ) {
   const files = [
@@ -101,6 +107,13 @@ export function uploadsOverServerLimit(
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [{ version: fill.version, lotId: null }] : [],
     ),
+    // A file that also goes on the Part is named once.
+    ...(plan.manufacturerDatasheets ?? [])
+      .filter(
+        ({ version }) =>
+          !plan.partAttachments.some((item) => item.version.versionId === version.versionId),
+      )
+      .map((item) => ({ version: item.version, lotId: null })),
     ...(plan.companies ?? []).flatMap((company) =>
       company.spec.logo ? [{ version: company.spec.logo, lotId: null }] : [],
     ),

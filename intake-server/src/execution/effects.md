@@ -102,11 +102,11 @@ Someone can delete the record an unknown effect made, or the Part or stock item 
 - **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect (#1328).
 
 `settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, and `/5`'s catalogue records and company parts added to an existing Part) and a `/5` tags update.
-`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters.
+`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters and manufacturer part datasheets.
 A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
 The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
 The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part and tags of the stock item, so there that record's 404 is the proof.
-`settleDeletedParent` still reads the Part or stock item, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
+`settleDeletedParent` still reads the Part, stock item or manufacturer part, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
 A confirmed effect stays confirmed when its record is deleted later.
 An effect with no retained PK can't be verified, so it stays for manual inspection. That includes a create InvenTree refused because its Part went after the last check (#1244).
 
@@ -177,7 +177,7 @@ InvenTree has no conditional link, so a barcode applied to the item between the 
 
 ## Effects plan 5: stock details and tags
 
-`bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
+`bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It adds what a stock line carries, [catalogue creates](#effects-plan-5-catalogue-creates), changes to existing Parts and [datasheets](#effects-plan-5-datasheets).
 It also makes [changes to an existing Part](#effects-plan-5-changes-to-an-existing-part). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
 
 **Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, notes, and a price with its currency.
@@ -240,3 +240,18 @@ A list is read up to 512 KiB, as in preparation (`performListRead`), so a Part t
 **Settling.** A lost parameter reply is known by its row, so it can be verified. A lost or refused company part has no PK and stays unknown (#1244). A refused parameter change is offered the same check as a lost one, which finds the old value until someone enters the approved one in InvenTree (#1417).
 
 InvenTree has no conditional update, so an edit or addition made between the re-read and the write is overwritten, or added beside. The window is one request long.
+
+## Effects plan 5: datasheets
+
+A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and to the lot's manufacturer part. Pages cut from a longer PDF are commented `Datasheet`, and the whole PDF goes beside them as `Datasheet (full document)`.
+
+**On a new Part** they are `part_attachment` transfers, which `/5` gives a `comment`, null for any other file. The transfer's key leaves it out, so an upload an earlier run made is used again and checked against the comment that run gave it (`priorTransferComment`).
+
+**On a manufacturer part** each is a `manufacturer_datasheet` step (`effects/manufacturer-datasheets.ts`). Preparation (`review/datasheet-placement.ts`) plans one datasheet for each manufacturer part:
+
+- one made with a new Part, or added to an existing Part by the same plan;
+- one InvenTree has, when a lot chose its company and its attachments show no datasheet. A list that isn't read whole blocks the lot.
+
+A Part an earlier run made gets none there. An existing Part itself gets one only as a gaps fill.
+
+The executor lists the manufacturer part's attachments just before each upload, by the rule preparation and `datasheet_fill` use (`datasheetFinding`). A datasheet this run didn't add is a `datasheet_present` conflict. A file whose manufacturer part or cut pages conflicted is never sent, and says `dependency_conflict`. Uploads are proven and settle as other attachments do.

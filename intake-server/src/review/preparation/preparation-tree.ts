@@ -9,7 +9,13 @@ import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
-import { changeNodeKey, existingPartNodes, type ChangeNames } from './existing-part-tree.ts'
+import {
+  changeNodeKey,
+  datasheetNodeKey,
+  existingPartNodes,
+  manufacturerDatasheetNodes,
+  type ChangeNames,
+} from './existing-part-tree.ts'
 
 type Node = PreparationNodeDto
 type Label = (observationId: string) => string | undefined
@@ -268,7 +274,10 @@ export function preparationTree(
     })
   }
   for (const attachment of preview.part_attachments ?? []) {
-    const kind = attachment.media_type === 'application/pdf' ? 'PDF' : 'Image'
+    const role =
+      isEffectsPlan(plan) &&
+      plan.partAttachments.find((item) => item.artifactKey === attachment.artifact_key)?.comment
+    const kind = role || (attachment.media_type === 'application/pdf' ? 'PDF' : 'Image')
     const parent =
       attachment.part_id === null
         ? `part:${attachment.part_subject_id}`
@@ -298,6 +307,16 @@ export function preparationTree(
     template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
     company: (company) => tree.namedBy('manufacturer', company).label,
   })
+  const datasheets = (isEffectsPlan(plan) && plan.manufacturerDatasheets) || []
+  for (const { parent_key: parent, ...node } of manufacturerDatasheetNodes(datasheets, {
+    evidence: (id) => names.evidence?.(id) || 'Datasheet PDF',
+    partKey: (part) => targetKey(plan, partKey, part, null),
+  })) {
+    add({ ...node, parent_key: parent })
+    if (node.kind === 'attachment') {
+      partGains(nodes, parent, 'Datasheet', node.label)
+    }
+  }
   for (const lot of unticked) {
     const part = lot.part_subject_id ? `part:${lot.part_subject_id}` : null
     add({
@@ -360,6 +379,8 @@ function effectNodeKey(effect: {
     case 'add_manufacturer_part':
     case 'add_supplier_part':
       return changeNodeKey(effect.operationKey)
+    case 'manufacturer_datasheet':
+      return datasheetNodeKey(effect.operationKey)
     // A link is the stock line's own attribution, and its tags are among its details; its upload
     // is the stock attachment shown.
     case 'link_stock_barcode':
@@ -406,7 +427,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
   return effectsShown && stockShown && attachmentsShown
 }
 
-/** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+/** Marks an existing record as updated, naming the field an effect gives it. */
 function partGains(nodes: Node[], partKey: string, field: string, after: string) {
   const part = nodes.find((node) => node.key === partKey)
   if (!part || part.state === 'new') {

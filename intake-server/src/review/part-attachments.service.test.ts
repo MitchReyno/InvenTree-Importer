@@ -4,6 +4,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { deferred } from '@invimport/test-kit'
+import { canonical } from '@invimport/contracts/json'
+import { sha256 } from '#/digest.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { observePartTransfers } from './part-attachments.service.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 
@@ -48,11 +51,17 @@ describe('part-attachments-budgets', () => {
     transfers: [transfer],
   }
 
+  const earlier = newRecordsPlan({ makes: 'file' }).plan
+  const planBytes = Buffer.from(canonical(earlier))
+  const original = [planBytes, sha256(planBytes)]
+
   function transferPool() {
     const outcomes: string[] = []
     const fake = fakePool([
       { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
       { match: /^select "kind" from/i, reply: () => [['part_attachment']] },
+      // The run that uploaded it, whose plan gave it no comment of its own.
+      { match: /^select "executor_approval"."plan_bytes"/i, reply: () => [original] },
       { match: /^insert into "manual_transfer_read_intent"/i, reply: () => [] },
       {
         match: /^insert into "manual_transfer_read_result"/i,
