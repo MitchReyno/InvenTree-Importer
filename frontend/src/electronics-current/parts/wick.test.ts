@@ -1,8 +1,8 @@
 import { Group, Mesh, Vector3 } from 'three'
 import { afterEach, expect, test, vi } from 'vitest'
-import { createOutlineKit, type OutlineKit } from './outline-kit'
-import type { HangingFrame, HangingPart } from './part-model'
-import { WICK_ANCHOR, wickBuilders } from './parts/wick'
+import { createOutlineKit, type OutlineKit } from '../outline-kit'
+import type { HangingFrame, HangingPart } from '../part-model'
+import { WICK_ANCHOR, wickBuilders } from './wick'
 
 const STILL: HangingFrame = {
   frameSeconds: 0,
