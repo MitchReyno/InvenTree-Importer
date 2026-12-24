@@ -3,8 +3,8 @@
 ## Plan context
 
 - Change name: `bi-083-sign-in-with-inventree` (appears in every delivering branch and commit/PR subject).
-- Related changes: follows [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/proposal.md) on the live channel.
-- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
+- Related changes: follows [`bi-042-write-to-real-inventree`](../2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/proposal.md) on the live channel.
+- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`app-settings`](specs/app-settings/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`batch-navigation`](specs/batch-navigation/spec.md), [`debug-mode`](specs/debug-mode/spec.md), [`header-workflow-status`](specs/header-workflow-status/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
 - Reuse decision: `openid-client` for the protocol, and `cookie` with an application-owned session row.
 - Review scope: one owner on a loopback or tailnet origin. A finding blocks when someone can see workspace data or approve without a granted check, when a secret leaks, or when the owner loses saved work in normal use.
 
@@ -189,7 +189,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token with one run writing and another queued, and record what happens to each.
 
-- [x] 5.8 Create the follow-up change for writing as the signed-in user, and link it here: [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
+- [x] 5.8 Create the follow-up change for writing as the signed-in user, and link it here: [`bi-084-write-as-signed-in-user`](../../bi-084-write-as-signed-in-user/README.md).
 
 ## 6. Sync specs and archive
 
@@ -201,11 +201,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode, and name the sign-in tables beside `agent_session_raw_output` in "Operations coherent archive". The delta leaves that requirement alone because `bi-029-capture-agent-raw-output` has a pending edit to it. If that change is still open then, update its delta in the same PR.
+- [x] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode, and name the sign-in tables beside `agent_session_raw_output` in "Operations coherent archive". The delta leaves that requirement alone because `bi-029-capture-agent-raw-output` has a pending edit to it. If that change is still open then, update its delta in the same PR.
 
-- [ ] 6.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 6.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

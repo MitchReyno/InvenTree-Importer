@@ -17,6 +17,7 @@ This is a brief. It doesn't authorise any implementation.
 ## Limits
 
 - Needs an InvenTree that limits OAuth tokens to their scopes (1.7.0 or later). Before that, a stored write token would carry all of its user's permissions. Bench Intake can write only to 1.5.0 so far.
+- This change owns support for writing to 1.7.0 or later until that has a change of its own. Until it is delivered, sign-in stays off on a real InvenTree (BI-083's decision PM-5).
 - A refresh token works once, so two processes must never refresh the same one.
 
 ## Open questions

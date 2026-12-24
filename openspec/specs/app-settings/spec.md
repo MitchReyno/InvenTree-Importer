@@ -8,7 +8,7 @@ Give the operator one Settings page, opened from the masthead, for agent, InvenT
 
 ### Requirement: Settings page and navigation
 
-The masthead SHALL end with an icon-only Settings button (`aria-label` "Settings") that opens Settings.
+The masthead SHALL end with an icon-only Settings button (`aria-label` "Settings") that opens Settings. In sign-in mode the Account button follows it.
 
 **Section nav.** Settings SHALL show a section nav: Agents, InvenTree, Batch defaults, Appearance, Developer. Under the Agents link it SHALL list sub-nav links to the Agents subsections:
 
