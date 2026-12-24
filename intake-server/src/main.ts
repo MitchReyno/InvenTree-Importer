@@ -330,9 +330,16 @@ async function main(configure: typeof processingConfig) {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
-        reader,
-      })
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        { reader },
+        undefined,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)

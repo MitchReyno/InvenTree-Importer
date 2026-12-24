@@ -265,6 +265,86 @@
         }
       }
     },
+    "/api/v1/session/check": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "SignInChecked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInChecked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/sign-out": {
       "post": {
         "x-intake-client": {
@@ -7424,6 +7504,7 @@
             "required": [
               "mode",
               "status",
+              "missing_permissions",
               "actor_id",
               "target_id",
               "target_context_id",
@@ -7448,8 +7529,25 @@
                   {
                     "const": "access_unverified",
                     "type": "string"
+                  },
+                  {
+                    "const": "access_denied",
+                    "type": "string"
+                  },
+                  {
+                    "const": "configured",
+                    "type": "string"
                   }
                 ]
+              },
+              "missing_permissions": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "pattern": "^[a-z_]+\\.[a-z]+$",
+                  "maxLength": 64,
+                  "type": "string"
+                }
               },
               "actor_id": {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
@@ -7526,6 +7624,19 @@
         "properties": {
           "status": {
             "const": "active",
+            "type": "string"
+          }
+        }
+      },
+      "SignInChecked": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "checked",
             "type": "string"
           }
         }

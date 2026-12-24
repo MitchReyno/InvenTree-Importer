@@ -19,7 +19,7 @@ import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
-import { cancelRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
+import { cancelRun, loadRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
 import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
 
@@ -36,6 +36,8 @@ export async function runCommand(
     assessment_keys?: string[]
   },
   action: 'start' | 'cancel' | 'recover',
+  /** Refuses unless the operator's access was just checked. It asks InvenTree, so it runs first. */
+  requireFreshAccess?: () => Promise<void>,
 ) {
   const payload = {
     ...input,
@@ -43,6 +45,10 @@ export async function runCommand(
     ...(input.assessment_keys ? { assessment_keys: [...input.assessment_keys].sort() } : {}),
     ...(input.operation_keys ? { operation_keys: [...input.operation_keys].sort() } : {}),
     ...(input.attachment_keys ? { attachment_keys: [...input.attachment_keys].sort() } : {}),
+  }
+  const needsCheck = requireFreshAccess && action !== 'cancel'
+  if (needsCheck && !(action === 'start' && (await startAccepted(pool, config, runId)))) {
+    await requireFreshAccess()
   }
   return transaction(pool, (client) =>
     idempotent(
@@ -185,6 +191,15 @@ export async function runCommand(
       },
     ),
   )
+}
+
+/** Whether this run was started already, so starting it again only returns the first result. */
+function startAccepted(pool: Pool, config: ManualConfig, runId: string) {
+  return transaction(pool, async (client) => {
+    await runIdentity(client, config, runId)
+    const dispatches = await selectCommandDispatch(client, await loadRun(client, runId))
+    return dispatches.length > 0
+  })
 }
 
 /** The action a validated `effect_keys` entry selects; the check above already refused others. */

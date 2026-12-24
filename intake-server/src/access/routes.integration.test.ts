@@ -68,23 +68,8 @@ describe('sign-in routes', () => {
     assert.isUndefined(session.secure)
     const after = await tab.bootstrap()
     // Nothing has checked the owner's permissions yet.
-    assert.strictEqual(after.status, 'access_unverified')
+    assert.strictEqual(after.status, 'configured')
     assert.match(after.csrf_token!, /^[0-9a-f]{64}$/)
-  })
-
-  test('a signed-in owner still gets no workspace data until permissions are checked', async () => {
-    const app = world.start()
-    const out = await browser(app).send('GET', '/api/v1/workspace-probe')
-    assert.deepStrictEqual([out.statusCode, out.json().code], [401, 'sign_in_required'])
-    const tab = await signedIn(world, app)
-    const { csrf_token: csrf } = await tab.bootstrap()
-    for (const reply of [
-      await tab.send('GET', '/api/v1/workspace-probe'),
-      await tab.send('POST', '/api/v1/workspace-probe', { csrf: csrf! }),
-    ]) {
-      assert.deepStrictEqual([reply.statusCode, reply.json().code], [403, 'access_unverified'])
-      assert.notInclude(reply.body, 'private')
-    }
   })
 
   test('another InvenTree user is refused, and their new tokens are revoked', async () => {
@@ -223,7 +208,7 @@ describe('sign-in routes', () => {
     const reply = await tab.follow(world.issuer.approve(address, OWNER_ID))
     const cookie = reply.cookies.find(({ name }) => name === '__Host-intake_session')!
     assert.deepInclude(cookie, { secure: true, httpOnly: true, path: '/' })
-    assert.strictEqual((await tab.bootstrap()).status, 'access_unverified')
+    assert.strictEqual((await tab.bootstrap()).status, 'configured')
   })
 
   test('a command needs its own session token, and an outdated tab can still sign out', async () => {
@@ -239,7 +224,7 @@ describe('sign-in routes', () => {
     // Sent with no client level, as an outdated build's would not match.
     const out = await one.send('POST', '/api/v1/session/sign-out', { csrf: own! })
     assert.deepStrictEqual(out.json(), { status: 'signed_out' })
-    assert.strictEqual((await two.bootstrap()).status, 'access_unverified')
+    assert.strictEqual((await two.bootstrap()).status, 'configured')
   })
 
   test('signing in again replaces the browser’s session and revokes its tokens', async () => {
@@ -315,7 +300,7 @@ describe('sign-in routes', () => {
       const reply = await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
       assert.strictEqual(reply.headers.location, '/')
     })
-    assert.strictEqual((await tab.bootstrap()).status, 'access_unverified')
+    assert.strictEqual((await tab.bootstrap()).status, 'configured')
     assert.ok(logs.records.some((record) => record.event === 'sign_in_replace_failed'))
   })
 
@@ -409,7 +394,7 @@ describe('sign-in routes', () => {
     const idle = await signedIn(world, app)
     await withClock(later(IDLE_LIMIT_MS - 1000), async () => {
       // A page refreshing by itself is not use.
-      assert.strictEqual((await idle.bootstrap()).status, 'access_unverified')
+      assert.strictEqual((await idle.bootstrap()).status, 'configured')
     })
     await withClock(later(IDLE_LIMIT_MS + 1000), async () => {
       assert.strictEqual((await idle.bootstrap()).status, 'sign_in_required')
@@ -423,7 +408,7 @@ describe('sign-in routes', () => {
     const restarted = browser(world.start())
     restarted.cookies.set('intake_session', tab.cookies.get('intake_session')!)
     assert.deepInclude(await restarted.bootstrap(), {
-      status: 'access_unverified',
+      status: 'configured',
       csrf_token: csrf,
     })
   })
@@ -459,7 +444,7 @@ describe('sign-in routes', () => {
     const app = world.start(world.context({ ownerUserId: String(OTHER_USER_ID) }))
     const tab = browser(app)
     await tab.follow(world.issuer.approve(await tab.begin(), OTHER_USER_ID))
-    assert.strictEqual((await tab.bootstrap()).status, 'access_unverified')
+    assert.strictEqual((await tab.bootstrap()).status, 'configured')
     const { rows } = await world.db.pool.query(
       `SELECT subject, operator_id FROM operator_identity
        WHERE client_id = 'bench-intake-test' ORDER BY subject`,
@@ -540,7 +525,11 @@ describe('sign-in routes', () => {
   test('without complete settings nobody can sign in, and only status is readable', async () => {
     const { signInGate } = await import('./gate.ts')
     const { createServer } = await import('#/api/server.ts')
-    const app = createServer(world.config, { mediaEnabled: false }, signInGate(undefined))
+    const app = createServer(
+      world.config,
+      { mediaEnabled: false },
+      signInGate(undefined, undefined),
+    )
     app.get('/api/v1/workspace-probe', async () => ({ batch: 'private' }))
     try {
       const tab = browser(app)

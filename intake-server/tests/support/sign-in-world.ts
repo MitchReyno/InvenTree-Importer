@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { accessChecks } from '#/access/checks.service.ts'
 import { ownerBinding, type AccessContext } from '#/access/context.ts'
 import { signInGate } from '#/access/gate.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { sessionKeys } from '#/access/keys.ts'
+import { neededRoles } from '#/access/manifest.ts'
 import { identityProvider } from '#/access/provider.ts'
 import { registerAccess } from '#/access/routes.ts'
 import type { SignInSettings } from '#/access/settings.ts'
@@ -66,9 +68,10 @@ export async function signInWorld() {
 
   /** A server process; starting another with changed settings is a restart. */
   function start(access: AccessContext = context()) {
-    const gate = signInGate(access)
+    const checks = accessChecks(access, neededRoles(true))
+    const gate = signInGate(access, checks)
     const app = createServer(config, { mediaEnabled: false }, gate)
-    registerAccess(app, access, gate)
+    registerAccess(app, access, gate, checks)
     app.get('/api/v1/workspace-probe', async () => ({ batch: 'private' }))
     app.post('/api/v1/workspace-probe', async () => ({ batch: 'private' }))
     apps.push(app)
