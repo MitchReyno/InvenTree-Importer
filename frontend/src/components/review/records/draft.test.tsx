@@ -115,3 +115,12 @@ test('the operator’s own save whose answer was lost is not someone else’s ch
   await act(() => result.current.save(send))
   expect(send).toHaveBeenCalledExactlyOnceWith('Metal film 1%', 'Metal film')
 })
+
+test('an editor that has closed no longer reports, since its source may be another’s', () => {
+  const report = vi.fn()
+  const { result, unmount } = renderHook(() => useFieldDraft('A', report))
+  unmount()
+  report.mockClear()
+  act(() => result.current.reset())
+  expect(report).not.toHaveBeenCalled()
+})

@@ -6,6 +6,7 @@ import {
   type BatchRecordDto,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
+  type ExistingPartHoldingsDto,
   type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
   type RecordTypeDto,
@@ -28,6 +29,8 @@ export type RecordsClient = {
     batchId: string,
     body: RecordExistingLookupRequestDto,
   ) => Promise<RecordExistingValuesDto>
+  /** What one existing Part of the batch holds in InvenTree that a change could touch. */
+  existingPart?: (batchId: string, partPk: string) => Promise<ExistingPartHoldingsDto>
 }
 
 export type ExistingValuesState = {

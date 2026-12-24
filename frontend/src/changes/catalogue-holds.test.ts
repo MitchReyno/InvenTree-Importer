@@ -15,6 +15,13 @@ import {
   changedBefore,
   madeBefore,
 } from '#/components/changes/fixtures/catalogue-round'
+import {
+  KEYS as CHANGES,
+  MADE,
+  partBatch,
+  partRun,
+  type Results as ChangeResults,
+} from '#/components/changes/fixtures/existing-part-round'
 import { heldRecords, waitingText } from './catalogue-holds'
 
 type Results = Parameters<typeof catalogueRun>[0]
@@ -91,4 +98,37 @@ it('says what an effect waits for, and what lets it go on', () => {
   )
   const many = Array.from({ length: 11 }, (_, index) => `C${index + 1}`)
   expect(waitingText(many, 'Not sent')).toContain('C8 and 3 more. The latest')
+})
+
+describe('what holds a supplier part added to an existing Part', () => {
+  const held = (results: ChangeResults, drafted = false) =>
+    heldRecords(partRun(results, { drafted }), partBatch)
+
+  const changed = { ...MADE.manufacturerPart, verification: 'missing_or_changed' as const }
+
+  it('is its manufacturer part, once an inspection finds that changed', () => {
+    expect([...held({ manufacturerPart: changed })]).toEqual([
+      [CHANGES.supplierPart, ['the new manufacturer part “RC0603 · Yageo”']],
+    ])
+    expect(held({ manufacturerPart: MADE.manufacturerPart }).size).toBe(0)
+  })
+
+  it('is the drafted manufacturer behind both', () => {
+    const maker = { ...MADE.maker, verification: 'unavailable' as const }
+    expect([...held({ maker }, true)]).toEqual([
+      [CHANGES.manufacturerPart, [SEEQ]],
+      [CHANGES.supplierPart, [SEEQ]],
+    ])
+  })
+
+  // `withUnconfirmedDependencies` (intake-server): a step already ruled out waits for nothing.
+  it('is nothing for one ruled out by its manufacturer part’s conflict', () => {
+    const maker = { ...MADE.maker, verification: 'missing_or_changed' as const }
+    const ruledOut: ChangeResults = {
+      maker,
+      manufacturerPart: { conflict: 'company_role_missing' },
+      supplierPart: { dependency_conflict: true },
+    }
+    expect(held(ruledOut, true).size).toBe(0)
+  })
 })

@@ -635,7 +635,12 @@ test('an existing-Part target shows its decision, and a confirmed Part image is 
   })
   const part = byKey(result, `part:${stockedPart}`)
   assert.strictEqual(part.state, 'exists')
-  assert.deepEqual(part.match_target, { decision: 'add_stock', part_pk: '144', name: 'RES-0144' })
+  assert.deepEqual(part.match_target, {
+    decision: 'add_stock',
+    part_pk: '144',
+    name: 'RES-0144',
+    lot_ids: [stockedLot],
+  })
   assert.deepEqual(part.fills, [
     {
       kind: 'part_image',
@@ -1464,6 +1469,11 @@ test('an existing Part offers Research’s other values as changes only where th
     filled.part_changes?.map(({ kind }) => kind),
     ['manufacturer_part'],
   )
+  assert.deepEqual(
+    filled.fills?.map(({ label, proposed }) => [label, proposed?.value]),
+    [['Frequency', '16 MHz']],
+  )
+  assert.deepEqual(listed(filled), [colour])
 })
 
 test('a confirmed change says what it replaces, and waits where it can’t be applied', () => {
@@ -1504,9 +1514,9 @@ test('a confirmed change says what it replaces, and waits where it can’t be ap
       ...own,
       kind: 'parameter',
       template_pk: '201',
-      label: 'Parameter 201',
+      label: 'Frequency',
       state: 'ready',
-      detail: 'One approval changes Parameter 201 from 5% to 1% on RES-0144.',
+      detail: 'One approval changes Frequency from 5% to 1% on RES-0144.',
       confirmed: {
         value: '1%',
         source: { kind: 'operator' },
@@ -1522,6 +1532,14 @@ test('a confirmed change says what it replaces, and waits where it can’t be ap
       chosen: { company: ref(909, 'company'), number: 'SKU-1' },
     },
   ])
+  // A template the batch hasn't read has no name to give.
+  const [confirmation] = input.changeConfirmations
+  const unread = project({
+    ...input,
+    changeConfirmations: [{ ...confirmation, template_pk: '299' }],
+    existingPartChanges: true,
+  })
+  assert.strictEqual(byKey(unread, `part:${stockedPart}`).part_changes?.[0]?.label, 'Parameter 299')
   assert.deepEqual(
     changesOf(false).map(({ state }) => state),
     ['confirmed_unavailable', 'confirmed_unavailable'],

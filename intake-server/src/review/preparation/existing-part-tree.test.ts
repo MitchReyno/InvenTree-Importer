@@ -36,7 +36,7 @@ function treeOf(...input: Parameters<typeof changesPlan>) {
 }
 
 describe('existing-part-tree', () => {
-  test('shows each change under its Part, and what the Part gains', () => {
+  test('shows each change once, under its Part', () => {
     const { plan, nodes } = treeOf()
     const parent = `part:pk:${plan.operations[0]!.part}`
     assert.deepEqual(
@@ -46,7 +46,7 @@ describe('existing-part-tree', () => {
       [
         [
           'parameter',
-          'Resistance: 4.7 kΩ',
+          'Resistance',
           'update',
           parent,
           [{ field: 'Resistance', before: '10 kΩ', after: '4.7 kΩ' }],
@@ -56,11 +56,9 @@ describe('existing-part-tree', () => {
       ],
     )
     const part = nodes.find(({ key }) => key === parent)!
-    assert.strictEqual(part.state, 'update')
-    assert.deepEqual(part.changes, [
-      { field: 'Manufacturer part', before: null, after: 'MPN-1 · Acme' },
-      { field: 'Supplier part', before: null, after: 'SKU-1 · DigiKey' },
-    ])
+    // InvenTree changes nothing on the Part itself for a new part of it.
+    assert.strictEqual(part.state, 'exists')
+    assert.isUndefined(part.changes)
     assert.isTrue(accountsForPlan(plan, nodes))
     assert.isFalse(accountsForPlan(plan, nodes.slice(0, -4)), 'approval waits for every write')
     validate('PreparationTree', {
@@ -77,10 +75,10 @@ describe('existing-part-tree', () => {
       return [maker, suppliedBy(maker, { supplier: String(900 + index) })]
     }).flat()
     const { plan, nodes } = treeOf(changes)
-    const part = nodes.find(({ kind }) => kind === 'part')!
-    assert.lengthOf(part.changes!, 20)
+    const added = nodes.filter(({ key }) => key.startsWith('existing_part:'))
+    assert.lengthOf(added, 20)
     assert.include(
-      part.changes!.map(({ after }) => after),
+      added.map(({ label }) => label),
       'MPN-1 · Company 800',
     )
     assert.isTrue(accountsForPlan(plan, nodes))

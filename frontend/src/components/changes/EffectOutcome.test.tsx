@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { EffectOutcome } from './EffectOutcome'
+import { MADE, partRun, type Results } from './fixtures/existing-part-round'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
@@ -525,4 +526,85 @@ test('an effect that waits for changed records names each', () => {
   expect(screen.getByText(/^Not sent: it waits for/)).toHaveTextContent(
     'the new category “EPROM”, the new manufacturer “SEEQ”. The latest inspection found each changed',
   )
+})
+
+const changeRow = (n: number, results: Results, props: object = {}) =>
+  render(
+    <EffectOutcome
+      effect={partRun(results).supported_effects![n]}
+      part={{ name: 'RES-0144', href: 'https://inventree.example.test/web/part/144/' }}
+      busy={false}
+      recover={() => {}}
+      followsCatalogue
+      {...props}
+    />,
+  )
+
+test('a change to an existing Part says what it did, and on which Part', () => {
+  const view = changeRow(0, MADE)
+  expect(screen.getByText('Changed from “5%” to “1%”')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'RES-0144' })).toHaveAttribute(
+    'href',
+    'https://inventree.example.test/web/part/144/',
+  )
+  view.unmount()
+  changeRow(2, MADE, { part: { name: 'RES-0144' } })
+  expect(screen.getByText('Added to the Part as manufacturer part #8101')).toBeVisible()
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.getByText('On RES-0144')).toBeVisible()
+})
+
+test('a refused change names what InvenTree held, and that nothing was changed', () => {
+  changeRow(0, {
+    tolerance: {
+      conflict: 'existing_value_changed',
+      existing_record: { pk: '3001', value: '2%' },
+    },
+  })
+  expect(
+    screen.getByText(
+      'Not written: the parameter held “2%” in InvenTree (parameter #3001), not the “5%” it was to replace. Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
+test('a supplier part ruled out by its manufacturer part blames that, not the Part', () => {
+  changeRow(
+    3,
+    { supplierPart: { dependency_conflict: true } },
+    { neededPart: 'RC0603 · Yageo', waitingFor: ['the new manufacturer “SEEQ”'] },
+  )
+  expect(
+    screen.getByText(
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was not added.',
+    ),
+  ).toBeVisible()
+})
+
+test.each([
+  [0, 'tolerance', 'the Part, or the parameter template it names,'],
+  [2, 'manufacturerPart', 'the Part, or the company it names,'],
+  [3, 'supplierPart', 'the Part, its manufacturer part, or a company either names,'],
+] as const)(
+  'a change never sent names each record whose deletion could stop it',
+  (n, key, what) => {
+    changeRow(n, { [key]: { target_deleted: true } })
+    expect(
+      screen.getByText(`Not sent, and never will be: ${what} was deleted in InvenTree.`),
+    ).toBeVisible()
+  },
+)
+
+test('a supplier part of no manufacturer part doesn’t blame one', () => {
+  const effect = partRun({ supplierPart: { target_deleted: true } }).supported_effects![3]
+  const { manufacturer_part_operation_key: _, ...inputs } = effect.inputs
+  render(
+    <EffectOutcome
+      effect={{ ...effect, inputs, dependencies: [] }}
+      busy={false}
+      recover={() => {}}
+      followsCatalogue
+    />,
+  )
+  expect(screen.getByText(/the Part, or the company it names, was deleted/)).toBeVisible()
 })

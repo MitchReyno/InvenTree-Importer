@@ -48,6 +48,14 @@ const NOUNS = { manufacturer: 'manufacturer part', supplier: 'supplier part' } a
 const NEEDS_FIFTH =
   'this deployment can’t change an existing Part yet: it needs the fifth effects version.'
 
+/** A parameter by its template's latest read, which Records makes as it confirms a change. */
+function templateName(pk: string, { observations }: ObservedIn) {
+  const observed = observations.findLast(
+    (item) => item.model === 'parameter_template' && item.pk === pk,
+  )
+  return clip(observed?.label ?? `Parameter ${pk}`)
+}
+
 /**
  * Research's values for a key the Part isn't missing, and those the operator confirmed over one.
  */
@@ -97,7 +105,7 @@ function parameterChanges(found: ExistingTarget, input: PartChangeInput): PartCh
   })
   const confirmed = own.map((item): PartChange => {
     const offer = proposed.find(({ template_pk: template }) => template === item.template_pk)
-    const label = offer?.label ?? `Parameter ${item.template_pk}`
+    const label = offer?.label ?? templateName(item.template_pk, input.capture)
     return {
       ...(offer ?? { ...owned, template_pk: item.template_pk }),
       label,
@@ -219,7 +227,7 @@ export function saysChange(
   }
   const { template, name, value } = given
   return (
-    changes.some(
+    [...changes, ...(record.fills ?? [])].some(
       (item) => item.template_pk === template.pk && item.proposed?.value === clip(value),
     ) ||
     (record.unsupported ?? []).some(

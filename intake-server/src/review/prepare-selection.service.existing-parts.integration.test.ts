@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
+import { observe } from '#test/support/stage-preparation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 
 useSystemClock()
@@ -25,6 +26,20 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const mouser = await company(supplier)
     await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
 
+    // Both were renamed between two reads, and the older read is the row written last.
+    await observe(fixture, batch.batchId, 'parameter_template', String(tolerance.template))
+    for (const [model, pk] of [
+      ['parameter_template', tolerance.template],
+      ['company', supplier.pk],
+    ]) {
+      await fixture.db.pool.query(
+        `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+         SELECT gen_random_uuid(),batch_id,target_id,target_context_id,model,pk,'Old name',observed_at - interval '1 hour',mapping
+         FROM capture_observation WHERE batch_id=$1 AND model=$2 AND pk=$3 LIMIT 1`,
+        [batch.batchId, model, String(pk)],
+      )
+    }
+
     const preview = await prepared()
     assert.deepEqual(
       (await plan(preview)).effects!.map(({ kind }) => kind),
@@ -43,10 +58,9 @@ describe('changes to an existing Part through review, preparation and apply', ()
 
     const { value: shown } = await fixture.http(`/preparations/${preview.id}/tree`)
     assert.isTrue(shown.complete)
-    assert.include(
-      shown.nodes.map(({ label }: { label: string }) => label),
-      'SKU-1 · Mouser',
-    )
+    const labels = shown.nodes.map(({ label }: { label: string }) => label)
+    assert.includeMembers(labels, ['SKU-1 · Mouser', 'Tolerance'])
+    assert.notInclude(labels.join(), 'Old name')
 
     const { result } = await apply(preview)
     assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
@@ -78,6 +92,8 @@ describe('changes to an existing Part through review, preparation and apply', ()
       prepared,
       plan,
     } = batch
+    // The page reads the template before it confirms a change, so issues can name it.
+    await observe(batch.fixture, batch.batchId, 'parameter_template', String(tolerance.template))
     await accepted(valueChange(tolerance, '1%'))
     await accepted(valueChange(grade, 'Space'))
     assert.deepEqual(await codes(), ['parameter_value_refused'])
@@ -88,7 +104,9 @@ describe('changes to an existing Part through review, preparation and apply', ()
     assert.deepEqual(await codes(), ['part_locked'])
     await fake.lockPart('144', false)
     await setValue(tolerance, '2%')
-    assert.deepEqual(await codes(), ['existing_value_changed'])
+    const [moved] = await batch.issues()
+    assert.strictEqual(moved!.code, 'existing_value_changed')
+    assert.include(moved!.message, 'InvenTree now has “2%” for Tolerance, not the value')
     // Someone already set it to the value wanted, so there is nothing to change.
     await setValue(tolerance, '1%')
     assert.notInclude(

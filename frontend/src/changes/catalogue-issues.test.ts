@@ -10,6 +10,12 @@ import {
   priorDraftIssues,
   valueIssue,
 } from '#/components/changes/fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  PART as EXISTING_PART,
+  partBatch,
+  partIssues,
+} from '#/components/changes/fixtures/existing-part-round'
 import { draftIssueLinks, issueText } from './catalogue-issues'
 
 const [category, link] = catalogueIssues
@@ -56,4 +62,18 @@ test('a value its new parameter would refuse opens the draft and the Part that h
   ])
   expect(draftIssueLinks(withoutDrafts, valueIssue)).toEqual([part])
   expect(draftIssueLinks({ ...catalogueBatch, lots: [] }, valueIssue)).toHaveLength(1)
+})
+
+test('every issue with a change to an existing Part opens that Part in Records', () => {
+  const part = {
+    label: 'Open Part',
+    href: `#${PART_BATCH}/review/records/part/${EXISTING_PART}`,
+  }
+  for (const issue of partIssues) {
+    expect(draftIssueLinks(partBatch, issue), issue.code).toEqual([part])
+    expect(issueText(partBatch, issue)).toBe(issue.message)
+  }
+  // Another lot's Part is no answer, nor is any Part when the issue names no lot.
+  expect(draftIssueLinks({ ...partBatch, lots: [] }, partIssues[0])).toEqual([])
+  expect(draftIssueLinks(partBatch, { ...partIssues[0], lot_id: null })).toEqual([])
 })

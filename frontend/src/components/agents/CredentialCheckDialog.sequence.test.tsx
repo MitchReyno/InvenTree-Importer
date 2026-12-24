@@ -262,14 +262,21 @@ async function run(seed: number, steps: number) {
   return stepsRun
 }
 
-test('random sequences of typing, checks, answers, Use and closing keep the dialog’s rules', async () => {
-  const seeds = runs('frontend/credential-check')
-  const executed = executedTuples('frontend/credential-check', 'default')
-  try {
-    for (let seed = 1; seed <= seeds; seed += 1) {
-      executed.add(seed, await run(seed, 16))
+/** The most one sequence may average on a slow runner. */
+const RUN_MS = 300
+
+test(
+  'random sequences of typing, checks, answers, Use and closing keep the dialog’s rules',
+  async () => {
+    const seeds = runs('frontend/credential-check')
+    const executed = executedTuples('frontend/credential-check', 'default')
+    try {
+      for (let seed = 1; seed <= seeds; seed += 1) {
+        executed.add(seed, await run(seed, 16))
+      }
+    } finally {
+      executed.report()
     }
-  } finally {
-    executed.report()
-  }
-}, 120_000)
+  },
+  runs('frontend/credential-check') * RUN_MS + 60_000,
+)

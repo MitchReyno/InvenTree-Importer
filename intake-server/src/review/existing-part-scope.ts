@@ -1,4 +1,4 @@
-import type { ManualIssueDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import type { CatalogueBinding, CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
 import {
@@ -12,6 +12,7 @@ import type {
   ChangeFacts,
   CompanyChoice,
   LotPartChanges,
+  ParameterFact,
   ParameterState,
 } from './existing-part-choices.ts'
 import { issue } from './issue.ts'
@@ -41,22 +42,48 @@ const UNREAD: Issue = (lotId) =>
     lotId,
   )
 
-/** `parameter 12 and 2 more`. */
-function named(templates: readonly string[]) {
-  const more = templates.length - 1
-  return more > 0 ? `parameter ${templates[0]} and ${more} more` : `parameter ${templates[0]}`
+/** A template's name as the batch last read it; the page reads it before confirming a change. */
+export type TemplateNames = (pk: string) => string | undefined
+
+export const templateNames =
+  (observations: CaptureSnapshotDto['observations']): TemplateNames =>
+  (pk) =>
+    observations.findLast((item) => item.model === 'parameter_template' && item.pk === pk)?.label
+
+/** `Tolerance and 2 more`, or `parameter 12` for a template the batch never read. */
+export function namedParameters(templates: readonly string[], nameOf: TemplateNames) {
+  const [first, ...others] = templates
+  const name = shortened(nameOf(first!) ?? `parameter ${first}`)
+  return others.length ? `${name} and ${others.length} more` : name
+}
+
+/** What InvenTree has for the first now, when that was read, and how many more moved. */
+function changedMessage([first, ...others]: readonly ParameterFact[], nameOf: TemplateNames) {
+  const again = others.length
+    ? 'Confirm them again in Records, or clear them.'
+    : 'Confirm it again in Records, or clear it.'
+  if (first!.held === undefined) {
+    const templates = [first!, ...others].map(({ template }) => template)
+    return `What InvenTree has for ${namedParameters(templates, nameOf)} changed since Review showed it. ${again}`
+  }
+  const name = namedParameters([first!.template], nameOf)
+  const more = others.length ? `, and ${others.length} more changed too` : ''
+  return `InvenTree now has “${shortened(first!.held)}” for ${name}, not the value Review showed${more}. ${again}`
 }
 
 /** One issue a state for the lot, naming its first parameter, so a response stays in its bound. */
 export function parameterStateIssues(
   lotId: string,
-  states: readonly { template: string; state: ParameterState }[],
+  states: readonly ParameterFact[],
+  nameOf: TemplateNames,
 ): ManualIssueDto[] {
   const of = (state: ParameterState) =>
     states.filter((item) => item.state === state).map(({ template }) => template)
 
-  const [changed, locked, deleted, refused, unknown] = [
-    of('changed'),
+  const named = (templates: readonly string[]) => namedParameters(templates, nameOf)
+
+  const changed = states.filter(({ state }) => state === 'changed')
+  const [locked, deleted, refused, unknown] = [
     of('locked'),
     of('template_deleted'),
     of('refused'),
@@ -64,19 +91,13 @@ export function parameterStateIssues(
   ]
   const issues: ManualIssueDto[] = []
   if (changed.length) {
-    issues.push(
-      issue(
-        'existing_value_changed',
-        `InvenTree no longer holds the value Review showed for ${named(changed)}. Look at it in Records and confirm it again.`,
-        lotId,
-      ),
-    )
+    issues.push(issue('existing_value_changed', changedMessage(changed, nameOf), lotId))
   }
   if (locked.length) {
     issues.push(
       issue(
         'part_locked',
-        `This lot’s Part is locked in InvenTree, which would refuse ${named(locked)}. Unlock the Part there, or clear the confirmed values in Records.`,
+        `This lot’s Part is locked in InvenTree, which would refuse the value for ${named(locked)}. Unlock the Part there, or clear the confirmed values in Records.`,
         lotId,
       ),
     )
@@ -119,9 +140,11 @@ function companyIssue(
     case 'other': {
       const number = role === 'manufacturer' ? 'MPN' : 'SKU'
       const shown = fact.number ? ` with the ${number} “${shortened(fact.number)}”` : ''
+      // Records takes no supplier part InvenTree has already: nothing would be left to add.
+      const same = role === 'manufacturer' && fact.number ? ', or choose the same MPN' : ''
       return issue(
         'company_part_present',
-        `This lot’s Part already has a ${partOf(role)} from ${company}${shown}. Clear the one chosen in Records, or choose the same ${number}.`,
+        `This lot’s Part already has a ${partOf(role)} from ${company}${shown}. Clear the one chosen in Records${same}.`,
         lotId,
       )
     }
@@ -296,15 +319,22 @@ function makerTarget(maker: ManufacturerPartAddition | { row: string } | undefin
   return 'row' in maker ? { pk: maker.row } : { operationKey: existingPartChangeKey(maker) }
 }
 
-function changedValues(lots: readonly LotChanges[], fills: readonly LotFill[]) {
+function changedValues(
+  lots: readonly LotChanges[],
+  fills: readonly LotFill[],
+  nameOf: TemplateNames,
+) {
   const issues: ManualIssueDto[] = []
   const planned: ExistingPartChange[] = []
   const wanted = lots.flatMap(({ lotId, partSubjectId, changes, facts }) => {
-    const states = changes.parameters.map(({ template_pk: template }) => ({
-      template,
-      state: facts?.parameters.find((item) => item.template === template)?.state ?? 'unknown',
-    }))
-    issues.push(...parameterStateIssues(lotId, states))
+    const states = changes.parameters.map(
+      ({ template_pk: template }): ParameterFact =>
+        facts?.parameters.find((item) => item.template === template) ?? {
+          template,
+          state: 'unknown',
+        },
+    )
+    issues.push(...parameterStateIssues(lotId, states, nameOf))
     return changes.parameters.map(({ template_pk: template, value, expected }, index) => ({
       lotId,
       partSubjectId,
@@ -332,16 +362,20 @@ function changedValues(lots: readonly LotChanges[], fills: readonly LotFill[]) {
     }
   }
   for (const [lotId, templates] of disagreements) {
-    issues.push(parameterChoiceIssue(lotId, templates))
+    issues.push(parameterChoiceIssue(lotId, templates, nameOf))
   }
   return { issues, planned }
 }
 
 /** One issue for a lot whose confirmed values for its Part disagree with another lot's. */
-export function parameterChoiceIssue(lotId: string, templates: readonly string[]) {
+export function parameterChoiceIssue(
+  lotId: string,
+  templates: readonly string[],
+  nameOf: TemplateNames,
+) {
   return issue(
     'parameter_choice_required',
-    `Lots for the same Part confirm different values for its ${named(templates)}. Confirm the same value for each.`,
+    `Lots for the same Part confirm different values for ${namedParameters(templates, nameOf)}. Confirm the same value for each.`,
     lotId,
   )
 }
@@ -354,8 +388,9 @@ export function existingPartScope(
   lots: readonly LotChanges[],
   fills: readonly LotFill[],
   catalogue: readonly CatalogueBinding[],
+  nameOf: TemplateNames,
 ): { changes: ExistingPartChange[]; issues: ManualIssueDto[] } {
-  const values = changedValues(lots, fills)
+  const values = changedValues(lots, fills, nameOf)
   const companies = lots.map((lot) => plannedCompanies(lot, catalogue))
   const parts = companyAdditions(companies.flatMap(({ planned }) => planned))
   return {

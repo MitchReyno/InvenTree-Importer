@@ -64,12 +64,16 @@ function lots(...given: Lot[]): LotChanges[] {
 }
 
 function scope(changes: LotChanges[], fills: LotFill[] = [], priors = {}) {
-  const planned = existingPartScope(changes, fills, [...draftBindings({ priors }).values()])
+  const catalogue = [...draftBindings({ priors }).values()]
+  const planned = existingPartScope(changes, fills, catalogue, nameOf)
   for (const item of planned.issues) {
     validate('ManualIssue', item)
   }
   return { ...planned, codes: planned.issues.map(({ code, lot_id }) => [code, lot_id]) }
 }
+
+/** The batch has read two templates: Tolerance, and one named as long as InvenTree allows. */
+const nameOf = (pk: string) => ({ '12': 'Tolerance', '15': 'N'.repeat(100) })[pk]
 
 describe('existing-part-scope', () => {
   test('a lot’s value and company parts are planned with what they expect', () => {
@@ -178,6 +182,12 @@ describe('existing-part-scope', () => {
         .message,
       'supplier part from Mouser with the SKU “SKU-9”',
     )
+    // Only a manufacturer part with a number can be chosen as InvenTree has it.
+    const advice = (companies: CompanyChoice[], number: string | null) =>
+      scope(lots({ companies, found: [{ ...other, number }] })).issues[0]!.message
+    assert.include(advice([maker()], 'MPN-9'), 'in Records, or choose the same MPN.')
+    assert.match(advice([maker()], null), /Clear the one chosen in Records\.$/)
+    assert.match(advice([supplier()], 'SKU-9'), /Clear the one chosen in Records\.$/)
   })
 
   test('a lot whose reads were never retained is blocked, not planned', () => {
@@ -252,9 +262,41 @@ describe('existing-part-scope', () => {
     assert.isEmpty(scope(changing, [{ ...fill, part: '145' }]).issues)
   })
 
+  const said = (states: Parameters<typeof parameterStateIssues>[1]) => {
+    const issues = parameterStateIssues(LOTS[0]!, states, nameOf)
+    issues.forEach((item) => validate('ManualIssue', item))
+    return issues.map(({ message }) => message)
+  }
+
   test('an issue names the first parameter and counts the rest', () => {
-    const states = ['12', '13', '14'].map((template) => ({ template, state: 'changed' as const }))
-    assert.include(parameterStateIssues(LOTS[0]!, states)[0]!.message, 'parameter 12 and 2 more')
-    assert.include(parameterChoiceIssue(LOTS[0]!, ['12']).message, 'its parameter 12.')
+    const all = (state: ChangeFacts['parameters'][number]['state']) =>
+      ['12', '13', '14'].map((template) => ({ template, state }))
+    for (const state of ['changed', 'locked', 'template_deleted', 'refused'] as const) {
+      assert.include(said(all(state))[0], 'Tolerance and 2 more', state)
+    }
+    const differ = (template: string) => parameterChoiceIssue(LOTS[0]!, [template], nameOf).message
+    assert.include(differ('12'), 'different values for Tolerance.')
+    // The batch never read this one's template, so only its ID is known.
+    assert.include(differ('13'), 'different values for parameter 13.')
+  })
+
+  test('a value that moved says what InvenTree holds now, when that was read', () => {
+    const changed = { template: '12', state: 'changed' } as const
+    assert.deepEqual(said([{ ...changed, held: '2%' }]), [
+      'InvenTree now has “2%” for Tolerance, not the value Review showed. Confirm it again in Records, or clear it.',
+    ])
+    assert.deepEqual(said([changed]), [
+      'What InvenTree has for Tolerance changed since Review showed it. Confirm it again in Records, or clear it.',
+    ])
+    // The longest name and value, with as many others as a plan can hold.
+    const others = Array.from({ length: 299 }, (_, at) => ({
+      ...changed,
+      template: String(at + 100),
+    }))
+    const [message] = said([{ template: '15', state: 'changed', held: LONG }, ...others])
+    assert.match(
+      message!,
+      /^InvenTree now has “W+…” for N+…, not the value Review showed, and 299 more/,
+    )
   })
 })

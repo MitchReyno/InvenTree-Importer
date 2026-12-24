@@ -378,13 +378,13 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: `pnpm test:frontend`; frontend typecheck, lint and build; a demo recording on the PR.
 
-- [ ] 13.1 Baseline: run the Records and Changes frontend tests.
+- [x] 13.1 Baseline: run the Records and Changes frontend tests.
 
-- [ ] 13.2 RED: add the action, row and result tests above.
+- [x] 13.2 RED: add the action, row and result tests above.
 
-- [ ] 13.3 GREEN: implement the Records actions, and the Ready to add and Added rows.
+- [x] 13.3 GREEN: implement the Records actions, and the Ready to add and Added rows.
 
-- [ ] 13.4 Refactor; update the frontend docs its rows change.
+- [x] 13.4 Refactor; update the frontend docs its rows change.
 
 - [ ] 13.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

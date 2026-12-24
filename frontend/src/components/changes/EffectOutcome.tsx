@@ -3,6 +3,7 @@ import { color, space } from '#/theme/generated/tokens'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
 import { catalogueNoun, refusalText } from '#/changes/catalogue-results'
+import { changeConflict, changeMade, isPartChange } from '#/changes/existing-part-results'
 import { Link, Paragraph, Small, Button } from '#/components/ui'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
@@ -35,7 +36,7 @@ const CONFLICTS: Record<Conflict, string> = {
   tags_conflict: 'the stock item already had tags',
   existing_value_changed: 'the parameter no longer held the value it was to replace',
   part_locked: 'the Part was locked in InvenTree, which refuses changes to its parameters',
-  parameter_value_refused: 'the parameter no longer takes this value',
+  parameter_value_refused: 'InvenTree would now refuse this value, or keep it differently',
   manufacturer_part_present: 'the Part already had a manufacturer part from this company',
   supplier_part_present: 'the Part already had a supplier part from this company',
   company_role_missing:
@@ -55,7 +56,7 @@ function conflictReason(effect: SupportedEffectResultDto, conflict: Conflict) {
     return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
   }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
-  return `${CONFLICTS[conflict]}${owner}`
+  return `${changeConflict(effect) ?? CONFLICTS[conflict]}${owner}`
 }
 
 /** The record an inspection asks the operator to look at in InvenTree. */
@@ -89,6 +90,8 @@ const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   create_part: 'its category, or another record it needs,',
   create_category: 'a category above it',
   create_category_link: 'the category or parameter template it joins, or a category above it,',
+  parameter_change: 'the Part, or the parameter template it names,',
+  add_manufacturer_part: 'the Part, or the company it names,',
 }
 
 function deletedTarget(
@@ -99,6 +102,12 @@ function deletedTarget(
     return effect.kind === 'create_stock'
       ? 'its Part, a location it needs, or a record its Part needs,'
       : 'a record its Part needs'
+  }
+  if (effect.kind === 'add_supplier_part') {
+    const { manufacturer_part: held, manufacturer_part_operation_key: added } = effect.inputs
+    return held || added
+      ? 'the Part, its manufacturer part, or a company either names,'
+      : 'the Part, or the company it names,'
   }
   const targets = followsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
   return targets[effect.kind] ?? inspectionTarget(effect)
@@ -157,6 +166,13 @@ function uncertainRecord(effect: SupportedEffectResultDto, record: string, sendi
   return `The new ${record} may have been created; it is never created again for this draft${look ? '. Look for it in InvenTree.' : ''}`
 }
 
+function confirmedStatus(effect: SupportedEffectResultDto, record: string | null) {
+  if (record) {
+    return `Created new ${record} #${effect.remote_pks[0]}`
+  }
+  return isPartChange(effect) ? changeMade(effect) : 'Historical effect confirmed'
+}
+
 interface Props {
   effect: SupportedEffectResultDto
   /** The effect's heading, when it names the record; its label otherwise. */
@@ -173,6 +189,10 @@ interface Props {
   followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
+  /** The existing Part a change is on, linked when its place in InvenTree is known. */
+  part?: { name: string; href?: string }
+  /** The manufacturer part of this round that a supplier part is of. */
+  neededPart?: string
   busy: boolean
   recover: () => void
   unstarted?: boolean
@@ -189,6 +209,8 @@ export function EffectOutcome({
   stockNeverAdded = false,
   followsCatalogue = false,
   sending = false,
+  part,
+  neededPart,
   busy,
   recover,
   unstarted = false,
@@ -207,13 +229,13 @@ export function EffectOutcome({
   } else if (effect.parent_deleted) {
     status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
-    status = record
-      ? `Created new ${record} #${effect.remote_pks[0]}`
-      : 'Historical effect confirmed'
+    status = confirmedStatus(effect, record)
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict)
   } else if (effect.target_deleted) {
     status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
+  } else if (effect.dependency_conflict) {
+    status = `Not sent, and never will be: ${neededPart ? `the manufacturer part “${neededPart}” it is of` : 'a record it needs'} was not added.`
   } else if (stockNeverAdded) {
     status = 'Not sent, and never will be: its stock item can’t be added.'
   } else if (waitingFor.length > 0) {
@@ -237,6 +259,9 @@ export function EffectOutcome({
     <EffectRow>
       <strong>{title}</strong>
       <Paragraph>{status}</Paragraph>
+      {part && (
+        <Small>On {part.href ? <Link href={part.href}>{part.name}</Link> : part.name}</Small>
+      )}
       {(!sending || effect.rejected) && heldBack.length > 0 && (
         <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>
       )}

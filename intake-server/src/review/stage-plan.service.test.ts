@@ -31,6 +31,11 @@ const photo = originalVersion(3)
 const snapshot = {
   id: testId('b', 1),
   lots: LOTS.map((id, index) => ({ id, part_subject_id: PARTS[index] })),
+  observations: ['Old name', 'Resistance'].map((label) => ({
+    model: 'parameter_template',
+    pk: '5',
+    label,
+  })),
 } as unknown as CaptureSnapshotDto
 
 /** Both lots' media, with the file selected as each one's Part attachment. */
@@ -282,7 +287,7 @@ describe('stage-plan.service', () => {
       differing.codes,
       LOTS.map((lot) => ['parameter_choice_required', lot]),
     )
-    assert.include(differing.issues.at(-1)!.message, 'parameter 5 and 1 more')
+    assert.include(differing.issues.at(-1)!.message, 'Resistance and 1 more')
   })
 
   test('a value that cannot be written, or is no longer missing, is raised and not planned', async () => {

@@ -14,7 +14,12 @@ import type {
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
 import { eachOf } from '#/review/each-of.ts'
-import type { ChangeFacts, CompanyChoice, ParameterState } from '#/review/existing-part-choices.ts'
+import type {
+  ChangeFacts,
+  CompanyChoice,
+  ParameterFact,
+  ParameterState,
+} from '#/review/existing-part-choices.ts'
 
 /** What preparation must read before it plans a lot's changes to its existing Part. */
 export interface ChangeReads {
@@ -71,12 +76,31 @@ export async function readChangeFacts(
     }
     return partLockFinding(flags) === 'held' ? templateState(reader, read) : 'locked'
   })
+  const firstMoved = states.indexOf('changed')
   return {
-    parameters: parameters.map(({ template }, index) => ({ template, state: states[index]! })),
+    parameters: parameters.map((read, index) => ({
+      template: read.template,
+      state: states[index]!,
+      ...(index === firstMoved ? movedValue(read, listed) : {}),
+    })),
     companies: await eachOf(companies, (company) =>
       companyFact(reader, flags, part, company, timeout()),
     ),
   }
+}
+
+/**
+ * The value InvenTree has instead of the one confirmed over. An issue names only the first to move,
+ * and the validation's retained bytes are bounded, so the others aren't kept.
+ */
+function movedValue(
+  { template, expected }: ParameterRead,
+  listed: MatchListResult<MatchParameter> | null,
+): Pick<ParameterFact, 'held'> {
+  const rows = listed?.kind === 'found' ? listed.rows : []
+  const own = rows.filter((row) => row.template === template)
+  const held = own.length === 1 ? own[0]!.data : ''
+  return held.trim() === '' || held === expected?.data ? {} : { held }
 }
 
 /** Whether the row a value replaces is as the confirmation expects, by the executor's own rule. */

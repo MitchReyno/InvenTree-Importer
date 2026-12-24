@@ -73,7 +73,7 @@ export async function settle(fixture: StageFixture) {
   }
 }
 
-export async function observe<M extends 'category' | 'company'>(
+export async function observe<M extends 'category' | 'company' | 'parameter_template'>(
   fixture: StageFixture,
   batchId: string,
   model: M,
