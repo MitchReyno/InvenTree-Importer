@@ -1457,6 +1457,8 @@ Task 11's branch (`3e59ff058`) merged into task 14's, with everything past the c
 - **It ends with nothing unknown** and a later round accepted, for every seed.
 - **It must reach** a refusal of each of the three kinds, a named, a not made and a kept record, and a supplier part made on a named manufacturer part.
 
+**Seed search.** Seeds 101 to 210 of that sequence passed, giving answers throughout. None found a new problem.
+
 **Unit coverage.** Measured with `written-lines.cjs` after main was merged: unit tests run 97.4% of the lines task 14 writes, and over 80% of each file it adds.
 
 **`uncertain()` in `RoundOutcome.tsx`** was suspected of counting a stock photo twice, as a result and as an attachment. It doesn't: `attachmentOperations` gives none for `/4` and `/5`, the only plans whose photos are effects, and earlier plans' photos are attachments alone.
