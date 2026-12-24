@@ -13,6 +13,9 @@ import {
   GROUP_LABELS,
   matchesFilter,
   openQuestionsByLot,
+  parseReviewLocation,
+  settleFromHash,
+  settleHash,
   questionedLotIds,
   queueGroup,
   REVIEW_FILTERS,
@@ -121,6 +124,34 @@ describe('the Needs answer filter', () => {
     })
   })
 
+  it('offers a question that holds the lot’s approval before an older one that does not', () => {
+    const asked = {
+      jobs: [
+        {
+          stage: 'examine',
+          questions: [
+            { id: 'q-old', state: 'open', subject_id: 'a', asked_at: '2026-11-08T04:00:00Z' },
+            {
+              id: 'q-holds',
+              state: 'open',
+              subject_id: 'a',
+              asked_at: '2026-11-08T05:00:00Z',
+              blocks_approval: true,
+            },
+            {
+              id: 'q-holds-later',
+              state: 'open',
+              subject_id: 'a',
+              asked_at: '2026-11-08T06:00:00Z',
+              blocks_approval: true,
+            },
+          ],
+        },
+      ],
+    } as unknown as ProcessingSnapshotDto
+    expect(openQuestionsByLot(asked, batch).get('a')).toMatchObject({ id: 'q-holds' })
+  })
+
   it('shows nothing before Processing is read', () => {
     expect(matchesFilter(lot('a'), 'needs_answer')).toBe(false)
     expect(openQuestionsByLot(undefined, batch).size).toBe(0)
@@ -196,5 +227,19 @@ describe('stepped questions in Review', () => {
     expect(questions.get('a')?.id).toBe('q-lot')
     expect(questions.get('b')?.id).toBe('q-part')
     expect(questions.has('c')).toBe(false)
+  })
+})
+
+describe('a link to what holds a lot', () => {
+  it('opens the lot in Review and names what to settle there', () => {
+    const hash = settleHash('batch', 'lot', 'problem')
+    expect(parseReviewLocation(hash)).toEqual({ lotId: 'lot', view: 'evidence', filter: 'all' })
+    expect(settleFromHash(hash)).toBe('problem')
+    expect(settleFromHash(settleHash('batch', 'lot', 'question'))).toBe('question')
+  })
+
+  it('names nothing for any other link', () => {
+    expect(settleFromHash('#batch/review/lots/lot?filter=blocking')).toBeNull()
+    expect(settleFromHash('#batch/review/lots/lot?settle=else')).toBeNull()
   })
 })

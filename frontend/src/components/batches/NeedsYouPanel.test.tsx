@@ -161,6 +161,29 @@ describe('NeedsYouPanel', () => {
     expect(pill).toHaveFocus()
   })
 
+  it('lists a flagged problem with its lot, after the questions, linking to its line', async () => {
+    const user = userEvent.setup()
+    const problem = {
+      key: 'problem:f',
+      group: 'problem' as const,
+      tab: 'review' as const,
+      title: 'The label says 20 pieces, but 17 were counted.',
+      detail: 'Resistor bag',
+      route: `${b}/review/lots/l?settle=problem`,
+    }
+    render(<NeedsYouPanel attention={{ ...attention, items: [...attention.items, problem] }} />)
+    await user.click(screen.getByRole('button', { name: '4 need you' }))
+    const row = within(screen.getByRole('region', { name: 'Problems · Review' })).getByRole(
+      'listitem',
+    )
+    expect(row).toHaveTextContent('Resistor bag')
+    expect(within(row).getByText('Holds approval')).toBeInTheDocument()
+    expect(within(row).getByRole('link', { name: `Resolve: ${problem.title}` })).toHaveAttribute(
+      'href',
+      `#${b}/review/lots/l?settle=problem`,
+    )
+  })
+
   it('says when nothing needs the operator and when the list is truncated', () => {
     const { rerender } = render(<NeedsYouPanel attention={{ ...attention, items: [] }} />)
     expect(screen.getByText('Nothing needs you')).toBeInTheDocument()

@@ -3,7 +3,7 @@ import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { Button, HoldIcon, Paragraph, Pill, media, onField, raisedOnField } from '#/components/ui'
 import { issueFilter } from '#/changes/model'
 import { batchHref } from '#/navigation/batch-route'
-import { reviewHash } from '#/operator/review-model'
+import { countsEach, reviewHash, settleHash } from '#/operator/review-model'
 import { color, icon, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
@@ -15,7 +15,10 @@ type Props = {
 
 type IssueAction = { label: string; href: string }
 
-/** Where an issue is settled: an agent's values on the lot's record, anything else on the lot. */
+/**
+ * Where an issue is settled: an agent's values on the lot's record, its question or problem at
+ * that line on the lot, and anything else on the lot.
+ */
 function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): IssueAction | null {
   if (!lotId) {
     return null
@@ -31,6 +34,10 @@ function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): Is
       return { label: 'Answer', href: record }
     case 'value_unconfirmed':
       return { label: 'Review values', href: record }
+    case 'question_unanswered':
+      return { label: 'Answer', href: settleHash(batchId, lotId, 'question') }
+    case 'agent_problem_open':
+      return { label: 'Resolve', href: settleHash(batchId, lotId, 'problem') }
     default:
       return {
         label: 'Open lot',
@@ -72,7 +79,9 @@ export function ApprovalCheck({ batch, issues, refused = false }: Props) {
             <section key={lotId ?? 'batch'} aria-label={label}>
               <LotHead>
                 <strong>{label}</strong>
-                <Pill tone="warn">{found.length} to settle</Pill>
+                <Pill tone="warn">
+                  {countsEach(found) ? `${found.length} to settle` : 'To settle'}
+                </Pill>
               </LotHead>
               <List>
                 {found.map((issue, index) => {
@@ -101,6 +110,8 @@ export function ApprovalCheck({ batch, issues, refused = false }: Props) {
 function IssueMark({ code }: { code: string }) {
   switch (code) {
     case 'field_unanswered':
+    case 'question_unanswered':
+    case 'agent_problem_open':
       return (
         <Mark data-mark="hold" aria-hidden="true">
           <HoldIcon />

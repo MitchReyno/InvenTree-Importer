@@ -15,6 +15,7 @@ const TABS: { tab: Tab; title: string }[] = [
 
 const KINDS: { group: Group; title: string }[] = [
   { group: 'question', title: 'Questions' },
+  { group: 'problem', title: 'Problems' },
   { group: 'failed_job', title: 'Failed attempts' },
   { group: 'changed_lot', title: 'Lots' },
   { group: 'decision', title: 'Records' },
@@ -24,6 +25,7 @@ const KINDS: { group: Group; title: string }[] = [
 /** What following each kind of item does, and the tone marker for kinds without a step. */
 const KIND: Record<Group, Pick<NeedsYouItem, 'action' | 'mark'>> = {
   question: { action: 'Answer' },
+  problem: { action: 'Resolve', mark: { tone: 'warn', glyph: '!', word: 'Holds approval' } },
   failed_job: { action: 'Open', mark: { tone: 'bad', glyph: '×', word: 'Failed' } },
   changed_lot: {
     action: 'Check',

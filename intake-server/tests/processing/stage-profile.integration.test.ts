@@ -298,6 +298,22 @@ describe('stage-profile', () => {
     assert.match(await packText(fixture, 'shared-vm-agent/4', 'research'), /research-identity\/1/)
     assert.match(await packText(fixture, 'shared-vm-agent/4', 'images'), /propose_images/)
 
+    // Every stage is told how to hold a lot's approval and where to find the flags it can withdraw.
+    for (const [stage, read] of [
+      ['examine', 'read_batch'],
+      ['research', 'read_lot'],
+      ['images', 'read_lot'],
+    ] as const) {
+      const pack = await packText(fixture, 'shared-vm-agent/4', stage)
+      const told = /\n\nTelling the operator\n([^]*?)\n\nGuides: /.exec(pack)?.[1] ?? ''
+      assert.include(told, 'ask with blocks_approval: true', stage)
+      assert.include(told, 'kind: "problem"', stage)
+      assert.include(told, 'kind: "suggestion"', stage)
+      assert.match(told, new RegExp(`${read}[^\n]*open_flags[^\n]*withdraw`), stage)
+      // Nothing it can't receive yet.
+      assert.notMatch(pack, /\boverride\b|relies_on\.values/, stage)
+    }
+
     // Each stage's guide holds its sections in order, each within its size.
     const guides = {
       examine: await guideRows(fixture, 'shared-vm-agent/4', 'examine'),
@@ -573,7 +589,7 @@ describe('stage-profile', () => {
     })
   })
 
-  test('a /6 session is offered neither read_guide nor read_vocabulary', async (t) => {
+  test('a /6 session is offered none of read_guide, read_vocabulary and flag', async (t) => {
     const legacy = await formedBatch(t)
     const { row } = await successorOf(legacy, 'led 0603 red', 'research')
     const token = await running(legacy.fixture, row.attempt_id)
@@ -581,6 +597,7 @@ describe('stage-profile', () => {
       const names = await toolNames(await open(legacy.deps.toolUrl, token))
       assert.strictEqual(names.includes('read_guide'), false)
       assert.strictEqual(names.includes('read_vocabulary'), false)
+      assert.notInclude(names, 'flag')
     })
   })
 

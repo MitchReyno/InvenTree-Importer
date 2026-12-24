@@ -120,16 +120,24 @@ describe('field questions service reads', () => {
     assert.match(settings[0].text, /for share/)
   })
 
-  test('a batch without Match’s pipeline, or with no lead input, has no agent outcomes', async () => {
+  test('a batch without Match’s pipeline, or with no lead input, has no agent outcomes but keeps its blocks', async () => {
     const lots = [TEST_IDS.lot]
     const options = { lock: false, ...NO_FILLS }
+    const flagged = [
+      { match: /^select "id" from "processing_job"/, reply: () => [{ id: 'job' }] },
+      { match: "kind='problem' AND state='open'", reply: () => [{ lot_id: TEST_IDS.lot }] },
+    ]
     const noLead = await client('bench-intake-input/7', [
+      ...flagged,
       { match: 'SELECT i.manifest_bytes', reply: () => [] },
     ])
-    for (const reader of [await client('bench-intake-input/6'), noLead]) {
+    for (const reader of [await client('bench-intake-input/6', flagged), noLead]) {
       const read = await lotAgentOutcomes(reader.client, FAKE_BINDING, counted(), lots, options)
       assert.isEmpty(read.outcomes)
       assert.isFalse(readsSettings(reader.queries))
+      assert.deepEqual(Object.fromEntries(read.blocks), {
+        [TEST_IDS.lot]: { question: false, problem: true },
+      })
     }
   })
 

@@ -12,6 +12,7 @@ import { startProcessing, cancelProcessing, answerQuestion } from './jobs/jobs.s
 import { processingActivity, processingSnapshot } from './read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { fieldQuestionsRead } from './field-questions.service.ts'
+import { operatorFlags } from './flags/lot-flags.service.ts'
 
 export function processingService(pool: Pool, config: ProcessingConfig, lockCapture: LockCapture) {
   return {
@@ -49,6 +50,8 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
         return fieldQuestionsRead(client, config, capture.snapshot)
       })
     },
+
+    ...operatorFlags(pool, config),
 
     async activity() {
       return transaction(pool, async (client) => {

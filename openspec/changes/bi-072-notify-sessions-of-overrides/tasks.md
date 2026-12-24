@@ -117,17 +117,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases, each with a valid control: a blocking question raising the issue and clearing on its answer, on replacement and on release; `blocks_approval` on a question with no subject refused; each flag kind; a flag on a lot the session does not read, an empty or long text, and a ninth open flag of one kind refused, while a lot with eight open suggestions still takes a problem; the lead flagging and asking a blocking question about any live lot of its batch, refused for a retired lot or a Part, and withdrawing its own flag from its next session; a repeated flag returning the first; withdrawal by the raising lineage's next session and refusal from another lineage; the operator resolving with and without a reason; a retired lot blocking nothing; approval refusing a preparation made before a flag. They fail because nothing blocks today.
 
-- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/src/review/manual.functional.test.ts`, extended with a flagged problem).
+- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/tests/records/records-proposed.integration.test.ts`, extended with a flagged problem and a blocking question).
 
 - Risks and decisions: whether approval's locked step holds the capture lock a flag takes is confirmed in 3.1.
 
-- [ ] 3.1 Confirm the `ask` path's lock and dedupe (`coveringQuestion`), and that the matched question's row can take the blocking mark there, approval's and preparation's locked step and its blocking-issue reads, and where BI-071 adds its issues; record them in notes.md.
+- [x] 3.1 Confirm the `ask` path's lock and dedupe (`coveringQuestion`), and that the matched question's row can take the blocking mark there, approval's and preparation's locked step and its blocking-issue reads, and where BI-071 adds its issues; record them in notes.md.
 
-- [ ] 3.2 RED: add the cases above and run them failing.
+- [x] 3.2 RED: add the cases above and run them failing.
 
-- [ ] 3.3 GREEN: the migration, `blocks_approval`, the `flag` tool, the operator command and the blocking issues. Add `blocks_approval` to `SessionStageAskArgs` as an optional boolean, storing `false` as not blocking, the same as leaving it out. `askOf` takes it out before the question is sealed: the envelope's `SessionAskArgsV2` is closed and refuses it. Cover a `/7` ask without it, with `false` and with `true`, each stored through the handler, and a `/2` ask refused for it. Cover a blocking ask matched to an open question that doesn't block (marked, and the issue raised), to one that already blocks, and to an answered one (nothing blocked).
+- [x] 3.3 GREEN: the migration, `blocks_approval`, the `flag` tool, the operator command and the blocking issues. Add `blocks_approval` to `SessionStageAskArgs` as an optional boolean, storing `false` as not blocking, the same as leaving it out. `askOf` takes it out before the question is sealed: the envelope's `SessionAskArgsV2` is closed and refuses it. Cover a `/7` ask without it, with `false` and with `true`, each stored through the handler, and a `/2` ask refused for it. Cover a blocking ask matched to an open question that doesn't block (marked, and the issue raised), to one that already blocks, and to an answered one (nothing blocked).
 
-- [ ] 3.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
+- [x] 3.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
 
 ## 4. Review shows flags, and packs teach responses
 
@@ -147,11 +147,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them. The drawings for the flag rows follow BI-071's DF-8 and DF-9 once decided.
 
-- [ ] 4.1 RED: add the component cases, the journey step and the moved digests; run them failing.
+- [x] 4.1 RED: add the component cases, the journey step and the moved digests; run them failing.
 
-- [ ] 4.2 GREEN: the Review display, the operator actions, the migration and the digests.
+- [x] 4.2 GREEN: the Review display, the operator actions, the migration and the digests.
 
-- [ ] 4.3 Verify the frontend gates, `pnpm test`, the journey and the impact analysis before commit.
+- [x] 4.3 Verify the frontend gates, `pnpm test`, the journey and the impact analysis before commit.
 
 ## 5. Tell the session that gave the value
 

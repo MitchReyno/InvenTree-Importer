@@ -17,21 +17,32 @@ import {
   jobQuestionCount,
   jobQuestionForUpdate,
 } from '#/processing/reads.service.ts'
+import { jobFlagCount } from '#/processing/flags/lot-flags.service.ts'
 import { addSessionMessage, setSessionLastSequence } from '#/processing/writes.service.ts'
 import type { LockedCapture } from './session-tool-context.ts'
+
+/** Proposals are read per attempt, questions and flags per job; each limit uses the same scope. */
+function publishedCount(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  label: 'proposals' | 'questions' | 'flags',
+) {
+  if (label === 'flags') {
+    return jobFlagCount(client, principal.jobId)
+  }
+  return label === 'proposals'
+    ? attemptProposalCount(client, principal.attemptId)
+    : jobQuestionCount(client, principal.jobId)
+}
 
 export async function requireRoom(
   client: PoolClient,
   principal: SessionPrincipal,
-  label: 'proposals' | 'questions',
+  label: 'proposals' | 'questions' | 'flags',
   newBytes: number,
   figures = 0,
 ) {
-  // Proposals are read per attempt and questions per job, so each limit uses the same scope.
-  const rows =
-    label === 'proposals'
-      ? await attemptProposalCount(client, principal.attemptId)
-      : await jobQuestionCount(client, principal.jobId)
+  const rows = await publishedCount(client, principal, label)
   if (rows[0].count >= MAX_JOB_RESULTS) {
     refuse(
       'capacity_reached',

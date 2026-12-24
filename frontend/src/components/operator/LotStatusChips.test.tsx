@@ -27,6 +27,12 @@ it('shows lot state as the shared Pill, with each status glyph drawn once', () =
   expect(screen.getByText('1 blocking').closest('[data-tone]')).toHaveAttribute('data-tone', 'bad')
 })
 
+it('gives no number for an issue that may stand for several problems', () => {
+  const issues = [{ id: 'i', code: 'agent_problem_open', severity: 'blocking', disposition: null }]
+  render(<LotStatusChips lot={lot({ issues: issues as never })} />)
+  expect(screen.getByText('Blocking')).toBeInTheDocument()
+})
+
 it('an excluded lot shows Excluded alone, not the block its exclusion raises', () => {
   render(
     <LotStatusChips
