@@ -346,7 +346,7 @@ The actor, target and target-context IDs SHALL come only from server configurati
 
 ### Requirement: Access command authorization
 
-Every request other than GET, HEAD or OPTIONS SHALL require a configured server, the exact configured Origin and the current CSRF token in `X-Intake-CSRF`, or be refused with HTTP 403 `access_denied`. The current token is the per-start token in development-key mode, and the signed-in session's own token in sign-in mode. Starting a sign-in SHALL require the exact Origin but no CSRF token, because a signed-out browser has none. Domain commands SHALL also require a payload-bound UUID `Idempotency-Key`.
+Every request other than GET, HEAD or OPTIONS SHALL require a configured server, the exact configured Origin and the current CSRF token in `X-Intake-CSRF`, or be refused with HTTP 403 `access_denied`. In sign-in mode, a server that isn't set up SHALL answer 503 `setup_required` instead, and a request without a session 401 `sign_in_required`. The current token is the per-start token in development-key mode, and the signed-in session's own token in sign-in mode. Starting a sign-in SHALL require the exact Origin but no CSRF token, because a signed-out browser has none. Domain commands SHALL also require a payload-bound UUID `Idempotency-Key`.
 
 #### Scenario: Valid command token
 

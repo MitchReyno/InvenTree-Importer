@@ -4,7 +4,7 @@
 
 - Change name: `bi-083-sign-in-with-inventree` (appears in every delivering branch and commit/PR subject).
 - Related changes: follows [`bi-042-write-to-real-inventree`](../2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/proposal.md) on the live channel.
-- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
+- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`app-settings`](specs/app-settings/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`batch-navigation`](specs/batch-navigation/spec.md), [`debug-mode`](specs/debug-mode/spec.md), [`header-workflow-status`](specs/header-workflow-status/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
 - Reuse decision: `openid-client` for the protocol, and `cookie` with an application-owned session row.
 - Review scope: one owner on a loopback or tailnet origin. A finding blocks when someone can see workspace data or approve without a granted check, when a secret leaks, or when the owner loses saved work in normal use.
 

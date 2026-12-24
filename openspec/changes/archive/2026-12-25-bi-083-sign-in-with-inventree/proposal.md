@@ -87,6 +87,7 @@ None. The behavior extends `access-identity`.
 - `approval-preparation`: a fresh access check before approval.
 - `apply-execution`: a fresh check before starting or recovering a run.
 - `debug-mode`: the Dev mode pill shows only in development-key mode.
+- `app-settings`, `batch-navigation` and `header-workflow-status`: the masthead and phone menu hold the account in sign-in mode.
 - `live-updates`: a live connection ends with its session.
 - `operations-backup-restore`: readiness names the identity mode, backups leave out sign-in records, and a restore revives no session.
 
