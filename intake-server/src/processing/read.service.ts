@@ -39,6 +39,7 @@ import { readContinuations, viewKey } from '#/agents/session/continuation.servic
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import { canCancelProcessingAttempt } from './state.service.ts'
+import { readStageHolds } from './field-questions.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
 import { batchInputVersion } from './stage-policy.service.ts'
@@ -310,10 +311,13 @@ export async function processingSnapshot(
   const sessionJobIds = retainedJobs
     .filter((job) => sessionStates.get(job.attemptId))
     .map((job) => job.id)
+  // Start fresh and the continuations ask the same of the same lots.
+  const holds = readStageHolds(client)
   const eligibility = startFresh
     ? await startFreshEligibility(client, config, sessionJobIds, {
         captures: new Map([[capture.id, capture]]),
         lotMedia: media,
+        holds,
       })
     : new Map<string, StartFreshEligibilityDto>()
 
@@ -324,6 +328,7 @@ export async function processingSnapshot(
       .filter((job) => sessionStates.get(job.attemptId))
       .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
     eligibility,
+    holds,
   )
 
   const groupedProposals = await proposalsByJob(
