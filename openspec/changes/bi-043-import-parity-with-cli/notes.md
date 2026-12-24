@@ -970,3 +970,7 @@ Searched `frontend/src` with `git grep` for the four agent codes and every `cata
 - A refused draft that has since been retired, beside a question: the draft's issue opens the lot, and the question keeps its own link.
 - An issue with a `catalogue` field can't be taken for a question or problem, since the sessions' issues never carry one.
 - Review's problem has no `catalogue` field in the contract, so its link opens Records rather than the draft. Linking to the draft itself needs a server change.
+
+### Coordinator's pass before review
+
+Read every product line of the change and each screen of the proof page. Two gaps were found and fixed: a step further down a held chain said only "No effect confirmed", and a Part's parameter rows all had one name. The merge of main after the server half (#1379) brought only main's files; the one conflict, in this file, was the squash repeating this branch's text.

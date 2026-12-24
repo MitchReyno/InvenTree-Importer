@@ -287,7 +287,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 10.5 Refactor; verify `/1`–`/4` unchanged; update `intake-server/src/execution/ARCHITECTURE.md`.
 
-- [ ] 10.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 10.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 12. Catalogue creates in Review and Changes
 
@@ -309,13 +309,13 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: frontend typecheck, lint, tests and build; a demo on the PR.
 
-- [ ] 12.1 Baseline: run the Changes, Added and records tests.
+- [x] 12.1 Baseline: run the Changes, Added and records tests.
 
-- [ ] 12.2 RED: add the component tests above.
+- [x] 12.2 RED: add the component tests above.
 
-- [ ] 12.3 GREEN: implement the rows, notes, refusals and messages.
+- [x] 12.3 GREEN: implement the rows, notes, refusals and messages.
 
-- [ ] 12.4 Refactor; update the frontend docs its rows change.
+- [x] 12.4 Refactor; update the frontend docs its rows change.
 
 - [ ] 12.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

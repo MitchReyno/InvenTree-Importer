@@ -58,7 +58,10 @@ async function world() {
     ((payload as { changes?: { kind: string }[] }).changes ?? []).some(({ kind }) =>
       ['match_hold', 'lot_left'].includes(kind),
     )
-  /** What `laneConditions` lets through: `[lineage, cursor or group, last given]`. */
+  /**
+   * What `laneConditions` lets through: `[lineage, cursor or group, last given]`. No item here names
+   * a session, so `inbox_item_reads` gives each to any reader.
+   */
   const lane = (text: string, [lineage, from, given]: unknown[]) => {
     const controls = text.includes('processing_group_control_cursor')
     const after = controls ? (cursors.get('controls') ?? 0n) : BigInt(String(from))
@@ -131,6 +134,7 @@ async function world() {
               row.idempotency_key,
               row.actor_id,
               row.created_at,
+              row.expected_attempt_id,
             ]),
       },
       // `selectWithdrawnOnly`
@@ -189,6 +193,7 @@ async function world() {
       idempotency_key: id,
       actor_id: kind === 'chat' ? FAKE_BINDING.actorId : null,
       created_at: '2026-01-01 00:00:00+00',
+      expected_attempt_id: null,
     })
     return id
   }
