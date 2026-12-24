@@ -5,10 +5,10 @@ x-planning:
   type: Feature
   priority: High
   size: XL
-  decision: Planned
-  conditions: BI-070 (`confidence-and-sources-on-every-value`). BI-050 should
-    build on this change's provisional mechanism.
-  evidence: Planned — plan in review; DF-8 and DF-9 await Mitch before the interface PR.
+  decision: Done
+  conditions: BI-050 should build on this change's provisional mechanism.
+  evidence: "PR-A merged in #1134, PR-B in #1138, PR-C (the display) in #1287,
+    and PR-D (the live VM check) in #1389 and #1408."
   prerequisites:
     - bi-070-confidence-and-sources-on-every-value
   intent: "The app decides from each value's confidence, sources, importance and
@@ -18,5 +18,12 @@ x-planning:
     question's prompt, alternatives and figures; the app adds its standard
     options and decides whether anything waits. Provisional values are confirmed
     before approval."
+  delivery:
+    mergedImplementation: "#1287"
+    acceptance: "The live VM check (#1408): on Codex gpt-6.2-sol every
+      undetermined or Low value had a question, answers in Review became the
+      operator's and released the lot's work, and unconfirmed values blocked
+      approval. The hold of a doubtful identity did not act by itself there; the
+      PostgreSQL tests cover it."
   id: BI-071
   previousName: decide-fields-from-confidence
