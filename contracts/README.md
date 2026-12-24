@@ -49,6 +49,7 @@ A value of more than 1,000 nodes is listed by an original validator that stops a
 `src/validation-issues.ts` turns those errors into at most eight issues. Where a contract offers several shapes, it answers only for the shape the value selects, by JSON type and then by any field that every shape requires with fixed values, such as `schema_version` or `kind`.
 When that field is missing or unknown, the one issue names it and the values it takes. Shapes with no such field are answered by the one with the fewest faults, so no reply mixes the demands of two shapes.
 One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
+A caller can pass `unavailable` names its sender cannot use, such as `web_page` for a session with no web access: no reason offers them, and one given as a discriminator is answered as unknown.
 `conforms` answers with the shared validator alone, so a caller inside a database transaction can refuse a value there and list its issues once the transaction has ended.
 `src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. It also compiles every contract's listing validator.
 The exported `schemas` are unchanged, so Fastify route schemas and issue paths still use the original objects, and the OpenAPI references resolve to them.

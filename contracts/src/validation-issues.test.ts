@@ -37,10 +37,10 @@ test('a tuple slot’s fields are named by its own prefixItems schema', () => {
 })
 
 /** What a schema's refusal says, as the listing validator reports it. */
-function told(schema: object, value: unknown) {
+function told(schema: object, value: unknown, unavailable?: string[]) {
   const validate = contractAjv({ allErrors: true }).compile(schema)
   assert.strictEqual(validate(value), false, 'the schema refuses the value')
-  return copyValidationIssues(schema, validate.errors ?? [], value).map(
+  return copyValidationIssues(schema, validate.errors ?? [], value, unavailable).map(
     (issue) => `${issue.path} ${issue.rule}: ${issue.reason}`,
   )
 }
@@ -78,6 +78,25 @@ test('a missing or unknown discriminator is the one fault, with the values it ta
   const unknown = told(source, { kind: 'sk-secret', version_id: 'v' })
   assert.deepEqual(unknown, ['/kind enum: Use one of: note, photo.'])
   assert.deepEqual(told(source, { kind: ['note'] }), unknown)
+})
+
+test('an unavailable choice is never offered, and selects no shape', () => {
+  const others = '/kind enum: Use one of: note.'
+  assert.deepEqual(told(source, { version_id: 'v' }, ['photo']), [
+    '/kind required: This field is required. Use one of: note.',
+  ])
+  assert.deepEqual(told(source, { kind: 'link' }, ['photo']), [others])
+  // The value is told what it may be, not how to complete a shape its sender cannot use.
+  assert.deepEqual(told(source, { kind: 'photo', version_id: 'v' }, ['photo']), [others])
+  // The other shapes answer as they do for a sender who can use every one.
+  const note = { kind: 'note', sha256: 'x' }
+  assert.deepEqual(told(source, note, ['photo']), told(source, note))
+  assert.deepEqual(told(source, { kind: 'link' }, ['note', 'photo']), [
+    '/kind enum: Use one of the allowed choices.',
+  ])
+  assert.deepEqual(told(shape({ url: text, pages: text }, []), { page: 1 }, ['url']), [
+    ' additionalProperties: Unsupported field. Use only: pages.',
+  ])
 })
 
 test('a second discriminator separates branches the first one shares', () => {

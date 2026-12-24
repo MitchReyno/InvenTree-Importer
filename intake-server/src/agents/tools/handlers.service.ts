@@ -236,8 +236,11 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
-  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
-  const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
+  const { proposal } = validated<SessionStageProposeArgsDto>(
+    'SessionStageProposeArgs',
+    args,
+    hostStageInput(principal.manifest) ? WEB_ADDRESSES : [],
+  )
   refuseUnstorableText(proposal, '/proposal')
   refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
@@ -600,6 +603,9 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
     }
   })
 }
+
+/** What a stage output calls a web address: a source's kind, and the datasheet's field. */
+const WEB_ADDRESSES = ['web_page', 'url']
 
 /**
  * A host session has no web access, so an address it publishes is one it never read: any web page
