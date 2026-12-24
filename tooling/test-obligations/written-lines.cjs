@@ -88,8 +88,8 @@ function countedFiles(root, written) {
     }
     const text = readFileSync(join(root, path), 'utf8')
     const triggers = readers.get(owner.name).triggersOf(owner.file, text)
-    const forwarding = classOf(text, path) === 'forwarding'
-    if (!forwarding && !triggers.some((trigger) => UNMEASURED_TRIGGERS.includes(trigger))) {
+    const untested = ['forwarding', 'markup'].includes(classOf(text, path))
+    if (!untested && !triggers.some((trigger) => UNMEASURED_TRIGGERS.includes(trigger))) {
       counted.push({ path, suite: owner.name, file: owner.file, lines, isNew })
     }
   }

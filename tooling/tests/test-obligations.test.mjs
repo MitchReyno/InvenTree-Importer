@@ -256,8 +256,46 @@ test('a file that makes a React context and only reads it is forwarding', () => 
   assert.equal(classOf(`function createContext() {}\n${made}${read}`, 'x.ts'), 'logic')
 })
 
+test('a file whose components always return the same markup owes no unit test', () => {
+  const imports =
+    "import styled from 'styled-components'\nimport { space } from './tokens'\nimport { Block, save } from './ui'\n"
+  const styles = "const ROWS = ['a', 'b']\nconst Row = styled.div`\n  gap: ${space[4]};\n`\n"
+  const component = (jsx) => `${imports}${styles}export function Shown() {\n  return ${jsx}\n}\n`
+  for (const text of [
+    component('<Row />'),
+    component('<Row aria-hidden="true">Loading {/* why */}<Block width={space[2]} /></Row>'),
+    component('<>{ROWS.map((row) => (<Block key={row} />))}</>'),
+    `${component('<Row />')}const Card = styled(Block)\`color: red;\`\nexport type Of = string\n`,
+  ]) {
+    assert.equal(classOf(text, 'Shown.tsx'), 'markup', text)
+  }
+  for (const text of [
+    // A choice, a handler, a ref, a computed value or a spread.
+    component('ROWS.length ? <Row /> : null'),
+    component('<Row>{ROWS.length && <Block />}</Row>'),
+    component('<Row onClick={save} />'),
+    component('<Row ref={save} />'),
+    component('<Block>{save()}</Block>'),
+    component('<Block {...space} />'),
+    component('<Block>{ROWS.map(save)}</Block>'),
+    component('<Block>{ROWS.map((row) => <b>{row.trim()}</b>)}</Block>'),
+    component('<Block>{space.map((row) => <b key={row} />)}</Block>'),
+    component('<Block>{unknown}</Block>'),
+    // A prop, a hook, state, or a style that reads props.
+    `${imports}export function Shown({ rows }) {\n  return <Block />\n}\n`,
+    `${imports}export function Shown() {\n  save()\n  return <Block />\n}\n`,
+    `${component('<Row />')}let open = false\n`,
+    `${component('<Row />')}save()\n`,
+    `${component('<Row />')}const Card = styled.div\`gap: ${'${({ gap }) => gap}'};\`\n`,
+    `${component('<Row />')}const Card = save\`gap: 1px;\`\n`,
+    `${component('<Row />')}export function useShown() {\n  return 'a'\n}\n`,
+  ]) {
+    assert.equal(classOf(text, 'Shown.tsx'), 'logic', text)
+  }
+})
+
 test('a component file is read as TSX, and a file that does not parse is refused by name', () => {
-  assert.equal(classOf('export function A() {\n  return <b>a</b>\n}\n', 'A.tsx'), 'logic')
+  assert.equal(classOf('export function A({ a }) {\n  return <b>{a}</b>\n}\n', 'A.tsx'), 'logic')
   assert.throws(() => classOf('export function (\n', 'broken.ts'), /broken\.ts/)
 })
 
@@ -394,10 +432,11 @@ test('the frontend resolves its alias and extensionless imports', (t) => {
     {
       'frontend/src/lib/money.ts': LOGIC,
       'frontend/src/lib/money.test.ts': TEST_OF('#/lib/money'),
-      'frontend/src/components/Button.tsx': 'export function Button() {\n  return null\n}\n',
+      'frontend/src/components/Button.tsx':
+        'export function Button({ label }) {\n  return label\n}\n',
       'frontend/src/components/Button.test.tsx': TEST_OF('./Button', 'Button'),
       'frontend/src/components/index.ts': "export { Button } from './Button'\n",
-      'frontend/src/components/Card.tsx': 'export function Card() {\n  return null\n}\n',
+      'frontend/src/components/Card.tsx': 'export function Card({ label }) {\n  return label\n}\n',
       'frontend/src/components/Card.feature.test.tsx': TEST_OF('./Card', 'Card'),
     },
     'frontend',

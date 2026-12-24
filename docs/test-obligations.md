@@ -20,11 +20,12 @@ The frontend's config repeats its globs, because the image that builds the UI ho
 
 The check reads each file's top-level statements with the TypeScript parser:
 
-| Class        | How it is recognised                                                                                                                                                                                                                 | Owes                  |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| Logic        | A function or class declaration; a `const` whose initializer is itself a function, arrow function or class; an `export default` of one; or a statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it |
-| Forwarding   | Its functions each make one call to an import, passing only their own parameters and literals. Besides them it has only imports, types, literal constants, and React contexts it makes with hooks that only read them                | No unit test          |
-| Declarations | Everything else: imports, exports, types, enums, and a `const` whose initializer is not a function                                                                                                                                   | No test file          |
+| Class        | How it is recognised                                                                                                                                                                                                                           | Owes                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Logic        | A function or class declaration; a `const` whose initializer is itself a function, arrow function or class; an `export default` of one; or a statement that is not an import, an export, a type declaration or a `const` declaration           | A unit test beside it |
+| Forwarding   | Its functions each make one call to an import, passing only their own parameters and literals. Besides them it has only imports, types, literal constants, and React contexts it makes with hooks that only read them                          | No unit test          |
+| Markup       | Its components take no props and always return the same JSX, such as a loading skeleton. Besides them it has only imports, types, constants and fixed styles. A hook, a condition, an event handler or a style that reads props makes it logic | No unit test          |
+| Declarations | Everything else: imports, exports, types, enums, and a `const` whose initializer is not a function                                                                                                                                             | No test file          |
 
 An intake-server `*.repository.ts` file owes no unit test: its logic is its SQL, which only a real database can prove, so its integration test covers it. A unit test for one is optional.
 
@@ -177,8 +178,8 @@ The rule is applied twice: over the whole pull request, and over each file it ad
   Code that comes out of a test or a support file is written, and a source file made from one is new. So a rename with no edit writes nothing, a function moved to another file or into a deeper scope writes nothing, copied code is written code, and one removed `return null` exempts none of ten added ones.
 - Only lines the coverage report has a record for count, in both halves of the fraction. A line with no statement has none.
 - Where fewer than ten such lines are written, in the pull request or in one new file, up to two may be uncovered.
-- Left out: test files, entry points, files that only forward, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
-  Unless it only forwards, a file whose only trigger is starting a process counts, and so does a transport file of `contracts`.
+- Left out: test files, entry points, files that only forward or hold fixed markup, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
+  Unless it is one of those, a file whose only trigger is starting a process counts, and so does a transport file of `contracts`.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 
 The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary.
