@@ -18,12 +18,13 @@ import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
 import {
   renameCatalogueRecord,
   seedCatalogue,
+  setCompanyRoles,
   type CatalogueModel,
   type CatalogueRecords,
 } from './inventree-1.5.0-catalogue-fake.ts'
 import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
 import { editParameter } from './inventree-1.5.0-parameters.ts'
-import { initializeFifthFake } from './inventree-1.5.0-records.ts'
+import { initializeFifthFake, lockPart } from './inventree-1.5.0-records.ts'
 import { FIRST_PKS, notFound, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
 import {
   commitDeferredTags,
@@ -346,6 +347,14 @@ export async function inventoryFake(
     /** Renames a category, template or company, for the `/5` behaviour. */
     async renameCatalogue(model: 'category' | 'template' | 'company', pk: string, name: string) {
       await change(() => renameCatalogueRecord(pool, model, pk, name))
+    },
+    /** Changes a seeded company's roles, for the `/5` behaviour. */
+    async setCompanyRoles(pk: string, roles: { manufacturer: boolean; supplier: boolean }) {
+      await change(() => setCompanyRoles(pool, pk, roles))
+    },
+    /** Locks or unlocks a Part, for the `/5` behaviour. */
+    async lockPart(pk: string, locked = true) {
+      await change(() => lockPart(pool, pk, locked))
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {

@@ -3,9 +3,9 @@ import type { Pool } from 'pg'
 import {
   categoryKnown,
   companyChoice,
-  companyMissing,
   companyWithRole,
   initializeCatalogueFake,
+  templateDetail,
 } from './inventree-1.5.0-catalogue-fake.ts'
 import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
@@ -44,6 +44,7 @@ export const FIFTH_TABLES: MatchTables = {
   stockOrder: '(SELECT name FROM fake_listed_part listed WHERE listed.pk = part)',
   unseededCategories: FIRST_PKS.catalogue,
   deletedCatalogue: 'fake_deleted_catalogue',
+  templateDetail: (client, template) => templateDetail(client, template),
 }
 
 /**
@@ -53,6 +54,8 @@ export const FIFTH_TABLES: MatchTables = {
 export async function initializeFifthFake(pool: Pool) {
   await initializeStockDetails(pool)
   await initializeCatalogueFake(pool)
+  // A Part someone locked, seeded or made by a run.
+  await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')
   const made = (family: string, columns: string) => `
     SELECT made.pk, (made.body->>'part')::bigint, ${columns}, company.pk, company.name
     FROM fake_supported made
@@ -118,9 +121,26 @@ export async function recordReply(
   return row ?? null
 }
 
+/** Someone locks or unlocks a Part (`Part.locked`, part/models.py). */
+export async function lockPart(pool: Pool, pk: string, locked: boolean) {
+  await pool.query(
+    locked
+      ? 'INSERT INTO fake_locked_part (pk) VALUES ($1) ON CONFLICT DO NOTHING'
+      : 'DELETE FROM fake_locked_part WHERE pk = $1',
+    [pk],
+  )
+}
+
+export async function partLocked(client: Client, pk: string) {
+  return (await client.query('SELECT 1 FROM fake_locked_part WHERE pk = $1', [pk])).rowCount === 1
+}
+
 /** A Part, with its tags in the order a stock item's are read (`stockTags`) if they are wanted. */
 async function partReply(client: Client, pk: string, tagged: boolean): Promise<Json | null> {
-  const part = await recordReply(client, '/api/part/', pk)
+  const listed = await recordReply(client, '/api/part/', pk)
+  // `part_read.json` has both; every Part here is taken to be purchaseable.
+  const flags = { locked: await partLocked(client, pk), purchaseable: true }
+  const part = listed && { ...listed, ...flags }
   if (!part || !tagged) {
     return part
   }
@@ -275,8 +295,9 @@ export function companyPartDetail(family: CompanyPartFamily) {
 /**
  * A manufacturer or supplier part names a Part and a company of that role
  * (`queryset=Company.objects.filter(...)`, company/serializers.py). Those and its manufacturer part
- * are related fields, so naming a deleted one is refused (`missingPk`). InvenTree's refusals of a
- * repeat or another Part's manufacturer part are unrecorded.
+ * are related fields, so naming a deleted one, or a company without the role, is refused
+ * (`missingPk`). InvenTree's refusals of a repeat or another Part's manufacturer part are
+ * unrecorded.
  */
 export function createCompanyPart(family: CompanyPartFamily) {
   const { path, code, field } = COMPANY_PARTS[family]
@@ -294,7 +315,7 @@ export function createCompanyPart(family: CompanyPartFamily) {
     const linked = link ? await recordReply(client, COMPANY_PARTS.manufacturer.path, link) : null
     const missing = {
       ...((await partMissing(client, part)) ? { part: [missingPk(part)] } : {}),
-      ...((await companyMissing(client, company)) ? { [family]: [missingPk(company)] } : {}),
+      ...((await companyChoice(client, company, family)) ? {} : { [family]: [missingPk(company)] }),
       ...(link && !linked ? { manufacturer_part: [missingPk(link)] } : {}),
     }
     if (Object.keys(missing).length > 0) {
