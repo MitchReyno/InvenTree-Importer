@@ -27,7 +27,7 @@ describe('useOutOfView', () => {
     expect(observed).toEqual([])
   })
 
-  it('is in view while disabled, or where nothing can be observed', () => {
+  it('is in view while disabled, and when enabled again until its observer reports', () => {
     const { observed, scroll } = stubIntersectionObserver()
     const { rerender, result } = renderHook(({ on }) => useOutOfView(on), {
       initialProps: { on: true },
@@ -38,9 +38,17 @@ describe('useOutOfView', () => {
     expect(result.current.outOfView).toBe(false)
     expect(observed).toEqual([])
 
-    vi.unstubAllGlobals()
-    vi.stubGlobal('IntersectionObserver', undefined)
     rerender({ on: true })
-    expect(() => act(() => result.current.ref(document.createElement('p')))).not.toThrow()
+    expect(result.current.outOfView).toBe(false)
+    act(() => scroll(false))
+    expect(result.current.outOfView).toBe(true)
+  })
+
+  it('is in view where nothing can be observed', () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const { result } = renderHook(() => useOutOfView(true))
+    act(() => result.current.ref(document.createElement('div')))
+
+    expect(result.current.outOfView).toBe(false)
   })
 })

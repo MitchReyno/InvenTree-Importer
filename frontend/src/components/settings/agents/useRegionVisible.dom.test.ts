@@ -49,7 +49,7 @@ describe('useRegionVisible', () => {
     expect(result.current).toBe(true)
   })
 
-  it('is visible when the route names it, on screen or not', () => {
+  it('is visible when the route names it, with none on the page', () => {
     stubIntersectionObserver()
 
     expect(region(ID).result.current).toBe(true)

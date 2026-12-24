@@ -17,10 +17,10 @@ const started = (n = 1, verification_url = DEVICE_URL) =>
   ({ state: 'pending', login_id: loginId(n), verification_url }) as const
 
 const pending: CodexHoldStatusDto = { ...started(), user_code: 'ABCD-1234' }
-const held: CodexHoldStatusDto = {
+const held = {
   state: 'held',
   hold: hold(1, { provider: 'codex', authentication: 'subscription' }),
-}
+} satisfies CodexHoldStatusDto
 
 describe('useChatGPTSignIn', () => {
   beforeEach(() => {
@@ -167,7 +167,8 @@ describe('useChatGPTSignIn', () => {
   it('releases a sign-in confirmed after it was stopped, and one replaced by a new start', async () => {
     const answer = deferred<CodexHoldStatusDto>()
     const { open, poll, releasedHolds } = setup()
-    poll.mockReturnValueOnce(answer.promise).mockResolvedValue(held)
+    const second = { ...held, hold: { ...held.hold, hold_id: holdId(2) } }
+    poll.mockReturnValueOnce(answer.promise).mockResolvedValue(second)
     const { result } = open()
     await settle()
     act(() => result.current.cancel())
@@ -179,7 +180,7 @@ describe('useChatGPTSignIn', () => {
     await settle()
     expect(result.current.state).toMatchObject({ phase: 'held' })
     act(() => void result.current.start())
-    expect(releasedHolds()).toHaveLength(2)
+    expect(releasedHolds()).toEqual([holdId(1), holdId(2)])
   })
 
   it('ends when declined or stopped, and can start again', async () => {

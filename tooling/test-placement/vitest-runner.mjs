@@ -186,6 +186,9 @@ export default class PackageRunner extends TestRunner {
 
   async onAfterRunSuite(suite) {
     if (suite.file === suite) {
+      // The next file may share this environment, so a forgotten fake clock ends here.
+      vi.useRealTimers()
+      putBackRealClock()
       try {
         const problems = fileVerdict(casesRun(suite))
         if (problems.length > 0) {

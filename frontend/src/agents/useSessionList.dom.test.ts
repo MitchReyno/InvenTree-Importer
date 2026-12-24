@@ -71,6 +71,8 @@ describe('useSessionList', () => {
     await waitFor(() => expect(result.current.rows).toHaveLength(2))
     rerender({ filter: 'working' })
 
+    expect(read.mock.lastCall?.[0]).toMatchObject({ filter: 'working' })
+    expect(read.mock.lastCall?.[0]).not.toHaveProperty('before', 'after-1')
     expect(result.current.list).toBeUndefined()
     expect(result.current.previous?.sessions).toHaveLength(1)
     expect(result.current.rows).toEqual([])

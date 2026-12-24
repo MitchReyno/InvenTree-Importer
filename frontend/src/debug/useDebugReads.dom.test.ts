@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -22,7 +22,6 @@ it('useDebugReads lists the reads on screen by name, without the scope', async (
     { wrapper: serverState(cache) },
   )
 
-  await waitFor(() => expect(result.current.every((read) => !read.fetching)).toBe(true))
   await waitFor(() =>
     expect(result.current).toEqual([
       { name: 'local', status: 'error', fetching: false, paused: false, dataUpdatedAt: null },
@@ -36,6 +35,10 @@ it('useDebugReads lists the reads on screen by name, without the scope', async (
     ]),
   )
   const before = result.current
-  cache.setQueryData(['unmounted'], 'read again')
+  // The cache tells its listeners on a later tick.
+  await act(async () => {
+    cache.setQueryData(['unmounted'], 'read again')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
   expect(result.current).toBe(before)
 })
