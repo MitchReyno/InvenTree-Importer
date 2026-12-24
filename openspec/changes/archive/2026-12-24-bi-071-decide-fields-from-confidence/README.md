@@ -1,6 +1,6 @@
 # bi-071-decide-fields-from-confidence
 
-Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](.openspec.yaml).
+Status: delivered. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](.openspec.yaml).
 
 ## Intended outcome
 

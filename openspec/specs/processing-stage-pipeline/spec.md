@@ -79,7 +79,7 @@ Before the first lead on a fresh `/7` batch, Start SHALL wait while any present 
 An agent question SHALL name the field or fields it affects and, for each of its steps, the assumption the agent is using. After asking, the agent SHALL keep working. An app-owned Match question SHALL hold the affected lot’s Research and Images until the operator decides. Other lots MAY continue.
 
 - A session question SHALL ask one thing. It has one step, or up to four related steps that are answered together. Each step SHALL have one answer kind: a choice among 2–6 options the agent offers, a number that is a lot's quantity, or text.
-- Proposals that rely on an open question SHALL show that dependency and be labelled provisional until the question is answered.
+- Proposals that rely on an open question SHALL show that dependency and be labelled provisional until the question is answered, except a `/7` lot's facts, which an open quantity question leaves current ("Quantity questions and corrections reach the facts").
 - An agent MAY enter waiting-for-input only when no useful work remains without an answer, and SHALL say so in its status line.
 - Every open question in a batch SHALL appear in one Needs you list, ordered by the time it was asked, showing its answer kind or step count and the agent's assumptions.
 
@@ -87,7 +87,7 @@ An agent question SHALL name the field or fields it affects and, for each of its
 
 - **GIVEN** the Examine lead session cannot tell whether a reel holds 10 or 12 parts
 - **WHEN** it asks a one-step number question assuming an estimated 10
-- **THEN** the question appears in Needs you as a number question assuming 10, Examine continues on its assumption, and the quantity proposal shows as provisional on 10. For a `/7` lot, Research SHALL wait until Match permits it.
+- **THEN** the question appears in Needs you as a number question assuming 10, Examine continues on its assumption, and the quantity proposal shows as provisional on 10, except a `/7` lot's facts, which stay current. For a `/7` lot, Research SHALL wait until Match permits it.
 
 #### Scenario: Related steps in one question
 

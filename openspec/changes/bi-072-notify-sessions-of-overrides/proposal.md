@@ -29,7 +29,7 @@ This is the third of four changes agreed on 2026-12-18. [`bi-070-confidence-and-
 - Change: `bi-072-notify-sessions-of-overrides`. Branches `<type>/bi-072-notify-sessions-of-overrides-<suffix>`; subjects `type(bi-072-notify-sessions-of-overrides): …`.
 - Legacy ID: [BI-072](.openspec.yaml).
 - Needs [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/) (BI-070, archived): a lot's facts apart from its identity.
-- Needs [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071, in review): the field model (`lotFields`), "the operator gave the field" (its D1 rule 1) and field answers.
+- Needs [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071, delivered): the field model (`lotFields`), "the operator gave the field" (its D1 rule 1) and field answers.
 - [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) builds on this change's delivery; design "Reuse by BI-068" says what it can take and what it still owns.
 - [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on this change and owns the interim release on a reading or region change (NS-3) and the unchanged identity republish (NS-7).
 

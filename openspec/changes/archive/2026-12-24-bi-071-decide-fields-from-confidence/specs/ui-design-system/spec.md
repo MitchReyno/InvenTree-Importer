@@ -34,7 +34,7 @@ A field that is asked about or holds work SHALL have a line under its row with a
 
 ### Requirement: Questions and holds have their own colours
 
-A question's line SHALL use the accent colour and a hold's the hold colour, a status colour used for nothing else, in both themes. Their text SHALL meet a contrast of 4.5:1 on its ground.
+A question's line SHALL use the accent colour and a hold's the hold colour, a status colour used only for what holds work or approval, in both themes. Their text SHALL meet a contrast of 4.5:1 on its ground.
 
 #### Scenario: A question and a hold in one lot
 

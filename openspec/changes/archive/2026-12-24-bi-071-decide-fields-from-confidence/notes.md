@@ -1352,7 +1352,15 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 ### PR-Z: sync and archive
 
-- The overlap check found one real difference: `main` had gained the scenario "Research gives one parameter template twice" (#1347, which fixed #1136) under the requirement this change renames. The delta now keeps it. Its warnings name other active changes to the same spec files, but none of them touches a requirement this change adds or modifies.
+- The overlap check found one real difference: `main` had gained the scenario "Research gives one parameter template twice" (#1347, which fixed #1136) under the requirement this change renames. The delta now keeps it. Its warnings name other active changes to the same spec files, but none of them touched a requirement this change then added or modified.
+
+### PR-Z: review round 1 (Claude Opus 5.6, `5d0528c17`)
+
+- Blocking: the hold colour was "used for nothing else", but BI-072's problems use it too (#1354). The spec and delta now say it marks only what holds work or approval.
+
+- Also fixed: "Non-blocking questions with assumptions" still called a `/7` lot's facts provisional while its quantity question is open, which this change ended, so the delta now modifies it, and BI-072's delta, which modifies the same requirement, carries the same words; #1368 and #1336 were missing from the open items; #1278 was fixed by #1397 meanwhile; two status lines.
+
+- My pass: searched every known issue that names this change or its PRs, and the specs for other sentences about a quantity question making a proposal provisional.
 
 ## Open items
 
@@ -1370,9 +1378,11 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - \#1407 (High), introduced in part: a new batch has no InvenTree categories to choose from, which the identity form (#1287) now needs.
 
-- \#1097 (High), introduced in part: the Processing read ran hundreds of queries before this change, and working out the holds adds one more read of the batch when a lot's identity is doubtful.
+- \#1368 (High), introduced by #1138: a plan leaves out accepted Research values in a batch with no Examine lead. Found by BI-072.
 
-- \#1278 (Medium): the field outcomes sequence test fails when its random runs happen to publish no doubtful identity.
+- \#1336 (Medium), introduced by #1287: a tab open since before the lot identity fields can't read a batch's records.
+
+- \#1097 (High), introduced in part: the Processing read ran hundreds of queries before this change, and working out the holds adds one more read of the batch when a lot's identity is doubtful.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 
