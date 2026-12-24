@@ -1318,7 +1318,7 @@ Nothing needed a fix.
 - **`useFieldDraft`, `useDraft`:** nine editors use them. The hook is the one place that reports after a reply, so all nine get the fix.
 - **`selected` in `RecordsStage`:** a kept record is disabled, and only its own key can bring it back.
 
-**Adversarial pass.** `ExistingPartChanges.sequence.test.tsx` mixes edits with reads that say less, Research and Match running again, another Part and another tab, some of them while a save's reply is still to come. CI runs 30 seeds; 300 passed locally. A further pass by hand:
+**Adversarial pass.** `ExistingPartChanges.sequence.test.tsx` mixes edits with reads that say less, Research and Match running again, another Part and another tab, some of them while a save's reply is still to come. CI runs 12 seeds, which reach every event; 30 took twice its time limit there. 300 passed locally at first, and 120 with the seeds it has now. A further pass by hand:
 
 - **A returning target** is read again before anything can be confirmed.
 - **The proposal behind a draft leaves Records** and InvenTree can't be read: the editor keeps its value and its name.
