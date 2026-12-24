@@ -729,7 +729,25 @@ async function laterTurn(sessionId, init, deliveries, success, refusal) {
   await laterTurnWritten
 }
 
-async function claudeOrderingMode(sessionId, init, deliveries) {
+/**
+ * What the settings' `agent` has the agent do with its inbox: `read` it, `acknowledge` what it read
+ * by a second read past it, or also `ask` a question.
+ */
+async function inboxActions(opening) {
+  if (!settings.agent) {
+    return
+  }
+  const read = await callTool('read_inbox', { after_seq: '0' })
+  if (settings.agent === 'read') {
+    return
+  }
+  await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
+  if (settings.agent === 'ask') {
+    await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
+  }
+}
+
+async function claudeOrderingMode(sessionId, init, deliveries, opening) {
   const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
   // A tool the session doesn't allow, which the app refuses.
   const refusal = {
@@ -798,6 +816,41 @@ async function claudeOrderingMode(sessionId, init, deliveries) {
       process.on('SIGTERM', () => log({ event: 'sigterm' }))
       closeInput()
       await forever()
+      return true
+    case 'after-refused-write':
+      // Refuses the app's next write, then ends as the settings' `then` says once the test has
+      // confirmed the refusal. It exits by itself: a SIGTERM would end it with another code.
+      process.on('SIGTERM', () => {
+        log({ event: 'sigterm' })
+        process.exit(9)
+      })
+      closeInput()
+      await released('release-end')
+      await inboxActions(opening)
+      switch (settings.then) {
+        case 'success':
+          send(success)
+          process.exit(0)
+          return true
+        case 'crash':
+          process.exit(3)
+          return true
+        case 'login-then-crash':
+        case 'login-then-kill':
+          process.stdout.write(
+            JSON.stringify({
+              type: 'assistant',
+              error: 'authentication_failed',
+              message: { content: [] },
+            }) + '\n',
+            () =>
+              settings.then === 'login-then-kill'
+                ? process.kill(process.pid, 'SIGKILL')
+                : process.exit(3),
+          )
+          await forever()
+          return true
+      }
       return true
     case 'output-after-refused-write': {
       // A success and a later refusal in one chunk, written once the test has confirmed the
@@ -1213,7 +1266,7 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
     }
-    if (await claudeOrderingMode(sessionId, init, deliveries)) {
+    if (await claudeOrderingMode(sessionId, init, deliveries, text)) {
       return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
