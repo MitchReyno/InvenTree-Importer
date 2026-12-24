@@ -15,8 +15,14 @@ import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
 import { draftIssue, draftName } from './catalogue-material.ts'
-import { priorRecord } from './effects-plan.service.ts'
+import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
+
+interface KnownCatalogue {
+  catalogue: CatalogueBinding[]
+  /** The drafts an earlier run claimed whose record can't be used; `catalogue` counts each as new. */
+  refused: { binding: CatalogueBinding; code: PriorRefusal }[]
+}
 
 /**
  * The catalogue drafts these Parts need, in creation order. One an earlier run of this source
@@ -27,9 +33,10 @@ export async function knownCatalogueBindings(
   source: { targetId: string; originalSourceKey: string },
   material: Pick<ManualMaterial, 'catalogue'>,
   parts: readonly PartBinding[],
-): Promise<CatalogueBinding[]> {
+): Promise<KnownCatalogue> {
   const records = new Map(material.catalogue.map(({ record }) => [record.draftId, record]))
   const known = new Map<string, CatalogueBinding>()
+  const refused: KnownCatalogue['refused'] = []
   const waiting = parts.flatMap(partDraftIds)
   while (waiting.length) {
     const draftId = waiting.pop()!
@@ -38,19 +45,32 @@ export async function knownCatalogueBindings(
     }
     const record = records.get(draftId) ?? fail('catalogue_draft_missing', 409)
     const specDigest = catalogueSpecDigest(record.spec)
-    const prior = await priorRecord(client, source, {
+    const found = await findPriorRecord(client, source, {
       draftId,
       operationKey: catalogueCreateKey(record),
       specDigest,
     })
-    known.set(draftId, { ...record, specDigest, prior })
+    const prior = typeof found === 'string' ? null : found
+    const binding: CatalogueBinding = { ...record, specDigest, prior }
+    if (typeof found === 'string') {
+      refused.push({ binding, code: found })
+    }
+    known.set(draftId, binding)
     if (!prior) {
       waiting.push(
         ...referencesOf(record).flatMap((item) => ('draftId' in item ? [item.draftId] : [])),
       )
     }
   }
-  return orderedCatalogue(parts, known)
+  return { catalogue: orderedCatalogue(parts, known), refused }
+}
+
+/** The drafts as approval binds them: preparation has already named any it couldn't use. */
+export async function approvedCatalogueBindings(
+  ...args: Parameters<typeof knownCatalogueBindings>
+) {
+  const { catalogue, refused } = await knownCatalogueBindings(...args)
+  return refused.length ? fail(refused[0]!.code, 409) : catalogue
 }
 
 /** The PK of the category an earlier run put this Part in. */
@@ -67,6 +87,29 @@ export function partCategoryPk(
 /** The first selected lot that uses each draft, which its preparation issues name. */
 export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId: string) {
   return material.catalogue.find(({ record }) => record.draftId === draftId)!.lotIds[0]!
+}
+
+const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
+  prior_record_spec_changed:
+    'was changed after an earlier run used it. Change it back, or draft a new one.',
+  prior_record_unconfirmed:
+    'was used by an earlier run that hasn’t confirmed its record. Check that run, or draft a new one.',
+}
+
+export function priorDraftIssues(
+  material: Pick<ManualMaterial, 'catalogue'>,
+  refused: KnownCatalogue['refused'],
+) {
+  return refused.map(({ binding, code }) => {
+    const name = draftName(binding)
+    const subject = `${name[0]!.toUpperCase()}${name.slice(1)}`
+    return draftIssue(
+      code,
+      `${subject} ${PRIOR_REFUSALS[code]}`,
+      binding,
+      lotOfDraft(material, binding.draftId),
+    )
+  })
 }
 
 /**

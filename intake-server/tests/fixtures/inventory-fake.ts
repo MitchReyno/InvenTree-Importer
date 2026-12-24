@@ -16,6 +16,7 @@ import {
 } from './inventree-1.5.0-fake.ts'
 import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
 import {
+  renameCatalogueRecord,
   seedCatalogue,
   type CatalogueModel,
   type CatalogueRecords,
@@ -341,6 +342,10 @@ export async function inventoryFake(
     /** Deletes a category, template, category link or company, for the `/5` behaviour. */
     async deleteCatalogue(model: CatalogueModel, pk: string) {
       await change(() => deleteCatalogueRecord(pool, model, pk))
+    },
+    /** Renames a category, template or company, for the `/5` behaviour. */
+    async renameCatalogue(model: 'category' | 'template' | 'company', pk: string, name: string) {
+      await change(() => renameCatalogueRecord(pool, model, pk, name))
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {

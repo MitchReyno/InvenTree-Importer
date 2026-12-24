@@ -5,7 +5,6 @@ import {
   TEMPLATE_CHOICES_MAX,
   TEMPLATE_UNITS_MAX_CHARACTERS,
   isDraftReference,
-  type CapturePartSpecDto,
   type CatalogueDraftKind,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -146,13 +145,19 @@ export function checkCatalogueUse(
   if (new Set(keys).size !== keys.length) {
     throw new Error('duplicate_catalogue_record')
   }
-  for (const part of parts.filter((item) => !item.prior)) {
-    checkPartLinks(part.spec, catalogue)
+  for (const part of parts) {
+    checkPartLinks(part, catalogue)
   }
 }
 
-/** Each kind a Part names is the draft's own, and each drafted link is for its category and template. */
-function checkPartLinks(spec: CapturePartSpecDto, catalogue: readonly CatalogueBinding[]) {
+/**
+ * Each kind a Part names is the draft's own, and each drafted link is for its category and
+ * template. A Part an earlier run made brings only its category.
+ */
+function checkPartLinks(
+  { spec, prior }: Pick<PartBinding, 'spec' | 'prior'>,
+  catalogue: readonly CatalogueBinding[],
+) {
   const draftOf = (reference: object, kind: CatalogueDraftKind) => {
     const binding = isDraftReference(reference)
       ? catalogue.find((item) => item.draftId === reference.draft_id)
@@ -164,6 +169,9 @@ function checkPartLinks(spec: CapturePartSpecDto, catalogue: readonly CatalogueB
   }
 
   const category = draftOf(spec.category, 'category')
+  if (prior) {
+    return
+  }
   if (spec.manufacturer) {
     draftOf(spec.manufacturer.company, 'manufacturer')
   }

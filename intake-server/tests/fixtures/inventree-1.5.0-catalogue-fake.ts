@@ -154,6 +154,22 @@ export async function seedCatalogue(client: Client, records: CatalogueRecords) {
 
 export type CatalogueModel = 'category' | 'template' | 'link' | 'company'
 
+const NAMED_TABLES = {
+  category: 'fake_match_category',
+  template: 'fake_template',
+  company: 'fake_company',
+} as const
+
+/** Someone renames a record in InvenTree, which changes no record that names it. */
+export async function renameCatalogueRecord(
+  pool: Pool,
+  model: keyof typeof NAMED_TABLES,
+  pk: string,
+  name: string,
+) {
+  await pool.query(`UPDATE ${NAMED_TABLES[model]} SET name = $2 WHERE pk = $1`, [pk, name])
+}
+
 /** Whether InvenTree has no such record: it was deleted, or its PK was never given out. */
 async function catalogueMissing(
   client: Client,

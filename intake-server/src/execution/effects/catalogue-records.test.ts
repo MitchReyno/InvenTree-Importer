@@ -2,7 +2,7 @@ import { assert, describe, test } from 'vitest'
 import { cataloguePlan, SMALL } from '#test/support/catalogue-plan.ts'
 import { id } from '#test/support/effects-run-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { namedCatalogueRecords, waitsForCatalogue } from './catalogue-records.ts'
+import { namedCatalogueRecords, neededCatalogueCreates } from './catalogue-records.ts'
 
 const none = () => null
 const { plan, keys } = cataloguePlan()
@@ -41,15 +41,19 @@ describe('catalogue-records', () => {
   test('before `/5` an effect’s records are left as they were', () => {
     const { plan: fourth, keys: of } = newRecordsPlan({ version: 4 })
     assert.deepEqual(namedCatalogueRecords(fourth, effect(of.createPart, fourth), none), [])
-    assert.isFalse(waitsForCatalogue(fourth, effect(of.parameter, fourth)))
+    assert.isEmpty(neededCatalogueCreates(fourth, effect(of.parameter, fourth)))
   })
 
-  test('only an effect that needs a create of this run waits for one', () => {
-    assert.isTrue(waitsForCatalogue(plan, effect(keys.createPart)))
-    assert.isTrue(waitsForCatalogue(plan, effect(keys.eprom)))
-    assert.isFalse(waitsForCatalogue(plan, effect(keys.memory)))
+  test('an effect needs the creates it waits for, and those only its input names', () => {
+    const needs = (key: string) => neededCatalogueCreates(plan, effect(key))
+    assert.lengthOf(needs(keys.createPart), 7)
+    assert.deepEqual(needs(keys.eprom), [keys.memory])
+    assert.isEmpty(needs(keys.memory))
+    assert.deepEqual(needs(keys.resistanceValue), [keys.resistance])
+    assert.deepEqual(needs(keys.manufacturerPart), [keys.acme])
+    assert.isEmpty(needs(keys.existingValue))
     const memory = { runId: id(901), intentId: id(902), pk: '610' }
     const { plan: reused, keys: of } = cataloguePlan({ ...SMALL.memory, priors: { memory } })
-    assert.isFalse(waitsForCatalogue(reused, effect(of.createPart, reused)))
+    assert.isEmpty(neededCatalogueCreates(reused, effect(of.createPart, reused)))
   })
 })

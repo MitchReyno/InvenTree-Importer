@@ -46,6 +46,7 @@ export async function confirmedPartPk(
   return recordUsable(output) ? output.remotePks[0] : null
 }
 
+// TODO(#1377): only stock details and catalogue drafts are planned as InvenTree stores text.
 export async function supportedCreateBody(
   pool: Pool,
   runId: string,

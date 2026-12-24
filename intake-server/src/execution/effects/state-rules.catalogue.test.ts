@@ -108,11 +108,29 @@ describe('state-rules', () => {
       'gradeLink',
       'existingLink',
       'createPart',
+      'resistanceValue',
+      'gradeValue',
+      'manufacturerPart',
       'link',
     ])
     const changed = { ...made('601'), verification: 'missing_or_changed' } as const
     assert.include(held(run({ memory: changed })), 'eprom')
     assert.notInclude(held(run({ memory: made('601') })), 'eprom')
+  })
+
+  test('a value or manufacturer part is held once the record it names was changed', () => {
+    const held = (verification: SupportedState['verification']) => {
+      const states = run({
+        resistance: { ...made('603'), verification },
+        acme: { ...made('608'), verification },
+        createPart: made('900'),
+      })
+      return namesOf(
+        withUnconfirmedDependencies(plan, states).filter((state) => state.dependencyUnconfirmed),
+      ).filter((name) => name === 'resistanceValue' || name === 'manufacturerPart')
+    }
+    assert.isEmpty(held('matches'))
+    assert.sameMembers(held('missing_or_changed'), ['resistanceValue', 'manufacturerPart'])
   })
 
   test('one an earlier run made is needed by its PK alone', () => {

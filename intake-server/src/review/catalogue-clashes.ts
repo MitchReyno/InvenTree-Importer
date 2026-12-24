@@ -96,7 +96,8 @@ export function clashIn(
       return row ? { pk: row.pk, label: `Category ${category} / template ${template}` } : null
     }
     case 'manufacturer': {
-      // A name is taken only with the same email, and a draft has none.
+      // A name is taken only with the same email, and a draft has none. A blank email and a null one
+      // read alike, so a null one blocks too, though InvenTree would accept the create.
       const row = rows.find((item) => item.name === binding.spec.name && item.email === null)
       return row
         ? {

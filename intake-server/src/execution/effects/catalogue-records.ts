@@ -70,10 +70,14 @@ function partRecords(plan: EffectsPlan, { spec }: PartBinding, created: CreatedP
   })
 }
 
-/** Whether an effect waits for a create of a catalogue draft this run makes. */
-export function waitsForCatalogue(plan: EffectsPlan, effect: EffectOperation) {
-  const creates = (plan.catalogue ?? [])
+/**
+ * The creates of this run's catalogue drafts that an effect needs: those it depends on, and those
+ * its input names, which a parameter or manufacturer part reaches only through its Part.
+ */
+export function neededCatalogueCreates(plan: EffectsPlan, effect: EffectOperation) {
+  const keys = [...effect.dependencies, ...Object.values(effect.input)]
+  return (plan.catalogue ?? [])
     .filter((binding) => !binding.prior)
     .map((binding) => catalogueCreateKey(binding))
-  return effect.dependencies.some((key) => creates.includes(key))
+    .filter((key) => keys.includes(key))
 }

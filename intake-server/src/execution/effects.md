@@ -208,5 +208,6 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Unknown** creates stop the run, and are never looked for by name. A 400 is one of them (#1244). The result row's `refused_fields` names the fields InvenTree objected to, so the interface can point at the draft.
 - **Read before sending.** A child category reads its parent, and a link reads its category and template. A Part reads every record its spec names, the run's own included. A record that is gone is [proven deleted](#effects-on-a-deleted-record), and rules out what needs it.
 - **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds it as `prior` and creates nothing. A plan prepared before that is refused at approval.
+- **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`).
 
-Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate, and `review/catalogue-material.ts` checks the text and options.
+Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.

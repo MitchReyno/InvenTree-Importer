@@ -55,6 +55,32 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
   })
 
+  test('a later round finds what the first made renamed, changed here or deleted', async (t) => {
+    const { capture, fake, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+    await applied(await prepared())
+    const pk = String((await sent('/api/part/'))[0]!.category)
+    const found = async () =>
+      (await issues([capture.b.id])).map(({ code, catalogue }) => [code, catalogue?.draft_id])
+
+    // Its name in InvenTree is theirs to change; a retained preparation still reads back.
+    await fake.renameCatalogue('category', pk, 'Memories')
+    await prepared([capture.b.id])
+
+    const rename = (from: string, to: string) =>
+      edit({
+        kind: 'catalogue_draft',
+        op: 'update',
+        draft_id: ids.memory,
+        update: { kind: 'category', set: { name: to }, base: { name: from } },
+      })
+    await rename('Memory', 'RAM')
+    assert.deepEqual(await found(), [['prior_record_spec_changed', ids.memory]])
+    await rename('RAM', 'Memory')
+
+    await fake.deleteCatalogue('category', pk)
+    assert.deepEqual(await found(), [['inventory_read_unavailable', ids.memory]])
+  })
+
   test('a record InvenTree already has blocks its draft, naming both', async (t) => {
     const { fake, ids, issues, sent } = await catalogueBatch(t)
     await fake.seedMatch({ categories: [{ pk: 5001, name: 'Memory', parent: COMPONENTS }] })

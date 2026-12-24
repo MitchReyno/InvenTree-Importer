@@ -1,5 +1,5 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import { namedCatalogueRecords, waitsForCatalogue } from './catalogue-records.ts'
+import { namedCatalogueRecords, neededCatalogueCreates } from './catalogue-records.ts'
 import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
 import { locationCreateKey, logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
@@ -237,8 +237,8 @@ export function resumable(
 
 /**
  * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` Part, child category or link the catalogue creates it names. Until `dependencyMet` holds for
- * each, the step is never sent, so resuming it would do nothing.
+ * `/5` effect every catalogue create it names. Until `dependencyMet` holds for each, the step is
+ * never sent, so resuming it would do nothing.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   if (!isRealServerVersion(plan.version)) {
@@ -246,10 +246,13 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   }
   return states.map((state) => {
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    if (!effect || !(isStockStepKind(state.kind) || waitsForCatalogue(plan, effect))) {
+    if (!effect) {
       return state
     }
-    const unconfirmed = effect.dependencies.some(
+    const needs = isStockStepKind(state.kind)
+      ? effect.dependencies
+      : neededCatalogueCreates(plan, effect)
+    const unconfirmed = needs.some(
       (key) =>
         !dependencyMet(
           state.kind,

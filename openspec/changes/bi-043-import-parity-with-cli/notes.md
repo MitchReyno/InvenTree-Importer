@@ -735,7 +735,7 @@ Main then brought #1346, which attributes an interrupted write to the record its
 
 - **Four kinds, not one.** The design named one `catalogue_create` operation. Each draft kind now has its own (`create_category`, `create_template`, `create_category_link`, `create_manufacturer`), so a result row, a confirmation and a deleted-record proof each know their model. All four are admitted as `catalogue_create`.
 - **Refused text blocks at Review,** before preparation, as unsupported stock text does.
-- **Two parts.** Contracts, plan, preparation and executor come first. The Changes and preview rows in the frontend follow, so nothing shows the notes, `refused_fields` or the links to drafts yet. Nothing provisions `/5` outside tests.
+- **Task 12 split off.** Contracts, plan, preparation and executor are task 10 (PR-I). The Changes, preview and Added rows are task 12 (PR-K), so nothing shows the notes, `refused_fields` or the links to drafts until it merges. Nothing provisions `/5` outside tests.
 
 ### Known consequences
 
@@ -743,9 +743,30 @@ Main then brought #1346, which attributes an interrupted write to the record its
 - A draft whose text is edited after a run created it blocks with `prior_record_spec_changed`, as an edited location or supplier draft does.
 - Two rounds prepared before either applies can't both create a draft: the second approval is refused, and preparing it again uses the first's record.
 - Deleting a category moves its child or Part to its parent. A confirmed child then no longer reads as planned, so what needs it waits. An unknown one settles only once deleted (#1328).
-- A category that is renamed after Capture read it blocks a new link to it with `target_choice_changed`.
+- An existing category that is renamed after Capture read it blocks a new link to it with `target_choice_changed`. One an earlier run made may be renamed.
 - A template search splits words at quotes, so a name mixing quotes and backslashes could miss its twin. InvenTree then refuses the create.
 - A disabled template, or one for another model, still blocks a draft of its name, because InvenTree's rule ignores both.
+
+### Review round 1 (2026-12-24, `2d684fd9`)
+
+Nothing blocking, eight smaller findings. All are fixed except the units half of the first (#1380).
+
+1. A value outside its drafted template's choices was refused only when sent. It now blocks its lots.
+2. Records an earlier run made were read again only for a new link. Each one the plan uses now is.
+3. A changed or unconfirmed draft refused the preparation without saying which. Both are now issues that name it.
+4. A parameter or manufacturer part was offered for resuming after the record it names was found changed, though it could never be sent. Its dependencies list only its Part. `neededCatalogueCreates` now also takes the creates its input names.
+5. The sequence test never renamed a record, had one Part a run, and let any moved record excuse every step left waiting. It now renames, has a run of two Parts in one new category, and excuses only what needs the changed record. With the old rule of finding 4 put back it fails on seed 22. Seeds 200 to 289 pass.
+6. A name matching over 500 templates said to prepare again, which can't help.
+7. The decoder let a Part made earlier name another kind of draft as its category.
+8. A comment now says a company with no email, stored as null, blocks as a blank one does.
+
+**Impact of the fixes.** Searched `intake-server/src` for `knownCatalogueBindings`, `catalogueDetailReads`, `waitsForCatalogue`, `prior_record_` and `dependencyUnconfirmed`.
+
+- Preparation names an unusable draft, and approval still refuses with its code.
+- `retainedPreparation` works out the same reads as preparation, in the same order, so an existing record observed by Capture under the same PK keeps the stricter check in both.
+- Locations and suppliers keep their refusal by code.
+- `neverMade` still follows `dependencies` alone: what names a record also waits for a Part that needs it.
+- `/4` plans hold no catalogue, so none of these rules apply to them.
 
 ### Measurement
 
@@ -769,7 +790,7 @@ The limits are 300 catalogue effects and 262,144 bytes, so effects run out first
 
 Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
 
-- **Lists of effect kinds** (`create_company`, `create_location`): the capability, body, sent-body, state, deleted-record, result, preview and tree code each cover the four kinds. The frontend's `EffectOutcome.tsx`, `RoundOutcome.tsx` and `changes/model.ts` don't, and are the second part's.
+- **Lists of effect kinds** (`create_company`, `create_location`): the capability, body, sent-body, state, deleted-record, result, preview and tree code each cover the four kinds. The frontend's `EffectOutcome.tsx`, `RoundOutcome.tsx` and `changes/model.ts` don't, and are task 12's.
 - **Readers of a Part spec's observations** (`observation_id`, `.pk`): the type makes each tell a draft from an observation first. Most use `partSpecReferences`, `plannedPartSpec` or `isDraftReference`.
 - **Readers of `manual_list_read_intent`:** a lot's receipts and Match's validation digest take only `lot` rows. A draft's reads have their own check.
 - **`/1` to `/4` plan bytes:** `catalogue` is absent from their plans, and the decoder refuses it there. Their existing plan and digest tests pass unchanged.
@@ -797,7 +818,8 @@ The sequence test ran on seeds 1 to 131. It gives each create a lost reply, a re
 
 - **`part_category.add` isn't checked yet.** InvenTree 1.5.0 needs it to create a category or a category link (`users/ruleset.py`), and answers 403 without it, which leaves the create unknown. Designation and sign-in share `WRITE_ROLES`, which would then refuse `/4` writers for a permission they never use. Task 8, which designates `/5`, adds it. A template needs only a signed-in user, and a manufacturer needs `purchase_order.add`, already listed.
 - **Refused creates (#1244)** can be reached under `/5` by a unit InvenTree doesn't know, or by someone making or deleting a record after the last check. Task 8 needs it fixed first.
-- **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Reported for filing.
+- **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Filed as #1377 (Medium), with a `TODO` in `effects-body.service.ts`.
+- **A new supplier's clash** with a company InvenTree already has isn't looked for at preparation. Filed as #1378 (Medium), with a `TODO` in `effects-plan.service.ts`.
 
 ## `/5` catalogue creates in the interface (2026-12-24)
 

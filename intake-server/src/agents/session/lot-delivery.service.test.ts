@@ -1,0 +1,484 @@
+import { conforms, type SessionRevisionV2Dto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import { assert, describe, expect, test } from 'vitest'
+import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
+import type { LotGroup } from '#/processing/lot-groups.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { fakeLotWork, outcomeRow } from '#test/support/fake-lot-work.ts'
+import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
+import type { Row } from '#test/support/fake-tables.ts'
+import {
+  acknowledgeGroupLane,
+  deliveryLineages,
+  GroupDeliveries,
+  groupNeedsWake,
+  groupPendingInbox,
+  nextGroupDelivery,
+  readGroupInbox,
+  resumeOwed,
+  resumeWithdrawn,
+  turnOwed,
+} from './lot-delivery.service.ts'
+
+useSystemClock()
+
+const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
+const PIN = testId('8', 1)
+const KEY = 'c'.repeat(32)
+const group: LotGroup = {
+  attemptId: GROUP.attempt,
+  lineageId: GROUP.lineage,
+  stage: 'research',
+  lotsPerSession: 3,
+}
+/** The changes that say which lots the group can work on; they have a lane of their own. */
+const HOLD: SessionRevisionV2Dto = {
+  schema_version: 'bench-intake-revision/2',
+  fields: ['identity'],
+  reason: 'Match is asking the operator about this lot.',
+  changes: [{ kind: 'match_hold', lot_id: SECOND.lot }],
+  source: { kind: 'match' },
+  brief_revision: '1',
+}
+
+/** A group of three lots Match has cleared, whose work rests on one identity, and its inboxes. */
+async function world() {
+  const state = {
+    /** The identity's basis no longer holds, and whether a claim has recorded that. */
+    broken: false,
+    recorded: false,
+    /** The lots with a mode applied and not yet worked in. */
+    owed: new Set<string>(),
+  }
+  const withdrawn = new Set<unknown>()
+  const cursors = new Map<unknown, bigint>()
+  const items = () => fake.tables.agent_session_inbox!
+  const control = ({ payload }: Row) =>
+    ((payload as { changes?: { kind: string }[] }).changes ?? []).some(({ kind }) =>
+      ['match_hold', 'lot_left'].includes(kind),
+    )
+  /** What `laneConditions` lets through: `[lineage, cursor or group, last given]`. */
+  const lane = (text: string, [lineage, from, given]: unknown[]) => {
+    const controls = text.includes('processing_group_control_cursor')
+    const after = controls ? (cursors.get('controls') ?? 0n) : BigInt(String(from))
+    const last = text.includes('"seq" > $3') ? BigInt(String(given)) : 0n
+    return items().filter(
+      (row) =>
+        row.session_lineage_id === lineage &&
+        BigInt(String(row.seq)) > after &&
+        BigInt(String(row.seq)) > last &&
+        (!controls || control(row)) &&
+        (!text.includes('not (') || !control(row)) &&
+        !withdrawn.has(row.id),
+    )
+  }
+  const released: unknown[] = []
+  const fake = fakeLotWork({
+    pins: [PIN],
+    tables: {
+      agent_session_cursor: [],
+      agent_session_ack: [],
+      processing_match_outcome: LOTS.map(({ lot }) =>
+        outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),
+      ),
+    },
+    routes: [
+      // `lockLineageBatch`
+      { match: 'JOIN public.agent_session_lineage l ON l.batch_id=b.id', reply: () => [{}] },
+      // `selectInputManifests`
+      {
+        match: 'SELECT id, manifest_bytes, manifest_digest FROM public.processing_input',
+        reply: ([ids]) =>
+          fake.tables.processing_input!.filter(({ id }) => (ids as unknown[]).includes(id)),
+      },
+      // `selectFailingProposals`: a stale row counts only where the caller asks for them
+      {
+        match: 'WITH RECURSIVE scoped(id)',
+        reply: ([, , withStale]) =>
+          state.broken || (withStale && state.recorded) ? [{ root: PIN, id: PIN }] : [],
+      },
+      // `selectAnyFreshProposal`
+      { match: 'SELECT 1 FROM unnest($1::uuid[]) pin', reply: () => (state.recorded ? [] : [{}]) },
+      // `selectOwedModes` and `selectContinuationOwed`
+      {
+        match: 'SELECT inbox_item_id FROM public.processing_attempt_mode',
+        reply: ([, lots]) =>
+          [...state.owed]
+            .filter((lot) => (lots as string[] | null)?.includes(lot) ?? true)
+            .map(() => ({ inbox_item_id: testId('7', 1) })),
+      },
+      {
+        match: 'SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode pm',
+        reply: () => [{ owed: state.owed.size > 0 }],
+      },
+      // `selectLanePendingCount` or `selectPendingCount`, then `selectLaneItems`
+      {
+        match: /^select count\(\*\) from "agent_session_inbox"/,
+        reply: (values, text) => [[lane(text, [...values]).length]],
+      },
+      {
+        match: /^select "id", .* from "agent_session_inbox"/s,
+        reply: (values, text) =>
+          lane(text, [...values])
+            .slice(0, Number(values.at(-1)))
+            .map((row) => [
+              row.id,
+              row.session_lineage_id,
+              row.seq,
+              row.kind,
+              row.payload,
+              row.idempotency_key,
+              row.actor_id,
+              row.created_at,
+            ]),
+      },
+      // `selectWithdrawnOnly`
+      {
+        match: 'bool_and(w.item_id IS NOT NULL)',
+        reply: ([lineage]) => {
+          const [cursor] = fake.find('agent_session_cursor', { session_lineage_id: lineage })
+          const after = items().filter(
+            ({ seq, session_lineage_id }) =>
+              session_lineage_id === lineage &&
+              BigInt(String(seq)) > BigInt(String(cursor?.acked_seq ?? 0)),
+          )
+          return [{ withdrawn: after.length > 0 && after.every(({ id }) => withdrawn.has(id)) }]
+        },
+      },
+      // `insertItemReleases`
+      {
+        match: 'INSERT INTO public.agent_session_inbox_release',
+        reply: ([ids]) => {
+          released.push(...(ids as unknown[]))
+          return []
+        },
+      },
+      // `upsertGroupLaneCursor`
+      {
+        match: 'INSERT INTO public.processing_group_control_cursor',
+        reply: ([, seq]) => {
+          const moved = BigInt(String(seq)) > (cursors.get('controls') ?? 0n)
+          if (moved) {
+            cursors.set('controls', BigInt(String(seq)))
+          }
+          return { rows: [], rowCount: moved ? 1 : 0 }
+        },
+      },
+      // `selectAcknowledgedMatchItems`: no `match` item was among them
+      { match: "c.change->>'kind'='match'", reply: () => [] },
+      // `selectJobSubject`
+      {
+        match: 'SELECT subject_id FROM public.processing_job WHERE id=$1',
+        reply: ([id]) => fake.find('processing_job', { id }),
+      },
+    ],
+  })
+  const client = await fake.pool.connect()
+  /** Adds the next item to a lineage's inbox. */
+  const add = (lineage: string, payload: object = { text: 'Look again.' }) => {
+    const seq = items().filter((row) => row.session_lineage_id === lineage).length + 1
+    const id = testId('7', items().length + 1)
+    const kind = 'changes' in payload ? 'revision' : 'chat'
+    items().push({
+      id,
+      session_lineage_id: lineage,
+      seq: String(seq),
+      kind,
+      payload,
+      idempotency_key: id,
+      actor_id: kind === 'chat' ? FAKE_BINDING.actorId : null,
+      created_at: '2026-01-01 00:00:00+00',
+    })
+    return id
+  }
+  /** Match asks about the lot, so its work waits. */
+  const hold = (lot: string) => {
+    fake.find('processing_match', { lot_id: lot })[0]!.state = 'question'
+  }
+  const lineages = () => deliveryLineages(client, group, true)
+  const lots = new Map(LOTS.map(({ job, lot }) => [job, lot]))
+  const readInbox = async (token?: string, held = lots) =>
+    readGroupInbox(client, group, await lineages(), held, token, KEY)
+  const cursorOf = (lineage: string) =>
+    String(fake.find('agent_session_cursor', { session_lineage_id: lineage })[0]?.acked_seq ?? 0)
+  return {
+    ...fake,
+    add,
+    client,
+    cursorOf,
+    hold,
+    lineages,
+    pending: (active = false) => groupPendingInbox(client, group, active),
+    readInbox,
+    released,
+    state,
+    withdrawn,
+  }
+}
+
+describe('lot-delivery.service', () => {
+  describe('what a group is told', () => {
+    test('is its own inbox, then that of each lot it can work on', async () => {
+      const { hold, lineages } = await world()
+      hold(SECOND.lot)
+
+      assert.deepEqual(await lineages(), [GROUP.lineage, FIRST.job, THIRD.job])
+    })
+
+    test('counts as pending while a lot can run, or its turn is under way', async () => {
+      const { add, hold, pending, withdrawn } = await world()
+      assert.strictEqual(await pending(), 0)
+      add(GROUP.lineage)
+      add(GROUP.lineage, HOLD)
+      add(FIRST.job)
+      withdrawn.add(add(SECOND.job))
+      assert.strictEqual(await pending(), 3)
+
+      hold(FIRST.lot)
+      assert.strictEqual(await pending(), 2)
+      hold(SECOND.lot)
+      hold(THIRD.lot)
+      assert.strictEqual(await pending(), 0, 'every lot waits')
+      assert.strictEqual(await pending(true), 1, 'the controls alone')
+    })
+  })
+
+  describe('waking an idle session', () => {
+    test('a group wakes for an item, or once to repair an identity', async () => {
+      const { add, client, state } = await world()
+      const wakes = () => groupNeedsWake(client, group)
+      assert.isFalse(await wakes())
+
+      state.broken = true
+      assert.isTrue(await wakes())
+      state.recorded = true
+      assert.isFalse(await wakes(), 'a claim has recorded it')
+
+      Object.assign(state, { broken: false, recorded: false })
+      add(SECOND.job)
+      assert.isTrue(await wakes())
+    })
+
+    test('a one-lot session wakes for its own item', async () => {
+      const { add, client, withdrawn } = await world()
+      const owed = () => resumeOwed(client, testId('a', 2), FIRST.job, undefined)
+      assert.isFalse(await owed())
+
+      const item = add(FIRST.job)
+      assert.isTrue(await owed())
+      withdrawn.add(item)
+      assert.isFalse(await owed())
+    })
+
+    test('either is owed a turn in a mode it acknowledged, a held lot’s aside', async () => {
+      const { client, hold, state } = await world()
+      const owed = (held?: LotGroup) => turnOwed(client, GROUP.attempt, held)
+      assert.deepEqual([await owed(), await owed(group)], [false, false])
+
+      state.owed.add(FIRST.lot)
+      assert.deepEqual([await owed(), await owed(group)], [true, true])
+      assert.isTrue(await resumeOwed(client, GROUP.attempt, GROUP.lineage, group))
+
+      hold(FIRST.lot)
+      assert.isFalse(await owed(group))
+    })
+  })
+
+  describe('a queued resume with nothing left to do', () => {
+    const session = {
+      attemptId: GROUP.attempt,
+      jobId: FIRST.job,
+      turnCount: 1n,
+      startupTimeouts: 0,
+      providerSessionId: 'provider-1',
+    }
+
+    test('is one whose items were all withdrawn', async () => {
+      const { add, client, state, withdrawn } = await world()
+      const over = (change = {}) => resumeWithdrawn(client, { ...session, ...change }, undefined)
+      assert.isFalse(await over(), 'nothing was withdrawn')
+
+      withdrawn.add(add(FIRST.job))
+      assert.isTrue(await over())
+      assert.isFalse(await over({ turnCount: 0n }), 'its first turn')
+      const opening = { startupTimeouts: 1, providerSessionId: null }
+      assert.isFalse(await over(opening), 'its opening never arrived')
+      assert.isTrue(await over({ ...opening, providerSessionId: 'provider-1' }))
+
+      state.owed.add(FIRST.lot)
+      assert.isFalse(await over(), 'a mode is owed a turn')
+      state.owed.clear()
+      add(FIRST.job)
+      assert.isFalse(await over(), 'one item still stands')
+    })
+
+    test('is a group’s once no lot it can work on has any', async () => {
+      const { add, client, hold } = await world()
+      const over = () => resumeWithdrawn(client, session, group)
+      assert.isTrue(await over())
+
+      add(FIRST.job)
+      assert.isFalse(await over())
+      hold(FIRST.lot)
+      assert.isTrue(await over())
+    })
+  })
+
+  describe('steering a live turn', () => {
+    test('gives one item at a time, the controls first, each lot’s naming its lot', async () => {
+      const { add, pool, released } = await world()
+      const given = new GroupDeliveries()
+      const items = [
+        add(GROUP.lineage),
+        add(GROUP.lineage, HOLD),
+        add(THIRD.job),
+        add(FIRST.job),
+        add(FIRST.job, { text: 'And again.' }),
+      ]
+      const texts: string[] = []
+      for (let next = await nextGroupDelivery(pool, group, given); next;) {
+        texts.push(next.text)
+        assert.strictEqual(next.seq, BigInt(texts.length))
+        next = await nextGroupDelivery(pool, group, given)
+      }
+
+      assert.deepEqual(texts, [
+        `Inbox item ${items[1]} (sequence 2, revision): ${JSON.stringify(HOLD)}`,
+        `Inbox item ${items[0]} (sequence 1, chat): {"text":"Look again."}`,
+        `Inbox item ${items[3]} (sequence 1, lot ${FIRST.lot}, chat): {"text":"Look again."}`,
+        `Inbox item ${items[4]} (sequence 2, lot ${FIRST.lot}, chat): {"text":"And again."}`,
+        `Inbox item ${items[2]} (sequence 1, lot ${THIRD.lot}, chat): {"text":"Look again."}`,
+      ])
+      assert.sameMembers(released, items)
+    })
+
+    test('acknowledges each inbox up to its first item the provider did not take', () => {
+      const given = new GroupDeliveries()
+      const numbers = [
+        given.give('a', 1n),
+        given.give('b', 1n),
+        given.give('a', 2n),
+        given.give('a', 4n),
+        given.give('c', 7n),
+      ]
+      assert.deepEqual(given.acknowledged(), [])
+      assert.strictEqual(given.lastGiven('a'), 4n)
+      assert.isUndefined(given.lastGiven('d'))
+
+      for (const index of [0, 3, 4]) {
+        given.accept(numbers[index]!)
+      }
+      given.accept(99n)
+      assert.deepEqual(given.acknowledged(), [
+        ['a', 1n],
+        ['c', 7n],
+      ])
+
+      given.accept(numbers[2]!)
+      assert.deepEqual(given.acknowledged(), [
+        ['a', 4n],
+        ['c', 7n],
+      ])
+    })
+
+    test('an acknowledgement moves its own cursor, and a lot’s only while it is held', async () => {
+      const { add, client, cursorOf, pending } = await world()
+      add(GROUP.lineage, HOLD)
+      add(FIRST.job)
+      const acknowledge = (lane: string, holds = true) =>
+        acknowledgeGroupLane(client, group, lane, 1n, holds)
+
+      assert.strictEqual(await acknowledge('controls'), 'cursor')
+      assert.strictEqual(await acknowledge('controls'), 'unchanged')
+      assert.strictEqual(cursorOf(GROUP.lineage), '0', 'the group’s own is another')
+
+      assert.strictEqual(await acknowledge(FIRST.job, false), 'unchanged')
+      assert.strictEqual(await pending(), 1)
+      assert.strictEqual(await acknowledge(FIRST.job), 'cursor')
+      assert.strictEqual(cursorOf(FIRST.job), '1')
+      assert.strictEqual(await pending(), 0)
+    })
+  })
+
+  describe('read_inbox', () => {
+    test('gives the same items until its token comes back, then what followed', async () => {
+      const { add, cursorOf, readInbox } = await world()
+      const items = [add(GROUP.lineage, HOLD), add(FIRST.job), add(THIRD.job)]
+
+      const first = await readInbox()
+      assert.strictEqual(first.acknowledged, 'unchanged')
+      assert.deepEqual(
+        first.items.map(({ id, lot_id, seq }) => [id, seq, lot_id]),
+        [
+          [items[0], '1', undefined],
+          [items[1], '1', FIRST.lot],
+          [items[2], '1', THIRD.lot],
+        ],
+      )
+      assert.deepInclude(first.items[1], {
+        kind: 'chat',
+        payload: { text: 'Look again.' },
+        created_at: '2026-01-01T00:00:00.000Z',
+      })
+      assert.isTrue(first.items.every((item) => conforms('SessionInboxItem', item)))
+      assert.deepEqual((await readInbox()).items, first.items)
+
+      const later = add(FIRST.job)
+      const second = await readInbox(first.readToken)
+      assert.strictEqual(second.acknowledged, 'cursor')
+      assert.deepEqual(
+        second.items.map(({ id }) => id),
+        [later],
+      )
+      assert.deepEqual([FIRST.job, THIRD.job].map(cursorOf), ['1', '1'])
+    })
+
+    test('says what an acknowledgement changed, though its last lot has left', async () => {
+      const { add, cursorOf, readInbox } = await world()
+      add(FIRST.job)
+      add(THIRD.job)
+      const { readToken } = await readInbox()
+
+      const { acknowledged } = await readInbox(readToken, new Map([[FIRST.job, FIRST.lot]]))
+
+      assert.strictEqual(acknowledged, 'cursor')
+      assert.deepEqual([FIRST.job, THIRD.job].map(cursorOf), ['1', '0'])
+    })
+
+    test('stops at twenty items, and leaves the rest for the next', async () => {
+      const { add, readInbox } = await world()
+      for (let n = 0; n < 15; n += 1) {
+        add(FIRST.job)
+        add(SECOND.job)
+      }
+
+      const { items, readToken } = await readInbox()
+      assert.lengthOf(items, 20)
+      assert.strictEqual(items.at(-1)!.lot_id, SECOND.lot)
+      assert.lengthOf((await readInbox(readToken)).items, 10)
+    })
+
+    test('refuses a token it did not give this session', async () => {
+      const { add, cursorOf, readInbox } = await world()
+      add(FIRST.job)
+      const { readToken } = await readInbox()
+      const change = (work: (token: Record<string, unknown>) => void) => {
+        const token = JSON.parse(String(Buffer.from(readToken, 'base64url'))) as Row
+        work(token)
+        return Buffer.from(JSON.stringify(token)).toString('base64url')
+      }
+
+      for (const token of [
+        'not-a-token',
+        change((token) => (token.given = { [FIRST.job]: '9' })),
+        change((token) => (token.attempt_id = testId('a', 2))),
+        change((token) => delete token.mac),
+      ]) {
+        await expect(readInbox(token), token).rejects.toMatchObject({ code: 'validation_failed' })
+      }
+      assert.strictEqual(cursorOf(FIRST.job), '0')
+      assert.strictEqual((await readInbox(change(() => {}))).acknowledged, 'cursor')
+    })
+  })
+})
