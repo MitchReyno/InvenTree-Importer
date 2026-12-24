@@ -155,6 +155,14 @@ export function RecordsStage({
   }
   const dropped = !found && chosenKey === lastOpen.key && drafts.dirty ? lastOpen.record : null
   const selected = found ?? dropped
+  const wasDropped = useRef(false)
+  useEffect(() => {
+    // Discarding its last change closes a dropped record, and the button pressed goes with it.
+    if (wasDropped.current && !selected && document.activeElement === document.body) {
+      list.current?.focus()
+    }
+    wasDropped.current = dropped !== null
+  }, [dropped, selected])
   // The target is read only for the mapped keys required by the selected detail or shown Locations.
   const existingKeys = records ? deriveExistingKeys(batch, type, shown, selected) : []
   const existing = useExistingValues(
@@ -510,6 +518,7 @@ export function RecordsStage({
                   records={records.records}
                   save={save}
                   disabled={disabled || dropped !== null}
+                  dropped={dropped !== null}
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}
                   ask={askFor(selected)}

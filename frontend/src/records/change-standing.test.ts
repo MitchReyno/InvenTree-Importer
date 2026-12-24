@@ -1,0 +1,111 @@
+import { expect, it } from 'vitest'
+import { confirmedTolerance, holdings } from '#/test/existing-part'
+import { NOT_APPLIED_HERE } from './part-lots'
+import { changeStanding, companyPartFound, parameterFound, whereBlocked } from './change-standing'
+
+const PART = 'RES-0144'
+const change = confirmedTolerance()
+const confirmed = change.confirmed!
+const [tolerance] = holdings().parameters!.rows
+const makers = holdings().manufacturer_parts!.rows
+
+const valueNow = (data: string, row_pk = tolerance.row_pk) =>
+  parameterFound(confirmed, [{ ...tolerance, data, row_pk }], '211', PART)
+
+const VISHAY = { pk: '601' }
+
+const makerNow = (company: { pk: string } | { name: string }, number: string) =>
+  companyPartFound(company, number, makers, 'manufacturer', PART)
+
+it('says one approval makes a change only while InvenTree stands as it was confirmed', () => {
+  for (const found of [valueNow('5%'), parameterFound(confirmed, null, '211', PART)]) {
+    expect(changeStanding(change, true, found)).toEqual({
+      tone: 'ok',
+      pill: 'Confirmed',
+      text: change.detail,
+      moved: false,
+    })
+  }
+})
+
+it('has nothing left to do for a value or company part InvenTree has already', () => {
+  const linked = 'Nothing is left to do here. A supplier part added with it links to it.'
+  for (const [found, text] of [
+    [valueNow('1%'), 'Nothing is left to do here.'],
+    // Someone made the row again with the value wanted.
+    [valueNow('1%', '3009'), 'Nothing is left to do here.'],
+    [makerNow(VISHAY, 'CRCW-10K'), linked],
+    // A manufacturer drafted here and made by an earlier round is known only by its name.
+    [makerNow({ name: 'Vishay' }, 'CRCW-10K'), linked],
+  ] as const) {
+    expect(changeStanding(change, true, found)).toEqual({
+      tone: 'neutral',
+      pill: 'InvenTree has this already',
+      text,
+      moved: false,
+    })
+  }
+})
+
+it('is confirmed but stuck where nothing can be changed, unless InvenTree has it already', () => {
+  expect(changeStanding(change, true, whereBlocked(valueNow('5%')))).toEqual({
+    tone: 'warn',
+    pill: 'Confirmed; can’t be applied now',
+    text: null,
+    moved: false,
+  })
+  expect(whereBlocked(valueNow('1%'))).toEqual(valueNow('1%'))
+})
+
+it('asks for another look, in amber, once what InvenTree has moved', () => {
+  for (const [found, pill, text] of [
+    [
+      valueNow('2%'),
+      'Needs confirming again',
+      'InvenTree now has 2%, not the 5% this was confirmed over. Confirm it again or clear it before approving.',
+    ],
+    [
+      valueNow('5%', '3009'),
+      'Needs confirming again',
+      'InvenTree has replaced this parameter since this was confirmed. Confirm it again or clear it before approving.',
+    ],
+    [
+      parameterFound(confirmed, [], '211', PART),
+      'Needs clearing',
+      'The confirmed 1% can’t be applied. Clear it before approving.',
+    ],
+    [
+      valueNow(' '),
+      'Needs clearing',
+      'The confirmed 1% can’t be applied. Clear it before approving.',
+    ],
+    [
+      makerNow(VISHAY, 'CRCW-22K'),
+      'Needs choosing again',
+      'RES-0144 already has CRCW-10K from Vishay, and approval never adds another from the same company. Choose that number or clear this before approving.',
+    ],
+  ] as const) {
+    expect(changeStanding(change, true, found)).toEqual({ tone: 'warn', pill, text, moved: true })
+  }
+})
+
+it('says nothing of approval for a change that isn’t applied here, whatever InvenTree has', () => {
+  for (const found of [valueNow('1%'), valueNow('2%'), valueNow('5%')]) {
+    expect(changeStanding(change, false, found)).toEqual({
+      tone: 'warn',
+      pill: NOT_APPLIED_HERE,
+      text: null,
+      moved: false,
+    })
+  }
+})
+
+it('says why a confirmed change waits for the deployment', () => {
+  const detail = 'Confirmed, but this deployment can’t change an existing Part yet.'
+  const waiting = { state: 'confirmed_unavailable', detail } as const
+  expect(changeStanding(waiting, true, valueNow('5%'))).toMatchObject({
+    tone: 'warn',
+    pill: 'Confirmed; not applicable here yet',
+    text: detail,
+  })
+})

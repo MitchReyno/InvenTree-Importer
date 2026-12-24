@@ -1469,6 +1469,11 @@ test('an existing Part offers Research’s other values as changes only where th
     filled.part_changes?.map(({ kind }) => kind),
     ['manufacturer_part'],
   )
+  assert.deepEqual(
+    filled.fills?.map(({ label, proposed }) => [label, proposed?.value]),
+    [['Frequency', '16 MHz']],
+  )
+  assert.deepEqual(listed(filled), [colour])
 })
 
 test('a confirmed change says what it replaces, and waits where it can’t be applied', () => {

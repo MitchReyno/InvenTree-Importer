@@ -1396,6 +1396,69 @@ Reading them against the code found five more, all fixed:
 
 Nothing needed a fix.
 
+### After review, round 3
+
+Nothing blocked. Three of its four points are fixed, and one is filed.
+
+1. **A fill confirmed before the lot was decided again can block a change,** and Records doesn't list it for an "Add stock" lot. Filed as #1428 (introduced here, Low): it needs a value set outside the app and a second decision on one parameter, and showing it needs a new field on the Records contract. Deciding "Fill what's missing" again and clearing it gets around it.
+2. **An editor's own Discard could close a dropped record** and leave focus on `body`. It now goes to the record list.
+3. **A dropped Part's record still said approval applies its changes.** It now shows only what is unsaved, for changes and fills alike.
+4. **A comment in the sequence test** is back above the line it explains.
+
+**Impact check.** `dropped` is set by `RecordsStage` alone and read by the two sections. `RecordDetail` has no other caller that can keep a record the batch lost.
+
+**Adversarial pass.** Four breaks were tried one at a time, and each failed the new test: no focus on the list, lots or fills left current, and the approval line kept. The focus moves only when nothing else has it.
+
+### After the first look in a browser
+
+Six texts contradicted each other or the page. Findings 1 and 6 are partly older than this change, and the rest came with PR-J and PR-L.
+
+1. **A value to fill was also "Not supported yet".** `saysChange` skipped values offered as changes, but not those offered as fills. It now reads both. (Pre-existing.)
+2. **A change already made still read "Confirmed".** The pill is now "InvenTree has this already", and its sentence "Nothing is left to do here." Clear stays.
+3. **The pill stayed green once InvenTree moved.** It is now amber: "Needs confirming again", "Needs choosing again" for a company part, or "Needs clearing" when the parameter is gone or can't be changed here.
+4. **Ready to add said "Supplier part · none → …"** of a Part that has another. A new company part is now only its own row, and the Part isn't an update for it. What a Part does gain says "Adds Image: …". Other attachments had the same fault. (Pre-existing for attachments.)
+5. **Blocked messages gave IDs.** They now name the parameter as the batch last read its template, and say what InvenTree has now when one other value was read. The older fill message, "no longer lists parameter 7 as missing", does too.
+6. **Ready to add said a value twice and ran changes together.** A parameter's row is now "Tolerance", then "5% → 1%". A Part's changes each have a line. By type, a row says which existing Part it is on, since the Part's own row no longer lists it.
+
+A dropped record also showed an empty "Changes to …" section when its only unsaved change was elsewhere. It now shows only lots with unsaved changes.
+
+**One rule for the pill and its sentence.** `changeStanding` gives both from one state, for parameters and company parts, and `ChangeHead` shows them together.
+
+| State                            | Pill                                                           | Sentence                        |
+| -------------------------------- | -------------------------------------------------------------- | ------------------------------- |
+| Not decided for this record now  | Confirmed; not applied here now                                | None                            |
+| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                             |
+| The section says why it can't be | Confirmed; can't be applied now                                | None                            |
+| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here      |
+| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do |
+| As it was confirmed, or not read | Confirmed                                                      | What one approval does          |
+
+**Impact check.** Searches over `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/tests`.
+
+- **`saysChange`:** one caller. Images and datasheets are never listed as unsupported.
+- **`parameterStateIssues`, `parameterChoiceIssue`:** called for changes and for fills, and both pass the names. A company's issues already named it.
+- **`ChangeFacts`:** `held` is retained with a lot's validation. Only the first `changed` parameter has one, and that blocks the lot, so no plan is built from it.
+- **`changes` on tree rows:** written for changes, fills and attachments, and read by `changeLines` alone. `accountsForPlan` goes by row keys, which are unchanged. Plans and previews are too, so no stored plan's bytes move.
+- **`heldFrom`:** used for the choice and for a draft. A maker drafted here and made by an earlier round is now found by its name.
+
+**Adversarial pass.**
+
+- **Many values moved at once.** A lot's retained findings hold at most 64 KiB, and forty long values would have passed that and failed the preparation. Only the first moved value is kept, since the message names only that one.
+- **The longest name and value, with 299 others,** still fit the issue's 256 characters.
+- **Two rows for one template, an emptied value, or the same value in a new row** give no value, and the message says only that it changed.
+- **A draft beside a choice.** The pill and its sentence stay about what is chosen, and the draft has a note of its own by its input.
+- **Guards proved by removing them:** eighteen, one at a time. Two weren't covered at first and have tests now.
+
+**Limits.**
+
+- A fill, Part image or datasheet still counts as new and as an update to its Part. That is older than this change, and `/3` and `/4` show it too (#1432).
+- A confirmed fill still says one approval applies it after a round did, until Match looks again. The fills don't read the Part. (Pre-existing, #1432.)
+- A value to fill keeps its ID in a message when the batch never read its template.
+- Records doesn't count confirmed changes to an existing Part (#1431), and its page jumps after each save (#1430, pre-existing). A batch's attention read can use up the web process's database connections (#1429, pre-existing).
+- While the Part can't be read at all, a confirmed change stays "Confirmed", since nothing says otherwise, and the section's alert says it couldn't be read.
+
+**Coordinator's pass (2026-12-25).** One more case of finding 3 was left as a limit, and is fixed here. A confirmed change stayed green on a locked Part, on one that isn't purchaseable, on one InvenTree no longer has, and where a list wasn't whole, though preparation blocks each. The pill is now "Confirmed; can't be applied now", in amber, and the section's banner gives the reason. A value InvenTree has already comes first, as in `heldState`, since a lock can't stop what is done. Each list is judged alone: a lock leaves a company part "Confirmed". Checked too: a draft's company with no name can't match an InvenTree company, whose name is always text; and only a list the read gave decides a pill, so a lot that has left the record keeps "Confirmed; not applied here now".
+
 ## Settling a create with no record ID: investigation for #1244 (2026-12-24)
 
 Design D11. Read from the code and from InvenTree 1.5.0's source; nothing was run. Paths are under `intake-server/src` unless they name InvenTree.

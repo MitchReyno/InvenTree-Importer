@@ -66,6 +66,7 @@ function editor({
       change={{ ...change, template_pk: change.template_pk! }}
       partName="RES-0144"
       rows={rest.rows === undefined ? rows : rest.rows}
+      blocked={null}
       save={save}
       disabled={false}
       ready={ready}
@@ -184,6 +185,8 @@ describe('ParameterChangeEditor', () => {
     expect(
       screen.getByText(/InvenTree now has 2%, not the 5% this was confirmed over/),
     ).toBeVisible()
+    expect(screen.getByText('Needs confirming again')).toBeVisible()
+    expect(screen.queryByText('Confirmed')).toBeNull()
     // The change as it was confirmed would contradict that.
     expect(screen.queryByText(/One approval changes Tolerance/)).toBeNull()
     await userEvent.click(confirm())
@@ -198,7 +201,10 @@ describe('ParameterChangeEditor', () => {
 
   it('says when InvenTree already has a confirmed value, with nothing to confirm', () => {
     render(editor({ change: confirmedTolerance(), rows: held('1%') }))
-    expect(screen.getByText(/already has 1%, so approval changes nothing/)).toBeVisible()
+    expect(screen.getByText('InvenTree has this already')).toBeVisible()
+    expect(screen.getByText('Nothing is left to do here.')).toBeVisible()
+    expect(screen.queryByText('Confirmed')).toBeNull()
+    expect(screen.queryByText(/One approval/)).toBeNull()
     expect(confirm()).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()
   })
@@ -206,6 +212,7 @@ describe('ParameterChangeEditor', () => {
   it('leaves only Clear for a confirmed change whose parameter InvenTree no longer has', () => {
     render(editor({ change: confirmedTolerance(), rows: [] }))
     expect(screen.getByText(/has no such parameter in InvenTree/)).toBeVisible()
+    expect(screen.getByText('Needs clearing')).toBeVisible()
     expect(field()).toBeDisabled()
     expect(confirm()).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()

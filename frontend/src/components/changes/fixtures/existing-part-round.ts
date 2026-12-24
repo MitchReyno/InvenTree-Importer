@@ -224,22 +224,18 @@ export const partNodes: PreparationNodeDto[] = [
     key: `part:${PART}`,
     kind: 'part',
     label: 'RES-0144',
-    state: 'update',
+    state: 'exists',
     part_subject_id: PART,
-    changes: [
-      { field: 'Manufacturer part', before: null, after: 'RC0603 · Yageo' },
-      { field: 'Supplier part', before: null, after: '603-RC0603 · Mouser' },
-    ],
   }),
   partRow('tolerance', {
     kind: 'parameter',
-    label: 'Tolerance: 1%',
+    label: 'Tolerance',
     state: 'update',
     changes: [{ field: 'Tolerance', before: '5%', after: '1%' }],
   }),
   partRow('grade', {
     kind: 'parameter',
-    label: 'Parameter 212: Military',
+    label: 'Parameter 212',
     state: 'update',
     changes: [{ field: 'Parameter 212', before: 'Commercial', after: 'Military' }],
   }),
@@ -351,11 +347,11 @@ const issue = (code: string, message: string): ManualIssueDto => ({
 export const partIssues: ManualIssueDto[] = [
   issue(
     'existing_value_changed',
-    'InvenTree no longer holds the value Review showed for parameter 211. Look at it in Records and confirm it again.',
+    'InvenTree now has “2%” for Tolerance, not the value Review showed. Look at it in Records and confirm it again.',
   ),
   issue(
     'part_locked',
-    'This lot’s Part is locked in InvenTree, which would refuse parameter 211. Unlock the Part there, or clear the confirmed values in Records.',
+    'This lot’s Part is locked in InvenTree, which would refuse the value for Tolerance. Unlock the Part there, or clear the confirmed values in Records.',
   ),
   issue(
     'parameter_template_deleted',
@@ -367,7 +363,7 @@ export const partIssues: ManualIssueDto[] = [
   ),
   issue(
     'parameter_choice_required',
-    'Lots for the same Part confirm different values for its parameter 211. Confirm the same value for each.',
+    'Lots for the same Part confirm different values for Tolerance. Confirm the same value for each.',
   ),
   issue(
     'company_part_present',

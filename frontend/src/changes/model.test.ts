@@ -8,6 +8,8 @@ import {
   issuesToSettle,
   leftOutLots,
   locationTree,
+  nodeLines,
+  onExistingPart,
   readyLotIds,
   summary,
 } from './model'
@@ -112,6 +114,46 @@ describe('preparation views', () => {
         .map((item) => item.key)
         .sort(),
     )
+  })
+
+  it('says an update once: its values where the row names the field, one line a change', () => {
+    const update = (label: string, changes: PreparationNodeDto['changes']) =>
+      nodeLines(node({ key: 'x', kind: 'part', label, state: 'update', changes }))
+
+    expect(update('Tolerance', [{ field: 'Tolerance', before: '5%', after: '1%' }])).toEqual([
+      '5% → 1%',
+    ])
+    expect(update('Power', [{ field: 'Power', before: null, after: '0.1 W' }])).toEqual([
+      'none → 0.1 W',
+    ])
+    // What is added isn't in place of anything: the Part may have others.
+    expect(
+      update('RES-0144', [
+        { field: 'Image', before: null, after: 'Tube label' },
+        { field: 'Power', before: null, after: '0.1 W' },
+        { field: 'Tolerance', before: '5%', after: '1%' },
+        { field: 'Grade', before: 'Military', after: null },
+      ]),
+    ).toEqual([
+      'Adds Image: Tube label\nAdds Power: 0.1 W\nTolerance: 5% → 1%\nGrade: Military → none',
+    ])
+  })
+
+  it('names the existing Part By type rows belong to', () => {
+    const existing = node({ key: 'part:pk:29', kind: 'part', label: 'RES-0144', state: 'exists' })
+    const created = node({ key: 'part:new', kind: 'part', label: 'New resistor' })
+
+    const under = (value: Partial<PreparationNodeDto>) =>
+      onExistingPart(
+        node({ key: 'x', kind: 'supplier_part', parent_key: existing.key, ...value }),
+        [existing, created],
+      )
+
+    expect(under({})).toBe('on RES-0144')
+    expect(under({ kind: 'parameter', state: 'update' })).toBe('on RES-0144')
+    expect(under({ parent_key: created.key })).toBeNull()
+    expect(under({ state: 'exists' })).toBeNull()
+    expect(under({ kind: 'stock_item' })).toBeNull()
   })
 
   it('groups By type in the operator’s order and totals new and updated records', () => {

@@ -2,12 +2,11 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import {
   COMPANY_PART_NUMBER_MAX_CHARACTERS,
-  isDraftReference,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { Button, Pill, Small, type PillTone } from '#/components/ui'
+import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { useRecordSaving } from '#/context'
@@ -17,10 +16,11 @@ import { valueWhy } from '#/records/outcome-words'
 import {
   companyChoices,
   companyChoiceValue,
+  companyIdentity,
   companyNamed,
   type CompanyReference,
 } from '#/records/company-choices'
-import { NOT_APPLIED_HERE } from '#/records/part-lots'
+import { changeStanding, companyPartFound, whereBlocked } from '#/records/change-standing'
 import {
   companyPartText,
   heldFrom,
@@ -28,6 +28,7 @@ import {
   type PartRole,
 } from '#/records/part-holdings'
 import { space } from '#/theme/generated/tokens'
+import { ChangeHead } from './ChangeHead'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type PartChange = NonNullable<BatchRecordDto['part_changes']>[number]
@@ -43,6 +44,8 @@ type Props = {
   change: PartChange | undefined
   /** The Part's company parts of this role, or null when they aren't known whole. */
   rows: readonly HeldCompanyPart[] | null
+  /** What was read when none can be added, for a reason the section gives; null otherwise. */
+  blocked: readonly HeldCompanyPart[] | null
   /** False once Records no longer decides so, when what was chosen isn't added from here. */
   current: boolean
   save: Save
@@ -63,21 +66,15 @@ const ROLES = {
   supplier: { title: 'Supplier', noun: 'supplier part', code: 'SKU' },
 } as const
 
-function chosenState(state: PartChange['state'] | undefined, current: boolean): [PillTone, string] {
-  if (!current) {
-    return ['warn', NOT_APPLIED_HERE]
-  }
-  return state === 'ready' ? ['ok', 'Confirmed'] : ['warn', 'Confirmed; not applicable here yet']
-}
-
 function heldText(rows: readonly HeldCompanyPart[], noun: string) {
   return rows.length
     ? `InvenTree has ${rows.map(companyPartText).join(', ')}.`
     : `InvenTree has no ${noun} for it.`
 }
 
-/** What the Part's own company parts mean for a choice; `refused` when it can't be confirmed. */
+/** What the Part's own company parts mean for a draft; `refused` when it can't be confirmed. */
 function heldNote(
+  batch: CaptureSnapshotDto,
   rows: readonly HeldCompanyPart[],
   { company, number }: Draft,
   role: PartRole,
@@ -86,7 +83,7 @@ function heldNote(
   if (!company || !number) {
     return null
   }
-  const held = heldFrom(rows, isDraftReference(company) ? null : company.pk, number)
+  const held = heldFrom(rows, companyIdentity(batch, company), number)
   if (held.kind === 'none') {
     return null
   }
@@ -117,6 +114,7 @@ export function CompanyPartEditor({
   role,
   change,
   rows,
+  blocked,
   current,
   save,
   disabled,
@@ -128,7 +126,6 @@ export function CompanyPartEditor({
   const { saving } = useRecordSaving()
   const { title, noun, code } = ROLES[role]
   const chosen = change?.chosen
-  const [tone, status] = chosenState(change?.state, current)
   const proposed = change?.proposed
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
   const { value, dirty, changed } = draft
@@ -137,7 +134,6 @@ export function CompanyPartEditor({
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
   const offered = companyNamed(choices, proposed?.company)
-  const note = rows && heldNote(rows, trimmed(value), role, partName)
   // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
   const stuck = dirty && rows === null
   const locked = disabled || busy || rows === null
@@ -145,6 +141,19 @@ export function CompanyPartEditor({
 
   const companyName = (company: CompanyReference) =>
     specReferenceLabel(batch, company) ?? `a ${role} no longer in this batch`
+
+  const foundIn = (list: typeof rows, { company, number: own }: NonNullable<typeof chosen>) =>
+    companyPartFound(companyIdentity(batch, company), own, list, role, partName)
+
+  const standing =
+    chosen &&
+    changeStanding(
+      change,
+      current,
+      blocked ? whereBlocked(foundIn(blocked, chosen)) : foundIn(rows, chosen),
+    )
+  // The pill and its sentence speak for what is chosen, so this is only for what isn't yet.
+  const note = dirty && rows ? heldNote(batch, rows, trimmed(value), role, partName) : null
 
   const confirm = () =>
     draft.save(async ({ company, number }, base) =>
@@ -171,13 +180,9 @@ export function CompanyPartEditor({
 
   return (
     <Editor>
-      <Head>
-        <strong>{title} part</strong>
-        {chosen && <Pill tone={tone}>{status}</Pill>}
-      </Head>
-      {rows && <span>{heldText(rows, noun)}</span>}
-      {/* What the Part has already says otherwise. */}
-      {chosen && current && (dirty || !note) && <Small>{change.detail}</Small>}
+      <ChangeHead title={`${title} part`} standing={standing}>
+        {rows && <span>{heldText(rows, noun)}</span>}
+      </ChangeHead>
       {proposed && (
         <Small>
           Research proposes {proposed.value} from {proposed.company ?? 'a company it didn’t name'}.{' '}
@@ -295,11 +300,4 @@ const Editor = styled.div`
   display: grid;
   gap: ${space[2]};
   justify-items: start;
-`
-
-const Head = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: ${space[3]};
 `

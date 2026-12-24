@@ -22,11 +22,13 @@ import { lotProposals } from '#/processing/reads.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
-import type { ChangeFacts, ParameterState } from './existing-part-choices.ts'
+import type { ChangeFacts, ParameterFact } from './existing-part-choices.ts'
 import {
   existingPartScope,
+  namedParameters,
   parameterChoiceIssue,
   parameterStateIssues,
+  templateNames,
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
@@ -232,6 +234,7 @@ export async function stageScope(
   }
   const issues: ManualIssueDto[] = []
   const batchId = snapshot.id
+  const nameOf = templateNames(snapshot.observations)
   const media = config.mediaEnabled ? await mediaSnapshot(client, config, batchId) : undefined
   const selections = media ? await currentImageSelections(client, batchId) : []
   const images: PlannedImage[] = []
@@ -398,7 +401,7 @@ export async function stageScope(
         continue
       }
       const staleTemplates: string[] = []
-      const states: { template: string; state: ParameterState }[] = []
+      const states: ParameterFact[] = []
       for (const confirmed of fills.get(lotId) ?? []) {
         if (!validParameterFillValue(confirmed.value)) {
           issues.push(
@@ -416,7 +419,7 @@ export async function stageScope(
             (item) => item.template === confirmed.template,
           )
           if (changesExistingParts) {
-            states.push({ template: confirmed.template, state: read?.state ?? 'unknown' })
+            states.push(read ?? { template: confirmed.template, state: 'unknown' })
           }
           parameters.push({
             lotId,
@@ -430,16 +433,12 @@ export async function stageScope(
           staleTemplates.push(confirmed.template)
         }
       }
-      issues.push(...parameterStateIssues(lotId, states))
+      issues.push(...parameterStateIssues(lotId, states, nameOf))
       if (staleTemplates.length) {
-        const [first, ...others] = staleTemplates
-        const which = others.length
-          ? `parameter ${first} and ${others.length} more`
-          : `parameter ${first}`
         issues.push(
           issue(
             'parameter_fill_no_longer_missing',
-            `The target no longer lists ${which} as missing. Clear the stale fill confirmation in Records before preparing stock.`,
+            `The target no longer lists ${namedParameters(staleTemplates, nameOf)} as missing. Clear the stale fill confirmation in Records before preparing stock.`,
             lotId,
           ),
         )
@@ -534,7 +533,7 @@ export async function stageScope(
     })
   }
   for (const [lotId, templates] of disagreements) {
-    issues.push(parameterChoiceIssue(lotId, templates))
+    issues.push(parameterChoiceIssue(lotId, templates, nameOf))
   }
   let existingPartChanges: ExistingPartChange[] = []
   if (changesExistingParts) {
@@ -545,7 +544,7 @@ export async function stageScope(
         ? [{ lotId, partSubjectId, changes, facts: lots.get(lotId)?.changes }]
         : []
     })
-    const scope = existingPartScope(changed, parameters, catalogue)
+    const scope = existingPartScope(changed, parameters, catalogue, nameOf)
     existingPartChanges = scope.changes
     issues.push(...scope.issues)
   } else {

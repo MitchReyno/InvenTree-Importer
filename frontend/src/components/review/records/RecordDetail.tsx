@@ -78,6 +78,8 @@ type Props = {
   readPart?: RecordsClient['existingPart']
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
+  /** The batch no longer has the record, which stays open for its unsaved changes. */
+  dropped?: boolean
   /** The title, for a page that moves the focus to it. */
   titleRef?: RefObject<HTMLHeadingElement | null>
 }
@@ -199,6 +201,7 @@ export function RecordDetail({
   existing,
   readPart,
   questions,
+  dropped = false,
   titleRef,
 }: Props) {
   const ownTitle = useRef<HTMLHeadingElement>(null)
@@ -285,6 +288,7 @@ export function RecordDetail({
         save={save}
         disabled={disabled}
         reportFor={reportFor}
+        dropped={dropped}
         recordTitle={title}
       />
       {record.type === 'part' && (
@@ -295,6 +299,7 @@ export function RecordDetail({
           save={save}
           disabled={disabled}
           reportFor={reportFor}
+          dropped={dropped}
           recordTitle={title}
         />
       )}

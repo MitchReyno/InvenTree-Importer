@@ -792,7 +792,7 @@ describe('stage-preparation', () => {
         .map((node) => [node.label, node.state, node.parent_key]),
       [
         ['Parameter 201: 10k', 'new', 'part:pk:144'],
-        ['Parameter 202: 1%', 'update', 'part:pk:144'],
+        ['Parameter 202', 'update', 'part:pk:144'],
       ],
     )
     const run = await approveAndRun(fixture, preview)

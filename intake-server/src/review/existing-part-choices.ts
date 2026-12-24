@@ -26,6 +26,13 @@ export interface LotPartChanges {
 export type ParameterState =
   'expected' | 'held' | 'changed' | 'locked' | 'template_deleted' | 'refused' | 'unknown'
 
+export interface ParameterFact {
+  template: string
+  state: ParameterState
+  /** The other value InvenTree has now, for the issue: only the first `changed` one's. */
+  held?: string
+}
+
 /**
  * What preparation read of one company: no part of it on this Part, one with the chosen number,
  * one with another, a company that is no longer the one chosen, a Part that takes no company parts,
@@ -35,7 +42,7 @@ export type CompanyState = 'absent' | 'held' | 'other' | 'changed' | 'not_purcha
 
 /** Retained with the lot's validation, so approval rebuilds the same plan without reading again. */
 export interface ChangeFacts {
-  parameters: { template: string; state: ParameterState }[]
+  parameters: ParameterFact[]
   companies: {
     role: CompanyRole
     state: CompanyState

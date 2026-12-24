@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
+import { observe } from '#test/support/stage-preparation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 
 useSystemClock()
@@ -78,6 +79,8 @@ describe('changes to an existing Part through review, preparation and apply', ()
       prepared,
       plan,
     } = batch
+    // The page reads the template before it confirms a change, so issues can name it.
+    await observe(batch.fixture, batch.batchId, 'parameter_template', String(tolerance.template))
     await accepted(valueChange(tolerance, '1%'))
     await accepted(valueChange(grade, 'Space'))
     assert.deepEqual(await codes(), ['parameter_value_refused'])
@@ -88,7 +91,9 @@ describe('changes to an existing Part through review, preparation and apply', ()
     assert.deepEqual(await codes(), ['part_locked'])
     await fake.lockPart('144', false)
     await setValue(tolerance, '2%')
-    assert.deepEqual(await codes(), ['existing_value_changed'])
+    const [moved] = await batch.issues()
+    assert.strictEqual(moved!.code, 'existing_value_changed')
+    assert.include(moved!.message, 'InvenTree now has “2%” for Tolerance, not the value')
     // Someone already set it to the value wanted, so there is nothing to change.
     await setValue(tolerance, '1%')
     assert.notInclude(

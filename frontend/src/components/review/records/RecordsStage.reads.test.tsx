@@ -20,7 +20,16 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { batch, context, open, partA, records } from '#/test/records-stage'
-import { holdings, partBatch, partRecord, tolerance } from '#/test/existing-part'
+import {
+  confirmedTolerance,
+  holdings,
+  LOT_1,
+  makerPart,
+  PART,
+  partBatch,
+  partRecord,
+  tolerance,
+} from '#/test/existing-part'
 
 /** Saves move the revision as the server does; the first save can be refused as a 412. */
 function LiveStage({
@@ -926,6 +935,102 @@ describe('an existing Part’s changes', () => {
     view.rerender(page('10'))
     await screen.findByText(/isn’t one of this batch’s records any more/)
     expect(screen.getByText(/^Records may be out of date/)).not.toHaveTextContent(/stay/)
+  })
+
+  it('applies nothing of a record that is gone, and gives the list the focus once it closes', async () => {
+    let now = [
+      partRecord([confirmedTolerance(), makerPart()], {
+        fills: [
+          {
+            kind: 'parameter',
+            label: 'Voltage rating',
+            lot_id: LOT_1,
+            part_pk: PART.pk,
+            template_pk: '214',
+            state: 'ready',
+            detail: 'One approval fills in Voltage rating on RES-0144.',
+            confirmed: { value: '16V', source: { kind: 'operator' } },
+          },
+        ],
+        match_target: {
+          decision: 'fill_gaps',
+          part_pk: PART.pk,
+          name: PART.name,
+          lot_ids: [LOT_1],
+        },
+      }),
+    ]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.type(screen.getByLabelText('MPN'), 'RC0603')
+    expect(screen.getAllByText(/One approval/)).not.toHaveLength(0)
+    now = []
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.queryByText(/One approval/)).toBeNull()
+    expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    await userEvent.click(screen.getByRole('button', { name: 'Discard manufacturer part' }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus())
+  })
+
+  it('shows no empty section for a record that is gone when its unsaved change is elsewhere', async () => {
+    const fill = {
+      kind: 'parameter',
+      label: 'Voltage rating',
+      lot_id: LOT_1,
+      part_pk: PART.pk,
+      template_pk: '214',
+      state: 'needs_confirmation',
+      detail: 'Enter the value to fill, or leave it empty.',
+    } as const
+    let now = [
+      partRecord([confirmedTolerance()], {
+        fills: [fill],
+        match_target: {
+          decision: 'fill_gaps',
+          part_pk: PART.pk,
+          name: PART.name,
+          lot_ids: [LOT_1],
+        },
+      }),
+    ]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.type(screen.getByLabelText('Voltage rating to fill'), '16V')
+    now = []
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByLabelText('Voltage rating to fill')).toHaveValue('16V')
+    expect(screen.queryByRole('region', { name: 'Changes to RES-0144' })).toBeNull()
   })
 
   it('focuses the record’s title once its changes are discarded to open another', async () => {
