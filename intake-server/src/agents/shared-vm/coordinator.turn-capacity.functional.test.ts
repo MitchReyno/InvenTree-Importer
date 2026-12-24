@@ -39,9 +39,8 @@ describe('shared-vm-turn-capacity', () => {
     modelCatalog: true,
   }
 
-  /** Short waits, so a test needn't sit out a tool turn's 45 s. */
+  /** Short waits, so a test needn't sit out a turn's 45 s. */
   const TIMING = {
-    toolWorkerPeerWaitMs: 1500,
     peerWaitMs: 1500,
     startupHoldMs: 5000,
     startupWaitMs: 5000,
@@ -132,9 +131,9 @@ describe('shared-vm-turn-capacity', () => {
     return { lane, greeted }
   }
 
-  function claudeManifest(profile: 'shared-vm-agent/1' | 'shared-vm-agent/4', provider = 'claude') {
+  function claudeManifest(provider = 'claude') {
     return {
-      profile_id: profile,
+      profile_id: 'shared-vm-agent/4',
       agent: { provider, authentication: 'subscription', model: 'haiku' },
     } as unknown as SessionDriverContext['manifest']
   }
@@ -170,14 +169,14 @@ describe('shared-vm-turn-capacity', () => {
     const { root, port, bridge } = await bridgeFixture(t)
     const offered = await guest(t, root, port)
     const firstControl = new AbortController()
-    const first = context(claudeManifest('shared-vm-agent/4'), firstControl.signal)
+    const first = context(claudeManifest(), firstControl.signal)
     const running = bridge.driver(turn, first.value).catch((error: unknown) => error)
     const peer = await offered.greeted
     // The first turn has the only connection once its command arrives, and its start is done.
     await peer.frames.read()
     await peer.frames.send({ provider: { providerSessionId: 'p', actualModel: 'haiku' } })
 
-    const second = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const second = context(claudeManifest(), new AbortController().signal)
     await expect(bridge.driver(turn, second.value)).rejects.toThrow(SessionCapacityUnavailable)
     // It sent nothing, so it recorded nothing.
     assert.deepEqual(second.children, [])
@@ -188,7 +187,7 @@ describe('shared-vm-turn-capacity', () => {
 
   test('a tool turn whose route has no connection fails with agent_vm_unavailable', async (t) => {
     const { bridge } = await bridgeFixture(t)
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const turnContext = context(claudeManifest(), new AbortController().signal)
     await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
       (value) =>
         ((error: unknown) =>
@@ -198,20 +197,22 @@ describe('shared-vm-turn-capacity', () => {
     assert.deepEqual(turnContext.children, [])
   })
 
-  test('a synthetic manifest has no route: its turn is refused and its old command never confirmed', async (t) => {
+  test('a manifest no guest runs has no route: its turn is refused and its old command never confirmed', async (t) => {
     const { bridge } = await bridgeFixture(t)
-    const manifest = { profile_id: 'synthetic-session/1' } as SessionDriverContext['manifest']
-    const turnContext = context(manifest, new AbortController().signal)
-    await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow('runner_profile_refused')
-    assert.deepEqual(turnContext.children, [])
-    const unhurried = new AbortController().signal
-    assert.strictEqual(await bridge.confirmReaped(JSON.stringify({ manifest }), unhurried), false)
+    for (const profile_id of ['synthetic-session/1', 'shared-vm-agent/1']) {
+      const manifest = { ...claudeManifest(), profile_id } as SessionDriverContext['manifest']
+      const turnContext = context(manifest, new AbortController().signal)
+      await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow('runner_profile_refused')
+      assert.deepEqual(turnContext.children, [])
+      const unhurried = new AbortController().signal
+      assert.strictEqual(await bridge.confirmReaped(JSON.stringify({ manifest }), unhurried), false)
+    }
   })
 
-  test('an API key turn without tools whose route has no connection fails with agent_vm_unavailable', async (t) => {
+  test('an API key turn whose route has no connection fails with agent_vm_unavailable', async (t) => {
     const { bridge } = await bridgeFixture(t)
     const manifest = {
-      profile_id: 'shared-vm-agent/1',
+      profile_id: 'shared-vm-agent/4',
       agent: { provider: 'claude', authentication: 'api_key', model: 'claude-opus-5-5' },
     } as SessionDriverContext['manifest']
     const turnContext = context(manifest, new AbortController().signal)
@@ -237,7 +238,7 @@ describe('shared-vm-turn-capacity', () => {
     subscribe('net.server.socket', onAccepted)
     testCleanup(t).after(() => unsubscribe('net.server.socket', onAccepted))
     const offered = await guest(t, root, port)
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const turnContext = context(claudeManifest(), new AbortController().signal)
     const recorded = turnContext.value.recordChild!
     let received = false
     // The guest leaves after the command is recorded and before it is sent. The recording returns
@@ -271,17 +272,6 @@ describe('shared-vm-turn-capacity', () => {
     assert.strictEqual(received, false, 'Nothing reached the guest')
   })
 
-  test('a subscription turn without tools and no connection still needs a sign-in', async (t) => {
-    const { bridge } = await bridgeFixture(t)
-    const turnContext = context(claudeManifest('shared-vm-agent/1'), new AbortController().signal)
-    await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
-      (value) =>
-        ((error: unknown) =>
-          error instanceof NativeSessionError && error.code === 'agent_login_required')(value) ===
-        true,
-    )
-  })
-
   /** A turn on a guest of its own lane that greets with `extra`, run to its end. */
   async function completedTurn(
     t: TestHooks,
@@ -291,7 +281,7 @@ describe('shared-vm-turn-capacity', () => {
     const offered = await guest(t, fixture.root, fixture.port, extra)
     const running = fixture.bridge.driver(
       turn,
-      context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
+      context(claudeManifest(), new AbortController().signal).value,
     )
     const peer = await offered.greeted
     await peer.frames.read()
@@ -306,12 +296,7 @@ describe('shared-vm-turn-capacity', () => {
     for (let index = 0; index < 12; index++) {
       // Each turn holds its connection once its provider has started.
       const offered = await guest(t, root, port)
-      runs.push(
-        bridge.driver(
-          turn,
-          context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
-        ),
-      )
+      runs.push(bridge.driver(turn, context(claudeManifest(), new AbortController().signal).value))
       const peer = await offered.greeted
       await peer.frames.read()
       await peer.frames.send(IDENTITY)
@@ -348,7 +333,7 @@ describe('shared-vm-turn-capacity', () => {
       received += bytes.toString('latin1')
     })
     socket.on('error', () => undefined)
-    socket.write('bench-lane/2 none none plain\n')
+    socket.write('bench-lane/2 none none tools\n')
     await until(() => socket.destroyed, 'the coordinator closes the offer')
     assert.strictEqual(received, '')
   })
@@ -360,7 +345,7 @@ describe('shared-vm-turn-capacity', () => {
     assert.strictEqual(lane.received(), '')
 
     const control = new AbortController()
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), control.signal)
+    const turnContext = context(claudeManifest(), control.signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
     const deadline = Date.now() + 3000
     while (lane.received() !== 'go default\n') {
@@ -381,7 +366,7 @@ describe('shared-vm-turn-capacity', () => {
     const controls = [new AbortController(), new AbortController()]
     const runs = controls.map((control) =>
       bridge
-        .driver(turn, context(claudeManifest('shared-vm-agent/4'), control.signal).value)
+        .driver(turn, context(claudeManifest(), control.signal).value)
         .catch((error: unknown) => error),
     )
     // One lane is started for the first turn; the second turn waits at the gate meanwhile.
@@ -404,7 +389,7 @@ describe('shared-vm-turn-capacity', () => {
     const { port, bridge } = await bridgeFixture(t)
     const lane = await offer(t, port)
     const control = new AbortController()
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), control.signal)
+    const turnContext = context(claudeManifest(), control.signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
     while (lane.received() !== 'go default\n') {
       await delay(25)
@@ -420,19 +405,13 @@ describe('shared-vm-turn-capacity', () => {
     const { root, port, bridge } = await bridgeFixture(t)
     const offered = await guest(t, root, port)
     const holding = bridge
-      .driver(
-        turn,
-        context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
-      )
+      .driver(turn, context(claudeManifest(), new AbortController().signal).value)
       .catch((error: unknown) => error)
     const first = await offered.greeted
     await first.frames.read()
     // The first turn's start holds the gate; the second waits for it.
     const waiting = bridge
-      .driver(
-        turn,
-        context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
-      )
+      .driver(turn, context(claudeManifest(), new AbortController().signal).value)
       .catch((error: unknown) => error)
     await delay(200)
     bridge.close()
@@ -450,10 +429,7 @@ describe('shared-vm-turn-capacity', () => {
       memoryBytes: 2 * 1024 ** 3,
     })
     const running = fixture.bridge
-      .driver(
-        turn,
-        context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
-      )
+      .driver(turn, context(claudeManifest(), new AbortController().signal).value)
       .catch((error: unknown) => error)
     const refused = await offered.greeted
     await once(refused.socket, 'close')
@@ -464,7 +440,7 @@ describe('shared-vm-turn-capacity', () => {
   test('a relay whose guests all fail before greeting is unavailable, not busy', async (t) => {
     const { port, bridge } = await bridgeFixture(t)
     const lane = await offer(t, port)
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const turnContext = context(claudeManifest(), new AbortController().signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
     while (lane.received() !== 'go default\n') {
       await delay(25)
@@ -483,7 +459,7 @@ describe('shared-vm-turn-capacity', () => {
     const first = await offer(t, port)
     const control = new AbortController()
     const cancelled = bridge
-      .driver(turn, context(claudeManifest('shared-vm-agent/4'), control.signal).value)
+      .driver(turn, context(claudeManifest(), control.signal).value)
       .catch((error: unknown) => error)
     while (first.received() !== 'go default\n') {
       await delay(25)
@@ -495,11 +471,7 @@ describe('shared-vm-turn-capacity', () => {
     for (const provider of ['claude', 'codex']) {
       const next = await offer(t, port, provider)
       const waiting = bridge
-        .driver(
-          turn,
-          context(claudeManifest('shared-vm-agent/4', provider), new AbortController().signal)
-            .value,
-        )
+        .driver(turn, context(claudeManifest(provider), new AbortController().signal).value)
         .catch((error: unknown) => error)
       const outcome = await waiting
       assert.ok(
@@ -513,7 +485,7 @@ describe('shared-vm-turn-capacity', () => {
   test('a guest that never greets within the wait is unavailable, not busy', async (t) => {
     const { port, bridge } = await bridgeFixture(t)
     const lane = await offer(t, port)
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const turnContext = context(claudeManifest(), new AbortController().signal)
     // The relay accepts go and keeps the connection open, but its guest never speaks.
     const error = await bridge.driver(turn, turnContext.value).catch((caught: unknown) => caught)
     assert.strictEqual(lane.received(), 'go default\n')
@@ -554,7 +526,7 @@ describe('shared-vm-turn-capacity', () => {
   test('a failed acquisition logs its wait and no admission', async (t) => {
     const { bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
-    const turnContext = context(claudeManifest('shared-vm-agent/4'), new AbortController().signal)
+    const turnContext = context(claudeManifest(), new AbortController().signal)
     await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow(NativeSessionError)
     assert.strictEqual(events('vm_turn_acquiring').length, 1)
     assert.deepEqual(events('vm_turn_admitted'), [])
@@ -563,7 +535,7 @@ describe('shared-vm-turn-capacity', () => {
   test('a retried turn is admitted under its own sample, with a probe in between', async (t) => {
     const { root, port, bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
-    const manifest = claudeManifest('shared-vm-agent/4')
+    const manifest = claudeManifest()
     await expect(
       bridge.driver(turn, context(manifest, new AbortController().signal).value),
     ).rejects.toThrow(NativeSessionError)
@@ -602,7 +574,7 @@ describe('shared-vm-turn-capacity', () => {
     const { root, port, bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
     const offered = await guest(t, root, port)
-    const manifest = claudeManifest('shared-vm-agent/4')
+    const manifest = claudeManifest()
     ;(manifest.agent as Record<string, unknown>).effort = 'high'
     const running = bridge.driver(
       { ...turn, onEffortSent: async () => {} } as SessionTurn,
@@ -624,7 +596,7 @@ describe('shared-vm-turn-capacity', () => {
     const { port, bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
     const probeLane = await offer(t, port)
-    const manifest = claudeManifest('shared-vm-agent/4')
+    const manifest = claudeManifest()
     const probing = new AbortController()
     const proof = bridge.confirmReaped(JSON.stringify({ manifest }), probing.signal)
     await until(() => probeLane.received() === 'go probe\n', 'the probe asks for a guest')
@@ -656,7 +628,7 @@ describe('shared-vm-turn-capacity', () => {
     const lane = await offer(t, port)
     const running = bridge.driver(
       turn,
-      context(claudeManifest('shared-vm-agent/4'), new AbortController().signal).value,
+      context(claudeManifest(), new AbortController().signal).value,
     )
     await until(() => lane.received() === 'go default\n', 'the turn asks for a guest')
     const started = await startedGuest(t, root, lane)

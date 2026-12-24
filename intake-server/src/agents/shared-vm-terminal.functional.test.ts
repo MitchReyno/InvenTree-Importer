@@ -6,13 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { offerGuest } from '#test/support/vm-lanes.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { offerGuest, TOOL_GUEST } from '#test/support/vm-lanes.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
 
 useSystemClock()
@@ -26,18 +25,20 @@ describe('shared-vm-terminal', () => {
       const root = await mkdtemp(join(tmpdir(), 'bench-probe-'))
       own(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const port = await freePort()
-      const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+      const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+        protectedHosts: [],
+      })
       own(async () => {
         bridge.close()
       })
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+      const { attempt } = await leadSession(fixture, capture, {
         state: 'queued',
         profile: {
-          id: 'shared-vm-agent/1',
+          id: 'shared-vm-agent/4',
           agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
           settingsRevision: '1',
         },
@@ -54,7 +55,7 @@ describe('shared-vm-terminal', () => {
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/1': bridge.driver },
+            drivers: { 'shared-vm-agent/4': bridge.driver },
           },
           attempt,
           AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -62,8 +63,8 @@ describe('shared-vm-terminal', () => {
       )
       // A guest offered on its own lane, which greets once the turn or probe starts it.
       const peer = (terminalProbe = true) =>
-        offerGuest(t, { port, root }, 'claude', 'plain', {
-          ready: protocol,
+        offerGuest(t, { port, root }, 'claude', {
+          ...TOOL_GUEST,
           claudeSubscription: true,
           terminalProbe,
         })
@@ -125,18 +126,20 @@ describe('shared-vm-terminal', () => {
         const root = await mkdtemp(join(tmpdir(), 'bench-provider-error-'))
         own(() => rm(root, { recursive: true, force: true }))
         await pairedCertificates(root)
-        const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+        const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
         own(() => fixture.dispose())
         const port = await freePort()
-        const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+        const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+          protectedHosts: [],
+        })
         own(async () => {
           bridge.close()
         })
         const capture = await fixture.seedCapture()
-        const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+        const { attempt } = await leadSession(fixture, capture, {
           state: 'queued',
           profile: {
-            id: 'shared-vm-agent/1',
+            id: 'shared-vm-agent/4',
             agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
             settingsRevision: '1',
           },
@@ -153,14 +156,14 @@ describe('shared-vm-terminal', () => {
                 codexExecutable: '/unused',
               },
               toolUrl: 'http://127.0.0.1:1',
-              drivers: { 'shared-vm-agent/1': bridge.driver },
+              drivers: { 'shared-vm-agent/4': bridge.driver },
             },
             attempt,
             AbortSignal.any([signal, AbortSignal.timeout(30000)]),
           ),
         )
-        const offered = await offerGuest(t, { port, root }, 'claude', 'plain', {
-          ready: protocol,
+        const offered = await offerGuest(t, { port, root }, 'claude', {
+          ...TOOL_GUEST,
           claudeSubscription: true,
         })
         const { frames, socket } = await offered.greeted

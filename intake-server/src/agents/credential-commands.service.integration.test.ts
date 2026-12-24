@@ -45,7 +45,7 @@ describe('credential-commands', () => {
    * connection a test checked out is returned before its pool closes.
    */
   async function fixtureFor(t: TestContext) {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     const cleanups: (() => Promise<void>)[] = []
     testCleanup(t).after(async () => {
       try {

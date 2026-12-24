@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { offerGuest } from '#test/support/vm-lanes.ts'
+import { offerGuest, TOOL_GUEST } from '#test/support/vm-lanes.ts'
 import { freePort } from '@invimport/test-kit/io'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import type { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { AcceptedDeliveries } from './turns/native-turn.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -33,14 +33,14 @@ describe('shared-vm-deliveries', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+      protectedHosts: [],
+    })
     testCleanup(t).after(() => bridge.close())
     // Greets once the turn starts it.
-    const { greeted } = await offerGuest(t, { port, root }, 'claude-key', 'plain', {
+    const { greeted } = await offerGuest(t, { port, root }, 'claude-key', {
+      ...TOOL_GUEST,
       apiKeyProvider: 'claude',
-      ready: protocol,
-      reapProof: true,
-      terminalProbe: true,
     })
     return { bridge, guest: greeted }
   }
@@ -53,7 +53,7 @@ describe('shared-vm-deliveries', () => {
         lineage: '00000000-0000-4000-8000-000000000002',
       },
       manifest: {
-        profile_id: 'shared-vm-agent/1',
+        profile_id: 'shared-vm-agent/4',
         agent: { provider: 'claude', authentication: 'api_key', model: 'haiku' },
       } as unknown as SessionDriverContext['manifest'],
       cwd: '/unused',

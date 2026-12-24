@@ -36,17 +36,17 @@ limactl shell --workdir=/ "$vm" sudo bench-turn open "$digest"
 The smoke script starts disposable PostgreSQL and issues disposable pairing certificates. It calls the application's Processing HTTP route, lets DBOS deliver each command, and checks retained provider session IDs and MCP status events for Claude and Codex.
 When testing from the checkout, it requires the pinned Node runtime and installed pnpm workspace dependencies.
 
-For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with `INTAKE_VM_BUILTIN_TOOLS=1` and one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with no route flag refuses to start. One without `INTAKE_VM_BUILTIN_TOOLS=1` starts, but every turn on it fails with `agent_vm_unavailable`.
+For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with no route flag refuses to start.
 The operator-side relay requires Lima management access. Each relay carries up to `INTAKE_VM_RELAY_TURNS` turns at once (1–8, default 8), each in a bounded, network-disabled container in the shared VM reusing its guest session storage.
-The VM's turn keeper (below) creates and removes every turn container; the relay only asks it to. It starts no guest until a turn needs one: each lane connects to the coordinator and offers itself with a line naming its provider, sign-in method and kind (`bench-lane/2 claude subscription tools`), and the coordinator answers with a start line when a turn or a check of that route needs a connection: `go default` for the route's guest default, `go <version>` for one credential version, or `go probe` for a guest that mounts no credential and only answers checks.
+The VM's turn keeper (below) creates and removes every turn container; the relay only asks it to. It starts no guest until a turn needs one: each lane connects to the coordinator and offers itself with a line naming its provider and sign-in method (`bench-lane/2 claude subscription tools`), and the coordinator answers with a start line when a turn or a check of that route needs a connection: `go default` for the route's guest default, `go <version>` for one credential version, or `go probe` for a guest that mounts no credential and only answers checks.
 The relay reads the whole start line even when it spans packets. It refuses an invalid line and forwards any bytes following a valid line to the guest connection.
 It then starts the guest on that connection, passing the selector to the turn keeper, and offers its next lane, so an idle relay holds no containers.
 Each guest is started for one turn or check, which alone may use it. Each start is logged on standard error as `{"event":"guest_launch","run_id":…,"lane_port":…,"selector":…}`.
 The relay forwards each guest's standard error by line. A line that starts with `{`, such as a guest's log record or a launch record, is held whole up to 65,536 characters, the intake log's record limit, so another lane's output never lands inside it; other lines are held up to 4,096 characters.
 The lane port is the connection's local port, which the coordinator sees as the peer port. Use the run ID to find the containers for that lane.
-A plain lane uses `bench-turn-<run>`. A tool lane uses `bench-tool-<run>` for the worker, `bench-tool-<run>-peer` for the supervisor and `bench-tool-<run>-egress` for egress.
+A lane uses `bench-tool-<run>` for the worker, `bench-tool-<run>-peer` for the supervisor and `bench-tool-<run>-egress` for egress.
 
-A tool turn waits up to 45 seconds for a guest connection and a plain turn waits up to 15 seconds. After a guest greets, the coordinator closes its connection if it remains unclaimed for 30 seconds.
+A turn waits up to 45 seconds for a guest connection. After a guest greets, the coordinator closes its connection if it remains unclaimed for 30 seconds.
 If the connection closes before greeting, the coordinator holds new starts on all routes for 30 seconds to allow cleanup.
 The relay does not report when the containers are gone. If no guest greets before the wait expires, check that the runner image is available.
 
@@ -104,7 +104,7 @@ Its code is in `keeper/`, and `bridge/turn-keeper.sh VM GUEST_DIRECTORY IMAGE DI
   Installs hold a file lock in the VM for their whole run, each with its own staging directory. The code marker is published only once the keeper answers.
   The host takes the keeper as current only when it answers. `pnpm vm:setup` closes and drains a current keeper too, before later steps change policy or services.
   `bench-turn status` shows admission and the journaled runs. The keeper logs to `/var/log/bench-turn-keeper.log` in the VM.
-- **First install.** On a VM without the keeper, the installer restarts Docker, removes every `bench-turn-*` and `bench-tool-*` container and checks none remains, then installs the keeper closed.
+- **First install.** On a VM without the keeper, the installer restarts Docker, removes every `bench-tool-*` container and checks none remains, then installs the keeper closed.
   `pnpm vm:setup` refuses to run while any relay for the VM runs on the host, so no older launcher can start a turn meanwhile.
 
 For local development, `pnpm vm:setup` does the pairing, provisioning and browser policy steps in one rerunnable command (see [development VM setup](../../docs/development-vm.md)).
@@ -144,13 +144,13 @@ After provisioning pairing and provider access, install the guest browser policy
 ```sh
 bash tooling/deployment/bridge/browser-policy.sh "$vm" "$guest_directory"
 bash tooling/deployment/bridge/guest-memory.sh "$vm"
-INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
+INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs "$vm" "$port" "$guest_directory" "$runner_image"
 ```
 
 For ChatGPT-backed sessions, start a second relay with `INTAKE_VM_CODEX_SUBSCRIPTION=1` in place of the Claude flag. Add the coordinator container name as the final argument for a containerized coordinator.
 
-For [API-key sessions](credentials.md#api-key-relays), keep the subscription relays for management. Start a separate relay per key provider with `INTAKE_VM_BUILTIN_TOOLS=1` and `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`.
+For [API-key sessions](credentials.md#api-key-relays), keep the subscription relays for management. Start a separate relay per key provider with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`.
 Omit both subscription flags on each key relay. Never substitute a subscription for a missing key.
 
 A relay can carry simultaneous turns up to its configured limit. Each running tool worker has a 640 MiB memory ceiling and its paired supervisor has a 256 MiB ceiling.
@@ -184,7 +184,7 @@ A probe starts no provider. It checks the same lineage, attempt, turn and comman
 A disconnect before greeting holds new starts on every route for 30 seconds. That cleanup time counts against the deadline.
 
 - A matching terminal result received in time settles the turn as recorded, without replay.
-- If the journal is absent or incomplete, a matching keeper removal record for the run can confirm interruption for a plain or tool turn.
+- If the journal is absent or incomplete, a matching keeper removal record for the run can confirm interruption.
 - Without a conclusive reply, the slot stays held for a removal check. Even a recorded result can remain unconfirmed if the cleanup hold outlasts the deadline. Preserve the guest journal and inspect the retained attempt.
 
 Cancellation requires proof of removal. After an intake worker restart, the worker uses each held slot's recorded command to check removal through a relay.

@@ -3,8 +3,8 @@
 
 /** The routes a launch may name: a provider's subscription or API key. */
 export const ROUTES = new Set(['claude', 'codex', 'claude-key', 'codex-key'])
-/** How a launch runs: one bounded guest container, or the tool worker with its peer and egress. */
-export const KINDS = new Set(['plain', 'tools'])
+/** How a launch runs: the tool worker with its peer and egress. */
+export const KIND = 'tools'
 export const DELIVERIES = new Set(['inline', 'file'])
 /** Run identities are the relay's random UUIDs; nothing else reaches a container name or path. */
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -18,17 +18,9 @@ const WORKER_ENTRY = [...NODE, 'dist/guest/tool-worker.mjs']
 const EGRESS_ENTRY = ['python3', '/opt/guest-tools/guest-egress.py']
 
 /** Every container name a launch can create, so removal never depends on how far a create got. */
-export function containerNames(runId, kind, route) {
-  if (kind === 'tools') {
-    const name = 'bench-tool-' + runId
-    return { worker: name, peer: name + '-peer', egress: name + '-egress' }
-  }
-  const turn = 'bench-turn-' + runId
-  return route?.endsWith('-key') ? { turn, egress: turn + '-egress' } : { turn }
-}
-
-export function plainKeyPolicy(route) {
-  return { version: 2, route, public_pages: false, protected_hosts: [] }
+export function containerNames(runId) {
+  const name = 'bench-tool-' + runId
+  return { worker: name, peer: name + '-peer', egress: name + '-egress' }
 }
 
 function providerFlag(route) {
@@ -166,67 +158,6 @@ function egressSpec(names, dirs, flag, image) {
   return { role: 'egress', name: names.egress, args: egress }
 }
 
-/** The plain launch: one container the launcher attaches to, created but not started. */
-export function plainTurn({
-  turnDir,
-  runId,
-  route,
-  guestDir,
-  image,
-  versionId = null,
-  selector = 'default',
-  credentialMissing = false,
-  removalRecords,
-}) {
-  const names = containerNames(runId, 'plain', route)
-  const { turn } = names
-  const lane = { runId, selector, versionId, credentialMissing }
-  const dirs = names.egress ? toolTurnDirectories(turnDir) : undefined
-  const socket = dirs?.egress ?? guestDir + (route === 'codex' ? '/codex-egress' : '/egress')
-  const providerMounts = [
-    '-e',
-    providerFlag(route),
-    ...versionMounts(guestDir, route, versionId),
-    '--mount',
-    'type=bind,src=' + socket + ',dst=/run/egress,readonly',
-
-    ...(route.startsWith('claude')
-      ? [
-          '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
-          '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
-        ]
-      : []),
-  ]
-  return {
-    ...(dirs ? { egress: egressSpec(names, dirs, providerFlag(route), image) } : {}),
-    attach: turn,
-    role: 'supervisor',
-    name: turn,
-    create: [
-      'create',
-      '-i',
-      '--name',
-      turn,
-      '--network=none',
-      '--read-only',
-      '--cap-drop=ALL',
-      '--security-opt=no-new-privileges',
-      '--pids-limit=64',
-      '--memory=384m',
-      '--tmpfs=/tmp:rw,nosuid,nodev,size=32m',
-      '--mount',
-      `type=bind,src=${guestDir}/guest,dst=/run/bench-pair,readonly`,
-      '--mount',
-      `type=bind,src=${sessionDirectory(guestDir, route, 'plain')},dst=/home/node/sessions`,
-      ...laneEnvironment('-e', lane),
-      ...removalRecordMounts(selector, removalRecords),
-      ...providerMounts,
-      image,
-      ...GUEST_ENTRY,
-    ],
-  }
-}
-
 /** The directories a tool launch binds, under its own working directory `turnDir`. */
 export function toolTurnDirectories(turnDir) {
   return {
@@ -268,7 +199,7 @@ export function toolTurn({
   credentialMissing = false,
   removalRecords,
 }) {
-  const names = containerNames(runId, 'tools')
+  const names = containerNames(runId)
   const lane = { runId, selector, versionId, credentialMissing }
   const dirs = toolTurnDirectories(turnDir)
   const flag = providerFlag(route)
@@ -319,8 +250,6 @@ export function toolTurn({
     '/tmp:size=16m',
     '--env',
     flag,
-    '--env',
-    'INTAKE_VM_TOOL_WORKER=1',
     '--env',
     'INTAKE_VM_REAP_PROOF=1',
     '--env',

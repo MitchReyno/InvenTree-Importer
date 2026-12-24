@@ -106,13 +106,13 @@ describe('worker-turn', () => {
     assert.deepEqual(await rest(frames), [{ outcome: 'done' }])
     await done
 
-    const [context, opening, , guestTools, delivery] = seen[0]!
+    const [context, opening, , delivery] = seen[0]!
     assert.deepInclude(context, {
       cwd: join(sessionsRoot, LINEAGE),
       identity: command.identity as never,
     })
     assert.notProperty(context, 'rawOutput')
-    assert.deepEqual([opening, guestTools, delivery], [command.opening as never, true, 'file'])
+    assert.deepEqual([opening, delivery], [command.opening as never, 'file'])
     assert.strictEqual((await stat(context.cwd)).mode & 0o777, 0o700)
     assert.strictEqual(closed.proxy, 1)
     assert.isFalse(server.listening, 'it takes one connection')

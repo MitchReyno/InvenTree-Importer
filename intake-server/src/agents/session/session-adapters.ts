@@ -165,7 +165,7 @@ export async function runClaudeSession(
     throw new SessionResumeUnavailable()
   }
   await requireClaudeSessionVersion(host.claudeExecutable, cwd, env, signal, turn.onCliVersion)
-  const builtins = host.guestTools ? GUEST_CLAUDE_TOOLS : []
+  const builtins = host.guest ? GUEST_CLAUDE_TOOLS : []
   const mcpConfig = join(cwd, 'mcp.json')
   // The file names the variable, never the capability; the CLI expands it from the environment.
   await writeFile(
@@ -208,7 +208,7 @@ export async function runClaudeSession(
     turn.instructions,
     ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId]),
   ]
-  if (claudeBareMode(selection, Boolean(host.guestTools))) {
+  if (claudeBareMode(selection, Boolean(host.guest))) {
     args.push('--bare')
   }
   const local = new AbortController()
@@ -399,7 +399,7 @@ export async function runCodexSession(
   const args = ['app-server', '--strict-config', '--listen', 'stdio://']
   const config = {
     ...CODEX_SESSION_CONFIG,
-    ...(host.guestTools
+    ...(host.guest
       ? {
           sandbox_mode: 'danger-full-access',
           'features.shell_tool': true,
@@ -451,7 +451,7 @@ export async function runCodexSession(
   const policy: CodexToolPolicy = {
     server: SESSION_MCP_SERVER,
     tools: turn.tools,
-    guestTools: host.guestTools,
+    guestTools: host.guest,
   }
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
@@ -567,7 +567,7 @@ export async function runCodexSession(
             cwd,
             ephemeral: false,
             approvalPolicy: 'never',
-            sandbox: host.guestTools ? 'danger-full-access' : 'read-only',
+            sandbox: host.guest ? 'danger-full-access' : 'read-only',
             baseInstructions: turn.instructions,
           })
     } catch (error) {
@@ -583,13 +583,13 @@ export async function runCodexSession(
     // The effective policy: no approvals, read-only, the chosen provider.
     if (
       thread.approvalPolicy !== 'never' ||
-      record(thread.sandbox).type !== (host.guestTools ? 'dangerFullAccess' : 'readOnly') ||
+      record(thread.sandbox).type !== (host.guest ? 'dangerFullAccess' : 'readOnly') ||
       thread.modelProvider !== (selection.authentication === 'api_key' ? 'bench_openai' : 'openai')
     ) {
       throw new NativeSessionError('agent_policy_refused')
     }
     const effective = record((await request('config/read', { includeLayers: false, cwd })).config)
-    requireCodexSessionConfig(effective, host.guestTools)
+    requireCodexSessionConfig(effective, host.guest)
     const servers = record(effective.mcp_servers ?? {})
     requireOnlyAppServer(servers, await request('mcpServerStatus/list', {}), policy)
     if (turn.resume && threadId !== turn.resume) {

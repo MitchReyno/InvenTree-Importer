@@ -65,7 +65,6 @@ describe('sessions', () => {
       claudeExecutable: executable,
       // As the VM's guest sets them (`shared-vm/turns/native-turn.ts`).
       ...(guestTools ? { guest: true, guestKey: { provider, key: 'synthetic-only' } } : {}),
-      guestTools,
       stateRoot,
       env: {
         PATH: process.env.PATH,

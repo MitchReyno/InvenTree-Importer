@@ -2,7 +2,7 @@ import { GuestTurnRefusal } from './turn-faults.ts'
 import { providerRoute, type LaneRoute } from '#/agents/shared-vm/lane-binding.ts'
 import { rename, writeFile } from 'node:fs/promises'
 import type { SessionInputDto } from '@invimport/contracts'
-import { vmToolProfile } from '#/processing/sessions/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { MAX_PROTECTED_HOSTS, protectedEntry } from '#/agents/shared-vm/protected-hosts.ts'
 
 /** Mounted read-write for the supervisor and read-only for the turn's egress proxy. */
@@ -35,7 +35,7 @@ export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): 
   if (!manifest.agent || !validProtectedHosts(protectedHosts)) {
     throw new GuestTurnRefusal('invalid_turn')
   }
-  const webProfile = vmToolProfile(manifest.profile_id)
+  const webProfile = vmAgentProfile(manifest.profile_id)
   const policy: TurnPolicy = {
     version: 2,
     route: providerRoute(manifest.agent.provider, manifest.agent.authentication),

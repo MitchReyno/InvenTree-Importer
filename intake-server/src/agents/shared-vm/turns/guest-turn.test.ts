@@ -1,5 +1,4 @@
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
 import { duplexPair } from 'node:stream'
 import type { TLSSocket } from 'node:tls'
 import { tmpdir } from 'node:os'
@@ -7,43 +6,27 @@ import { join } from 'node:path'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { sessionLeadInputManifest } from '#/processing/session-input.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { pipeAgent, pipeCommand, pipeLane } from '#test/support/guest-pipe.ts'
 import { notedMedia } from '#test/support/noted-media.ts'
 import { serveGuestTurn } from './guest-turn.ts'
 
 useSystemClock()
 
 describe('guest-turn', () => {
-  const web = { public_pages: false, prefer_datasheets: false }
-  const lane: LaneBinding = {
-    selector: 'default',
-    route: 'claude',
-    version_id: 'f'.repeat(32),
-    run_id: '0f8fad5b-d9cb-469f-a165-70867728950e',
-    credential_missing: false,
-  }
+  const lane = pipeLane
+  const { capture, descriptor } = notedMedia()
+  const lead = (id: 'synthetic-session/1' | 'shared-vm-agent/1') =>
+    sessionLeadInputManifest(capture, descriptor, {
+      id,
+      web: { public_pages: false, prefer_datasheets: false },
+      ...(id === 'shared-vm-agent/1' ? { agent: pipeAgent, settingsRevision: '1' } : {}),
+    } as Parameters<typeof sessionLeadInputManifest>[2])
 
-  /** A valid command whose manifest is a lead input sealed for `profile`. */
-  function leadCommand(profile: Parameters<typeof sessionLeadInputManifest>[2]) {
-    const { capture, descriptor } = notedMedia()
-    return {
-      protocol,
-      attemptId: randomUUID(),
-      lineage: randomUUID(),
-      turn: '1',
-      manifest: sessionLeadInputManifest(capture, descriptor, profile),
-      text: 'Opening',
-      instructions: 'Rules',
-      tools: [],
-      credential: { route: lane.route, version_id: lane.version_id, run_id: lane.run_id },
-    }
-  }
-
-  test('a synthetic manifest is refused before the guest does anything, as a turn or a probe', async (t) => {
-    const command = leadCommand({ id: 'synthetic-session/1', web })
-    for (const isolated of [false, true]) {
+  test('a manifest no guest runs is refused before the guest does anything, as a turn or a probe', async (t) => {
+    for (const id of ['synthetic-session/1', 'shared-vm-agent/1'] as const) {
+      const command = pipeCommand(lead(id))
       for (const packet of [command, { inspectTerminal: command }]) {
         const root = await mkdtemp(join(tmpdir(), 'guest-turn-'))
         testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
@@ -52,8 +35,7 @@ describe('guest-turn', () => {
         const frames = new Frames(coordinator)
         const refused = serveGuestTurn(guest as unknown as TLSSocket, {
           provider: 'claude',
-          isolated,
-          reapProof: isolated,
+          reapProof: true,
           sessionsRoot: join(root, 'sessions'),
           reapPath: join(root, 'reap'),
           policyPath: join(root, 'policy.json'),
@@ -82,7 +64,6 @@ describe('guest-turn', () => {
     const openings: { text: string; instructions: string }[] = []
     const served = serveGuestTurn(guest as unknown as TLSSocket, {
       provider: 'claude',
-      isolated: false,
       reapProof: false,
       sessionsRoot: join(root, 'sessions'),
       reapPath: join(root, 'reap'),
@@ -93,14 +74,7 @@ describe('guest-turn', () => {
       },
     })
     assert.strictEqual((await frames.read()).ready, protocol)
-    await frames.send(
-      leadCommand({
-        id: 'shared-vm-agent/1',
-        web,
-        agent: { provider: 'claude', authentication: 'subscription', model: 'claude-test' },
-        settingsRevision: '1',
-      }),
-    )
+    await frames.send(pipeCommand())
     assert.deepEqual(await frames.read(), { done: true })
     await served
     assert.deepEqual(

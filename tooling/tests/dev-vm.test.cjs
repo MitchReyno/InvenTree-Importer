@@ -146,7 +146,6 @@ test('one relay per provider and method starts with tools, and no credential tun
       'bench-intake-runner:personal-test',
     ])
     assert.equal(relay.options.cwd, '/checkout')
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.PATH, '/usr/bin')
   }
   assert.equal(claude.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, '1')
@@ -159,7 +158,7 @@ test('relays always carry tools, whatever the shell sets, and honour LIMA_HOME',
   const { launch, launched } = fakeLaunch()
   startVmChildren(PLAN, {
     ...CONTEXT,
-    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima', INTAKE_VM_BUILTIN_TOOLS: '0' },
+    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' },
     launch,
   })
   const [claude, codex] = launched
@@ -168,7 +167,6 @@ test('relays always carry tools, whatever the shell sets, and honour LIMA_HOME',
     ['claude', 'codex'],
   )
   for (const relay of launched) {
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }
 })
@@ -568,7 +566,6 @@ test(
       env: {
         PATH: dir + ':' + process.env.PATH,
         INTAKE_VM_CODEX_SUBSCRIPTION: '1',
-        INTAKE_VM_BUILTIN_TOOLS: '1',
         INTAKE_VM_EVIDENCE_DELIVERY: 'file',
       },
       stdio: ['ignore', 'ignore', 'pipe'],

@@ -105,7 +105,6 @@ async function connectCoordinator(signal) {
 }
 const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
-const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
 /** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.service.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
@@ -282,7 +281,7 @@ function guestArgs(runId, selector) {
     'launch',
     runId,
     ROUTE,
-    tools ? 'tools' : 'plain',
+    'tools',
     delivery,
     directory,
     image,
@@ -345,13 +344,11 @@ function watchGuestErrors(stream, onClaimed) {
 
 /**
  * A lane's offer to the coordinator, before any guest exists: `bench-lane/2`, the provider, its
- * sign-in method and the kind of guest (see intake-server/src/agents/shared-vm/lane-offers.ts),
- * and nothing else until it says `go`.
+ * sign-in method and `tools`, the one kind of guest (see
+ * intake-server/src/agents/shared-vm/lane-offers.ts), and nothing else until it says `go`.
  */
 const LANE_OFFER =
-  ['bench-lane/2', key ?? ROUTE, key ? 'api_key' : 'subscription', tools ? 'tools' : 'plain'].join(
-    ' ',
-  ) + '\n'
+  ['bench-lane/2', key ?? ROUTE, key ? 'api_key' : 'subscription', 'tools'].join(' ') + '\n'
 /**
  * The coordinator's request to start this lane's guest for one waiter, naming what the turn keeper
  * mounts: the route's default, one credential version, or nothing for a probe.
@@ -481,15 +478,13 @@ async function carryTurn(socket, selector, onClaimed) {
   socket.on('error', () => socket.destroy())
   const stopGuest = () => {
     child.stdin.end()
-    if (tools) {
-      // The provider may intentionally ignore EOF, so the keeper stops the whole run.
-      const stop = stopRun(runId, {
-        stdio: 'ignore',
-        timeout: GUEST_REMOVE_MS,
-        killSignal: 'SIGKILL',
-      })
-      stop.on('error', () => {})
-    }
+    // The provider may intentionally ignore EOF, so the keeper stops the whole run.
+    const stop = stopRun(runId, {
+      stdio: 'ignore',
+      timeout: GUEST_REMOVE_MS,
+      killSignal: 'SIGKILL',
+    })
+    stop.on('error', () => {})
   }
   let exitTimer
   let guestExited = false

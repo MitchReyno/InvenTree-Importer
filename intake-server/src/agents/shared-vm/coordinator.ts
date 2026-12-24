@@ -102,7 +102,7 @@ export interface SessionBridgeOptions {
   }) => Promise<string | null | undefined>
   /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
   evidenceImage?: 'original' | 'preview'
-  /** Hosts each tool turn's egress proxy refuses; see `bridgeProtectedHosts`. */
+  /** Hosts each turn's egress proxy refuses; see `bridgeProtectedHosts`. */
   protectedHosts: readonly string[]
   /** How long a turn's next tool request waits for a `/7` photo release to commit. */
   releaseHoldMs?: number
@@ -113,7 +113,6 @@ export interface SessionBridgeOptions {
  * the startup gate and how long a turn waits for the gate.
  */
 export interface TurnTiming {
-  toolWorkerPeerWaitMs: number
   peerWaitMs: number
   startupHoldMs: number
   startupWaitMs: number
@@ -126,9 +125,8 @@ export interface TurnTiming {
 }
 
 const TURN_TIMING: TurnTiming = {
-  // A tool relay starts its provider tunnel, worker and paired supervisor for each new connection.
-  toolWorkerPeerWaitMs: 45_000,
-  peerWaitMs: 15_000,
+  // A relay starts its provider tunnel, worker and paired supervisor for each new connection.
+  peerWaitMs: 45_000,
   // The connection wait, the CLI's 45 s admission and a margin.
   startupHoldMs: 120_000,
   // Behind at most a few starts, each bounded by the hold; past it the turn is requeued.
@@ -158,7 +156,7 @@ const TLS_HANDSHAKE = 0x16
 
 /**
  * A guest connection accepts exactly one session turn. The capability stays on the host. Without
- * `options` the bridge refuses tool turns, whose egress needs the deployment's protected hosts.
+ * `options` the bridge refuses turns, whose egress needs the deployment's protected hosts.
  */
 export async function startSessionBridge(
   directory: string,
@@ -182,7 +180,6 @@ export async function startSessionBridge(
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
   const routeAdmissions = new Map<string, number>()
-  const rich = new WeakSet<TLSSocket>()
   const reapPeers = new WeakSet<TLSSocket>()
   const probePeers = new WeakSet<TLSSocket>()
   const providerRoutes = new WeakMap<TLSSocket, string>()
@@ -266,11 +263,7 @@ export async function startSessionBridge(
             throw new Error('runner_capacity')
           }
           turnSockets.add(socket)
-          if (
-            greeting.reapProof === true &&
-            greeting.builtinTools === true &&
-            greeting.terminalProbe === true
-          ) {
+          if (greeting.reapProof === true && greeting.terminalProbe === true) {
             reapPeers.add(socket)
           }
           if (greeting.terminalProbe === true) {
@@ -304,16 +297,17 @@ export async function startSessionBridge(
           if (greeting.codexSubscription === true) {
             providerRoutes.set(socket, 'codex')
           }
-          if (greeting.builtinTools === true) {
-            // An older tool-worker supervisor would ignore protected_hosts and the sealed web
-            // setting, so it never receives a command.
-            if (greeting.turnPolicy !== true) {
-              throw new Error('runner_turn_policy_unsupported')
-            }
-            if (greeting.evidenceRelease !== 1 || greeting.evidenceFiles !== true) {
-              throw new Error('runner_evidence_release_unsupported')
-            }
-            rich.add(socket)
+          // Only a tool worker's supervisor runs turns.
+          if (greeting.builtinTools !== true) {
+            throw new Error('runner_lane_mismatch')
+          }
+          // An older supervisor would ignore protected_hosts and the sealed web setting, so it
+          // never receives a command.
+          if (greeting.turnPolicy !== true) {
+            throw new Error('runner_turn_policy_unsupported')
+          }
+          if (greeting.evidenceRelease !== 1 || greeting.evidenceFiles !== true) {
+            throw new Error('runner_evidence_release_unsupported')
           }
           if (greeting.ready !== protocol) {
             throw new Error('runner_protocol_mismatch')
@@ -533,9 +527,7 @@ export async function startSessionBridge(
 
   /** Whether an admitted turn connection serves `route`. */
   function servesRoute(socket: TLSSocket, route: GuestRoute) {
-    return (
-      providerRoutes.get(socket) === route.providerRoute && rich.has(socket) === route.toolWorker
-    )
+    return providerRoutes.get(socket) === route.providerRoute
   }
 
   /**
@@ -567,7 +559,7 @@ export async function startSessionBridge(
   }
 
   function socketRouteKey(socket: TLSSocket) {
-    return routeKey({ providerRoute: providerRoutes.get(socket), toolWorker: rich.has(socket) })
+    return routeKey({ providerRoute: providerRoutes.get(socket) })
   }
 
   /** Whether an admitted turn connection of the route is open, so its turns are busy. */
@@ -614,7 +606,6 @@ export async function startSessionBridge(
     }
     // A command that names its run is confirmed by the keeper's removal record, which any probe
     // guest of the route reads; an older one only by a tool supervisor's receipt.
-    // TODO(#806): a plain command without a run ID can occupy multiple lanes waiting for a tool receipt.
     const probe = probeConnections(command.manifest, !namesRun(command))
     try {
       const proof = await probeTerminal(
@@ -670,7 +661,7 @@ export async function startSessionBridge(
             startsFailed &&
             (routeAdmissions.get(key) ?? 0) === greetedBefore &&
             !busyConnection(route)
-          throw noConnection(route, relaySeen && !unusable)
+          throw noConnection(relaySeen && !unusable)
         }
         demand(waiter, { kind: 'turn', sampleId })
         await sleep(100, { signal: waiting }).catch((error: unknown) => {
@@ -689,8 +680,7 @@ export async function startSessionBridge(
 
   const driver: SessionDriver = async (turn, context) => {
     const route = guestRoute(context.manifest)
-    const toolWorker = route.toolWorker
-    if (toolWorker && !options) {
+    if (!options) {
       throw new Error('protected_hosts_required')
     }
     const recordChild = context.recordChild
@@ -700,7 +690,7 @@ export async function startSessionBridge(
     // One turn at a time starts on the VM, from its guest's start to its provider's admission.
     const started = await enterStartup(context.signal)
     try {
-      const credentialVersion = options?.selectVersion
+      const credentialVersion = options.selectVersion
         ? await options.selectVersion(route.kind)
         : context.credentialVersion
       if (credentialVersion === null) {
@@ -741,9 +731,7 @@ export async function startSessionBridge(
     route: GuestRoute,
     admitted: () => void,
   ) {
-    const toolWorker = route.toolWorker
-    const waitMs = toolWorker ? turnTiming.toolWorkerPeerWaitMs : turnTiming.peerWaitMs
-    const deadline = clock.now() + waitMs
+    const deadline = clock.now() + turnTiming.peerWaitMs
     const sampleId = newSampleId()
     const idleAtStart = new Set(idle.keys())
     timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
@@ -796,7 +784,8 @@ export async function startSessionBridge(
       instructions: turn.instructions,
       text: turn.text,
       tools: turn.tools,
-      ...(toolWorker ? { protected_hosts: options!.protectedHosts, evidenceRelease: 1 } : {}),
+      protected_hosts: options!.protectedHosts,
+      evidenceRelease: 1,
       // What the guest greeted with: it refuses the command unless this is its own mount, and a
       // probe resends the recorded command unchanged, so the journal's digest never moves.
       credential: turnCredential(lane),
@@ -912,9 +901,6 @@ export async function startSessionBridge(
           continue
         }
         if ('releaseId' in msg) {
-          if (!toolWorker) {
-            throw new Error('unexpected_evidence_release')
-          }
           releases.confirm(msg.releaseId, (release) => {
             requireReleasedView(release)
             if (!context.releaseView) {
@@ -981,8 +967,7 @@ export async function startSessionBridge(
             },
             body: msg.mcp,
           })
-          const maxBytes =
-            toolWorker && evidenceRequest(msg.mcp) ? evidenceReplyMaxBytes : undefined
+          const maxBytes = evidenceRequest(msg.mcp) ? evidenceReplyMaxBytes : undefined
           const body = response.body
             ? await readBounded(response.body as unknown as AsyncIterable<Uint8Array>, maxBytes)
             : ''
@@ -990,7 +975,7 @@ export async function startSessionBridge(
           const evidence = evidenceRequest(msg.mcp)
           const fetchRequest = evidence?.kind === 'fetch' ? evidence : undefined
           const envelope =
-            toolWorker && response.status === 200 && fetchRequest
+            response.status === 200 && fetchRequest
               ? releases.prepare(fetchRequest.id, body, response.headers.get(evidenceFormatHeader))
               : {}
           await frames.send({ status: response.status, body, ...envelope }, maxBytes)
@@ -1128,17 +1113,12 @@ function turnSelector(context: SessionDriverContext): LaneSelector {
 
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
- * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
- * for its relay to run; any other route has no VM connection.
+ * or none was open, so its relay isn't running.
  */
-function noConnection(route: GuestRoute, relaySeen: boolean) {
-  if (relaySeen) {
-    return new SessionCapacityUnavailable()
-  }
-  if ((route.providerRoute === 'claude' || route.providerRoute === 'codex') && !route.toolWorker) {
-    return new NativeSessionError('agent_login_required')
-  }
-  return new NativeSessionError('agent_vm_unavailable')
+function noConnection(relaySeen: boolean) {
+  return relaySeen
+    ? new SessionCapacityUnavailable()
+    : new NativeSessionError('agent_vm_unavailable')
 }
 
 async function probeTerminal(

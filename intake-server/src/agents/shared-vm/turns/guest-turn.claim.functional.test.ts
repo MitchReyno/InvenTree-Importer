@@ -41,7 +41,6 @@ describe('shared-vm-guest-claim', () => {
     const claims: number[] = []
     const serving = serveGuestTurn(socket, {
       provider: 'claude',
-      isolated: true,
       reapProof: false,
       sessionsRoot: join(root, 'sessions'),
       reapPath: join(root, 'reap'),

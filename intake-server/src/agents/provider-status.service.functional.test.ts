@@ -16,7 +16,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { laneOffer, rawGuest } from '#test/support/vm-lanes.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { declaredString } from '#test/support/declared-constant.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from './shared-vm/credentials/codex-login.ts'
@@ -274,23 +274,25 @@ exec sleep 600
       const root = await mkdtemp(join(tmpdir(), 'status-refusal-'))
       own(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const port = await freePort()
-      const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+      const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+        protectedHosts: [],
+      })
       own(async () => {
         bridge.close()
       })
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+      const { attempt } = await leadSession(fixture, capture, {
         state: 'queued',
         profile: {
-          id: 'shared-vm-agent/1',
+          id: 'shared-vm-agent/4',
           agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
           settingsRevision: '1',
         },
       })
-      const offered = await laneOffer(t, { port, root }, 'claude', 'plain')
+      const offered = await laneOffer(t, { port, root }, 'claude')
       const session = ownedTask(own, (signal) =>
         runSessionTurn(
           {
@@ -303,7 +305,7 @@ exec sleep 600
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/1': bridge.driver },
+            drivers: { 'shared-vm-agent/4': bridge.driver },
           },
           attempt,
           AbortSignal.any([signal, AbortSignal.timeout(30000)]),

@@ -16,7 +16,7 @@ import {
 } from '@invimport/contracts'
 import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError, type ProviderErrorDto } from './failures/failure-model.ts'
 import {
@@ -33,7 +33,7 @@ useSystemClock()
 
 describe('provider-status', () => {
   test('key status reports only the chosen version, even when it changes during the read', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const version_id = 'a'.repeat(32)
     const replacement = 'b'.repeat(32)
@@ -142,7 +142,6 @@ describe('provider-status', () => {
   }
 
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
-  type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
   type Selection = { provider: 'claude' | 'codex'; authentication: 'subscription' | 'api_key' }
 
   /** What the worker sends the API. */
@@ -473,37 +472,18 @@ describe('provider-status', () => {
     },
   )
 
-  /** A lot and step with no job yet: each holds one job, so each session needs its own. */
-  type Slot = { capture: Capture; lot: { id: string }; stage: 'research' | 'images' }
-
-  async function freeSlots(fixture: Fixture, captures: number) {
-    const slots: Slot[] = []
-    for (let i = 0; i < captures; i++) {
-      const capture = await fixture.seedCapture()
-      for (const lot of [capture.packetA, capture.packetB]) {
-        for (const stage of ['research', 'images'] as const) {
-          slots.push({ capture, lot, stage })
-        }
-      }
-    }
-    return slots[Symbol.iterator]()
-  }
-
-  /** Queues a session in the next free slot and settles its turn through the real session runner. */
+  /** Queues the Examine lead of a new batch and settles its turn through the real session runner. */
   async function settledSession(
     own: Own,
     fixture: Fixture,
-    slots: Iterator<Slot>,
     root: string,
     selection: Selection,
     outcome: SessionDriver,
   ) {
-    const { capture, lot, stage } = slots.next().value as Slot
-    const session = await lotSession(fixture, capture, lot, {
+    const session = await leadSession(fixture, await fixture.seedCapture(), {
       state: 'queued',
-      stage,
       profile: {
-        id: 'shared-vm-agent/1',
+        id: 'shared-vm-agent/4',
         agent: { ...selection, model: selection.provider === 'claude' ? 'haiku' : 'gpt-6.1-sol' },
         settingsRevision: '1',
       },
@@ -520,7 +500,7 @@ describe('provider-status', () => {
             codexExecutable: '/unused',
           },
           toolUrl: 'http://127.0.0.1:1',
-          drivers: { 'shared-vm-agent/1': outcome },
+          drivers: { 'shared-vm-agent/4': outcome },
         },
         session.attempt,
         AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -562,11 +542,10 @@ describe('provider-status', () => {
 
   test('a turn refusal counts only with its own recorded credential and attempt', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'readiness-'))
     own(() => rm(root, { recursive: true, force: true }))
-    const slots = await freeSlots(fixture, 4)
     const selection = { provider: 'claude', authentication: 'api_key', model: 'haiku' } as const
     const version_id = 'b'.repeat(32)
     await saveAgentSettings(
@@ -592,28 +571,21 @@ describe('provider-status', () => {
         statuses: undefined,
         readAt: new Date(),
       }))
-    await settledSession(own, fixture, slots, root, selection, denied)
+    await settledSession(own, fixture, root, selection, denied)
     assert.deepEqual(await read(), { state: 'ready' })
     // shared-vm/coordinator.ts records the command and the greeting's version before sending.
-    const attempt = await settledSession(
-      own,
-      fixture,
-      slots,
-      root,
-      selection,
-      async (turn, context) => {
-        const credential = {
-          route: 'claude-key',
-          version_id,
-          run_id: '10000000-0000-4000-8000-000000000001',
-        }
-        await context.recordChild?.(
-          { kind: 'vm', command: JSON.stringify({ credential }) },
-          { ...selection, version_id },
-        )
-        return denied(turn, context)
-      },
-    )
+    const attempt = await settledSession(own, fixture, root, selection, async (turn, context) => {
+      const credential = {
+        route: 'claude-key',
+        version_id,
+        run_id: '10000000-0000-4000-8000-000000000001',
+      }
+      await context.recordChild?.(
+        { kind: 'vm', command: JSON.stringify({ credential }) },
+        { ...selection, version_id },
+      )
+      return denied(turn, context)
+    })
     const recorded = await fixture.db.pool.query(
       'SELECT version_id FROM agent_attempt_credential WHERE attempt_id=$1',
       [attempt],
@@ -637,7 +609,7 @@ describe('provider-status', () => {
       reasons: { claude: 'turn_refused', codex: 'off' },
     })
     // A later turn the provider ran with the same credential clears it.
-    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+    await settledSession(own, fixture, root, selection, async (turn, context) => {
       const credential = {
         route: 'claude-key',
         version_id,
@@ -658,7 +630,7 @@ describe('provider-status', () => {
     )
     assert.deepEqual(await read(), { state: 'ready' })
     // Claude refusing the account's organisation, with no 401, is a refusal of the credential too.
-    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+    await settledSession(own, fixture, root, selection, async (turn, context) => {
       const credential = {
         route: 'claude-key',
         version_id,
@@ -682,11 +654,10 @@ describe('provider-status', () => {
 
   test('of two overlapping turns, the one that settled last decides', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'readiness-overlap-'))
     own(() => rm(root, { recursive: true, force: true }))
-    const slots = await freeSlots(fixture, 2)
     const selection = {
       provider: 'claude',
       authentication: 'subscription',
@@ -728,7 +699,6 @@ describe('provider-status', () => {
     const first = settledSession(
       own,
       fixture,
-      slots,
       root,
       selection,
       mounted('10000000-0000-4000-8000-000000000011', async (turn, context) => {
@@ -745,7 +715,6 @@ describe('provider-status', () => {
     await settledSession(
       own,
       fixture,
-      slots,
       root,
       selection,
       mounted('10000000-0000-4000-8000-000000000012', finishes),
@@ -774,11 +743,10 @@ describe('provider-status', () => {
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const root = await mkdtemp(join(tmpdir(), 'sign-in-line-'))
       own(() => rm(root, { recursive: true, force: true }))
-      const slots = await freeSlots(fixture, 3)
       const claudeSubscription = { provider: 'claude', authentication: 'subscription' } as const
       const codexSubscription = { provider: 'codex', authentication: 'subscription' } as const
       assert.deepEqual(await lines(fixture), { claude: null, codex: null })
@@ -790,7 +758,7 @@ describe('provider-status', () => {
         refused('agent_process_unavailable'),
       ]
       for (const [i, outcome] of notRefusals.entries()) {
-        const attempt = await settledSession(own, fixture, slots, root, claudeSubscription, outcome)
+        const attempt = await settledSession(own, fixture, root, claudeSubscription, outcome)
         await queuedAt(fixture, attempt, `2026-11-24T00:0${i}:00.000Z`)
         assert.strictEqual((await lines(fixture)).claude, null)
       }
@@ -799,7 +767,6 @@ describe('provider-status', () => {
       const claudeRefusal = await settledSession(
         own,
         fixture,
-        slots,
         root,
         claudeSubscription,
         refused('agent_login_required', {
@@ -826,7 +793,6 @@ describe('provider-status', () => {
       const tie = await settledSession(
         own,
         fixture,
-        slots,
         root,
         { provider: 'claude', authentication: 'api_key' },
         refused('agent_login_required', {
@@ -839,7 +805,7 @@ describe('provider-status', () => {
       assert.strictEqual((await lines(fixture)).claude, null)
       await queuedAt(fixture, tie, '2026-11-24T00:09:00.000Z')
       assert.strictEqual((await lines(fixture)).claude?.attempt_id, claudeRefusal)
-      const newer = await settledSession(own, fixture, slots, root, claudeSubscription, finishes)
+      const newer = await settledSession(own, fixture, root, claudeSubscription, finishes)
       await queuedAt(fixture, newer, '2026-11-24T00:11:00.000Z')
       assert.strictEqual((await lines(fixture)).claude, null)
 
@@ -848,7 +814,6 @@ describe('provider-status', () => {
       const codexRefusal = await settledSession(
         own,
         fixture,
-        slots,
         root,
         codexSubscription,
         refused('agent_turn_failed', { kind: 'other', result: null, http_status: 401 }),
@@ -861,7 +826,6 @@ describe('provider-status', () => {
       const unauthorized = await settledSession(
         own,
         fixture,
-        slots,
         root,
         codexSubscription,
         refused('agent_turn_failed', { kind: 'unauthorized', result: null, http_status: null }),
@@ -882,7 +846,6 @@ describe('provider-status', () => {
       const rateLimited = await settledSession(
         own,
         fixture,
-        slots,
         root,
         codexSubscription,
         refused('agent_turn_failed', {

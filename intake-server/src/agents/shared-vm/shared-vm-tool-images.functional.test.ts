@@ -214,14 +214,10 @@ describe('shared-vm-tool-images', () => {
   /** One guest-proxy request for `mcp`, answered by `reply`; returns the response and every relay request. */
   async function proxied(mcp: string, reply: Record<string, unknown>) {
     const requests: Record<string, unknown>[] = []
-    const proxy = await startMcpProxy(
-      async (message) => {
-        requests.push(message)
-        return 'releaseId' in message ? { ok: true } : reply
-      },
-      true,
-      'file',
-    )
+    const proxy = await startMcpProxy(async (message) => {
+      requests.push(message)
+      return 'releaseId' in message ? { ok: true } : reply
+    }, 'file')
     try {
       const response = await fetch(proxy.toolUrl, {
         method: 'POST',
@@ -367,7 +363,6 @@ describe('shared-vm-tool-images', () => {
       t,
       { port, root },
       'claude',
-      'tools',
       options.greeting ?? CLAUDE_TOOL_GUEST,
     )
 

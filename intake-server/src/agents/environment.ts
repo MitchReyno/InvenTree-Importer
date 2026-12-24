@@ -8,12 +8,14 @@ export interface NativeAgentHost {
   claudeExecutable: string
   stateRoot: string
   env: NodeJS.ProcessEnv
-  /** A VM child can only receive a key from the version mounted by its keeper. */
+  /**
+   * Runs in a VM tool worker: it has the built-in tools, and its key can only be the one its keeper
+   * mounted.
+   */
   guest?: boolean
   guestRoot?: string
   guestProxyPort?: number
   guestKey?: { provider: 'claude' | 'codex'; key: string }
-  guestTools?: boolean
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
   /** A guest tool worker's container out-of-memory kill count; a host session has none. */

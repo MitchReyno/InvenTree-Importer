@@ -17,7 +17,6 @@ case "$*" in
   *"sudo sh -s -- /tmp/bench-pair-"*)
     # Run the real seed script under the scratch root, then stop before database setup.
     shift 8
-    echo "relay tools: $INTAKE_VM_BUILTIN_TOOLS" >> "$FAKE_LOG"
     sh -s -- "$FAKE_PAIR" "$@" && echo seeded >> "$FAKE_LOG"
     exit 23 ;;
   *"docker ps -a --format {{.Names}}"*) printf '%b' "$FAKE_CONTAINERS" ;;
@@ -77,7 +76,7 @@ for (const lifecycle of ['', 'controlled']) {
   })
 }
 
-test('default smoke seeds only inert key versions, and gives both key relays tool workers', async (t) => {
+test("default smoke seeds only inert key versions and installs the worker's browser profile", async (t) => {
   const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
   const { versionPath } = await import('../deployment/keeper/container-specs.mjs')
   const keeper = new TurnKeeper({})
@@ -85,7 +84,6 @@ test('default smoke seeds only inert key versions, and gives both key relays too
   t.after(() => rm(dir, { recursive: true, force: true }))
   const run = await smoke(t, { INTAKE_TEST_VM_LIFECYCLE: '', FAKE_PAIR: dir })
   assert.ok(run.calls.includes('seeded'), run.stderr)
-  assert.ok(run.calls.includes('relay tools: 1'), run.calls.join('\n'))
   // Without the file, the keeper would start the worker under another sandbox and still pass.
   assert.ok(
     run.calls.some((call) => /install -m 0444 .*\/browser-seccomp\.json$/.test(call)),

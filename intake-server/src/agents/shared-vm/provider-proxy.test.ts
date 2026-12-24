@@ -62,32 +62,20 @@ describe('provider-proxy', () => {
     assert.isTrue(proxy.listening)
   })
 
-  test('a guest starts the proxy of the provider its flags select', async (t) => {
+  test('a tool worker starts the proxy of the provider its flags select', async (t) => {
     const options = { port: 0, egressRoot: await egress(t, 'claude') }
-    const { selected, isolated, proxy } = await startGuestProvider(
+    const { selected, proxy } = await startGuestProvider(
       { INTAKE_VM_CLAUDE_SUBSCRIPTION: '1' },
       options,
     )
     closeAfter(t, proxy!)
 
     assert.deepEqual(selected, { provider: 'claude', authentication: 'subscription' })
-    assert.isFalse(isolated)
     assert.strictEqual(await exchange(proxy!, 'hello'), 'claude:hello')
   })
 
-  test('a tool supervisor and a guest with no provider start none', async () => {
-    const supervisor = await startGuestProvider({
-      INTAKE_VM_CLAUDE_SUBSCRIPTION: '1',
-      INTAKE_VM_TOOL_WORKER: '1',
-    })
-
-    assert.isTrue(supervisor.isolated)
-    assert.isUndefined(supervisor.proxy)
-    assert.deepEqual(await startGuestProvider({}), {
-      selected: undefined,
-      isolated: false,
-      proxy: undefined,
-    })
+  test('a worker with no provider starts none', async () => {
+    assert.deepEqual(await startGuestProvider({}), { selected: undefined, proxy: undefined })
   })
 
   test("management needs Node's proxy setting and a loopback port of its own", async () => {

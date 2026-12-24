@@ -103,9 +103,9 @@ test('no container mounts a document reader or receives protected hosts', async 
 })
 
 test('every container of a launch has the run in its name and runs the given image', async () => {
-  const { containerNames, plainTurn } = await import(SPECS)
+  const { containerNames } = await import(SPECS)
   const spec = await toolTurn('claude')
-  const names = containerNames(RUN, 'tools')
+  const names = containerNames(RUN)
   for (const [key, args] of Object.entries({
     worker: spec.worker.args,
     egress: spec.egress.args,
@@ -116,13 +116,9 @@ test('every container of a launch has the run in its name and runs the given ima
     assert.ok(args.includes('runner:test'))
   }
   assert.equal(spec.attach, names.peer)
-  const plain = plainTurn({ runId: RUN, route: 'claude', guestDir: GUEST, image: 'runner:test' })
-  assert.equal(plain.attach, `bench-turn-${RUN}`)
-  assert.ok(plain.create.includes('runner:test'))
 })
 
 test('each container is recorded under its role and starts its bundle, as the launch check requires', async () => {
-  const { plainTurn } = await import(SPECS)
   const { launchProblems } = require('../deployment/tests/dispatch/check-launches.cjs')
   const NODE = ['node', '--no-experimental-strip-types', '--enable-source-maps']
   for (const route of ['claude', 'codex']) {
@@ -144,10 +140,6 @@ test('each container is recorded under its role and starts its bundle, as the la
     const started = [spec.egress.name, spec.worker.name, spec.peer.name, 'end'].join('\n') + '\n'
     assert.deepEqual(launchProblems(records.join(''), started, 'end'), [])
   }
-  const plain = plainTurn({ runId: RUN, route: 'claude', guestDir: GUEST, image: 'runner:test' })
-  const record = { event: 'guest_launch', run_id: RUN, role: plain.role, name: plain.name }
-  const log = JSON.stringify({ ...record, image: 'runner:test', args: plain.create }) + '\n'
-  assert.deepEqual(launchProblems(log, `${plain.name}\nend\n`, 'end'), [])
 })
 
 test("each wait above the keeper's drain outlasts it: installer, then host", async () => {
@@ -164,18 +156,6 @@ test("each wait above the keeper's drain outlasts it: installer, then host", asy
 })
 
 const VERSION = '0123456789abcdef0123456789abcdef'
-
-async function plainTurn(route, versionId) {
-  const { plainTurn } = await import(SPECS)
-  return plainTurn({
-    runId: RUN,
-    route,
-    guestDir: GUEST,
-    image: 'runner:test',
-    versionId,
-    turnDir: TURN,
-  })
-}
 
 async function toolTurnWith(route, versionId) {
   const { toolTurn } = await import(SPECS)
@@ -206,59 +186,53 @@ function mountsByTarget(args) {
   return mounts
 }
 
-/** The credential container of a launch: the plain turn, or the tool worker. */
-async function credentialContainers(route, versionId) {
-  return [
-    (await plainTurn(route, versionId)).create,
-    (await toolTurnWith(route, versionId)).worker.args,
-  ]
+/** The arguments of a launch's one container that mounts a credential, its worker. */
+async function credentialContainer(route, versionId) {
+  return (await toolTurnWith(route, versionId)).worker.args
 }
 
 test('a Claude turn mounts exactly its token version, read-only, and no store or versions directory', async () => {
-  for (const args of await credentialContainers('claude', VERSION)) {
-    const mounts = mountsByTarget(args)
-    assert.deepEqual(mounts['/run/claude-token'], {
-      src: `${GUEST}/claude-versions/token/${VERSION}`,
-      readonly: true,
-    })
-    const sources = bindSources(args)
-    assert.ok(!sources.some((source) => exposes(source, `${GUEST}/claude-store`)))
-    assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions`))
-    assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions/token`))
-  }
+  const args = await credentialContainer('claude', VERSION)
+  const mounts = mountsByTarget(args)
+  assert.deepEqual(mounts['/run/claude-token'], {
+    src: `${GUEST}/claude-versions/token/${VERSION}`,
+    readonly: true,
+  })
+  const sources = bindSources(args)
+  assert.ok(!sources.some((source) => exposes(source, `${GUEST}/claude-store`)))
+  assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions`))
+  assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions/token`))
 })
 
 test('a Codex turn mounts its sign-in version at the fixed home, read-write, with the thread store over its thread paths', async () => {
   const threads = `${GUEST}/codex-threads/subscription`
-  for (const args of await credentialContainers('codex', VERSION)) {
-    const mounts = mountsByTarget(args)
-    assert.deepEqual(mounts['/run/codex-state/account'], {
-      src: `${GUEST}/codex-versions/signin/${VERSION}`,
+  const args = await credentialContainer('codex', VERSION)
+  const mounts = mountsByTarget(args)
+  assert.deepEqual(mounts['/run/codex-state/account'], {
+    src: `${GUEST}/codex-versions/signin/${VERSION}`,
+    readonly: false,
+  })
+  assert.deepEqual(mounts['/run/codex-threads'], { src: threads, readonly: false })
+  for (const path of ['sessions', 'archived_sessions', 'thread-writer-locks']) {
+    assert.deepEqual(mounts[`/run/codex-state/account/${path}`], {
+      src: `${threads}/${path}`,
       readonly: false,
     })
-    assert.deepEqual(mounts['/run/codex-threads'], { src: threads, readonly: false })
-    for (const path of ['sessions', 'archived_sessions', 'thread-writer-locks']) {
-      assert.deepEqual(mounts[`/run/codex-state/account/${path}`], {
-        src: `${threads}/${path}`,
-        readonly: false,
-      })
-    }
-    const sources = bindSources(args)
-    assert.ok(!sources.some((source) => exposes(source, `${GUEST}/codex-state`)))
-    assert.ok(!sources.some((source) => source === `${GUEST}/codex-versions/signin`))
   }
+  const sources = bindSources(args)
+  assert.ok(!sources.some((source) => exposes(source, `${GUEST}/codex-state`)))
+  assert.ok(!sources.some((source) => source === `${GUEST}/codex-versions/signin`))
 })
 
 test('a turn with no version mounts no credential', async () => {
   for (const route of ['claude', 'codex']) {
-    for (const args of await credentialContainers(route, null)) {
-      const sources = bindSources(args)
-      for (const store of ['claude-store', 'claude-versions', 'codex-state', 'codex-versions']) {
-        assert.ok(
-          !sources.some((source) => exposes(source, `${GUEST}/${store}`)),
-          `${route} ${store}`,
-        )
-      }
+    const args = await credentialContainer(route, null)
+    const sources = bindSources(args)
+    for (const store of ['claude-store', 'claude-versions', 'codex-state', 'codex-versions']) {
+      assert.ok(
+        !sources.some((source) => exposes(source, `${GUEST}/${store}`)),
+        `${route} ${store}`,
+      )
     }
   }
 })
@@ -275,22 +249,19 @@ test('a tool peer and egress sidecar mount no credential of their route', async 
 
 const RECORDS = '/var/lib/bench-turn-keeper/runs'
 
-/** A launch of either kind with a lane's binding, as the keeper builds it. */
-async function boundLaunch(kind, binding) {
+/** A launch with a lane's binding, as the keeper builds it. */
+async function boundLaunch(binding) {
   const specs = await import(SPECS)
-  const common = {
+  const spec = specs.toolTurn({
     runId: RUN,
     route: 'claude',
     guestDir: GUEST,
     image: 'runner:test',
     removalRecords: RECORDS,
+    delivery: 'file',
+    turnDir: TURN,
     ...binding,
-  }
-  if (kind === 'plain') {
-    const spec = specs.plainTurn(common)
-    return { guest: spec.create, others: [] }
-  }
-  const spec = specs.toolTurn({ ...common, delivery: 'file', turnDir: TURN })
+  })
   return { guest: spec.peer.args, others: [spec.worker.args, spec.egress.args] }
 }
 
@@ -307,42 +278,38 @@ function environmentOf(args) {
 }
 
 test('the paired guest is told its run, its start line and the version it mounted', async () => {
-  for (const kind of ['plain', 'tools']) {
-    for (const [binding, version, missing] of [
-      [{ selector: 'default', versionId: VERSION, credentialMissing: false }, VERSION, '0'],
-      [{ selector: VERSION, versionId: null, credentialMissing: true }, 'none', '1'],
-      [{ selector: 'probe', versionId: null, credentialMissing: false }, 'none', '0'],
-    ]) {
-      const { guest } = await boundLaunch(kind, binding)
-      const environment = environmentOf(guest)
-      assert.deepEqual(
-        [
-          environment.INTAKE_VM_RUN_ID,
-          environment.INTAKE_VM_LANE_SELECTOR,
-          environment.INTAKE_VM_CREDENTIAL_VERSION,
-          environment.INTAKE_VM_CREDENTIAL_MISSING,
-        ],
-        [RUN, binding.selector, version, missing],
-        `${kind} ${binding.selector}`,
-      )
-    }
+  for (const [binding, version, missing] of [
+    [{ selector: 'default', versionId: VERSION, credentialMissing: false }, VERSION, '0'],
+    [{ selector: VERSION, versionId: null, credentialMissing: true }, 'none', '1'],
+    [{ selector: 'probe', versionId: null, credentialMissing: false }, 'none', '0'],
+  ]) {
+    const { guest } = await boundLaunch(binding)
+    const environment = environmentOf(guest)
+    assert.deepEqual(
+      [
+        environment.INTAKE_VM_RUN_ID,
+        environment.INTAKE_VM_LANE_SELECTOR,
+        environment.INTAKE_VM_CREDENTIAL_VERSION,
+        environment.INTAKE_VM_CREDENTIAL_MISSING,
+      ],
+      [RUN, binding.selector, version, missing],
+      binding.selector,
+    )
   }
 })
 
 test("only a probe's paired guest binds the keeper's removal records, read-only", async () => {
-  for (const kind of ['plain', 'tools']) {
-    const probe = await boundLaunch(kind, { selector: 'probe', versionId: null })
-    assert.deepEqual(mountsByTarget(probe.guest)['/run/keeper-runs'], {
-      src: RECORDS,
-      readonly: true,
-    })
-    for (const args of probe.others) {
-      assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
-    }
-    const turn = await boundLaunch(kind, { selector: 'default', versionId: VERSION })
-    for (const args of [turn.guest, ...turn.others]) {
-      assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
-    }
+  const probe = await boundLaunch({ selector: 'probe', versionId: null })
+  assert.deepEqual(mountsByTarget(probe.guest)['/run/keeper-runs'], {
+    src: RECORDS,
+    readonly: true,
+  })
+  for (const args of probe.others) {
+    assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)))
+  }
+  const turn = await boundLaunch({ selector: 'default', versionId: VERSION })
+  for (const args of [turn.guest, ...turn.others]) {
+    assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)))
   }
 })
 
@@ -350,30 +317,28 @@ test('only the provider container mounts the named API key across rotations', as
   for (const provider of ['claude', 'codex']) {
     const route = provider + '-key'
     for (const version of [VERSION, 'a'.repeat(32)]) {
-      for (const args of await credentialContainers(route, version)) {
-        const mounts = mountsByTarget(args)
-        const src = GUEST + '/' + provider + '-versions/key/' + version
-        assert.deepEqual(mounts['/run/api-key'], { src, readonly: true })
-        assert.deepEqual(
-          bindSources(args).filter((s) => s.includes('-versions')),
-          [src],
-        )
-        if (provider === 'codex') {
-          assert.deepEqual(mounts['/run/codex-api'], {
-            src: GUEST + '/codex-threads/api_key',
-            readonly: false,
-          })
-        }
+      const args = await credentialContainer(route, version)
+      const mounts = mountsByTarget(args)
+      const src = GUEST + '/' + provider + '-versions/key/' + version
+      assert.deepEqual(mounts['/run/api-key'], { src, readonly: true })
+      assert.deepEqual(
+        bindSources(args).filter((s) => s.includes('-versions')),
+        [src],
+      )
+      if (provider === 'codex') {
+        assert.deepEqual(mounts['/run/codex-api'], {
+          src: GUEST + '/codex-threads/api_key',
+          readonly: false,
+        })
       }
       const tool = await toolTurnWith(route, version)
-      const plain = await plainTurn(route, version)
-      for (const args of [tool.peer.args, tool.egress.args, plain.egress.args]) {
-        assert.ok(!bindSources(args).some((s) => s.includes('-versions')))
+      for (const other of [tool.peer.args, tool.egress.args]) {
+        assert.ok(!bindSources(other).some((s) => s.includes('-versions')))
       }
     }
     for (const args of [
-      ...(await credentialContainers(provider, VERSION)),
-      ...(await credentialContainers(route, null)),
+      await credentialContainer(provider, VERSION),
+      await credentialContainer(route, null),
     ]) {
       assert.ok(!bindSources(args).some((s) => s.includes('/key/')))
     }
@@ -382,21 +347,19 @@ test('only the provider container mounts the named API key across rotations', as
 
 test('retained key output stays with the provider and role across rotation', async () => {
   for (const route of ['claude-key', 'codex-key']) {
-    const providers = await credentialContainers(route, VERSION)
-    const rotated = await credentialContainers(route, 'a'.repeat(32))
+    const provider = await credentialContainer(route, VERSION)
+    const rotated = await credentialContainer(route, 'a'.repeat(32))
     const excluded = []
     for (const other of ['claude', 'codex', 'claude-key', 'codex-key']) {
       const tool = await toolTurnWith(other, VERSION)
       excluded.push(tool.peer.args, tool.egress.args)
-      if (other !== route) excluded.push(...(await credentialContainers(other, VERSION)))
+      if (other !== route) excluded.push(await credentialContainer(other, VERSION))
     }
-    for (const [index, args] of providers.entries()) {
-      const retained = mountsByTarget(args)['/home/node/sessions'].src
-      assert.equal(mountsByTarget(rotated[index])['/home/node/sessions'].src, retained)
-      // Include parents and children of the writable tree, not just identical binds.
-      for (const other of [...excluded, providers[1 - index]]) {
-        assert.ok(!bindSources(other).some((source) => exposes(source, retained)), retained)
-      }
+    const retained = mountsByTarget(provider)['/home/node/sessions'].src
+    assert.equal(mountsByTarget(rotated)['/home/node/sessions'].src, retained)
+    // Include parents and children of the writable tree, not just identical binds.
+    for (const other of excluded) {
+      assert.ok(!bindSources(other).some((source) => exposes(source, retained)), retained)
     }
   }
 })
