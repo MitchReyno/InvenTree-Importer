@@ -1,0 +1,515 @@
+import {
+  conforms,
+  type ProcessingMediaSourceDto,
+  type SessionInputDto,
+  type StageModeDto,
+} from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import { assert, describe, expect, test } from 'vitest'
+import { sha256 } from '#/digest.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { lotInput } from '#test/support/fake-lot-work.ts'
+import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
+import type { SessionDriverContext } from './session-runner.service.ts'
+import { syntheticTurn, type SyntheticResult } from './synthetic-turn.ts'
+
+const [LOT, OTHER] = [testId('1', 1), testId('1', 2)]
+const PIN = testId('8', 1)
+const PHOTO = originalVersion(1)
+const PAGE = { page: 1, width: 400, height: 200 }
+/** The citation a fetch gives once its image was delivered. */
+const CITED: ProcessingMediaSourceDto = {
+  kind: 'media_version',
+  evidence_id: PHOTO.evidenceId,
+  version_id: PHOTO.versionId,
+  sha256: PHOTO.digest,
+}
+
+/** The contract each proposal is checked against, as the tools do. */
+const SHAPES: Record<string, Parameters<typeof conforms>[0]> = {
+  'research/1': 'ResearchV1',
+  'research-identity/1': 'ResearchIdentityV1',
+  'images/1': 'ImagesV1',
+}
+
+type Items = NonNullable<SyntheticResult['items']>
+type Reply = SyntheticResult | undefined
+
+/** A lot's sealed Research input, with what the test changes: its note, mode, stage or photo. */
+function manifest({
+  lot = LOT,
+  mode = 'full',
+  note,
+  photo = false,
+  stage = 'research',
+}: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
+  const { bytes, digest } = lotInput(lot, undefined, undefined, [PIN])
+  const input = decodeSessionInput(bytes, digest) as Extract<SessionInputDto, { match: unknown }>
+  const media = mediaInputs(lot, photo ? [PHOTO] : [], [], input.batch_id)
+  return {
+    ...input,
+    stage,
+    notes: note === null ? [] : note ? [{ ...input.notes[0]!, text: note }] : input.notes,
+    match: { ...input.match, mode: { ...input.match.mode, mode } as StageModeDto },
+    media: { manifest: String(media.bytes), sha256: sha256(media.bytes).toString('hex') },
+  } as unknown as SessionDriverContext['manifest']
+}
+
+/** What the tools answer, unless the test says otherwise; `inbox` is what one read gives. */
+function tools(
+  replies: Record<string, (args: Record<string, unknown>) => Reply> = {},
+  inbox: Items = [],
+) {
+  const calls: { name: string; args: Record<string, unknown> }[] = []
+  const answers: Record<string, () => SyntheticResult> = {
+    read_lot: () => ({ ok: true, brief: { revision: '7', entries: [{}], next_page_token: null } }),
+    read_inbox: () => ({ ok: true, items: inbox }),
+    fetch_evidence: () => ({ ok: true, pages: [PAGE], delivered: { page: 1 }, source: CITED }),
+    preview_images: () => ({ ok: true, crops: [{ state: 'rendered' }] }),
+  }
+  const call = async (name: string, args: Record<string, unknown>) => {
+    calls.push({ name, args })
+    const shape = SHAPES[(args.proposal as { schema_version?: string })?.schema_version ?? '']
+    assert.isTrue(!shape || conforms(shape, args.proposal), `${shape} conforms`)
+    return replies[name]?.(args) ?? answers[name]?.() ?? { ok: true }
+  }
+  const given = (name: string) => calls.filter((each) => each.name === name).map(({ args }) => args)
+  const names = () => calls.map(({ name }) => name)
+  const proposal = () => given('propose')[0]!.proposal as Record<string, unknown>
+  return { call, calls, given, names, proposal }
+}
+
+const turn = (
+  input: ReturnType<typeof manifest>,
+  call: ReturnType<typeof tools>['call'],
+  { resume, lots }: { resume?: string; lots?: SessionDriverContext['lots'] } = {},
+) =>
+  syntheticTurn({ resume }, { manifest: input, cwd: '/nowhere', ...(lots ? { lots } : {}) }, call)
+
+const chat = (n: number, lot_id?: string): Items[number] => ({
+  id: testId('7', n),
+  seq: String(n),
+  kind: 'chat',
+  payload: { text: 'Look again.' },
+  ...(lot_id ? { lot_id } : {}),
+})
+/** A `match` item, which gives the lot's mode from then on. */
+const matched = (n: number, mode: string, lot_id = LOT): Items[number] => ({
+  id: testId('7', n),
+  seq: String(n),
+  kind: 'revision',
+  payload: { changes: [{ kind: 'match', lot_id, mode: { mode } }] },
+  lot_id,
+})
+
+describe('synthetic-turn', () => {
+  describe('a lot’s first turn', () => {
+    test('reads its brief to the end, publishes, asks, and acknowledges what it read', async () => {
+      const pages = [
+        { revision: '7', entries: [{}, {}], next_page_token: 'next' },
+        { revision: '7', entries: [{}], next_page_token: null },
+      ]
+      const { call, given, names, proposal } = tools(
+        { read_lot: () => ({ ok: true, brief: pages.shift()! }) },
+        [chat(1), chat(2)],
+      )
+
+      await turn(manifest(), call)
+
+      assert.deepEqual(names(), [
+        'read_lot',
+        'read_lot',
+        'status',
+        'read_inbox',
+        'propose',
+        'reply',
+        'reply',
+        'ask',
+        'read_inbox',
+      ])
+      assert.deepEqual(given('read_lot'), [{ lot_id: LOT }, { lot_id: LOT, page_token: 'next' }])
+      assert.deepEqual(given('status'), [{ text: 'Read the brief at revision 7: 3 entries' }])
+      assert.deepEqual(given('read_inbox'), [{ after_seq: '0' }, { after_seq: '2' }])
+      assert.deepEqual(
+        given('reply').map(({ inbox_item_id }) => inbox_item_id),
+        [testId('7', 1), testId('7', 2)],
+      )
+      assert.deepInclude(proposal(), { schema_version: 'research/1', subject_id: LOT })
+      assert.isTrue(conforms('SessionAskArgsV2', given('ask')[0]))
+    })
+
+    test('says when the brief could not be read, and still goes on', async () => {
+      const { call, given, names } = tools({ read_lot: () => ({ ok: false, error: 'stale' }) })
+
+      await turn(manifest(), call)
+
+      assert.deepEqual(given('status'), [{ text: 'Could not read the brief' }])
+      assert.include(names(), 'propose')
+    })
+
+    test('a later turn, or one given an answer, asks nothing', async () => {
+      const later = tools()
+      await turn(manifest(), later.call, { resume: 'provider-1' })
+      const answered = tools({}, [{ id: testId('7', 1), seq: '1', kind: 'answer' }])
+      await turn(manifest(), answered.call)
+
+      for (const { names } of [later, answered]) {
+        assert.include(names(), 'propose')
+        assert.notInclude(names(), 'ask')
+      }
+    })
+
+    test('a lot with no note publishes nothing', async () => {
+      const { call, names } = tools()
+
+      await turn(manifest({ note: null }), call)
+
+      assert.deepEqual(names(), ['read_lot', 'status', 'read_inbox', 'ask'])
+    })
+  })
+
+  describe('Research', () => {
+    test('rests on the note, the photo it was shown, its identity and what it was told', async () => {
+      const { call, proposal } = tools({}, [chat(1)])
+      const input = manifest({ note: 'Reel of 100n capacitors', photo: true })
+
+      await turn(input, call)
+
+      const note = {
+        kind: 'note',
+        note_id: input.notes[0]!.id,
+        text_sha256: sha256(Buffer.from('Reel of 100n capacitors')).toString('hex'),
+      }
+      assert.deepInclude(proposal(), {
+        sources: [note, CITED],
+        relies_on: {
+          fields: ['identity'],
+          sources: [
+            note,
+            CITED,
+            { kind: 'proposal', proposal_id: PIN },
+            { kind: 'inbox_item', inbox_item_id: testId('7', 1) },
+          ],
+        },
+      })
+      assert.deepInclude(proposal().description, { text: 'Reel of 100n capacitors' })
+    })
+
+    test('does not cite a photo whose image it was not given', async () => {
+      const { call, proposal } = tools({
+        fetch_evidence: () => ({ ok: true, pages: [PAGE], source: CITED }),
+      })
+
+      await turn(manifest({ photo: true }), call)
+
+      assert.lengthOf(proposal().sources as unknown[], 1)
+    })
+
+    test('gives values in full mode, and only notes in gaps mode', async () => {
+      const full = tools()
+      await turn(manifest({ note: '😀'.repeat(70) }), full.call)
+      assert.deepInclude(full.proposal().category, { name: '😀'.repeat(64) })
+
+      const gaps = tools()
+      await turn(manifest({ mode: 'gaps' }), gaps.call)
+      assert.notProperty(gaps.proposal(), 'category')
+      assert.notProperty(gaps.proposal(), 'description')
+      assert.property(gaps.proposal(), 'notes')
+    })
+
+    test('identifies the item from what the note scripts, or says it could not', async () => {
+      const identify = async (note: string) => {
+        const { call, proposal } = tools()
+        await turn(manifest({ mode: 'identify', note }), call)
+        assert.strictEqual(proposal().schema_version, 'research-identity/1')
+        return proposal()
+      }
+
+      const resolved = await identify('MPN=LM358N MAKER=Texas_Instruments ALIAS=H-12')
+      assert.deepInclude(resolved, {
+        resolution: 'resolved',
+        mpn: 'LM358N',
+        manufacturer: 'Texas Instruments',
+      })
+      assert.deepNestedInclude(resolved, {
+        'aliases[0].value': 'H-12',
+        'aliases[0].kind': 'house_number',
+      })
+      const bare = await identify('MPN=LM358N')
+      assert.notProperty(bare, 'manufacturer')
+      assert.notProperty(bare, 'aliases')
+      const unresolved = await identify('A bag of chips')
+      assert.deepInclude(unresolved, { resolution: 'unresolved' })
+      assert.notProperty(unresolved, 'mpn')
+    })
+
+    test('works in the mode of the newest match item, once it has acknowledged it', async () => {
+      const { call, calls, proposal } = tools({}, [
+        matched(1, 'identify'),
+        matched(2, 'gaps'),
+        chat(3),
+      ])
+
+      await turn(manifest({ mode: 'full' }), call)
+
+      assert.notProperty(proposal(), 'category')
+      assert.strictEqual(proposal().schema_version, 'research/1')
+      const acknowledged = calls.findIndex(({ args }) => args.after_seq === '2')
+      assert.isBelow(
+        acknowledged,
+        calls.findIndex(({ name }) => name === 'propose'),
+      )
+      assert.isAtLeast(acknowledged, 0)
+    })
+
+    test('a refused publication fails the turn', async () => {
+      for (const mode of ['full', 'identify']) {
+        const { call, names } = tools({ propose: () => ({ ok: false, error: 'stale' }) })
+
+        await expect(turn(manifest({ mode }), call), mode).rejects.toMatchObject({
+          code: 'synthetic_research_refused',
+          toolError: 'stale',
+        })
+        assert.notInclude(names(), 'ask')
+      }
+    })
+  })
+
+  describe('Images', () => {
+    const images = (photo = true) => manifest({ photo, stage: 'images' })
+
+    test('proposes the whole first photo, as it was previewed', async () => {
+      const { call, given, names } = tools()
+
+      await turn(images(), call)
+
+      const [{ crops }] = given('preview_images') as [{ crops: { recipe: unknown }[] }]
+      const proposal = given('propose_images')[0]!.proposal as { images: unknown; sources: unknown }
+      assert.deepEqual(proposal.images, [{ role: 'stock_image', recipe: crops[0]!.recipe }])
+      assert.deepEqual(proposal.sources, [CITED])
+      assert.deepNestedInclude(crops[0], {
+        'recipe.source_digest': PHOTO.digest,
+        'recipe.view.region': { x: 0, y: 0, width: 400, height: 200 },
+      })
+      assert.notInclude(names(), 'propose')
+    })
+
+    test('publishes nothing without a delivered photo, or without image tools', async () => {
+      const none = tools()
+      await turn(images(false), none.call)
+      const unseen = tools({ fetch_evidence: () => ({ ok: true, pages: [PAGE], source: CITED }) })
+      await turn(images(), unseen.call)
+      const toolless = tools({ preview_images: () => ({ ok: false, error: 'tool_unavailable' }) })
+      await turn(images(), toolless.call)
+
+      for (const { names } of [none, unseen, toolless]) {
+        assert.notInclude(names(), 'propose_images')
+        assert.include(names(), 'ask', 'the turn goes on')
+      }
+    })
+
+    test('a refused preview or publication fails the turn', async () => {
+      const refused = () => ({ ok: false, error: 'validation_failed' })
+      for (const [replies, code] of [
+        [{ preview_images: refused }, 'synthetic_images_preview_refused'],
+        [
+          { preview_images: () => ({ ok: true, crops: [{ state: 'refused' }] }) },
+          'synthetic_images_preview_refused',
+        ],
+        [{ propose_images: refused }, 'synthetic_images_refused'],
+      ] as const) {
+        await expect(turn(images(), tools(replies).call)).rejects.toMatchObject({ code })
+      }
+    })
+  })
+
+  describe('its question', () => {
+    test('shows the middle of the photo it was given', async () => {
+      const { call, given } = tools()
+
+      await turn(manifest({ photo: true }), call)
+
+      const question = given('ask')[0]!
+      assert.isTrue(conforms('SessionAskArgsV2', question))
+      assert.deepNestedInclude(question, {
+        'figures[0].source.version_id': PHOTO.versionId,
+        'figures[0].view.region': { x: 100, y: 50, width: 200, height: 100 },
+      })
+    })
+
+    test('has no picture where the photo was refused or not delivered', async () => {
+      for (const reply of [
+        { ok: false, error: 'not_found' },
+        { ok: true, pages: [PAGE], source: CITED },
+      ]) {
+        const { call, given } = tools({ fetch_evidence: () => reply })
+
+        await turn(manifest({ photo: true }), call)
+
+        assert.notProperty(given('ask')[0], 'figures')
+      }
+    })
+  })
+
+  describe('a lot group’s turn', () => {
+    const lots = () =>
+      [LOT, OTHER].map((lotId, index) => ({
+        lotId,
+        jobId: testId('2', index + 1),
+        manifest: manifest({ lot: lotId, photo: true }),
+      })) as unknown as NonNullable<SessionDriverContext['lots']>
+    /** The tools of a group's session, whose every read gives a token to acknowledge it with. */
+    const groupTools = (replies: Parameters<typeof tools>[0] = {}, inbox: Items = []) =>
+      tools({
+        read_inbox: ({ read_token }) => ({
+          ok: true,
+          items: read_token ? [] : inbox,
+          read_token: 'token',
+        }),
+        ...replies,
+      })
+    const group = (call: ReturnType<typeof tools>['call'], resume?: string) =>
+      turn(manifest(), call, { lots: lots(), resume })
+    const proposals = (given: ReturnType<typeof tools>['given']) =>
+      given('propose').map(({ proposal }) => proposal as Record<string, never>)
+
+    test('works on each lot with only its own items, then acknowledges them all', async () => {
+      const items = [chat(1, LOT), chat(1, OTHER), { ...chat(2), id: testId('7', 9) }]
+      items[1]!.id = testId('7', 5)
+      let read = 0
+      const { call, given } = tools({
+        read_inbox: () => ({ ok: true, items: read++ ? [] : items, read_token: `token ${read}` }),
+      })
+
+      await group(call)
+
+      assert.deepEqual(given('status'), [
+        { text: '2 lots: Read the brief at revision 7: 1 entries' },
+      ])
+      assert.deepEqual(
+        proposals(given).map(({ relies_on, subject_id }) => [
+          subject_id,
+          (relies_on as { sources: { inbox_item_id?: string }[] }).sources.flatMap(
+            ({ inbox_item_id }) => inbox_item_id ?? [],
+          ),
+        ]),
+        [
+          [LOT, [testId('7', 1)]],
+          [OTHER, [testId('7', 5)]],
+        ],
+      )
+      assert.sameMembers(
+        given('fetch_evidence').map(({ lot_id }) => lot_id),
+        [LOT, LOT, OTHER, OTHER],
+      )
+      assert.lengthOf(given('reply'), 3)
+      assert.lengthOf(given('ask'), 2)
+      assert.deepEqual(given('read_inbox'), [
+        { after_seq: '0' },
+        { after_seq: '0', read_token: 'token 1' },
+      ])
+    })
+
+    test('reads every full page of its inbox before it works', async () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, index) => chat(from + index, LOT))
+      const pages = [page(1, 20), page(21, 3), []]
+      const { call, given } = tools({
+        read_inbox: () => ({ ok: true, items: pages.shift()!, read_token: `left ${pages.length}` }),
+      })
+
+      await group(call)
+
+      assert.lengthOf(given('reply'), 23)
+      assert.deepEqual(
+        given('read_inbox').map(({ read_token }) => read_token),
+        [undefined, 'left 2', 'left 1'],
+      )
+    })
+
+    test('a match item sets its own lot’s mode alone, once acknowledged', async () => {
+      let read = 0
+      const { call, calls, given } = tools({
+        read_inbox: () => ({
+          ok: true,
+          items: read++ ? [] : [matched(1, 'gaps', OTHER)],
+          read_token: `token ${read}`,
+        }),
+      })
+
+      await group(call)
+
+      const [first, second] = proposals(given)
+      assert.property(first, 'category')
+      assert.notProperty(second, 'category')
+      assert.isBelow(
+        calls.findIndex(({ args }) => args.read_token === 'token 1'),
+        calls.findIndex(({ name }) => name === 'propose'),
+      )
+    })
+
+    test('a lot that has left gets no more work', async () => {
+      const left = {
+        id: testId('7', 1),
+        seq: '1',
+        kind: 'revision',
+        payload: { changes: [{ kind: 'lot_left', lot_id: LOT, why: 'released' }] },
+      }
+      const { call, given } = groupTools({}, [left])
+
+      await group(call)
+
+      assert.deepEqual(given('read_inbox').at(-1), { after_seq: '0', read_token: 'token' })
+
+      assert.deepEqual(
+        proposals(given).map(({ subject_id }) => subject_id),
+        [OTHER],
+      )
+    })
+
+    test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
+      const refuse = (error: string, scope: SyntheticResult) => {
+        let published = false
+        return groupTools({
+          propose: ({ proposal }) => {
+            published = true
+            return (proposal as { subject_id: string }).subject_id === LOT
+              ? { ok: false, error }
+              : undefined
+          },
+          read_lot: () => (published ? scope : undefined),
+        })
+      }
+      const gone = { ok: false, error: 'tool_not_allowed' }
+      const here = { ok: true, brief: { revision: '7', entries: [], next_page_token: null } }
+
+      for (const [error, scope] of [
+        ['stale', here],
+        ['validation_failed', gone],
+        ['capability_refused', gone],
+      ] as const) {
+        const { call, given } = refuse(error, scope)
+        await group(call)
+        assert.lengthOf(proposals(given), 2, error)
+      }
+      for (const [error, scope] of [
+        ['validation_failed', here],
+        ['capability_refused', { ok: false, error: 'stale' }],
+        ['processing_failed', gone],
+      ] as const) {
+        const { call, given } = refuse(error, scope)
+        await expect(group(call), error).rejects.toMatchObject({ toolError: error })
+        assert.lengthOf(proposals(given), 1, error)
+      }
+    })
+
+    test('a later turn says so, and asks nothing', async () => {
+      const { call, given, names } = groupTools()
+
+      await group(call, 'provider-1')
+
+      assert.deepEqual(given('status'), [{ text: 'Reading new inbox items' }])
+      assert.notInclude(names(), 'ask')
+    })
+  })
+})
