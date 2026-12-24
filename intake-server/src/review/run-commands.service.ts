@@ -48,6 +48,10 @@ export async function runCommand(
   }
   const needsCheck = requireFreshAccess && action !== 'cancel'
   if (needsCheck && !(action === 'start' && (await startAccepted(pool, config, runId)))) {
+    // This server checks only read permissions, but another could still run what is queued here.
+    if (!config.deploymentId) {
+      fail('run_writes_unavailable', 409)
+    }
     await requireFreshAccess()
   }
   return transaction(pool, (client) =>

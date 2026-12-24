@@ -146,11 +146,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal. The permissions needed depend on whether approvals can write, which an approval reads each time. The server must not go on using the read-only list after a deployment becomes writable while it runs.
 
-- [ ] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
+- [x] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
 
-- [ ] 4.2 RED then GREEN: the gateway overwrites any incoming origin header with its own.
+- [x] 4.2 RED then GREEN: the gateway overwrites any incoming origin header with its own.
 
-- [ ] 4.3 RED then GREEN: readiness identity for both modes.
+- [x] 4.3 RED then GREEN: readiness identity for both modes.
 
 ## 5. Add the pages and allow the mode
 

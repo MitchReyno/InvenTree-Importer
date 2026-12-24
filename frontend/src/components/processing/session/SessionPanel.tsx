@@ -46,7 +46,6 @@ const MOVED_ON =
   'This lot has moved on from this session. Open its newest session to send a message.'
 /** Before a verified read pins it, the drawer doesn't know which session it would message. */
 const UNPINNED = 'Waiting for this session’s read before sending.'
-/** The store a drawer not yet pinned shows: no session's sends. */
 
 /**
  * The drawer's session: the newest page of its history, messages and answers in their place,
@@ -65,7 +64,7 @@ export function SessionPanel({
 }: Props) {
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
   // TODO(#461): the key changes when the session pins, so an unpinned draft disappears.
-  const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? UNPINNED_SESSION)
+  const storeKey = usePendingSendKey(batchId, attemptId ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
   const fullSession = sessionPageHref(batchId, step, job.id, attemptId ?? null)
@@ -135,11 +134,17 @@ export function SessionPanel({
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         continuation={current?.continuation}
-        newestInboxSeq={newestInboxSeq(entries)}
+        grouped={(current?.lots?.length ?? 0) > 1}
+        newestInboxSeq={newestInboxSeq(history.data, job.id)}
         sendUnavailable={sendUnavailable ?? sendReason(attemptId, live, session)}
         retryUnavailable={sendUnavailable ?? (attemptId ? undefined : UNPINNED)}
-        send={(text, key) =>
-          client.chat(batchId, job.id, { idempotency_key: key, text, attempt_id: attemptId! }, key)
+        send={(text, key, lotJobId) =>
+          client.chat(
+            batchId,
+            lotJobId,
+            { idempotency_key: key, text, attempt_id: attemptId! },
+            key,
+          )
         }
         refresh={() => void history.refetch()}
         startFresh={startFresh}

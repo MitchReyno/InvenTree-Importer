@@ -138,7 +138,9 @@ describe('stage-outputs-revisions', () => {
     // The finished lead has an unread item, which the wake sweep resumes it for; resumed, its
     // turn reads and acknowledges it.
     const pending = () =>
-      transaction(fixture.runner.pool, (client) => pendingSessionInbox(client, leadJob))
+      transaction(fixture.runner.pool, (client) =>
+        pendingSessionInbox(client, leadJob, leadAttempt),
+      )
     assert.strictEqual(await pending(), 1)
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.strictEqual(

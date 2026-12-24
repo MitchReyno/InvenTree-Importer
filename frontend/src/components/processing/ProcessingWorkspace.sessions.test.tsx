@@ -510,7 +510,15 @@ function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
  */
 function mountGroup(
   read: ProcessingSnapshotDto,
-  { page = false, cache = createServerQueryClient() } = {},
+  {
+    page = false,
+    cache = createServerQueryClient(),
+    header = {},
+  }: {
+    page?: boolean
+    cache?: ReturnType<typeof createServerQueryClient>
+    header?: Parameters<typeof attemptHeader>[0]
+  } = {},
 ) {
   const client = {
     ...clientFixture(),
@@ -529,6 +537,7 @@ function mountGroup(
               membership: 'active' as const,
               held: false,
             })),
+            ...header,
           }),
         ],
       }),
@@ -550,6 +559,18 @@ function mountGroup(
   )
   return client
 }
+
+test('a stopped group’s page says Start fresh moves only this lot’s messages', async () => {
+  mountGroup(groupRead([]), {
+    page: true,
+    header: {
+      session_state: 'resume_unavailable',
+      continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+    },
+  })
+
+  expect(await screen.findByText(/messages sent through this lot that/)).toBeVisible()
+})
 
 test.each(['the Processing read', 'the history'])(
   'a group’s drawer kept for an unsaved answer stays on its session when %s lands first',

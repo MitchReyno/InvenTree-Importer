@@ -6,6 +6,12 @@ class DevelopmentEnvError extends Error {}
 
 const MAX_ENV_BYTES = 64 * 1024
 const SETTINGS = new Set([
+  // How browsers get access. `pnpm dev` refuses the last, which it works out itself.
+  'INTAKE_ACCESS_MODE',
+  'INTAKE_SIGN_IN_ISSUER',
+  'INTAKE_SIGN_IN_CLIENT_ID',
+  'INTAKE_OWNER_USER_ID',
+  'INTAKE_PUBLIC_ORIGINS',
   'INTAKE_DEV_PORT',
   'INTAKE_DEV_TAILSCALE',
   'INTAKE_DEV_TAILSCALE_PORT',
@@ -59,6 +65,11 @@ const SETTINGS = new Set([
 ])
 
 const API_SETTINGS = new Set([
+  'INTAKE_ACCESS_MODE',
+  'INTAKE_SIGN_IN_ISSUER',
+  'INTAKE_SIGN_IN_CLIENT_ID',
+  'INTAKE_OWNER_USER_ID',
+  'INTAKE_PUBLIC_ORIGINS',
   'PATH',
   'HOME',
   'USER',

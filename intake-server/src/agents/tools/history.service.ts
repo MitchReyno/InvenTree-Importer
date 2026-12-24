@@ -20,7 +20,12 @@ import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { resolveHistoryEntries, type HistoryRow } from './history-entries.service.ts'
 import type { HistoryJob } from '#/agents/model.ts'
-import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.service.ts'
+import {
+  attemptBrief,
+  historyBriefRefs,
+  type AttemptBrief,
+  type LotBrief,
+} from './history-briefs.service.ts'
 import { readSessionLots } from '#/agents/session/session-lots.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { memberJobs } from '#/processing/reads.service.ts'
@@ -29,6 +34,7 @@ import {
   selectHistoryRows,
   selectScopedSessionJob,
   selectSessionBrief,
+  selectSessionOpenings,
 } from './history.repository.ts'
 import { selectAckedSeqs, selectAckedSeqText } from './inbox.repository.ts'
 import { INBOX_STREAM, OUTBOX_STREAM, type StoredHistoryRow } from '#/agents/model.ts'
@@ -143,7 +149,6 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
     config,
     rows.rows.map((row) => row.id),
   )
-  // TODO(#463): a pinned read takes its brief and divider from the URL's lot, not the session.
   const briefs: AttemptBrief[] = []
   const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
@@ -217,6 +222,31 @@ function startedBecause(
     return 'first'
   }
   return previous && FAILED_STATES.includes(previous) ? 'after_failure' : null
+}
+
+/**
+ * How a session of several lots opened: each lot's brief, in its header's lot order, and why it
+ * started where that holds for every lot, so the session reads the same through any of them.
+ */
+async function sessionOpening(
+  client: PoolClient,
+  attemptId: string,
+  lots: NonNullable<SessionHistoryAttemptDto['lots']>,
+) {
+  const { rows } = await selectSessionOpenings(client, attemptId)
+  const byJob = new Map(rows.map((row) => [row.job_id, row]))
+  const reasons = new Set<SessionHistoryAttemptDto['started_because']>()
+  const briefs: LotBrief[] = []
+  for (const lot of lots) {
+    const row = byJob.get(lot.job_id)!
+    reasons.add(startedBecause(row.previous_id === null, row.previous_state ?? undefined))
+    const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+    if (manifest.schema_version === 'bench-intake-input/7') {
+      briefs.push({ jobId: lot.job_id, lotId: lot.lot_id, brief: manifest.brief })
+    }
+  }
+  const [reason] = reasons
+  return { briefs, startedBecause: reasons.size === 1 ? reason : null }
 }
 
 async function inboxCursor(client: PoolClient, jobId: string) {
@@ -329,14 +359,14 @@ export async function readSessionHistory(
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
-    const { headers: attempts, briefs: allBriefs } = await historyAttempts(client, config, job)
+    const read = await historyAttempts(client, config, job)
     const shown = options.attemptId ?? job.currentAttemptId
-    if (options.attemptId && !attempts.some((attempt) => attempt.id === options.attemptId)) {
+    if (options.attemptId && !read.headers.some((attempt) => attempt.id === options.attemptId)) {
       fail('session_not_found', 404)
     }
-    const attemptBriefs = options.attemptId
-      ? allBriefs.filter((brief) => brief.attemptId === options.attemptId)
-      : allBriefs
+    const { headers: attempts, briefs: attemptBriefs } = options.attemptId
+      ? await wholeSession(client, read, options.attemptId)
+      : read
     const eligibility = await startFreshEligibility(client, config, [job.id], {
       captures: new Map([[batchId, snapshot]]),
     })
@@ -351,6 +381,7 @@ export async function readSessionHistory(
       ...(options.attemptId ? { members: await sessionMembers(client, options.attemptId) } : {}),
       capture: snapshot,
       ackedSeq: new Map([[job.id, ackedSeq], ...(await inboxCursors(client, [...peers]))]),
+      viewer: options.attemptId ?? null,
     }
     const entries = await resolveHistoryEntries(client, context, page)
     const oldest = page.at(-1)
@@ -408,6 +439,27 @@ export async function readSessionBrief(
     validate('SessionHistoryBrief', brief)
     return brief
   })
+}
+
+/** The read's attempts and briefs with one session's told as the whole session's, not one lot's. */
+async function wholeSession(
+  client: PoolClient,
+  read: Awaited<ReturnType<typeof historyAttempts>>,
+  attemptId: string,
+): Promise<typeof read> {
+  const briefs = read.briefs.filter((brief) => brief.attemptId === attemptId)
+  const lots = read.headers.find((attempt) => attempt.id === attemptId)?.lots
+  if (!lots || lots.length < 2) {
+    return { headers: read.headers, briefs }
+  }
+  const opening = await sessionOpening(client, attemptId, lots)
+  return {
+    headers: read.headers.map((attempt) =>
+      attempt.id === attemptId ? { ...attempt, started_because: opening.startedBecause } : attempt,
+    ),
+    // The stage is every lot's, as the group's is.
+    briefs: briefs.map((brief) => ({ ...brief, lots: opening.briefs })),
+  }
 }
 
 /** Every lot a session held, with its subject, so a read of the whole session resolves each one's proposals. */

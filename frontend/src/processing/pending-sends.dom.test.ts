@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { chat, history, status } from '#/test/session-history'
+import { chat, H, history, status } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import {
@@ -20,6 +20,7 @@ import {
 const send = (key: string, text: string, extra: Partial<PendingSend> = {}): PendingSend => ({
   key,
   text,
+  jobId: H.job,
   after: 2,
   status: 'sending',
   ...extra,
@@ -32,14 +33,13 @@ const scope: ServerScope = {
   targetContextId: 'context',
 }
 const session = {
-  storeKey: pendingSendKey(scope, 'batch', 'job', 'attempt'),
+  storeKey: pendingSendKey(scope, 'batch', H.attempt),
   batchId: 'batch',
-  jobId: 'job',
-  attemptId: 'attempt',
+  attemptId: H.attempt,
 }
 
 const historyKey = (which: 'newest' | 'page') =>
-  serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which)
+  serverQueryKey(scope, 'processing', 'batch', 'history', H.job, which)
 
 function heldSends() {
   return renderHook(() => usePendingSends(session.storeKey)).result.current
@@ -71,6 +71,24 @@ describe('unreadPendingSends', () => {
     const actionsOnly = history([status(250, 30, 'Working'), status(249, 29, 'Working')])
     expect(unreadPendingSends([saved], { ...actionsOnly, readOrder: 9 })).toEqual([saved])
     expect(unreadPendingSends([saved], { ...actionsOnly, readOrder: 11 })).toEqual([])
+  })
+
+  it('matches a send only to rows of the lot it went through, whichever lot the read is through', () => {
+    const first = send('a', 'Again?')
+    const otherRow = { id: `inbox:${H.otherJob}:3` }
+    // Each lot numbers its own rows, so the other lot's third row isn't this send's.
+    expect(
+      unreadPendingSends([first], history([chat(3, 3, 'Again?', otherRow)])).map(
+        (item) => item.key,
+      ),
+    ).toEqual(['a'])
+
+    const second = send('b', 'Again?', { jobId: H.otherJob })
+    const read = history([chat(3, 4, 'Again?', otherRow), chat(3, 3, 'Again?')])
+    expect(unreadPendingSends([first, second], read)).toEqual([])
+    const saved = { ...second, status: 'saved' as const, seq: 4, savedOrder: 10 }
+    const older = history([chat(9, 9, 'Later'), chat(3, 4, 'Again?', otherRow)])
+    expect(unreadPendingSends([saved], { ...older, readOrder: 9 })).toEqual([saved])
   })
 
   it('leaves an unconfirmed send to the message box', () => {
@@ -111,7 +129,7 @@ describe('the send store', () => {
     const client = createServerQueryClient()
 
     const key = (which: 'newest' | 'page', shown: string) =>
-      serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which, shown)
+      serverQueryKey(scope, 'processing', 'batch', 'history', H.job, which, shown)
 
     const item = send('k', 'Hello')
     startPendingSend(session, item)
@@ -123,17 +141,43 @@ describe('the send store', () => {
     })
     // A stale read of another session doesn't hold it; a stale read of its own does.
     client.setQueryData(key('newest', 'other'), { ...history([]), readOrder: 0 })
-    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('newest', H.attempt), { ...history([]), readOrder: 0 })
     client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
     retireCoveredSends(client, scope)
     expect(heldSends()).toHaveLength(1)
 
     client.setQueryData(key('page', 'all'), { ...history([]), readOrder: 0 })
-    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: nextHistoryOrder() })
+    client.setQueryData(key('newest', H.attempt), { ...history([]), readOrder: nextHistoryOrder() })
     retireCoveredSends(client, scope)
     expect(heldSends()).toHaveLength(1)
 
     client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(0)
+  })
+
+  it('keeps a saved send until reads of its session through every lot cover it', () => {
+    const client = createServerQueryClient()
+
+    const key = (jobId: string) =>
+      serverQueryKey(scope, 'processing', 'batch', 'history', jobId, 'page', H.attempt)
+
+    const item = send('k', 'Hello')
+    startPendingSend(session, item)
+    const stale = { ...history([]), readOrder: 0 }
+    client.setQueryData(key(H.job), stale)
+    client.setQueryData(key(H.otherJob), stale)
+    settlePendingSend(session.storeKey, {
+      ...item,
+      status: 'saved',
+      seq: 3,
+      savedOrder: nextHistoryOrder(),
+    })
+    client.setQueryData(key(H.job), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(1)
+
+    client.setQueryData(key(H.otherJob), { ...history([]), readOrder: nextHistoryOrder() })
     retireCoveredSends(client, scope)
     expect(heldSends()).toHaveLength(0)
   })

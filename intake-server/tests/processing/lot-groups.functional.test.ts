@@ -36,8 +36,6 @@ import {
   Result,
   tools,
   result,
-  stageJobs,
-  groupBatch,
   groupItems,
   settleClear,
   anchorOf,
@@ -46,9 +44,9 @@ import {
   assertPagesShowRows,
   claimedResearchAtCapacity,
   refusingClaims,
-  requeueLot,
   lotLeavingDuringSharedPreview,
 } from '#test/support/lot-groups.ts'
+import { stageJobs, groupBatch, requeueLot } from '#test/support/lot-jobs.ts'
 
 useSystemClock()
 
@@ -347,9 +345,13 @@ describe('lot-groups', () => {
         ...entry,
         id: entry.id.replace(/^inbox:(\d+)$/, `inbox:${job}:$1`),
       }))
-      // TODO(#463): each lot's read gives its own brief, so its sections differ by lot.
-      const briefs = (history.briefs ?? []).map(({ sections: _sections, ...brief }) => brief)
-      return { current: history.session.current_attempt_id, briefs, entries }
+      const opened = history.session.attempts.find((attempt) => attempt.id === g1)!
+      return {
+        current: history.session.current_attempt_id,
+        because: opened.started_because,
+        briefs: history.briefs,
+        entries,
+      }
     }
     const viaA = await through(a)
     for (const job of [b, c]) {

@@ -53,11 +53,14 @@ test('translation admits only the tailnet host, origin and owner, and presents t
     'tailscale-user-login': login,
     'tailscale-user-name': 'Owner',
     'x-intake-csrf': 'token',
+    'x-intake-public-origin': 'https://attacker.example',
   }
   assert.deepEqual(translate(admitted, options), {
     host: '127.0.0.1:4330',
     origin: 'http://127.0.0.1:4330',
     'x-intake-csrf': 'token',
+    // The gateway's own, not the one the request carried.
+    'x-intake-public-origin': publicOrigin,
   })
   const { origin: _origin, ...navigation } = admitted
   assert.equal(translate(navigation, options).origin, undefined)
@@ -148,12 +151,14 @@ test('gateway forwards admitted HTTP and upgrade requests to loopback with trans
     host: 'bench.example-tailnet.ts.net',
     origin: publicOrigin,
     'tailscale-user-login': login,
+    'X-Intake-Public-Origin': 'https://attacker.example',
   }
 
   assert.deepEqual(await get(port, admitted), { status: 200, body: 'upstream' })
   assert.equal(seen[0].host, `127.0.0.1:${upstreamPort}`)
   assert.equal(seen[0].origin, `http://127.0.0.1:${upstreamPort}`)
   assert.equal(seen[0]['tailscale-user-login'], undefined)
+  assert.equal(seen[0]['x-intake-public-origin'], publicOrigin)
 
   assert.equal((await get(port, { ...admitted, origin: 'https://attacker.example' })).status, 403)
   assert.equal((await get(port, { ...admitted, host: `127.0.0.1:${port}` })).status, 403)
@@ -164,6 +169,7 @@ test('gateway forwards admitted HTTP and upgrade requests to loopback with trans
   assert.match(switched, /echo:ping/)
   assert.equal(seen[1].host, `127.0.0.1:${upstreamPort}`)
   assert.equal(seen[1].origin, `http://127.0.0.1:${upstreamPort}`)
+  assert.equal(seen[1]['x-intake-public-origin'], publicOrigin)
 
   assert.match(
     await upgrade(port, { ...admitted, 'tailscale-user-login': 'other' }),

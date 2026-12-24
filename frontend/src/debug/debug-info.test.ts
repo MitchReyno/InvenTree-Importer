@@ -12,7 +12,7 @@ describe('debugInfoText', () => {
         status: 'ready',
         api_version: 'bench-intake-app/1',
         deployment: 'restricted-local-development',
-        identity: 'deferred_T11',
+        identity: 'development_key',
         web: 'available',
         media: 'disabled',
         updates: 'websocket-with-polling-fallback',

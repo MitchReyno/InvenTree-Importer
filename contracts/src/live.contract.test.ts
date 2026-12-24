@@ -161,7 +161,7 @@ test('readiness says approvals are separately supervised and names the class of 
     status: 'ready',
     api_version: 'bench-intake-app/1',
     deployment: 'restricted-local-development',
-    identity: 'deferred_T11',
+    identity: 'development_key',
     web: 'unavailable',
     media: 'disabled',
     updates: 'websocket-with-polling-fallback',
@@ -169,6 +169,7 @@ test('readiness says approvals are separately supervised and names the class of 
   }
   for (const target of ['owned_test', 'local_inventree', 'designated_server', 'none']) {
     validate('Readiness', { ...readiness, apply_target: target })
+    validate('Readiness', { ...readiness, identity: 'inventree_login', apply_target: target })
   }
   assert.throws(() => validate('Readiness', readiness))
   assert.throws(() => validate('Readiness', { ...readiness, apply_target: 'production' }))

@@ -141,6 +141,12 @@ export function fakeLotWork({
   const bump = (row: Row, change: Row) =>
     Object.assign(row, change, { revision: String(Number(row.revision) + 1) })
   const job = (id: unknown) => fake.find('processing_job', { id })[0]
+  const moved = (lineage: unknown, generation: unknown) =>
+    fake.find('agent_session_inbox_handover', {
+      session_lineage_id: lineage,
+      queue_generation: generation,
+      to_attempt_id: null,
+    })
   const ended = ['superseded', 'cancelled', 'failed', 'ready']
   const fake = fakeLotGroup(
     {
@@ -155,6 +161,7 @@ export function fakeLotWork({
       ),
       capture_instruction: [],
       agent_settings: [],
+      agent_session_inbox_handover: [],
       ...tables,
     },
     [
@@ -294,6 +301,34 @@ export function fakeLotWork({
                 !ended.includes(String(row.state)) || (row.state === 'failed' && state === 'ready'),
             )
             .map((row) => bump(row, { state })),
+      },
+      // `selectLotReaders`, of which only the queue entry a lot waits in is read here
+      {
+        match: 'j.queue_generation::text END AS waiting',
+        reply: ([ids]) =>
+          (ids as string[]).flatMap((id) =>
+            fake.find('processing_job', { id }).map((row) => ({
+              job_id: id,
+              waiting: row.state === 'unclaimed' ? row.queue_generation : null,
+              reader: null,
+            })),
+          ),
+      },
+      // `insertHandovers`: the inbox here holds system notices alone, which name no session
+      { match: 'INSERT INTO public.agent_session_inbox_handover(', reply: () => [] },
+      // `updateHandoverGeneration` and `updateHandoverAttempt`: messages Start fresh moved, kept
+      // here with their lineage
+      {
+        match: 'inbox_handover h SET queue_generation=$2::bigint',
+        reply: ([lineage, generation]) =>
+          moved(lineage, String(Number(generation) - 1)).map((row) =>
+            Object.assign(row, { queue_generation: generation }),
+          ),
+      },
+      {
+        match: 'inbox_handover h SET to_attempt_id=$3',
+        reply: ([lineage, generation, attempt]) =>
+          moved(lineage, generation).map((row) => Object.assign(row, { to_attempt_id: attempt })),
       },
       // `selectOutcomeBasis`
       {

@@ -28,6 +28,7 @@ import {
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 import { batchQuestionsById } from '#/processing/reads.service.ts'
 import { selectAttemptProposals } from './history.repository.ts'
+import { namedDeliveries } from './handover.service.ts'
 import type { HistoryJob } from '#/agents/model.ts'
 
 /** One stored row of the page, validated against its stream's contract, with its job. */
@@ -49,6 +50,8 @@ export interface HistoryContext {
   members?: ReadonlyMap<string, Pick<HistoryJob, 'subjectId'>>
   capture: CaptureSnapshotDto
   ackedSeq: ReadonlyMap<string, bigint>
+  /** The session read whole; null for a job's history across its sessions. */
+  viewer: string | null
 }
 
 type OutboxOf<K extends SessionOutboxItemDto['kind']> = Extract<SessionOutboxItemDto, { kind: K }>
@@ -936,6 +939,13 @@ export async function resolveHistoryEntries(
   }
   resolved.questions = await questionsById(client, context, ids.questions)
 
+  const named = await namedDeliveries(
+    client,
+    rows.flatMap((row) =>
+      row.stream === 'inbox' && row.item.kind === 'chat' ? [row.item.id] : [],
+    ),
+    context.viewer,
+  )
   const entries: SessionHistoryEntryDto[] = []
   for (const row of rows) {
     if (row.stream === 'outbox') {
@@ -956,7 +966,9 @@ export async function resolveHistoryEntries(
     entries.push({
       id: inboxEntryId(row.item, row.jobId, context.jobs.has(row.jobId)),
       at: row.item.created_at,
-      read: BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n),
+      ...(named.get(row.item.id) ?? {
+        read: BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n),
+      }),
       ...inboxEntry(resolved, row),
     })
   }
