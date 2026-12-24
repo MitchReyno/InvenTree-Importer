@@ -69,7 +69,9 @@ describe('stepped-answer', () => {
     expect(stepComplete(number({ value: '380', inWords: true }))).toBe(false)
     expect(stepComplete(number({ inWords: true, words: 'A few' }))).toBe(true)
     expect(['1', '0.5', '0.000001'].map(validQuantity)).toEqual([true, true, true])
-    expect(['0', '-1', '1.50', '1e3', ''].map(validQuantity)).toEqual(Array(5).fill(false))
+    expect(['0', '-1', '1.50', '1e3', '0.1234567', ''].map(validQuantity)).toEqual(
+      Array(6).fill(false),
+    )
   })
 
   it('limits words by characters, not UTF-16 units', () => {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { ProcessingJobDto, ProcessingQuestionDto } from '@invimport/contracts'
+import type {
+  ProcessingJobDto,
+  ProcessingQuestionDto,
+  SessionContinuationDto,
+} from '@invimport/contracts'
 import {
   answered,
   choiceQuestion,
@@ -14,9 +18,9 @@ const BATCH = '10000000-0000-4000-8000-000000000001'
 
 const none = () => undefined
 
-/** An Examine job asking these questions; the lines read nothing else of it. */
-const job = (questions: ProcessingQuestionDto[]) =>
-  ({ id: Q.job, stage: 'examine', questions }) as unknown as ProcessingJobDto
+/** An Examine job asking these questions, with only the fields the lines read. */
+const job = (questions: ProcessingQuestionDto[], continuation?: SessionContinuationDto) =>
+  ({ id: Q.job, stage: 'examine', questions, continuation }) as unknown as ProcessingJobDto
 
 const confirmedHere = (questionId: string): ConfirmedAnswer => ({
   questionId,
@@ -55,6 +59,16 @@ describe('answeredItems', () => {
     expect(isAnswered(question, none)).toBe(false)
     expect(isAnswered(question, confirmed)).toBe(true)
     expect(answeredItems([job([question])], { ...context, confirmed })).toHaveLength(1)
+  })
+
+  it('says when the job’s own session reads the answer', () => {
+    const question = answered(
+      choiceQuestion(1),
+      fullAnswer('Contents verified', { delivery: { state: 'waiting', read_at: null } }),
+    )
+    const [item] = answeredItems([job([question], { action: 'running', needs: [] })], context)
+
+    expect(item.line.status).toBe('waiting for Examine to read it')
   })
 
   it('links the session that asked, and the lot while it is live', () => {

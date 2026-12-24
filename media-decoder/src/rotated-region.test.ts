@@ -86,7 +86,7 @@ describe('rotated-region', () => {
       version: 'documentary-rotated-region/1',
       source_version_id: '20000000-0000-4000-8000-000000000022',
       source_digest: 'a'.repeat(64),
-      page: 1,
+      page: 3,
       source_width: SIZE,
       source_height: SIZE,
       center_x_micro: '12000000',
@@ -96,7 +96,8 @@ describe('rotated-region', () => {
       rotation_millidegrees: 0,
       output_width: 8,
       output_height: 4,
-    } as RotatedMediaRecipeDto
+      aspect_ratio: null,
+    }
     const png = await sharp(pixels, { raw }).png().toBuffer()
 
     const page = await decodeRotatedRegion(

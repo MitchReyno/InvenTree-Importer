@@ -48,7 +48,7 @@ describe('hidePageBehind', () => {
     expect(hidden()).toEqual([])
   })
 
-  it('closes one modal once, however often it is told to', () => {
+  it('shows a modal again once the one over it closes, however often that is told to', () => {
     add('page')
     add('backdrop one')
     const first = hidePageBehind(add('one'))
@@ -56,18 +56,6 @@ describe('hidePageBehind', () => {
     const second = hidePageBehind(add('two'))
 
     second()
-    second()
-    expect(hidden()).toEqual(['page', 'backdrop two', 'two'])
-    first()
-  })
-
-  it('shows a modal again that another opened over', () => {
-    add('page')
-    add('backdrop one')
-    const first = hidePageBehind(add('one'))
-    add('backdrop two')
-    const second = hidePageBehind(add('two'))
-
     second()
     expect(hidden()).toEqual(['page', 'backdrop two', 'two'])
     first()

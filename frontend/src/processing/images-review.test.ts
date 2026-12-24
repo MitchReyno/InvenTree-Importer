@@ -314,6 +314,10 @@ describe('a crop in words', () => {
       'gamma 1.10',
       'sharpened',
     ])
+    expect([1, 2].map((turns) => adjustmentChips(recipe(1, { quarter_turns: turns })))).toEqual([
+      ['¼ turn'],
+      ['½ turn'],
+    ])
     expect(adjustmentChips(recipe(1, { straighten_millidegrees: 500 }))).toEqual([
       'straightened +0.5°',
     ])

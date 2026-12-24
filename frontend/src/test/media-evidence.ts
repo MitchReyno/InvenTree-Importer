@@ -7,19 +7,24 @@ export const photoVersion = (
   n: number,
   evidence: number,
   extra: Partial<MediaVersionDto> = {},
-): MediaVersionDto => ({
-  id: mediaId(n),
-  evidence_id: mediaId(evidence),
-  kind: 'original',
-  digest: 'a'.repeat(64),
-  byte_size: '1024',
-  media_type: 'image/jpeg',
-  state: 'ready',
-  decoder_build: null,
-  recipe: null,
-  pages: [{ page: 1, width: 4000, height: 3000, preview_id: mediaId(n + 0x1000) }],
-  ...extra,
-})
+): MediaVersionDto => {
+  const version: MediaVersionDto = {
+    id: mediaId(n),
+    evidence_id: mediaId(evidence),
+    kind: 'original',
+    digest: 'a'.repeat(64),
+    byte_size: '1024',
+    media_type: 'image/jpeg',
+    state: 'ready',
+    decoder_build: null,
+    recipe: null,
+    pages: [{ page: 1, width: 4000, height: 3000, preview_id: mediaId(n + 0x1000) }],
+    ...extra,
+  }
+  validate('MediaVersion', version)
+
+  return version
+}
 
 /** A photo in the batch, linked to nothing. */
 export function photoEvidence(

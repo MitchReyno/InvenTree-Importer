@@ -1,6 +1,11 @@
+import { GlobalFonts } from '@napi-rs/canvas'
 import sharp from 'sharp'
-import { assert, describe, test } from 'vitest'
-import { VIEW_MARK_UNITS, type MediaViewMarkDto } from '@invimport/contracts/media'
+import { assert, describe, test, vi } from 'vitest'
+import {
+  VIEW_MARK_LABEL_MAX_CHARACTERS,
+  VIEW_MARK_UNITS,
+  type MediaViewMarkDto,
+} from '@invimport/contracts/media'
 import { drawMarks, MARK_FONT_FAMILY, markFont } from './view-marks.ts'
 
 const WIDTH = 400
@@ -40,9 +45,15 @@ async function drawn(...marks: MediaViewMarkDto[]) {
 }
 
 describe('view-marks', () => {
-  test('the label font is registered once, under the app’s own name', () => {
+  test('the label font is registered once, under the app’s own name', (t) => {
+    const register = vi.spyOn(GlobalFonts, 'registerFromPath')
+    t.onTestFinished(() => register.mockRestore())
+
     assert.strictEqual(markFont(), MARK_FONT_FAMILY)
     assert.strictEqual(markFont(), MARK_FONT_FAMILY)
+    // None when an earlier file in this process registered it: the registry is the process's own.
+    assert.isAtMost(register.mock.calls.length, 1)
+    assert.isTrue(GlobalFonts.has(MARK_FONT_FAMILY))
   })
 
   test('with no marks the view is unchanged', async () => {
@@ -102,6 +113,7 @@ describe('view-marks', () => {
     })
 
     assert.isTrue(inked(75, 91, 90, 109))
+    assert.isFalse(inked(0, 114, WIDTH, HEIGHT))
     assert.isFalse(inked(302, 0, WIDTH, HEIGHT))
   })
 
@@ -111,20 +123,25 @@ describe('view-marks', () => {
     const centre = await label(0.5, 0.5)
     const corner = await label(1, 1)
 
-    assert.isTrue(centre.inked(195, 95, 205, 105))
-    assert.isFalse(centre.inked(0, 0, 150, HEIGHT))
-    assert.isTrue(corner.inked(350, 178, 400, 200))
+    // The pill is about 50 by 22 pixels.
+    assert.isTrue(centre.inked(178, 95, 190, 105))
+    assert.isTrue(centre.inked(210, 95, 222, 105))
+    assert.isFalse(centre.inked(0, 0, WIDTH, 86))
+    assert.isFalse(centre.inked(0, 114, WIDTH, HEIGHT))
+    assert.isTrue(corner.inked(354, 180, 372, 187))
   })
 
   test('a label too long for the view is shrunk to fit it whole', async () => {
     const { inked } = await drawn({
       kind: 'label',
       at: { x: share(0.5), y: share(0.5) },
-      label: 'A label much longer than this small view is wide at its usual size',
+      label: 'W'.repeat(VIEW_MARK_LABEL_MAX_CHARACTERS),
     })
 
     assert.isTrue(inked(0, 90, 20, 110))
     assert.isTrue(inked(380, 90, 400, 110))
-    assert.isFalse(inked(0, 0, WIDTH, 88))
+    // Its height shrinks with it, from about 22 pixels.
+    assert.isFalse(inked(0, 0, WIDTH, 91))
+    assert.isFalse(inked(0, 109, WIDTH, HEIGHT))
   })
 })

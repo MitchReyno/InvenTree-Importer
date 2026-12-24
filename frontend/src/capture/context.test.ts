@@ -18,6 +18,8 @@ const SUPPLIER = {
   model: 'company',
   pk: '7',
 } as const
+type Intent = NonNullable<Snapshot['settings_intent']>
+type ReferenceDraft = NonNullable<Snapshot['reference_drafts']>[number]
 const DRAFT = '20000000-0000-4000-8000-0000000000d1'
 
 /** A one-lot batch after an edit. */
@@ -98,44 +100,69 @@ describe('contextDescription', () => {
 })
 
 describe('new records a batch has drafted', () => {
-  /** A batch whose settings use a draft; only the fields these readers take are given. */
-  const drafted = (intent: object, kind: string, change: object = {}) =>
-    ({
-      ...batch(),
-      settings_intent: intent,
-      reference_drafts: [{ draft_id: DRAFT, kind, value: { name: 'New one' } }],
+  const provenance = { version: '1', actor_id: actor, created_at: '2026-11-02T00:00:00.000Z' }
+  const company: ReferenceDraft = {
+    ...provenance,
+    draft_id: DRAFT,
+    kind: 'company',
+    value: { name: 'New one', description: '', also_manufacturer: false, logo: null },
+  }
+  const place: ReferenceDraft = {
+    ...provenance,
+    draft_id: DRAFT,
+    kind: 'location',
+    value: { name: 'New one', description: '', parent: null },
+  }
+
+  /** A batch with this draft, whose settings choose a supplier and a default location. */
+  const drafted = (
+    draft: ReferenceDraft,
+    supplier: Intent['value']['supplier'],
+    location: string | null = null,
+    change: Partial<Snapshot> = {},
+  ) =>
+    batch({
+      reference_drafts: [draft],
+      settings_intent: {
+        ...provenance,
+        value: {
+          supplier,
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: [], auto: true },
+        },
+        default_location_draft: location,
+      },
       ...change,
-    }) as unknown as Snapshot
+    })
 
-  const supplier = (change: object = {}) => ({
-    value: { supplier: { selection: { mode: 'draft', draft_id: DRAFT }, ...change } },
-  })
-
-  const location = { value: {}, default_location_draft: DRAFT }
+  const using = { absent: false, selection: { mode: 'draft', draft_id: DRAFT } } as const
+  const unset = { absent: false, selection: { mode: 'unset' } } as const
 
   it('names the new supplier while the batch uses it', () => {
-    const using = drafted(supplier(), 'company')
+    const chosen = drafted(company, using)
 
-    expect(supplierDraftName(using)).toBe('New one')
-    expect(contextDescription(using, null, 'supplier')).toBe(
+    expect(supplierDraftName(chosen)).toBe('New one')
+    expect(contextDescription(chosen, null, 'supplier')).toBe(
       'New supplier New one · created only after approval',
     )
-    expect(contextDescription(using, null, 'tags')).toBe('Not selected')
+    expect(contextDescription(chosen, null, 'tags')).toBe('Not selected')
     expect(supplierDraftName(batch())).toBeNull()
-    expect(supplierDraftName(drafted(supplier({ absent: true }), 'company'))).toBeNull()
-    expect(
-      supplierDraftName(drafted(supplier({ selection: { mode: 'unset' } }), 'company')),
-    ).toBeNull()
-    expect(supplierDraftName(drafted(supplier(), 'location'))).toBeNull()
+    expect(supplierDraftName(drafted(company, { ...using, absent: true }))).toBeNull()
+    expect(supplierDraftName(drafted(company, unset))).toBeNull()
   })
 
   it('names the new default location until a default is set', () => {
-    const defaults = { ...batch().defaults, location: { mode: 'clear' } }
+    const defaults: Snapshot['defaults'] = { ...batch().defaults, location: { mode: 'clear' } }
 
-    expect(locationDraftName(drafted(location, 'location'))).toBe('New one')
-    expect(locationDraftName(drafted(location, 'company'))).toBeNull()
-    expect(locationDraftName(drafted(location, 'location', { defaults }))).toBeNull()
+    expect(locationDraftName(drafted(place, unset, DRAFT))).toBe('New one')
+    expect(locationDraftName(drafted(place, unset))).toBeNull()
+    expect(locationDraftName(drafted(place, unset, DRAFT, { defaults }))).toBeNull()
     expect(locationDraftName(batch())).toBeNull()
+  })
+
+  it('takes no draft of the other kind', () => {
+    expect(supplierDraftName(drafted(place, using))).toBeNull()
+    expect(locationDraftName(drafted(company, unset, DRAFT))).toBeNull()
   })
 })
 

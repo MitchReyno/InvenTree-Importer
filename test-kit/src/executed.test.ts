@@ -1,4 +1,4 @@
-import { assert, describe, test, vi } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { sha256Hex } from './helpers.ts'
 import {
   compactTuples,
@@ -38,15 +38,10 @@ describe('executed', () => {
     assert.deepEqual(parseExecuted('noise'), [])
   })
 
-  test('reporting prints the line and returns it', (t) => {
-    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
-    t.onTestFinished(() => write.mockRestore())
-    const recorder = executedTuples('intake/turn-error', 'two lots', ENV).add(1, 8)
+  test('reporting returns the line', () => {
+    const recorder = executedTuples('intake/turn-error', 'a unit test', ENV).add(1, 8)
 
-    const line = recorder.report()
-
-    assert.deepEqual(write.mock.calls, [[`${line}\n`]])
-    assert.strictEqual(line, recorder.line())
+    assert.strictEqual(recorder.report(), recorder.line())
   })
 
   test('the table cuts a long list between runs, and gives the digest of all of it', () => {

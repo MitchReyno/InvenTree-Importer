@@ -116,6 +116,35 @@ describe('lotResult', () => {
     expect(asks({ candidates: [matchPart({ verdict: 'possible' })] })).toBe('Possible: IC-1')
   })
 
+  it('marks each kind of result by its tone and glyph', () => {
+    const mark = (lot: Partial<MatchLotDto>, question?: Parameters<typeof lotResult>[1]) => {
+      const { glyph, tone } = lotResult(matchLot(lot), question)
+
+      return `${tone} ${glyph}`
+    }
+
+    const decision = (value: Parameters<typeof decided>[0]) =>
+      mark({ state: 'decided', outcome: decided(value) })
+
+    expect(mark({ state: 'searching' })).toBe('outline …')
+    expect(mark({ state: 'unavailable' })).toBe('bad !')
+    expect(mark({ state: 'held' })).toBe('outline ⏸')
+    expect(mark({ state: 'clear' })).toBe('info ＋')
+    expect(mark({ state: 'question' }, matchQuestion())).toBe('warn ?')
+    expect(mark({ state: 'question' }, matchQuestion({ kind: 'contribution' }))).toBe('bad !')
+    expect(mark({ state: 'question' }, matchQuestion({ kind: 'target_lost' }))).toBe('warn !')
+    expect(
+      mark(
+        { state: 'question' },
+        matchQuestion({ candidates: [matchPart({ verdict: 'duplicate' })] }),
+      ),
+    ).toBe('bad !')
+    expect(decision('add_stock')).toBe('ok ✓')
+    expect(decision('fill_gaps')).toBe('ok ✓')
+    expect(decision('new_part')).toBe('info ＋')
+    expect(decision('already_imported')).toBe('neutral –')
+  })
+
   it('works out what is asked from the lot when the question isn’t read', () => {
     expect(text({ state: 'question', candidates: [matchPart()] })).toBe('Exact: IC-1')
     expect(text({ state: 'question', contribution: CONTRIBUTION })).toBe('Already imported?')

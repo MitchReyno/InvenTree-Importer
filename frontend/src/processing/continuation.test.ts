@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionContinuationDto } from '@invimport/contracts'
+import { SessionContinuation, type SessionContinuationDto } from '@invimport/contracts'
+import { checkedPart } from '@invimport/contracts/testing'
 import {
   continuationEnded,
   continuationNeedsSaying,
@@ -15,7 +16,9 @@ const VIA = {
 const to = (
   action: SessionContinuationDto['action'],
   rest: Partial<SessionContinuationDto> = {},
-): SessionContinuationDto => ({ action, needs: [], ...rest })
+): SessionContinuationDto => {
+  return checkedPart('SessionContinuation', SessionContinuation, { action, needs: [], ...rest })
+}
 
 describe('continuationNeedsSaying', () => {
   it('leaves a session that is working, or waiting for a message, to itself', () => {

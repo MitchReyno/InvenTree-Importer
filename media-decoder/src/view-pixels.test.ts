@@ -1,6 +1,10 @@
 import sharp from 'sharp'
 import { assert, describe, test } from 'vitest'
-import { viewLayout, type MediaViewRecipeDto } from '@invimport/contracts/media'
+import {
+  VIEW_MAX_STRAIGHTEN_MILLIDEGREES,
+  viewLayout,
+  type MediaViewRecipeDto,
+} from '@invimport/contracts/media'
 import { viewPixels } from './view-pixels.ts'
 
 const WIDTH = 40
@@ -69,13 +73,16 @@ describe('view-pixels', () => {
   })
 
   test('straightening turns the content clockwise by the angle', async () => {
-    const region = { x: 14, y: 4, width: 12, height: 12 }
+    const region = { x: 14, y: 2, width: 12, height: 14 }
     const straight = await view(region)
-    const turned = await view(region, { angle: 30_000 })
+    const turned = await view(region, { angle: VIEW_MAX_STRAIGHTEN_MILLIDEGREES })
+
+    // Resampling along the slanted boundary shifts the levels a little.
+    const half = ([red, green]: number[]) => (red > green ? 'left' : 'right')
 
     // The boundary between the halves leans to the right at the top, and to the left below.
-    assert.deepEqual([straight.at(6, 0), turned.at(6, 0)], [GREEN, RED])
-    assert.deepEqual([straight.at(5, 11), turned.at(5, 11)], [RED, GREEN])
+    assert.deepEqual([straight.at(6, 0), turned.at(6, 0)].map(half), ['right', 'left'])
+    assert.deepEqual([straight.at(5, 13), turned.at(5, 13)].map(half), ['left', 'right'])
   })
 
   test('a layout of another size is resized to it', async () => {
@@ -91,6 +98,8 @@ describe('view-pixels', () => {
 
     assert.deepEqual(info, { width: 20, height: 10, channels: 3 })
     assert.lengthOf(data, 20 * 10 * 3)
+    // Pixels in the left and right halves of the fourth row.
+    assert.deepEqual([[...data.subarray(192, 195)], [...data.subarray(225, 228)]], [RED, GREEN])
   })
 
   test('a transparent page is seen on white', async () => {
