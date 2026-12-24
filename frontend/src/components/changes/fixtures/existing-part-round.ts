@@ -347,7 +347,7 @@ const issue = (code: string, message: string): ManualIssueDto => ({
 export const partIssues: ManualIssueDto[] = [
   issue(
     'existing_value_changed',
-    'InvenTree now has “2%” for Tolerance, not the value Review showed. Look at it in Records and confirm it again.',
+    'InvenTree now has “2%” for Tolerance, not the value Review showed. Confirm it again in Records, or clear it.',
   ),
   issue(
     'part_locked',

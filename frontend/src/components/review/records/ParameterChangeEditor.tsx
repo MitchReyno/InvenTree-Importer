@@ -13,6 +13,7 @@ import {
   parameterFound,
   whereBlocked,
   type Standing,
+  type Blocked,
 } from '#/records/change-standing'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
 import { space } from '#/theme/generated/tokens'
@@ -32,7 +33,7 @@ type Props = {
   /** The Part's parameters, or null when they aren't known whole. */
   rows: readonly HeldParameter[] | null
   /** What was read when none can be changed, for a reason the section gives; null otherwise. */
-  blocked: readonly HeldParameter[] | null
+  blocked: Blocked<HeldParameter> | null
   /** False once Records no longer decides so, when what was confirmed isn't applied here. */
   current: boolean
   save: Save
@@ -105,7 +106,10 @@ export function ParameterChangeEditor({
         change,
         current,
         blocked
-          ? whereBlocked(parameterFound(confirmed, blocked, change.template_pk, partName))
+          ? whereBlocked(
+              parameterFound(confirmed, blocked.rows, change.template_pk, partName),
+              blocked,
+            )
           : parameterFound(confirmed, rows, change.template_pk, partName),
       )
     : unconfirmed(change, held?.data)

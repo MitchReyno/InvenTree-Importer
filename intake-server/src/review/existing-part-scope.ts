@@ -60,8 +60,8 @@ export function namedParameters(templates: readonly string[], nameOf: TemplateNa
 /** What InvenTree has for the first now, when that was read, and how many more moved. */
 function changedMessage([first, ...others]: readonly ParameterFact[], nameOf: TemplateNames) {
   const again = others.length
-    ? 'Look at them in Records and confirm them again.'
-    : 'Look at it in Records and confirm it again.'
+    ? 'Confirm them again in Records, or clear them.'
+    : 'Confirm it again in Records, or clear it.'
   if (first!.held === undefined) {
     const templates = [first!, ...others].map(({ template }) => template)
     return `What InvenTree has for ${namedParameters(templates, nameOf)} changed since Review showed it. ${again}`
@@ -140,9 +140,11 @@ function companyIssue(
     case 'other': {
       const number = role === 'manufacturer' ? 'MPN' : 'SKU'
       const shown = fact.number ? ` with the ${number} “${shortened(fact.number)}”` : ''
+      // Records takes no supplier part InvenTree has already: nothing would be left to add.
+      const same = role === 'manufacturer' && fact.number ? ', or choose the same MPN' : ''
       return issue(
         'company_part_present',
-        `This lot’s Part already has a ${partOf(role)} from ${company}${shown}. Clear the one chosen in Records, or choose the same ${number}.`,
+        `This lot’s Part already has a ${partOf(role)} from ${company}${shown}. Clear the one chosen in Records${same}.`,
         lotId,
       )
     }

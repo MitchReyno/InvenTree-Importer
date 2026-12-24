@@ -11,21 +11,29 @@ import {
 
 /**
  * What the Part has now, against what was confirmed for it: as it was then or not read, not to be
- * changed for a reason the section gives, the same already, or something else, so preparation
- * blocks the lot until the operator looks again.
+ * changed for a reason the section gives, not checked here for one, the same already, or something
+ * else, so preparation blocks the lot until the operator looks again.
  */
 export type Found =
   | { kind: 'as_confirmed' }
   | { kind: 'blocked' }
+  | { kind: 'unchecked' }
   | { kind: 'held'; text: string }
   | { kind: 'moved'; pill: string; text: string }
 
 const AS_CONFIRMED: Found = { kind: 'as_confirmed' }
 const NOTHING_LEFT = 'Nothing is left to do here.'
 
-/** In a list where nothing can be changed: only what InvenTree has already still stands. */
-export const whereBlocked = (found: Found): Found =>
-  found.kind === 'held' ? found : { kind: 'blocked' }
+/** What was read of a list where nothing can be changed, and whether preparing may find it can. */
+export type Blocked<Row> = { rows: readonly Row[] | null; rechecked: boolean }
+
+/** In such a list: what InvenTree has already still stands, and what is found there still counts. */
+export function whereBlocked(found: Found, { rechecked }: Pick<Blocked<unknown>, 'rechecked'>) {
+  if (found.kind === 'held' || (rechecked && found.kind === 'moved')) {
+    return found
+  }
+  return { kind: rechecked ? 'unchecked' : 'blocked' } satisfies Found
+}
 
 /** The server's rules are `heldState` and `parameterFinding`. */
 export function parameterFound(
@@ -84,11 +92,15 @@ export function companyPartFound(
           : NOTHING_LEFT,
     }
   }
-  return {
-    kind: 'moved',
-    pill: 'Needs choosing again',
-    text: `${partName} already has ${companyPartText(held.row)}, and approval never adds another from the same company. Choose that number or clear this before approving.`,
-  }
+  const why = `${partName} already has ${companyPartText(held.row)}, and approval never adds another from the same company.`
+  // Records takes only a manufacturer part InvenTree has already, for a supplier part to link to.
+  return role === 'manufacturer' && held.row.number
+    ? {
+        kind: 'moved',
+        pill: 'Needs choosing again',
+        text: `${why} Choose that number or clear this before approving.`,
+      }
+    : { kind: 'moved', pill: 'Needs clearing', text: `${why} Clear this before approving.` }
 }
 
 /** How a confirmed change stands: its pill and the sentence under it, always from one state. */
@@ -119,6 +131,13 @@ export function changeStanding(
   switch (found.kind) {
     case 'blocked':
       return { tone: 'warn', pill: 'Confirmed; can’t be applied now', text: null, moved: false }
+    case 'unchecked':
+      return {
+        tone: 'warn',
+        pill: 'Confirmed; not checked here',
+        text: 'Preparing checks InvenTree again.',
+        moved: false,
+      }
     case 'held':
       return { tone: 'neutral', pill: 'InvenTree has this already', text: found.text, moved: false }
     case 'moved':

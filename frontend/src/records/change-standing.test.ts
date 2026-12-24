@@ -13,6 +13,7 @@ const valueNow = (data: string, row_pk = tolerance.row_pk) =>
   parameterFound(confirmed, [{ ...tolerance, data, row_pk }], '211', PART)
 
 const VISHAY = { pk: '601' }
+const YAGEO = { pk: '640' }
 
 const makerNow = (company: { pk: string } | { name: string }, number: string) =>
   companyPartFound(company, number, makers, 'manufacturer', PART)
@@ -48,13 +49,41 @@ it('has nothing left to do for a value or company part InvenTree has already', (
 })
 
 it('is confirmed but stuck where nothing can be changed, unless InvenTree has it already', () => {
-  expect(changeStanding(change, true, whereBlocked(valueNow('5%')))).toEqual({
+  const refused = { rechecked: false }
+  expect(changeStanding(change, true, whereBlocked(valueNow('5%'), refused))).toEqual({
     tone: 'warn',
     pill: 'Confirmed; can’t be applied now',
     text: null,
     moved: false,
   })
-  expect(whereBlocked(valueNow('1%'))).toEqual(valueNow('1%'))
+  expect(whereBlocked(valueNow('2%'), refused)).toEqual({ kind: 'blocked' })
+  expect(whereBlocked(valueNow('1%'), refused)).toEqual(valueNow('1%'))
+})
+
+it('is only unchecked where preparing may find it can be made, unless what was read says more', () => {
+  const partial = { rechecked: true }
+  expect(changeStanding(change, true, whereBlocked(makerNow(YAGEO, 'RC0603'), partial))).toEqual({
+    tone: 'warn',
+    pill: 'Confirmed; not checked here',
+    text: 'Preparing checks InvenTree again.',
+    moved: false,
+  })
+  for (const found of [makerNow(VISHAY, 'CRCW-10K'), makerNow(VISHAY, 'CRCW-22K')]) {
+    expect(whereBlocked(found, partial)).toEqual(found)
+  }
+})
+
+it('offers the number InvenTree has only where Records can choose it', () => {
+  const none = [{ ...makers[0], number: null }]
+  for (const found of [
+    companyPartFound(VISHAY, 'CRCW-22K', makers, 'supplier', PART),
+    companyPartFound(VISHAY, 'CRCW-22K', none, 'manufacturer', PART),
+  ]) {
+    expect(found).toMatchObject({
+      pill: 'Needs clearing',
+      text: expect.stringMatching(/from the same company\. Clear this before approving\.$/),
+    })
+  }
 })
 
 it('asks for another look, in amber, once what InvenTree has moved', () => {

@@ -13,7 +13,7 @@ import {
 } from '#/test/existing-part'
 import { partLots } from '#/records/part-lots'
 import { render } from '#/test/render'
-import { LotPartChanges, type HeldRows } from './LotPartChanges'
+import { LotPartChanges, type BlockedRows, type HeldRows } from './LotPartChanges'
 
 const read = holdings()
 const HELD: HeldRows = {
@@ -21,7 +21,7 @@ const HELD: HeldRows = {
   manufacturer: read.manufacturer_parts!.rows,
   supplier: read.supplier_parts!.rows,
 }
-const UNKNOWN: HeldRows = { parameters: null, manufacturer: null, supplier: null }
+const UNKNOWN: HeldRows & BlockedRows = { parameters: null, manufacturer: null, supplier: null }
 
 const show = (changes: PartChange[], props: object = {}) =>
   render(

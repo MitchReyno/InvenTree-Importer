@@ -11,6 +11,7 @@ import {
 } from '#/records/part-holdings'
 import { waitsFor, type PartChange, type PartLot } from '#/records/part-lots'
 import { space, type } from '#/theme/generated/tokens'
+import type { Blocked } from '#/records/change-standing'
 import { CompanyPartEditor } from './CompanyPartEditor'
 import { ParameterChangeEditor, type ParameterChange } from './ParameterChangeEditor'
 import type { Save } from './draft'
@@ -20,6 +21,13 @@ export type HeldRows = {
   parameters: readonly HeldParameter[] | null
   manufacturer: readonly HeldCompanyPart[] | null
   supplier: readonly HeldCompanyPart[] | null
+}
+
+/** Each list nothing can be changed in, for a reason the section gives. */
+export type BlockedRows = {
+  parameters: Blocked<HeldParameter> | null
+  manufacturer: Blocked<HeldCompanyPart> | null
+  supplier: Blocked<HeldCompanyPart> | null
 }
 
 type Props = {
@@ -32,8 +40,7 @@ type Props = {
   /** The record's values to fill, which a change to the same parameter waits for. */
   fills: NonNullable<BatchRecordDto['fills']>
   held: HeldRows
-  /** What was read of each list nothing can be changed in, for a reason the section gives. */
-  blocked: HeldRows
+  blocked: BlockedRows
   ready: boolean
   save: Save
   disabled: boolean
