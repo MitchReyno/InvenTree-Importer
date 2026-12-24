@@ -2,7 +2,7 @@
 
 ### Requirement: Run commands check access
 
-In sign-in mode, starting or recovering a run SHALL require a check of the signed-in operator's InvenTree permissions made for that request, completed before the command is recorded. Repeating a start that was already accepted SHALL need ordinary access only. Losing access MUST NOT stop a run that has already started.
+In sign-in mode, starting or recovering a run SHALL require a check of the signed-in operator's InvenTree permissions made for that request, completed before the command is recorded. Repeating a start that was already accepted SHALL need ordinary access only. A server running without a deployment SHALL refuse both. Losing access MUST NOT stop a run that has already started.
 
 #### Scenario: Permission removed between approval and start
 
@@ -15,6 +15,12 @@ In sign-in mode, starting or recovering a run SHALL require a check of the signe
 - **GIVEN** an approved run that hasn't started, a check granted one minute ago and an InvenTree that has stopped
 - **WHEN** the operator starts it
 - **THEN** it is refused with `access_unverified`, and can be started once InvenTree answers.
+
+#### Scenario: Start on a server that can't write
+
+- **GIVEN** a run approved earlier, and a server in sign-in mode now running without a deployment
+- **WHEN** the operator starts or recovers the run
+- **THEN** it is refused, and no dispatch is recorded.
 
 #### Scenario: Accepted start repeated during an outage
 

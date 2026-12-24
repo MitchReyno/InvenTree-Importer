@@ -12905,8 +12905,7 @@ export interface components {
             api_version: "bench-intake-app/1";
             /** @constant */
             deployment: "restricted-local-development";
-            /** @constant */
-            identity: "deferred_T11";
+            identity: "development_key" | "inventree_login";
             web: "available" | "unavailable";
             media: "configured" | "disabled";
             /** @constant */
