@@ -1387,3 +1387,11 @@ Reading them against the code found five more, all fixed:
 - **Guards proved by removing them:** sixteen, one at a time. Five weren't covered at first and have tests now.
 
 **Limit.** When a clear is accepted and Match withdraws the lot before the next read, the message still counts the cleared change as confirmed, since that is what Records last said.
+
+**Coordinator's pass before round 3.** Read each sentence in `awayNotice` for one lot and two, and each caller of what moved.
+
+- **`waitsFor` compares the Part,** as the server's `requireFillBase` does, so a confirmation for the last Part holds nothing up on this one.
+- **Opening another record with focus in a section** moves focus to a title that then goes too, which leaves it where it was before this change.
+- **A lot retired as well as away** is named "a retired lot", which reads in each sentence and heading.
+
+Nothing needed a fix.
