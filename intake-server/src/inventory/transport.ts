@@ -151,6 +151,13 @@ export type MatchListOperation =
   | ({ kind: 'list_part_parameters'; part: string } & MatchPage)
   | ({ kind: 'list_part_attachments'; part: string } & MatchPage)
   | { kind: 'list_category_parameters'; category: string }
+  /** The categories directly under one parent, and those at the top level. */
+  | ({ kind: 'list_child_categories'; parent: string; name?: string; search?: string } & MatchPage)
+  | ({ kind: 'list_top_categories'; name?: string; search?: string } & MatchPage)
+  /** InvenTree's text search, which finds a template's name in any case. */
+  | ({ kind: 'search_parameter_templates'; search: string } & MatchPage)
+  /** Companies whatever their roles, since a name and email are unique across them. */
+  | ({ kind: 'list_companies'; name?: string; search?: string } & MatchPage)
 export type MatchListKind = MatchListOperation['kind']
 /**
  * The pinned API offers no ordering for category mappings, so they are read in one response of
@@ -261,6 +268,44 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
     paged: false,
     needsFilter: false,
     query: [filter('category', 'category', 'pk', true)],
+  },
+  list_child_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      filter('parent', 'parent', 'pk', true),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  list_top_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      fixed('top_level', 'true'),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  search_parameter_templates: {
+    path: '/api/parameter/template/',
+    paged: true,
+    needsFilter: false,
+    query: [filter('search', 'search', 'text', true), fixed('ordering', 'name')],
+  },
+  list_companies: {
+    path: '/api/company/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
   },
 }
 
@@ -961,7 +1006,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
@@ -985,7 +1030,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
@@ -1113,12 +1158,30 @@ export type SupportedMutationKind =
   | 'part_attachment'
   | 'create_location'
   | 'create_company'
+  | CatalogueMutationKind
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
   | 'link_stock_barcode'
   | 'stock_tags'
   | 'stock_attachment'
+/** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
+type CatalogueMutationKind =
+  'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'
+const CATALOGUE_KINDS: readonly string[] = [
+  'create_category',
+  'create_template',
+  'create_category_link',
+  'create_manufacturer',
+] satisfies CatalogueMutationKind[]
+
+/** The gate a supported create or its read is admitted under. */
+function gateOf(kind: SupportedMutationKind): CapabilityKind {
+  return CATALOGUE_KINDS.includes(kind)
+    ? 'catalogue_create'
+    : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind>)
+}
+
 const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
@@ -1141,6 +1204,10 @@ const SUPPORTED_PATHS = {
   parameter_fill: 'parameter',
   create_location: 'stock/location',
   create_company: 'company',
+  create_category: 'part/category',
+  create_template: 'parameter/template',
+  create_category_link: 'part/category/parameters',
+  create_manufacturer: 'company',
   create_part: 'part',
   parameter: 'parameter',
   manufacturer: 'company/part/manufacturer',

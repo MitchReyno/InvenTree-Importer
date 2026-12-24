@@ -249,7 +249,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
 
 - [x] 5.7 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/5` section.
 
-- [ ] 5.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 5.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 10. `/5` catalogue creates
 

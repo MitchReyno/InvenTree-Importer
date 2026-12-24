@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { unseededCatalogue, UNSEEDED_NAMES } from './effects-fake.ts'
 import { pagedRows } from './inventory-match-lists.ts'
+import { byName, found } from './inventree-1.5.0-search.ts'
 import {
   FIRST_PKS,
   generated,
   hasFields,
+  missingPk,
   notFoundAnswer,
   pageLinks,
   optionalText,
@@ -30,6 +32,9 @@ import {
 // asked for, or on by default (`FilterableSerializerMixin.is_field_included`,
 // InvenTree/serializers.py). So a category or company reads in its recorded list row's shape. A
 // template has no optional field and both of a link's are on by default, so they read as created.
+//
+// A create that names a record InvenTree doesn't have is refused by DRF (`missingPk`), read from the
+// source: `parent`, `category` and `template` are related fields (part/serializers.py).
 
 const CATEGORY_CREATED = recorded('category_create_top_level')
 const CATEGORY_DUPLICATE = recorded('category_create_duplicate_under_parent')
@@ -113,6 +118,11 @@ export async function initializeCatalogueFake(pool: Pool) {
        is_manufacturer boolean NOT NULL,
        is_supplier boolean NOT NULL
      );
+     CREATE TABLE IF NOT EXISTS fake_deleted_catalogue (
+       model text NOT NULL,
+       pk bigint NOT NULL,
+       PRIMARY KEY (model, pk)
+     );
      CREATE OR REPLACE VIEW fake_known_company AS
        SELECT pk, name, '' AS description, email, NULL::text AS image,
               is_manufacturer, is_supplier
@@ -140,6 +150,34 @@ export async function seedCatalogue(client: Client, records: CatalogueRecords) {
       [row.pk, row.name, row.email ?? '', row.is_manufacturer, row.is_supplier],
     )
   }
+}
+
+export type CatalogueModel = 'category' | 'template' | 'link' | 'company'
+
+/** Whether InvenTree has no such record: it was deleted, or its PK was never given out. */
+async function catalogueMissing(
+  client: Client,
+  model: Exclude<CatalogueModel, 'company'>,
+  pk: string,
+  held: boolean,
+) {
+  return !held && (generated(pk, 'catalogue') || (await catalogueDeleted(client, model, pk)))
+}
+
+export async function catalogueDeleted(client: Client, model: CatalogueModel, pk: string) {
+  const found = await client.query(
+    'SELECT 1 FROM fake_deleted_catalogue WHERE model = $1 AND pk = $2',
+    [model, pk],
+  )
+  return found.rowCount === 1
+}
+
+async function categoryMissing(client: Client, pk: string) {
+  return catalogueMissing(client, 'category', pk, (await categoryPath(client, pk)).length > 0)
+}
+
+export async function templateMissing(client: Client, pk: string) {
+  return catalogueMissing(client, 'template', pk, Boolean(await templateRow(client, pk)))
 }
 
 async function nextPk(client: Client) {
@@ -216,6 +254,9 @@ export async function createCategory({ client, body }: Turn): Promise<Answer> {
   // `pathstring` joins names with "/", so a name holding one is unrecorded.
   if (!plainName(name) || name.includes('/') || ('parent' in body && parent === null)) {
     return unmodelledAnswer('category_create_values')
+  }
+  if (parent !== null && (await categoryMissing(client, parent))) {
+    return refused({ parent: [missingPk(parent)] })
   }
   const above = parent === null ? [] : await categoryPath(client, parent)
   if (parent !== null && above.length === 0) {
@@ -354,6 +395,13 @@ export async function createLink({ client, body }: Turn): Promise<Answer> {
   if (!hasFields(body, ['category', 'template']) || !category || !template) {
     return unmodelledAnswer('category_link_fields')
   }
+  const missing = {
+    ...((await categoryMissing(client, category)) ? { category: [missingPk(category)] } : {}),
+    ...((await templateMissing(client, template)) ? { template: [missingPk(template)] } : {}),
+  }
+  if (Object.keys(missing).length > 0) {
+    return refused(missing)
+  }
   const twin = await client.query(
     'SELECT 1 FROM fake_match_category_parameter WHERE category = $1 AND template = $2',
     [category, template],
@@ -472,8 +520,9 @@ export function pageOf({ request, query, fault }: Turn, rows: Json[]): Answer {
 
 /**
  * `category_list_*.json`: the direct children of one parent, or the top level, optionally by
- * whole name in the same case. The recorded order of a case twin puts the lower-case name first;
- * other ties are no evidence of the server's order.
+ * whole name in the same case, or by a search (`CategoryList.search_fields`, part/api.py). The
+ * recorded order of a case twin puts the lower-case name first; other ties are no evidence of the
+ * server's order.
  */
 export async function categoryList(turn: Turn): Promise<Answer> {
   const { client, query } = turn
@@ -491,40 +540,31 @@ export async function categoryList(turn: Turn): Promise<Answer> {
   for (const row of result.rows as { pk: string }[]) {
     rows.push((await categoryRead(client, row.pk))!)
   }
-  return pageOf(turn, rows)
+  return pageOf(turn, found(rows, ['name', 'description', 'pathstring'], query.get('search')))
 }
 
 /**
  * `template_list_by_name*.json`: `name` matches the whole name in the same case.
- * `template_search_other_case.json`: `search` ignores case. The recording searched for a whole
- * name. A search also finds names that hold each of its words (`SearchFilter.filter_queryset`,
- * rest_framework/filters.py in DRF 3.17.1), so one that would find any other name is refused.
+ * `template_search_other_case.json`: `search` ignores case. It also finds a name that only holds
+ * its words (`ParameterTemplateList.search_fields`, common/api.py).
  */
 export async function templateList(turn: Turn): Promise<Answer> {
-  const search = turn.query.get('search')
-  // Quotes and commas change how a search is split into words (`search_smart_split`).
-  if (/["',]/.test(search ?? '')) {
-    return unmodelledAnswer('template_search_words')
-  }
-  const result = await turn.client.query(
-    `SELECT * FROM fake_template
-     WHERE name = $1
-        OR (SELECT bool_and(position(upper(word) IN upper(name)) > 0)
-            FROM unnest($2::text[]) AS word)
-     ORDER BY name, pk`,
-    [turn.query.get('name'), search?.split(/\s+/) ?? null],
+  const { client, query } = turn
+  const result = await client.query(
+    'SELECT * FROM fake_template WHERE $1::text IS NULL OR name = $1',
+    [query.get('name')],
   )
-  const rows = result.rows as TemplateRow[]
-  if (search !== null && rows.some((row) => row.name.toUpperCase() !== search.toUpperCase())) {
-    return unmodelledAnswer('template_search_partial')
-  }
-  return pageOf(turn, rows.map(templateFields))
+  const rows = (result.rows as TemplateRow[]).map(templateFields)
+  return pageOf(turn, found(rows, ['name', 'description'], query.get('search')).sort(byName))
 }
 
 /** Every company seeded or created. */
 export async function companiesKnown(client: Client) {
   return (await client.query('SELECT * FROM fake_known_company')).rows as CompanyRow[]
 }
+
+/** What a company list's `search` looks in (`CompanyList.search_fields`, company/api.py). */
+export const COMPANY_SEARCHED = ['name', 'description', 'website', 'tax_id']
 
 /**
  * `company_list_*.json`: `name` matches the whole name in the same case, and
@@ -533,15 +573,14 @@ export async function companiesKnown(client: Client) {
 export async function companyList(turn: Turn): Promise<Answer> {
   const result = await turn.client.query(
     `SELECT * FROM fake_known_company
-     WHERE name = $1 AND ($2::boolean IS NOT TRUE OR is_manufacturer)
-     ORDER BY pk`,
+     WHERE ($1::text IS NULL OR name = $1) AND ($2::boolean IS NOT TRUE OR is_manufacturer)`,
     [turn.query.get('name'), turn.query.has('is_manufacturer')],
   )
-  const rows = result.rows as CompanyRow[]
-  return pageOf(
-    turn,
-    rows.map((row) => ({ ...COMPANY_LISTED, ...companyFields(row) })),
-  )
+  const rows = (result.rows as CompanyRow[]).map((row) => ({
+    ...COMPANY_LISTED,
+    ...companyFields(row),
+  }))
+  return pageOf(turn, found(rows, COMPANY_SEARCHED, turn.query.get('search')).sort(byName))
 }
 
 async function linkReply(client: Client, pk: string): Promise<Json | null> {
@@ -566,10 +605,21 @@ const DETAILS = {
   company: (client: Client, pk: string) => companyReply(client, pk, COMPANY_LISTED),
 }
 
+/** How each family's records are missed: the 404's model, and where generated PKs start. */
+const MISSING = {
+  'part/category': { model: 'category', missing: 'PartCategory', range: 'catalogue' },
+  'parameter/template': { model: 'template', missing: 'ParameterTemplate', range: 'catalogue' },
+  'part/category/parameters': {
+    model: 'link',
+    missing: 'PartCategoryParameterTemplate',
+    range: 'catalogue',
+  },
+  company: { model: 'company', missing: 'Company', range: 'record' },
+} as const
+
 /**
- * A detail read. A record below the generated range that no test seeded gets the owned fake's
- * placeholder, with its PKs as numbers. Only a company's 404 is recorded. Faults from
- * `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
+ * A detail read. A record below the generated range that no test seeded or deleted gets the owned
+ * fake's placeholder, with its PKs as numbers. Only a company's 404 is recorded. Faults from `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
  * `mapping_incomplete`.
  */
 export function catalogueDetail(family: keyof typeof DETAILS) {
@@ -581,12 +631,10 @@ export function catalogueDetail(family: keyof typeof DETAILS) {
     if (template && fault === 'mapping_incomplete') {
       return { status: 200, body: { pk: Number(pk), name: 'Resistance' } }
     }
+    const { model, missing, range } = MISSING[family]
     const held = await DETAILS[family](client, pk)
-    if (!held && family === 'company' && generated(pk, 'record')) {
-      return notFoundAnswer('Company')
-    }
-    if (!held && generated(pk, 'catalogue')) {
-      return unmodelledAnswer('catalogue_record_missing')
+    if (!held && (generated(pk, range) || (await catalogueDeleted(client, model, pk)))) {
+      return notFoundAnswer(missing)
     }
     const body = held ?? unseededCatalogue(family, pk)
     const pks = Object.entries(body).filter(([name]) =>
@@ -613,9 +661,14 @@ export async function companyWithRole(
   return Boolean(held.rowCount)
 }
 
+export async function companyMissing(client: Client, pk: string) {
+  const held = await companyHeld(client, pk)
+  return !held && (generated(pk, 'record') || (await catalogueDeleted(client, 'company', pk)))
+}
+
 /** Whether InvenTree has a company of this role: a held one, or an unseeded one's placeholder. */
 export async function companyChoice(client: Client, pk: string, role: 'manufacturer' | 'supplier') {
-  if ((await companyHeld(client, pk)) || generated(pk, 'record')) {
+  if ((await companyHeld(client, pk)) || (await companyMissing(client, pk))) {
     return companyWithRole(client, pk, role)
   }
   return unseededCatalogue('company', pk)[`is_${role}`] === true
@@ -623,5 +676,5 @@ export async function companyChoice(client: Client, pk: string, role: 'manufactu
 
 /** Whether a category is held, or is one a detail read answers for unseeded. */
 export async function categoryKnown(client: Client, pk: string) {
-  return !generated(pk, 'catalogue') || (await categoryPath(client, pk)).length > 0
+  return !(await categoryMissing(client, pk))
 }

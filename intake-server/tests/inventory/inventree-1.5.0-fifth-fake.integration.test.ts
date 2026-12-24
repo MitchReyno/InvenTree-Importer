@@ -852,11 +852,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('catalogue requests the recordings do not cover get 501 fake_unmodelled', async () => {
     await fake.seedMatch({ categories: [{ pk: 3401, name: 'Refusals' }] })
     await fake.seedCatalogue({
-      templates: [
-        { pk: 3402, name: 'Refusals template' },
-        { pk: 3404, name: 'Supply voltage' },
-        { pk: 3405, name: 'Voltage supply' },
-      ],
+      templates: [{ pk: 3402, name: 'Refusals template' }],
       companies: [{ pk: 3403, name: 'Refusals', is_manufacturer: true, is_supplier: false }],
     })
     // Valid controls: the same requests with one thing right.
@@ -865,7 +861,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const template = await send('POST', '/api/parameter/template/', { name: 'Fine' })
     assert.strictEqual(template.status, 201)
     await refuses([
-      ['POST', '/api/part/category/', { name: 'Child', parent: 99999 }],
+      ['POST', '/api/part/category/', { name: 'Child', parent: 9999 }],
       ['POST', '/api/part/category/', { name: 'Child', parent: 3401, description: 'x' }],
       ['POST', '/api/part/category/', { name: ' padded', parent: 3401 }],
       ['POST', '/api/part/category/', { name: 'a/b', parent: 3401 }],
@@ -877,17 +873,13 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['GET', '/api/part/category/?parent=3499&ordering=name&limit=100'],
       ['GET', '/api/part/category/?parent=3401&ordering=name'],
       ['GET', '/api/part/category/?search=Fine&limit=100'],
-      ['GET', '/api/part/category/14999/'],
       ['POST', '/api/parameter/template/', { name: 'Volts', units: 'V' }],
       ['POST', '/api/parameter/template/', { name: 'Both', units: 'ohm', choices: 'a, b' }],
       ['POST', '/api/parameter/template/', { name: 'Fine', units: 'bogons' }],
       ['POST', '/api/parameter/template/', { name: 'Resistance' }],
-      // A search that would also match inside a longer name.
-      ['GET', '/api/parameter/template/?search=Refusals&limit=100'],
-      ['GET', '/api/parameter/template/?search=supply%20voltage&limit=100'],
       ['GET', '/api/parameter/template/?limit=100'],
-      ['POST', '/api/part/category/parameters/', { category: 99999, template: 3402 }],
-      ['POST', '/api/part/category/parameters/', { category: 3401, template: 99999 }],
+      ['POST', '/api/part/category/parameters/', { category: 9999, template: 3402 }],
+      ['POST', '/api/part/category/parameters/', { category: 3401, template: 9999 }],
       ['POST', '/api/part/category/parameters/', { category: 3401, template: 3402, x: 1 }],
       ['POST', '/api/company/', { name: 'Both', is_manufacturer: true, is_supplier: true }],
       ['GET', '/api/company/?limit=100&ordering=name'],
@@ -1260,7 +1252,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ],
       parameters: [
         { pk: 3950, model_type: 'part', model_id: 3941, template: 3946, data: '1' },
-        { pk: 3951, model_type: 'part', model_id: 3941, template: 99999, data: 'x' },
+        { pk: 3951, model_type: 'part', model_id: 3941, template: 9999, data: 'x' },
       ],
     })
     await fake.seedCatalogue({
@@ -1326,7 +1318,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       part({ description: null }),
       part({ name: 'x'.repeat(101) }),
       part({ description: 'x'.repeat(251) }),
-      part({ category: 14999 }),
       part({ tags: ['a', 'A'] }),
       part({ name: '\ud800' }),
       part({ name: 'CHECKED' }),
@@ -1335,7 +1326,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       maker({ MPN: 'x'.repeat(101) }),
       maker({ MPN: null }),
       maker({ manufacturer: 3944 }),
-      maker({ manufacturer: 99999 }),
+      maker({ manufacturer: 9999 }),
       maker({ link: 'https://example.invalid' }),
       ['POST', '/api/company/part/manufacturer/', { part: 3940, manufacturer: 3943 }],
       supplier({ SKU: 'x'.repeat(101) }),
@@ -1343,7 +1334,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       supplier({ manufacturer_part: 3942 }),
       supplier({ manufacturer_part: null }),
       ['POST', '/api/company/part/', { part: 3940, supplier: 3944 }],
-      parameter({ template: 99999 }),
+      parameter({ template: 9999 }),
       parameter({ data: '' }),
       parameter({ data: 'x'.repeat(501) }),
       parameter({ model_id: 2147483648 }),
@@ -2160,6 +2151,128 @@ describe('inventree-1.5.0-fifth-fake', () => {
     ])
   })
 
+  test('a catalogue search finds each name that holds its words, in any case', async () => {
+    await fake.seedMatch({
+      categories: [
+        { pk: 4201, name: 'Search tree' },
+        { pk: 4202, name: 'Fine memory', parent: 4201 },
+        { pk: 4203, name: 'memory', parent: 4201 },
+        { pk: 4204, name: 'Timers', parent: 4201 },
+        { pk: 4205, name: 'Memory', parent: 4202 },
+      ],
+    })
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 4211, name: 'Voltage supply' },
+        { pk: 4212, name: 'Supply voltage' },
+        { pk: 4213, name: 'Supply current' },
+      ],
+      companies: [
+        { pk: 4221, name: 'Zed Searchable', is_manufacturer: false, is_supplier: true },
+        { pk: 4222, name: 'searchable', is_manufacturer: true, is_supplier: false },
+      ],
+    })
+    const found = async (path: string) => {
+      const listed = await send('GET', `/api/${path}&ordering=name&limit=100`)
+      assert.strictEqual(listed.status, 200, path)
+      return (listed.body as { results: Json[] }).results.map((row) => row.pk)
+    }
+    assert.deepEqual(await found('part/category/?parent=4201&search=MEMORY'), [4202, 4203])
+    assert.deepEqual(await found('part/category/?top_level=true&search=search%20TREE'), [4201])
+    assert.deepEqual(await found('parameter/template/?search=supply%20VOLTAGE'), [4212, 4211])
+    assert.deepEqual(await found('company/?search=Searchable'), [4222, 4221])
+  })
+
+  test('a deleted catalogue record is gone with what names it, and nothing new may name it', async () => {
+    await fake.seedMatch({ categories: [{ pk: 4301, name: 'Above' }] })
+    const made = async (path: string, body: Json) => {
+      const reply = await send('POST', `/api/${path}/`, body)
+      assert.strictEqual(reply.status, 201, JSON.stringify(reply.body))
+      return (reply.body as Json).pk as number
+    }
+    const missing = (model: string) => ({
+      status: 404,
+      body: { detail: `No ${model} matches the given query.` },
+    })
+    const refusal = (field: string, pk: number) => ({
+      status: 400,
+      body: { [field]: [`Invalid pk "${pk}" - object does not exist.`] },
+    })
+    const read = (path: string) => send('GET', `/api/${path}/`)
+    const category = await made('part/category', { name: 'Leaving', parent: 4301 })
+    const child = await made('part/category', { name: 'Staying', parent: category })
+    const template = await made('parameter/template', { name: 'Leaving template' })
+    const kept = await made('parameter/template', { name: 'Kept template' })
+    const link = await made('part/category/parameters', { category, template: kept })
+    const cascaded = await made('part/category/parameters', { category: child, template })
+    const maker = await made('company', {
+      name: 'Leaving maker',
+      is_manufacturer: true,
+      is_supplier: false,
+    })
+    const part = await made('part', {
+      name: 'Left behind',
+      category,
+      tags: [],
+      copy_category_parameters: false,
+    })
+    const value = { model_type: 'part', model_id: part, template, data: 'x' }
+    const parameter = await made('parameter', value)
+    const makerPart = { part, manufacturer: maker, MPN: 'LEFT' }
+    const made4 = await made('company/part/manufacturer', makerPart)
+
+    await fake.deleteCatalogue('category', String(category))
+    assert.deepEqual(await read(`part/category/${category}`), missing('PartCategory'))
+    assert.strictEqual(((await read(`part/category/${child}`)).body as Json).parent, 4301)
+    assert.strictEqual(((await read(`part/${part}`)).body as Json).category, 4301)
+    const linkGone = missing('PartCategoryParameterTemplate')
+    assert.deepEqual(await read(`part/category/parameters/${link}`), linkGone)
+
+    await fake.deleteCatalogue('template', String(template))
+    assert.deepEqual(await read(`parameter/template/${template}`), missing('ParameterTemplate'))
+    assert.deepEqual(await read(`part/category/parameters/${cascaded}`), linkGone)
+    assert.deepEqual(await read(`parameter/${parameter}`), missing('Parameter'))
+
+    await fake.deleteCatalogue('company', String(maker))
+    assert.deepEqual(await read(`company/${maker}`), missing('Company'))
+    const gone = missing('ManufacturerPart')
+    assert.deepEqual(await read(`company/part/manufacturer/${made4}`), gone)
+
+    const create = (path: string, body: Json) => send('POST', `/api/${path}/`, body)
+    const named = 'Names one deleted'
+    assert.deepEqual(
+      await create('part/category', { name: named, parent: category }),
+      refusal('parent', category),
+    )
+    assert.deepEqual(
+      await create('part', { name: named, category, tags: [], copy_category_parameters: false }),
+      refusal('category', category),
+    )
+    assert.deepEqual(
+      await create('part/category/parameters', { category, template: kept }),
+      refusal('category', category),
+    )
+    assert.deepEqual(
+      await create('part/category/parameters', { category: child, template }),
+      refusal('template', template),
+    )
+    assert.deepEqual(await create('parameter', value), refusal('template', template))
+    assert.deepEqual(
+      await create('company/part/manufacturer', makerPart),
+      refusal('manufacturer', maker),
+    )
+
+    // A deleted seed is gone too, and its link list then holds every category's.
+    const other = await made('part/category/parameters', { category: child, template: kept })
+    await fake.deleteCatalogue('category', '4301')
+    assert.deepEqual(await read('part/category/4301'), missing('PartCategory'))
+    const links = await send('GET', '/api/part/category/parameters/?category=4301&limit=100')
+    assert.include(
+      (links.body as { results: Json[] }).results.map((row) => row.pk),
+      other,
+    )
+  })
+
   test('a PK no create has given out is missing, and a seed can’t have one', async () => {
     const missing = { status: 404, body: caseNamed('part_read_deleted').response.body }
     assert.deepEqual(await send('GET', '/api/part/8999/'), missing)
@@ -2250,6 +2363,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       json('POST', '/api/part/?tags=true'),
       { method: 'PATCH', path: '/api/part/1/', optional: [], ...form },
       get(`/api/part/category/?parent=1&ordering=name&${page}`),
+      get(`/api/part/category/?parent=1&search=x&ordering=name&${page}`, ['search', 'ordering']),
       get(`/api/part/category/?top_level=true&name=x&ordering=name&${page}`, ['name', 'ordering']),
       get('/api/part/category/1/'),
       json('POST', '/api/part/category/'),
@@ -2257,7 +2371,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/part/category/parameters/1/'),
       json('POST', '/api/part/category/parameters/'),
       get(`/api/parameter/template/?name=x&${page}`),
-      get(`/api/parameter/template/?search=x&${page}`),
+      get(`/api/parameter/template/?search=x&ordering=name&${page}`, ['ordering']),
       get('/api/parameter/template/1/'),
       json('POST', '/api/parameter/template/'),
       get(`/api/parameter/?model_type=part&model_id=1&ordering=template&${page}`),
@@ -2265,7 +2379,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
       json('POST', '/api/parameter/'),
       json('PATCH', '/api/parameter/1/'),
       get(`/api/company/?name=x&is_manufacturer=true&ordering=name&${page}`, ['is_manufacturer']),
-      get(`/api/company/?is_supplier=true&ordering=name&search=x&${page}`, ['search']),
+      get(`/api/company/?search=x&ordering=name&${page}`),
+      get(`/api/company/?is_supplier=true&ordering=name&search=x&${page}`, [
+        'search',
+        'is_supplier',
+      ]),
       get('/api/company/1/'),
       json('POST', '/api/company/'),
       { method: 'POST', path: '/api/company/', optional: [], ...form },
@@ -2448,6 +2566,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   test('the front door takes every list the app’s Match reads build', async () => {
     const page = { limit: 100, offset: 100 }
+    await fake.seedMatch({ categories: [{ pk: 4401, name: 'Listed under' }] })
     const operations: MatchListOperation[] = [
       { kind: 'search_parts', search: 'x', ...page },
       { kind: 'list_manufacturer_parts', mpn: 'x', ...page },
@@ -2457,6 +2576,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
       { kind: 'list_part_parameters', part: '1', ...page },
       { kind: 'list_part_attachments', part: '1', ...page },
       { kind: 'list_category_parameters', category: '1' },
+      { kind: 'list_child_categories', parent: '4401', name: 'x', search: 'x', ...page },
+      { kind: 'list_top_categories', name: 'x', search: 'x', ...page },
+      { kind: 'search_parameter_templates', search: 'x', ...page },
+      { kind: 'list_companies', name: 'x', ...page },
+      { kind: 'list_companies', search: 'x', ...page },
     ]
     for (const operation of operations) {
       const reply = await send('GET', matchListPath(operation))
