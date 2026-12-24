@@ -30,12 +30,10 @@ frontend/src/components/agents/fixtures/heyyy.ts unit-test
 frontend/src/components/batches/Batch.tsx unit-test
 frontend/src/components/batches/RestoredTab.tsx unit-test
 frontend/src/components/capture/CaptureEditor.tsx unit-test
-frontend/src/components/capture/DefaultLocationField.tsx unit-test
 frontend/src/components/capture/EvidencePanel.tsx unit-test
 frontend/src/components/capture/PartCreationFields.tsx unit-test
 frontend/src/components/capture/SupplierField.tsx unit-test
 frontend/src/components/capture/fixtures/CaptureSettingsProof.tsx unit-test
-frontend/src/components/changes/PreparationTreeView.tsx unit-test
 frontend/src/components/changes/RoundOutcome.tsx unit-test
 frontend/src/components/changes/fixtures/ChangesProof.tsx unit-test
 frontend/src/components/masthead/ActivityIndicator.tsx unit-test
@@ -61,7 +59,6 @@ frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
 frontend/src/components/processing/images/ImagesReview.tsx unit-test
 frontend/src/components/processing/match/ProcessingMatch.tsx unit-test
 frontend/src/components/processing/questions/StepInput.tsx unit-test
-frontend/src/components/processing/session/DrawerAnswers.tsx unit-test
 frontend/src/components/processing/session/SessionPage.tsx unit-test
 frontend/src/components/query/ServerStateProvider.tsx unit-test
 frontend/src/components/review/ManualWorkspace.tsx unit-test
@@ -69,7 +66,6 @@ frontend/src/components/review/ReviewWorkspace.tsx unit-test
 frontend/src/components/review/records/PartEditor.tsx unit-test
 frontend/src/components/review/records/StockDetailsEditor.tsx unit-test
 frontend/src/components/settings/ApiTokenRow.tsx unit-test
-frontend/src/components/settings/BatchDefaultsForm.tsx unit-test
 frontend/src/components/settings/InvenTreeSection.tsx unit-test
 frontend/src/components/settings/agents/AgentsPage.tsx unit-test
 frontend/src/components/settings/agents/CardCredential.tsx unit-test
