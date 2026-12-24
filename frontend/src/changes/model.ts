@@ -172,6 +172,8 @@ const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   location_conflict: 'blocking',
   location_groups_unavailable: 'blocking',
   location_draft_parent_invalid: 'blocking',
+  catalogue_draft_refused: 'blocking',
+  catalogue_draft_unplanned: 'blocking',
   warning_unresolved: 'warnings',
   changed_after_review: 'changed',
   lot_excluded: 'excluded',

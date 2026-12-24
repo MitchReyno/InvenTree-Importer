@@ -138,6 +138,32 @@ describe('ApprovalCheck', () => {
     )
   })
 
+  it('settles a refused draft and an agent’s question on one lot each in its own place', () => {
+    // `intake-server/src/review/model.ts` raises these together, the sessions' first.
+    const held = [
+      issue('question_unanswered', 'Answer every agent question.', LOT),
+      issue('agent_problem_open', 'Resolve every problem.', LOT),
+      refusedText.issue,
+    ]
+    render(<ApprovalCheck batch={refusedText.batch} issues={held} />)
+    expect(screen.getByRole('heading')).toHaveTextContent('1 lot can’t be approved yet')
+    expect(screen.getByText('To settle')).toBeVisible()
+    const links = screen.getAllByRole('listitem').map((item) =>
+      within(item)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    )
+    expect(links).toEqual([['Answer'], ['Resolve'], ['Open draft']])
+    expect(screen.getByRole('link', { name: 'Answer' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/review/lots/${LOT}?settle=question`),
+    )
+    expect(screen.getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/review/records/company/draft'),
+    )
+  })
+
   it('counts lots, not issues, and speaks of the batch when no lot is named', () => {
     const { unmount } = show(issue('a', 'One.'), issue('b', 'Two.', IDENTITY_IDS.part))
     expect(screen.getByRole('heading')).toHaveTextContent('2 lots can’t be approved yet')

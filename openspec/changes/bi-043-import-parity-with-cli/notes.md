@@ -947,3 +947,26 @@ No conflict.
 | A round before `/5`                                          | It has no catalogue create, so nothing is said to wait                             |
 
 `prior_part_spec_changed` now has a message beside `prior_part_unconfirmed`, which closes that open item. The proof fixture has a supplier part, and its offers follow the longer hold. Round 4 shows it held.
+
+### Merge of the server half's final head (`2a5d45735`)
+
+This brings #1354, which lets sessions block approval with questions and problems. `ApprovalCheck.tsx` and its test conflicted. Both kinds of issue keep their links: a catalogue draft's come from its `catalogue` field, and the rest go by code. A lot can have both at once, since `review/model.ts` raises `catalogue_draft_refused` beside the sessions' two. A test covers that.
+
+**Impact check**
+
+Searched `frontend/src` with `git grep` for the four agent codes and every `catalogue_*` and `prior_record_*` code, then for `issue.code`, `issueFilter`, `countsEach` and `blockingLabel`.
+
+| Place                                                          | Needs the other's codes?                                                                                                                                                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `operator/review-model.ts`, `countsEach`                       | No. A catalogue issue is raised once per draft and lot, or once per value, so each counts as one. Beside a question the lot says "To settle", without a number                                                          |
+| `operator/problem-actions.ts`                                  | Yes. Review lists `catalogue_draft_refused` as a blocking problem, and had no action for it. It now offers "Change it in Records". `catalogue_draft_unplanned` stays without one, since no edit to the draft settles it |
+| `changes/model.ts`, `ISSUE_FILTERS`                            | Yes. Review lists `catalogue_draft_refused` and `catalogue_draft_unplanned` under Blocking, so their lots now open there. Preparation finds the other codes, and Review can't list them, so those stay under All        |
+| `components/review/records/RecordDetail.tsx`                   | No. It shows a lot's questions and problems on its stock item. A draft's record has no lot of its own, and shows no issues                                                                                              |
+| `components/review/PreparationIssues.tsx`                      | Not needed. It lists the issues of a selection with more than 100, grouped by lot and reason. A question or problem there is text without a link, as main leaves every other lot issue; only a catalogue draft has one  |
+| `IssuePanel`, `DecisionPanel`, `ReviewTable`, `LotStatusChips` | No. They count with `countsEach` and take their actions from `problemActions`                                                                                                                                           |
+
+**Adversarial pass**
+
+- A refused draft that has since been retired, beside a question: the draft's issue opens the lot, and the question keeps its own link.
+- An issue with a `catalogue` field can't be taken for a question or problem, since the sessions' issues never carry one.
+- Review's problem has no `catalogue` field in the contract, so its link opens Records rather than the draft. Linking to the draft itself needs a server change.
