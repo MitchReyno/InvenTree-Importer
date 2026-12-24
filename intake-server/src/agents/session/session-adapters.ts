@@ -303,18 +303,19 @@ export async function runClaudeSession(
               return false
             }
             try {
-              await child.send(userMessage(text))
-            } catch (error) {
+              await child.send(userMessage(text), { onRefusal: 'awaitExit' })
+            } catch {
+              // Not delivered, so the item stays pending, and the read reports how the CLI ended.
               // Recorded here, as the loop may already have stopped waiting for this write.
               ending.noteRefusedWrite()
-              throw error
+              return false
             }
             return true
           },
           turnSignal,
           failDelivery,
-          // No further poll once the CLI has exited, so no item is handed out that it can't take.
-          () => child.exited,
+          // No further poll once the CLI has exited or refused an item: it can take no other.
+          () => child.exited || ending.refusedWrite,
         )
       }
       if (fromFrame(() => turns.read(message)) && !ending.succeeded) {
@@ -637,6 +638,7 @@ export async function runCodexSession(
             input: [{ type: 'text', text, text_elements: [] }],
           })
         } catch (error) {
+          // TODO(#420): a refused steer fails the turn and loses output the CLI had completed.
           // Recorded here, as the loop may already have stopped waiting for this write.
           ending.noteRefusedWrite()
           throw error

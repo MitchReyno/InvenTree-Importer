@@ -8,27 +8,19 @@ import { render } from '#/test/render'
 import { MediaEvidenceRelations } from './MediaEvidenceRelations'
 
 const evidence = { ...photoEvidence(2, 'a.jpg'), linked_subject_ids: [a] }
-// The server marks a lot that was split or merged.
-const split = {
-  ...batch,
-  lots: batch.lots.map((lot) => (lot.id === c ? { ...lot, retired: true as const } : lot)),
-}
+// Batch leaves split and merged lots out before Capture sees them.
+const active = { ...batch, lots: batch.lots.filter((lot) => lot.id !== c) }
 
-function show(disabled = false, linked = [a]) {
+function show(disabled = false) {
   const edit = vi.fn<EditMedia>()
   render(
-    <MediaEvidenceRelations
-      batch={split}
-      evidence={{ ...evidence, linked_subject_ids: linked }}
-      disabled={disabled}
-      edit={edit}
-    />,
+    <MediaEvidenceRelations batch={active} evidence={evidence} disabled={disabled} edit={edit} />,
   )
 
   return edit
 }
 
-test('a photo can support any Part or live lot, and shows those it does', async () => {
+test('a photo can support any Part or lot, and shows those it does', async () => {
   const edit = show()
   const names = screen.getAllByRole('checkbox').map((box) => box.closest('label')!.textContent)
   expect(names).toEqual(['Shared resistor', 'Packet A', 'Packet B', 'Bag half'])
@@ -42,14 +34,6 @@ test('a photo can support any Part or live lot, and shows those it does', async 
     [{ ...link, subject_id: partId, linked: true }],
   ])
   expect(screen.getByRole('checkbox', { name: 'Packet B' })).not.toBeChecked()
-})
-
-test('a retired lot’s link shows, and can’t be changed', () => {
-  show(false, [c])
-  const box = screen.getByRole('checkbox', { name: 'Original bag (split or merged)' })
-  expect(box).toBeChecked()
-  expect(box).toBeDisabled()
-  expect(screen.getByRole('checkbox', { name: 'Bag half' })).toBeEnabled()
 })
 
 test('nothing can be linked while media can’t be edited', () => {

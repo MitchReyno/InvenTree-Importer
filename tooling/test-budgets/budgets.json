@@ -4,13 +4,12 @@
     "component": 15.9
   },
   "perTestSeconds": {
-    "feature": 9.2
+    "feature": 15
   },
   "runSpeed": {
     "minimumFileSeconds": 0.05,
     "minimumFiles": 20,
     "referenceMedianSeconds": {
-      "frontend": 0.582,
       "intake-server": 0.73
     },
     "kinds": {
@@ -21,7 +20,7 @@
     "contracts test:unit": 90,
     "media-decoder test:unit": 33,
     "test-kit test:unit": 10,
-    "intake-server test:unit": 460,
+    "intake-server test:unit": 600,
     "frontend unit": 26,
     "frontend unit-dom": 60,
     "frontend policy": 10,

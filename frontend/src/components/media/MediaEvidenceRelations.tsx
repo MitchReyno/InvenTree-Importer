@@ -12,20 +12,15 @@ interface Props {
 }
 
 export function MediaEvidenceRelations({ batch, evidence, disabled, edit }: Props) {
-  const linked = new Set(evidence.linked_subject_ids)
-  // A retired lot's links are frozen history: the server refuses to change them.
-  const lots = batch.lots.filter((lot) => !lot.retired || linked.has(lot.id))
-
   return (
     <Relations>
       <fieldset disabled={disabled}>
         <legend>This evidence supports</legend>
-        {[...batch.parts, ...lots].map((subject) => (
+        {[...batch.parts, ...batch.lots].map((subject) => (
           <label key={subject.id}>
             <input
               type="checkbox"
-              checked={linked.has(subject.id)}
-              disabled={'retired' in subject && subject.retired}
+              checked={evidence.linked_subject_ids.includes(subject.id)}
               onChange={(event) =>
                 void edit({
                   kind: 'link',
@@ -36,7 +31,6 @@ export function MediaEvidenceRelations({ batch, evidence, disabled, edit }: Prop
               }
             />
             {subject.label}
-            {'retired' in subject && subject.retired && ' (split or merged)'}
           </label>
         ))}
       </fieldset>

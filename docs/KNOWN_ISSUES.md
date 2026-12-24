@@ -2,7 +2,7 @@
 
 **Purpose** — Track defects and technical debt in merged code from discovery through closure.
 
-**Include** — How to check for duplicates, set issue type, priority and effort, link related work and keep code markers in sync.
+**Include** — How to check for duplicates, state an issue's origin, set its type, priority and effort, link related work and keep code markers in sync.
 
 **Exclude** — Keep proposed behaviour and limits of unbuilt changes in the [OpenSpec plan](openspec.md).
 
@@ -31,18 +31,47 @@ gh issue list --label known-issue --label intake-server --state open --limit 200
 The title is the problem in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list.
 The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
-| Field       | Values                                                                                                                                                                                                                                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
+| Field       | Values                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                                                         |
 | Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. For Tech Debt, use [its own ranking](tech-debt.md#ranking-debt) instead. Do not add a `priority:` label. |
-| Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
-| Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
-| Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                  |
-| Area        | The code and, where one applies, the spec capability whose behaviour the issue falls short of.                                                                                                                                                                                                                                                |
-| Reached by  | The sequence of events that reaches it. For Tech Debt, the work that runs into it.                                                                                                                                                                                                                                                                                                       |
-| Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                          |
-| Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                  |
-| Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                     |
+| Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                                                                                                  |
+| Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                                                                                                     |
+| Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                                                                                           |
+| Area        | The code and, where one applies, the spec capability whose behaviour the issue falls short of.                                                                                                                                                                                                                                                                                                                         |
+| Reached by  | The sequence of events that reaches it. For Tech Debt, the work that runs into it.                                                                                                                                                                                                                                                                                                                                     |
+| Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                                                           |
+| Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                                                                                           |
+| Found in    | The change or pull request that found it, or how it was found outside one, such as in normal use of a given commit.                                                                                                                                                                                                                                                                                                    |
+| Origin      | Required. `Introduced` or `Pre-existing`, relative to the whole change that found it, then how you know, and the pull request that introduced it when easily found. See [Stating the origin](#stating-the-origin).                                                                                                                                                                                                     |
+
+## Stating the origin
+
+Every issue says whether the change that found it also caused it. Work it out before filing. The change is the whole piece of work, including every pull request that delivers it:
+
+- **Introduced:** the change causes the problem, or makes an older one worse, more likely or newly reachable. A gap in behaviour the change adds is introduced too. For an older problem, say what was already there and what the change altered.
+- **Pre-existing:** the change neither causes the problem nor makes it worse. Examples are a problem that was there before the change started, what is left of one the change only partly fixes, and one that unrelated work merged into `main` in the meantime.
+
+Start the Origin section with one of those two words, then give the evidence in a sentence. Name the part of the change that causes the problem, or show that it happens without the change: in the code before the change started, or in unrelated work merged since.
+Also name the change that introduced the problem, ideally by pull request number, when that is easy to determine:
+
+- For an introduced issue, it is the pull request that causes it: normally your own, or an earlier one of the same change.
+- For a pre-existing one, a quick `git blame` or `git log -S` on the code usually gives it, because squash merges put the number in the commit title. Check that the commit caused the problem and did not only move or reformat the code.
+- Leave it out when a quick look does not settle it. Do not investigate further or guess.
+
+If you cannot show that the change did not cause the problem, write `Introduced` and say what is uncertain. Correct the section if later evidence settles it.
+
+A review after merge judges the origin against the merged change it reviews, so a defect that change caused is `Introduced`. An issue found outside any change, such as in normal use, is `Pre-existing`.
+
+An issue's Found in and Origin describe how it was first found, so leave them alone when a later change runs into the same issue. If that change makes it worse, add a comment to the issue naming the pull request and what it altered, update Priority when needed, and list the issue as introduced in that pull request.
+
+Use the same two words wherever a change reports an issue, always relative to that change, and keep the two groups apart:
+
+- the PR description, which lists introduced and pre-existing issues separately, and says why each introduced one was left;
+- the open items and review rounds in an OpenSpec change's `notes.md`;
+- review findings, and the final report to whoever asked for the work.
+
+Do not call an issue simply "found" or "new", because neither says which it is. Issues filed before this rule may have no Origin. Add it when you update one and the answer is known.
 
 ## Module labels
 
@@ -112,7 +141,11 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    ### Found in
 
-   The change or pull request that found it.
+   The change or pull request that found it, or how it was found outside one.
+
+   ### Origin
+
+   Pre-existing, introduced by #123. The same check was missing before this change started.
    ```
 
    Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
@@ -164,7 +197,7 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    For Tech Debt, do this whenever another debt issue is related; see [Connecting debt](tech-debt.md#connecting-debt).
 
-5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
+5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` under its [origin](#stating-the-origin) in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same problem; the search in step 1 is what keeps the list to one issue each.
 
@@ -192,6 +225,18 @@ gh api graphql -f query='
 ```
 
 Backlog uses the same call with the name Backlog.
+
+## Changes that fix issues
+
+A change whose main goal is to resolve issues should leave fewer problems than it started with, so its review bar is somewhat higher than for feature work.
+
+- **Try not to introduce new issues.** Fix what the fix itself causes before merging. Prefer a different or smaller fix over one that swaps one defect for another.
+- **This is a goal, not a hard rule.** Some fixes cannot avoid leaving something behind. File it as `Introduced`, and say in the PR why it could not reasonably be avoided and why merging is still better than leaving the original issue.
+- **Block on more.** An introduced issue of Medium priority or above blocks the merge unless the PR gives that reason. A Low one may be left, with the same reason. Feature work keeps the bar agreed for that change.
+- **Treat an uncertain origin as introduced.** It blocks in the same way until evidence shows the fix did not cause it. If a reasonable check cannot settle that, the PR may give what was checked and why merging is still better, in place of why it could not be avoided.
+- **Review the fix, not only the diff.** Check that it removes the cause rather than one symptom, that sibling sites follow the same rule, and that a regression test fails without it.
+
+Pre-existing issues found along the way do not block the fix. File them separately, unless they share the cause being fixed and belong in the same change.
 
 ## Closing an issue
 

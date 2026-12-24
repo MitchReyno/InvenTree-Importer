@@ -10,6 +10,8 @@ import { stageLeadInputFixture } from '#test/support/processing-input.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureLogs } from '#test/support/logs.ts'
+import { groupedLots, sessionPrincipal } from '#test/support/session-principals.ts'
+import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 
@@ -108,24 +110,83 @@ describe('session tool server', () => {
     )
     const sealed = Buffer.from(canonicalMedia(manifest))
     const job = randomUUID()
-    // In the order `selectCapabilitySession` selects them.
-    const session = [
-      randomUUID(),
-      job,
-      job,
-      manifest.batch_id,
-      null,
-      'examine',
+    const session = {
+      attemptId: randomUUID(),
+      lineageId: job,
+      jobId: job,
+      batchId: manifest.batch_id,
+      subjectId: null,
+      stage: 'examine' as SessionPrincipal['stage'],
       profileId,
-      randomUUID(),
-      randomUUID(),
-      sealed,
-      sha256(sealed),
+      commandId: randomUUID(),
+      inputId: randomUUID(),
+      inputBytes: sealed,
+      inputDigest: sha256(sealed),
+    }
+    return sessionServer(t, session, lookups)
+  }
+
+  type SessionRow = Pick<
+    SessionPrincipal,
+    | 'attemptId'
+    | 'lineageId'
+    | 'jobId'
+    | 'batchId'
+    | 'subjectId'
+    | 'stage'
+    | 'profileId'
+    | 'commandId'
+    | 'inputId'
+    | 'inputBytes'
+    | 'inputDigest'
+    | 'group'
+    | 'lots'
+  >
+
+  /** A server holding one session, which ends after `lookups` capability lookups. */
+  async function sessionServer(t: TestContext, session: SessionRow, lookups = Infinity) {
+    // In the order `selectCapabilitySession` selects them.
+    const row = [
+      session.attemptId,
+      session.lineageId,
+      session.jobId,
+      session.batchId,
+      session.subjectId,
+      session.stage,
+      session.profileId,
+      session.commandId,
+      session.inputId,
+      session.inputBytes,
+      session.inputDigest,
     ]
+    const { group, lots = [] } = session
     let looked = 0
     const { pool, unknown } = fakePool([
-      { match: '"capability_sha256" =', reply: () => (looked++ < lookups ? [session] : []) },
-      { match: 'lots_per_session', reply: () => [] },
+      { match: '"capability_sha256" =', reply: () => (looked++ < lookups ? [row] : []) },
+      {
+        match: 'lots_per_session',
+        reply: () =>
+          group
+            ? [
+                {
+                  lineage_id: group.lineageId,
+                  stage: group.stage,
+                  lots_per_session: group.lotsPerSession,
+                },
+              ]
+            : [],
+      },
+      {
+        match: 'processing_attempt_lot m',
+        reply: () =>
+          lots.map((lot) => ({
+            job_id: lot.jobId,
+            lot_id: lot.lotId,
+            input_id: lot.inputId,
+            manifest_bytes: lot.inputBytes,
+            manifest_digest: lot.inputDigest,
+          })),
+      },
       { match: /^(BEGIN|ROLLBACK|COMMIT)/i, reply: () => [] },
     ])
     const server = await startSessionToolServer({
@@ -134,11 +195,13 @@ describe('session tool server', () => {
       statusIntervalMs: 0,
     })
     testCleanup(t).after(() => server.close())
+    const send = (method: string, params?: object) =>
+      post(server.url, { authorization: `Bearer ${token}` }, method, params)
     const call = async (method: string, params?: object) => {
-      const response = await post(server.url, { authorization: `Bearer ${token}` }, method, params)
+      const response = await send(method, params)
       return ((await response.json()) as { result: Record<string, unknown> }).result
     }
-    return { call, unknown }
+    return { send, call, unknown }
   }
 
   test('only a session with web access is told how to cite a web page', async (t) => {
@@ -154,6 +217,47 @@ describe('session tool server', () => {
     assert.notMatch(host, /web[_ ]page/)
     assert.include(host, 'may carry no web address')
     assert.include(await offered('shared-vm-agent/4'), 'web_page')
+  })
+
+  test('a lot group is told to acknowledge its inbox by token, any other session by sequence', async (t) => {
+    const { group, lot } = groupedLots()
+    const readInbox = async (session: SessionRow) => {
+      const { call, unknown } = await sessionServer(t, session)
+      const { tools } = (await call('tools/list')) as {
+        tools: { name: string; description: string; inputSchema: { properties: object } }[]
+      }
+      assert.deepEqual(unknown, [])
+      const tool = tools.find((each) => each.name === 'read_inbox')!
+      assert.hasAllKeys(tool.inputSchema.properties, ['after_seq', 'read_token'])
+      return tool.description
+    }
+    const grouped = await readInbox(group)
+    assert.include(grouped, 'Pass the read_token your last read_inbox returned')
+    assert.notInclude(grouped, 'acknowledges every item up to it')
+    const lead = sessionPrincipal({ stage: 'examine' })
+    for (const session of [lead, lot]) {
+      const alone = await readInbox(session)
+      assert.include(alone, 'Passing a sequence acknowledges every item up to it')
+      assert.notInclude(alone, 'read_token')
+    }
+  })
+
+  // The Codex item policy (session/codex-items.ts) allows its resource listings because of this.
+  test('resource listings are answered as an unknown method, and the session carries on', async (t) => {
+    for (const profileId of ['native-agent/3', 'shared-vm-agent/4'] as const) {
+      const { send, call, unknown } = await leadServer(t, profileId)
+      for (const method of ['resources/list', 'resources/templates/list']) {
+        const response = await send(method, {})
+        assert.strictEqual(response.status, 200, method)
+        assert.deepEqual(await response.json(), {
+          jsonrpc: '2.0',
+          id: 1,
+          error: { code: -32601, message: 'Method not found' },
+        })
+      }
+      assert.isNotEmpty((await call('tools/list')).tools)
+      assert.deepEqual(unknown, [])
+    }
   })
 
   test('a host session that ends before its tool runs is refused, not failed', async (t) => {

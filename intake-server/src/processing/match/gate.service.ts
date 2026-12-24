@@ -9,7 +9,7 @@ import {
   identityWorkPending,
   reliesOnMovedOutcome,
 } from './modes.service.ts'
-import { identityHoldsStages } from '#/processing/field-questions.service.ts'
+import { identityHoldsStages, type StageHolds } from '#/processing/field-questions.service.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -60,6 +60,8 @@ export async function matchGate(
    * last acknowledged, and a `match` item waiting to be delivered can end its wait.
    */
   work?: { attemptId: string; lineageId: string },
+  /** How to tell a doubtful identity's hold: afresh, or once for a read of many lots. */
+  holds: StageHolds = (lot) => identityHoldsStages(client, lot),
 ): Promise<MatchGate> {
   const sealed = work
     ? await effectiveMatch(client, work.attemptId, sealedMatch, lotId)
@@ -116,7 +118,7 @@ export async function matchGate(
   }
   // A doubtful MPN or manufacturer holds full work; identify-mode Research is how it is settled.
   const identifying = stage === 'research' && outcome.outcome.research.mode === 'identify'
-  if (!identifying && (await identityHoldsStages(client, lotId))) {
+  if (!identifying && (await holds(lotId))) {
     return { allowed: false, reason: 'held' }
   }
   // Work under an earlier outcome waits, unless its `match` item for this one is still to be
