@@ -13,17 +13,17 @@ After this change the app decides what happens to each agent value from its conf
 
 An answer becomes the field's accepted value, with the operator as its source. The outcome is worked out from current facts each time it is read, so a new fact, an answer or a changed setting changes it at once.
 
-This is the second of four changes agreed on 2026-12-18. [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four; [the brief](README.md) keeps the discussion this plan comes from.
+This is the second of four changes agreed on 2026-12-18. [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four; [the brief](README.md) keeps the discussion this plan comes from.
 
 ## Change identity and linked items
 
 - Change: `bi-071-decide-fields-from-confidence`. Branches `<type>/bi-071-decide-fields-from-confidence-<suffix>`; subjects `type(bi-071-decide-fields-from-confidence): …`.
 - Legacy ID: [BI-071](.openspec.yaml).
-- Needs [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/) (archived 2026-12-20): the levels, the sources summary, a lot's facts apart from its identity, `alternatives`, `why` and "could not determine".
-- [`bi-050-match-provisional-answers`](../bi-050-match-provisional-answers/) (BI-050) stays a separate change (DF-4). It should build its provisional Match answers on this change's provisional mechanism; [notes.md](notes.md) carries that follow-up.
-- [`bi-048-match-with-examine`](../bi-048-match-with-examine/) (BI-048) is independent.
-- [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072) comes next. It tells the session that gave a value when the operator's answer or edit replaces it; this change does not.
-- [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) exists partly because a field hold makes a lot ready later than its batch.
+- Needs [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/) (archived 2026-12-20): the levels, the sources summary, a lot's facts apart from its identity, `alternatives`, `why` and "could not determine".
+- [`bi-050-match-provisional-answers`](../../bi-050-match-provisional-answers/) (BI-050) stays a separate change (DF-4). It should build its provisional Match answers on this change's provisional mechanism; [notes.md](notes.md) carries that follow-up.
+- [`bi-048-match-with-examine`](../../bi-048-match-with-examine/) (BI-048) is independent.
+- [`bi-072-notify-sessions-of-overrides`](../../bi-072-notify-sessions-of-overrides/) (BI-072) comes next. It tells the session that gave a value when the operator's answer or edit replaces it; this change does not.
+- [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (BI-068) exists partly because a field hold makes a lot ready later than its batch.
 
 ## Current behavior and evidence
 
@@ -60,7 +60,7 @@ Non-goals:
 - An agent writing the wording for a question the app escalates on its own (a High value with no sources, a conflict). The app uses its own wording.
 - Listing provisional values in Needs you (DF-7).
 
-Compatibility: Examine's packs change, so batches sealed before the change are removed at the cutover, as in BI-070 ([AGENTS.md](../../../AGENTS.md#database-contents)). Agent settings rows gain two fields with defaults; configuration is kept.
+Compatibility: Examine's packs change, so batches sealed before the change are removed at the cutover, as in BI-070 ([AGENTS.md](../../../../AGENTS.md#database-contents)). Agent settings rows gain two fields with defaults; configuration is kept.
 
 ## Reuse and dependency assessment
 
