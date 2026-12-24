@@ -31,9 +31,9 @@ import {
   GUEST_SHELL_PROXY,
   requireCodexSessionConfig,
   requireCodexSessionVersion,
-  requireCodexThreadPolicy,
   requireClaudeSessionVersion,
 } from './session-admission.ts'
+import { requireCodexThreadPolicy } from './codex-thread-policy.ts'
 import { claudeBareMode } from './claude-auth.ts'
 import { ClaudeTurns } from './claude-turns.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
