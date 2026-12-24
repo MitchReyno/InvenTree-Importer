@@ -64,13 +64,14 @@ const rules = (result) =>
 
 // ----- the inventory -----
 
-test('the inventory is the source under src, without tests, declarations, test support and generated code', (t) => {
+test('the inventory is the source under src, without tests, declarations, test support, fixtures and generated code', (t) => {
   const directory = repository(t, {
     'frontend/src/app.tsx': LOGIC,
     'frontend/src/app.test.tsx': '',
     'frontend/src/vite-env.d.ts': '',
     'frontend/src/test/server.ts': LOGIC,
     'frontend/src/test-setup.ts': LOGIC,
+    'frontend/src/media/fixtures/EvidenceDragProof.tsx': LOGIC,
     'frontend/src/theme/generated/tokens.ts': 'export const tokens = {}\n',
     'frontend/scripts/build.mjs': '',
     'contracts/src/capture.ts': LOGIC,

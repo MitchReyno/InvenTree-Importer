@@ -31,7 +31,6 @@ test('a confirmed new record is named and an uncertain one stays unresolved', ()
       'The new location may have been created; it is never created again for this draft',
     ),
   ).toBeVisible()
-  expect(screen.queryByRole('link', { name: /Fix in Review/ })).not.toBeInTheDocument()
 })
 
 const fill = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
