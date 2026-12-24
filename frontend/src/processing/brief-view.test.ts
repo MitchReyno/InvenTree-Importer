@@ -60,8 +60,10 @@ describe('a brief as the session page shows it', () => {
 
   it('summarises the brief at the start from its sealed counts, leaving out what it doesn’t hold', () => {
     expect(briefRefSummary(briefRef())).toBe(
-      'Brief at start · Examine’s findings · 2 observations · 3 facts and corrections · 1 question already asked',
+      'Brief at start · Examine’s findings · 2 observations · 3 saved facts · 1 question already asked',
     )
+    const one = { ...briefRef(), sections: [{ name: 'human' as const, count: 1 }] }
+    expect(briefRefSummary(one)).toBe('Brief at start · Examine’s findings · 1 saved fact')
     const lead = briefRef()
     expect(
       briefRefSummary({

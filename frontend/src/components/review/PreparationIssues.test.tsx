@@ -22,23 +22,29 @@ const PAGES: Record<string, PreparationIssuePageDto> = {
   [page(1)]: {
     kind: 'groups',
     groups: [
-      { lot_id: a, code: 'quantity_required', count: 2, details: page(2) },
       { lot_id: null, code: 'batch_archived', count: 1, details: page(3) },
+      { lot_id: a, code: 'quantity_required', count: 2, details: page(2) },
     ],
     next: page(4),
   },
   [page(2)]: { kind: 'details', issues: [issue('Set a quantity.')], next: page(5) },
   [page(3)]: {
     kind: 'details',
-    issues: [issue('Restore the batch first.', 'batch_archived', null)],
+    issues: [issue('Resume this batch before reviewing or approving.', 'batch_archived', null)],
     next: null,
   },
   [page(4)]: {
     kind: 'groups',
-    groups: [{ lot_id: GONE, code: 'lot_retired', count: 1, details: page(6) }],
+    groups: [{ lot_id: GONE, code: 'lot_not_found', count: 1, details: page(6) }],
     next: null,
   },
-  [page(6)]: { kind: 'details', issues: [issue('Retired.', 'lot_retired', GONE)], next: null },
+  [page(6)]: {
+    kind: 'details',
+    issues: [
+      issue('The selected physical lot does not belong to this batch.', 'lot_not_found', GONE),
+    ],
+    next: null,
+  },
   [page(5)]: { kind: 'details', issues: [issue('Count it again.')], next: null },
 }
 Object.values(PAGES).forEach((value) => validate('PreparationIssuePage', value))
@@ -58,13 +64,13 @@ test('reasons are read only as they are opened, and more only when asked for', a
   expect(await screen.findByText('Count it again.')).toBeVisible()
   // Opening one reason closes the other, and pressing it again closes it.
   await press('Batch · batch archived (1)')
-  expect(await screen.findByText('Restore the batch first.')).toBeVisible()
+  expect(await screen.findByText('Resume this batch before reviewing or approving.')).toBeVisible()
   expect(screen.queryByText('Set a quantity.')).toBeNull()
   await press('Batch · batch archived (1)')
-  expect(screen.queryByText('Restore the batch first.')).toBeNull()
+  expect(screen.queryByText('Resume this batch before reviewing or approving.')).toBeNull()
 
   await press('Show more reasons')
-  expect(await screen.findByRole('button', { name: `${GONE} · lot retired (1)` })).toBeVisible()
+  expect(await screen.findByRole('button', { name: `${GONE} · lot not found (1)` })).toBeVisible()
   expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull()
 })
 
@@ -73,5 +79,5 @@ test('a read that failed can be tried again', async () => {
   render(<PreparationIssues pageId={page(3)} batch={batch} read={read} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Retry loading issues' }))
 
-  expect(await screen.findByText('Restore the batch first.')).toBeVisible()
+  expect(await screen.findByText('Resume this batch before reviewing or approving.')).toBeVisible()
 })
