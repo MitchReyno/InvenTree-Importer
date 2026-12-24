@@ -61,7 +61,7 @@ Record only what the other artifacts and the code cannot tell a later reader:
 - Departures from the proposal, specs, design or tasks and why. When a departure changes the plan, update the affected artifact as well so the plan stays current while the note keeps the history.
 - Unexpected challenges and how they were resolved.
 - Decisions the design left open, including rejected alternatives and reasons.
-- Remaining limitations, open items and follow-ups, with where each is tracked.
+- Remaining limitations, open items and follow-ups, with where each is tracked. Mark each known issue `Introduced` or `Pre-existing` ([origin](../../../../docs/KNOWN_ISSUES.md#stating-the-origin)).
 
 Start each entry with its full local timestamp in ISO 8601 with the UTC offset (for example `2026-11-07T14:32+11:00`), never a bare date, and tie it to its task or PR.
 Keep each entry to a few sentences and write plain facts rather than a session narrative. Aim for well under 150 lines even for a large change.
@@ -79,6 +79,7 @@ Before raising or updating a PR:
 - Update affected documentation and the change's `notes.md`.
 - Attach evidence to the PR description rather than committing it (collapsed in a `<details>` block when there are three or more items).
 - Obtain independent read-only review of the exact candidate commit, fix findings and re-review until clear (or establish unchanged reviewed patches using the governing process).
+- List introduced and pre-existing issues separately in the PR description. For a change whose main goal is fixing issues, apply the [higher review bar](../../../../docs/KNOWN_ISSUES.md#changes-that-fix-issues).
 - Use the repository's conventional branches, existing Git and PR skills, and selected green CI.
 
 Merge requires applicable user authorization; obey any hold. Keep publication and merge tasks pending while held. If follow-up repository work is needed after merge, describe its delivery boundary rather than silently writing to trunk.

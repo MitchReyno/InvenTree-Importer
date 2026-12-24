@@ -17,7 +17,7 @@ Set these on the issue, not only in the text below:
 - Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
 - Status: leave it as Backlog. Set it to In progress when a change starts whose outcome is fixing the issue.
 
-The headings below are the description. Area, Reached by, Impact, and Found in are required. Direction is optional; delete that heading when the fix is not known.
+The headings below are the description. Area, Reached by, Impact, Found in, and Origin are required. Direction is optional; delete that heading when the fix is not known.
 -->
 
 ### Priority
@@ -42,4 +42,8 @@ The headings below are the description. Area, Reached by, Impact, and Found in a
 
 ### Found in
 
-<!-- The change or pull request that found it. -->
+<!-- The change or pull request that found it, or how it was found outside one, such as in normal use of a given commit. -->
+
+### Origin
+
+<!-- Start with Introduced (the change that found it, in any of its pull requests, causes it or makes it worse or newly reachable) or Pre-existing (the change does neither, or it was found outside any change). When unsure, use Introduced and say what is uncertain. Then say how you know, and name the pull request that introduced it when that is easy to determine. See docs/KNOWN_ISSUES.md. -->

@@ -8,6 +8,7 @@ import test from 'node:test'
 
 const require = createRequire(import.meta.url)
 const { evaluate, nodeTestKind, readJunit, readVitest, run } = require('../test-budgets/report.cjs')
+const { nextReference } = require('../test-budgets/update-reference.cjs')
 
 // The paths each producer really writes: absolute in reports, frontend-relative in the list.
 const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
@@ -36,9 +37,9 @@ const VITEST = {
     {
       name: `${ROOT}/frontend/src/App.feature.test.tsx`,
       startTime: 2000,
-      endTime: 14000,
+      endTime: 18000,
       assertionResults: [
-        { fullName: 'renders the app', duration: 12000 },
+        { fullName: 'renders the app', duration: 16000 },
         { fullName: 'navigates', duration: 2000 },
       ],
     },
@@ -81,7 +82,7 @@ test('Vitest files take their kind from their project', () => {
     files.map((file) => [file.file, file.kind, file.seconds]),
     [
       ['frontend/src/lifecycle/write-gate.dom.test.ts', 'unit', 0.05],
-      ['frontend/src/App.feature.test.tsx', 'feature', 12],
+      ['frontend/src/App.feature.test.tsx', 'feature', 16],
     ],
   )
 })
@@ -163,7 +164,7 @@ test('the per-test feature budget fails a slow feature test even when Vitest pas
   const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
   const result = evaluate(files, {}, budgets, [])
   assert.deepEqual(result.violations, [
-    'frontend/src/App.feature.test.tsx > renders the app: 12.00 s over the feature per-test budget of 5 s',
+    'frontend/src/App.feature.test.tsx > renders the app: 16.00 s over the feature per-test budget of 5 s',
   ])
 })
 
@@ -462,6 +463,95 @@ test('a fast run never tightens a budget, and a package with few timed files is 
   ])
 })
 
+test('a package with reference times is judged by the same files, whatever else it runs', () => {
+  const slowRun = timedFiles('frontend', 25, 3)
+  // Each file took a different time in the reference run, and this run doubles them all.
+  const reference = {
+    frontend: Object.fromEntries(slowRun.map(({ file }, index) => [file, 1 + index / 10])),
+  }
+  const files = slowRun.map((file) => ({ ...file, seconds: reference.frontend[file.file] * 2 }))
+  const quick = timedFiles('frontend', 200, 0.06).map((file) => ({
+    ...file,
+    file: file.file.replace('/f', '/new'),
+  }))
+  const factor = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).runSpeed.frontend
+
+  assert.equal(factor(files), 2)
+  assert.equal(factor([...files, ...quick]), 2)
+  assert.equal(factor(files.slice(5)), 2)
+  // Too few of its reference files, or none slower than there.
+  assert.equal(factor([...files.slice(6), ...quick]), undefined)
+  const notices = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).notices
+  assert.deepEqual(notices(files), [])
+  assert.match(notices(files.slice(6))[0], /^frontend: too few of its files are in reference\.json/)
+  assert.equal(factor(files.map((file) => ({ ...file, seconds: 0.1 }))), 1)
+})
+
+test('the report judges the frontend by the checked-in reference, or the one it is given', (t) => {
+  const names = Array.from({ length: 25 }, (_, index) => `src/f${index}.test.tsx`)
+  const paths = writeInputs(t, {
+    'vitest.json': vitestReport(names.map((name) => [`frontend/${name}`, 30])),
+    'projects.json': names.map((file) => ({ file, projectName: 'component' })),
+    'reference.json': { frontend: Object.fromEntries(names.map((n) => [`frontend/${n}`, 10])) },
+  })
+  const report = (...more) =>
+    run([
+      ...['--vitest', `frontend=${paths['vitest.json']}`],
+      ...['--vitest-projects', `frontend=${paths['projects.json']}`],
+      ...more,
+    ])
+
+  const given = report('--reference', paths['reference.json'])
+  assert.equal(given.failed, false)
+  assert.match(given.text, /\| frontend \| 3\.00 \|/)
+  // The checked-in reference names none of these files.
+  assert.equal(report().failed, true)
+})
+
+test('a new reference keeps the budgets as strict, and takes in new files', () => {
+  const files = timedFiles('frontend', 25, 1)
+  const reference = { frontend: Object.fromEntries(files.map(({ file }) => [file, 1])) }
+  const at = (speed) => [
+    ...files.map((file) => ({ ...file, seconds: speed })),
+    { ...files[0], file: 'frontend/src/new.test.tsx', seconds: 4 * speed },
+    { ...files[0], file: 'frontend/src/quick.test.tsx', seconds: 0.05 * speed },
+    { ...files[0], package: 'intake-server', file: 'intake-server/src/a.test.ts' },
+  ]
+  const { runSpeed } = SCALED_BUDGETS
+
+  assert.deepEqual(nextReference('frontend', [at(0.5), at(0.8), at(3)], runSpeed, reference), {
+    ...reference.frontend,
+    'frontend/src/new.test.tsx': 4,
+  })
+  assert.throws(
+    () => nextReference('frontend', [files.slice(6)], runSpeed, reference),
+    /too few of frontend's reference files/,
+  )
+
+  // A file the runs lack is dropped once it is gone, but not while it only ran in another job.
+  const wider = { frontend: { ...reference.frontend, 'frontend/src/other.test.ts': 1 } }
+  const refresh = (exists) => nextReference('frontend', [files], runSpeed, wider, exists)
+  assert.deepEqual(
+    refresh(() => false),
+    reference.frontend,
+  )
+  assert.throws(
+    () => refresh(() => true),
+    /no run has 1 reference files, such as .*other\.test\.ts/,
+  )
+})
+
+test('the checked-in frontend reference still names enough files of both its jobs', () => {
+  const { frontend } = JSON.parse(
+    readFileSync(join(ROOT, 'tooling/test-budgets/reference.json'), 'utf8'),
+  )
+  const present = Object.keys(frontend).filter((file) => existsSync(join(ROOT, file)))
+  const inComponentJob = present.filter((file) => /(?<!\.feature)\.test\.tsx$/.test(file))
+  // Under `minimumFiles` a job is not scaled at all; refresh the reference well before that.
+  assert.ok(inComponentJob.length >= 100, `${inComponentJob.length} component files`)
+  assert.ok(present.length - inComponentJob.length >= 24, `${present.length} files in all`)
+})
+
 test('an elapsed gate is not scaled by the run speed', () => {
   const result = evaluate(
     timedFiles('frontend', 25, 2),
@@ -478,7 +568,7 @@ test('an elapsed gate is not scaled by the run speed', () => {
 test('the checked-in budgets scale by unit files alone in the intake server, so its slow tiers cannot loosen them', () => {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
   const { referenceMedianSeconds } = budgets.runSpeed
-  assert.deepEqual(Object.keys(referenceMedianSeconds), ['frontend', 'intake-server'])
+  assert.deepEqual(Object.keys(referenceMedianSeconds), ['intake-server'])
 
   const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
     file: `intake-server/tests/a/f${index}.integration.test.ts`,
@@ -512,8 +602,17 @@ test('the checked-in budgets scale by unit files alone in the intake server, so 
     "intake-server/src/beyond.test.ts: 4.00 s over the unit budget of 2.6 s × 1.50 for this run's speed",
   ])
 
-  const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)
-  assert.equal(evaluate(slowFrontend, {}, budgets, []).runSpeed.frontend.toFixed(2), '1.50')
+  const reference = JSON.parse(
+    readFileSync(join(ROOT, 'tooling/test-budgets/reference.json'), 'utf8'),
+  )
+  const slowFrontend = Object.entries(reference.frontend).map(([file, seconds]) => ({
+    ...unit,
+    file,
+    package: 'frontend',
+    seconds: seconds * 1.5,
+  }))
+  const scaled = evaluate(slowFrontend, {}, budgets, [], reference)
+  assert.equal(scaled.runSpeed.frontend.toFixed(2), '1.50')
 })
 
 test('intake budgets follow the suffix in both roots', () => {
@@ -779,7 +878,7 @@ test('the frontend still takes its kinds from its projects and scales, and a Nod
     ],
   )
   assert.equal(result.failed, true)
-  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 12\.00 s over the feature/)
+  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 16\.00 s over the feature/)
 
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
   const slowRun = Array.from({ length: 25 }, (_, index) => [`test-kit/src/f${index}.test.ts`, 2])
