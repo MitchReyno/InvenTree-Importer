@@ -18,7 +18,7 @@ Only a PR that delivers the fix uses a closing keyword (`Fixes #n`, `Closes #n`,
 
 List every issue left in merged code (an open issue labelled `known-issue`, with `TODO(#n)` at the site) under its origin.
 
-Introduced by this PR, or an earlier PR of the same change (it causes the problem, or makes it worse or newly reachable). Say why each was left:
+Introduced by this PR, or an earlier PR of the same change (it causes the problem, or makes it worse or newly reachable, or the origin is uncertain). Say why each was left:
 
 - None.
 

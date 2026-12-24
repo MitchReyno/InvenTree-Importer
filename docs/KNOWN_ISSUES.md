@@ -42,7 +42,7 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Reached by  | The sequence of events that reaches it. For Tech Debt, the work that runs into it.                                                                                                                                                                                                                                                                                                                                     |
 | Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                                                           |
 | Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                                                                                           |
-| Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                                                                                              |
+| Found in    | The change or pull request that found it, or how it was found outside one, such as in normal use of a given commit.                                                                                                                                                                                                                                                                                                    |
 | Origin      | Required. `Introduced` or `Pre-existing`, relative to the whole change that found it, then how you know, and the pull request that introduced it when easily found. See [Stating the origin](#stating-the-origin).                                                                                                                                                                                                     |
 
 ## Stating the origin
@@ -63,7 +63,9 @@ If you cannot show that the change did not cause the problem, write `Introduced`
 
 A review after merge judges the origin against the merged change it reviews, so a defect that change caused is `Introduced`. An issue found outside any change, such as in normal use, is `Pre-existing`.
 
-Use the same two words wherever a change reports the issue, and keep the two groups apart:
+An issue's Found in and Origin describe how it was first found, so leave them alone when a later change runs into the same issue. If that change makes it worse, add a comment to the issue naming the pull request and what it altered, update Priority when needed, and list the issue as introduced in that pull request.
+
+Use the same two words wherever a change reports an issue, always relative to that change, and keep the two groups apart:
 
 - the PR description, which lists introduced and pre-existing issues separately, and says why each introduced one was left;
 - the open items and review rounds in an OpenSpec change's `notes.md`;

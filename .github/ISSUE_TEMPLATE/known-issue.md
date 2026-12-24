@@ -42,8 +42,8 @@ The headings below are the description. Area, Reached by, Impact, Found in, and 
 
 ### Found in
 
-<!-- The change or pull request that found it. -->
+<!-- The change or pull request that found it, or how it was found outside one, such as in normal use of a given commit. -->
 
 ### Origin
 
-<!-- Start with Introduced (the change that found it, in any of its pull requests, causes it or makes it worse or newly reachable) or Pre-existing (the change does neither). Then say how you know, and name the pull request that introduced it when that is easy to determine. See docs/KNOWN_ISSUES.md. -->
+<!-- Start with Introduced (the change that found it, in any of its pull requests, causes it or makes it worse or newly reachable) or Pre-existing (the change does neither, or it was found outside any change). When unsure, use Introduced and say what is uncertain. Then say how you know, and name the pull request that introduced it when that is easy to determine. See docs/KNOWN_ISSUES.md. -->
