@@ -14,8 +14,22 @@ test('a correction shows the reading it replaced, its own and when it was made',
   expect(container.querySelector('time')).toHaveAttribute('datetime', at(3))
 })
 
+test('the agent’s own revision is never called the operator’s', () => {
+  render(<BriefCorrection correction={briefCorrection({ source: 'agent' })} />)
+  const row = screen.getByRole('listitem')
+
+  expect(row).toHaveTextContent('Corrected to: 1N4007The agent’s correction ·')
+  expect(row).not.toHaveTextContent(/your/i)
+})
+
 test('one made before readings were kept says so, with no time to show', () => {
-  const correction = briefCorrection({ before: null, earlier_known: false, corrected_at: null })
+  const correction = briefCorrection({
+    before: null,
+    earlier_known: false,
+    corrected_at: null,
+    actor_id: null,
+    revision: null,
+  })
   const { container } = render(<BriefCorrection correction={correction} />)
 
   expect(screen.getByRole('listitem')).toHaveTextContent(

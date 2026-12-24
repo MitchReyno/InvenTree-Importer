@@ -241,7 +241,7 @@ function isFixedAttribute(attribute, names) {
     return false
   }
   const { initializer, name } = attribute
-  if (/^(?:on[A-Z]|ref$)/.test(name.getText())) {
+  if (/^(?:on[A-Z]|(?:ref|action|formAction)$)/.test(name.getText())) {
     return false
   }
   return !initializer || isFixed(initializer, names)
@@ -312,6 +312,7 @@ function isFixedStyle(expression, names) {
   const { tag, template } = expression
   const base = ts.isPropertyAccessExpression(tag) || ts.isCallExpression(tag) ? tag.expression : tag
   return (
+    (!ts.isCallExpression(tag) || tag.arguments.every(ts.isIdentifier)) &&
     ts.isIdentifier(base) &&
     base.text === 'styled' &&
     names.values.has('styled') &&
@@ -365,7 +366,10 @@ function isMarkup(statements, imported) {
           (isFixed(declaration.initializer, names) || isFixedStyle(declaration.initializer, names)),
       )
     }
-    return ts.isImportDeclaration(statement) || declaresTypes(statement)
+    // An import with no names runs a file for what it does.
+    return ts.isImportDeclaration(statement)
+      ? statement.importClause !== undefined
+      : declaresTypes(statement)
   })
 }
 

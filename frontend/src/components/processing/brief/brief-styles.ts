@@ -46,7 +46,7 @@ export const Reading = styled.span`
   font-family: ${font.mono};
 `
 
-/** A reading the operator corrected away, kept visible but struck through. */
+/** A reading a correction replaced, kept visible but struck through. */
 export const Was = styled.del`
   color: ${color.muted};
 `

@@ -275,6 +275,8 @@ test('a file whose components always return the same markup owes no unit test', 
     component('<Row>{ROWS.length && <Block />}</Row>'),
     component('<Row onClick={save} />'),
     component('<Row ref={save} />'),
+    component('<form action={save} />'),
+    component('<button formAction={save} />'),
     component('<Block>{save()}</Block>'),
     component('<Block {...space} />'),
     component('<Block>{ROWS.map(save)}</Block>'),
@@ -288,6 +290,9 @@ test('a file whose components always return the same markup owes no unit test', 
     `${component('<Row />')}save()\n`,
     `${component('<Row />')}const Card = styled.div\`gap: ${'${({ gap }) => gap}'};\`\n`,
     `${component('<Row />')}const Card = save\`gap: 1px;\`\n`,
+    `${component('<Row />')}const Card = styled(save())\`gap: 1px;\`\n`,
+    // An import run for what it does.
+    `import './start'\n${component('<Row />')}`,
     `${component('<Row />')}export function useShown() {\n  return 'a'\n}\n`,
   ]) {
     assert.equal(classOf(text, 'Shown.tsx'), 'logic', text)
@@ -2038,7 +2043,7 @@ test('under ten written lines, two may be uncovered and three may not', (t) => {
   assert.deepEqual(ruled(directory).rules, [])
 })
 
-test('test files, forwarding, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+test('test files, forwarding, markup, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
   const directory = repository(t, {
     'intake-server/src/a.ts': LOGIC,
     [REGISTER_FILE]: registerOf({
@@ -2069,6 +2074,11 @@ test('test files, forwarding, SQL, route and workflow files and entry points are
     'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}${steps('both', 10)}export const used = spawn\n`,
     'intake-server/src/spawn.ts': `${SPAWN}${steps('more', 10)}`,
     'contracts/src/client-runtime.ts': steps('send', 10),
+    'frontend/src/Loading.tsx': Array.from(
+      { length: 10 },
+      (_, n) => `export function Loading${n}() {\n  return <p>Loading</p>\n}\n`,
+    ).join(''),
+    ...unitReport('frontend', { 'src/Loading.tsx': missed }),
     ...unitReport('intake-server', {
       'src/a.test.ts': missed,
       'src/things.repository.ts': missed,

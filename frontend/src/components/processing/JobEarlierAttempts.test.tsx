@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { ProcessingClient } from '#/processing/types'
@@ -13,6 +14,7 @@ const attempts = [
 ]
 
 function show(read: Read, attemptId = H.attempt2 as string) {
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const { container } = render(
     <JobEarlierAttempts
       batchId={H.batch}
@@ -21,10 +23,12 @@ function show(read: Read, attemptId = H.attempt2 as string) {
       attemptId={attemptId}
       history={read}
     />,
+    { cache },
   )
   const fold = container.querySelector('details')!
 
   return {
+    cache,
     container,
     open: () => {
       fold.open = true
@@ -47,10 +51,12 @@ test('the attempts before the card’s are read only once the fold opens', async
 
 test('a history from before the card’s attempt shows no attempts', async () => {
   const read = vi.fn<Read>(async () => history([], { attempts: [attempts[0]] }))
-  const { container, open } = show(read)
+  const { cache, container, open } = show(read)
   open()
-  await waitFor(() => expect(read).toHaveBeenCalled())
-  await waitFor(() => expect(screen.getByRole('status')).toBeVisible())
+  await waitFor(() => expect(cache.getQueryCache().getAll()[0]?.state.status).toBe('success'))
+  // The count from Processing stands, still being checked.
+  expect(await screen.findByRole('status')).toBeVisible()
+  expect(container).toHaveTextContent('1 earlier attempt')
 
   expect(container).not.toHaveTextContent('wasn’t recorded')
 })

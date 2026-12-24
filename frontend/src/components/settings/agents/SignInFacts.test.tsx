@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render } from '#/test/render'
 import { SignInFacts } from './SignInFacts'
 
-const NOW = Date.UTC(2026, 10, 24, 5)
+// Midday here, so a few minutes ago is still today in every time zone.
+const NOW = new Date(2026, 10, 24, 12).getTime()
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 
