@@ -76,7 +76,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
-- A feature test has a budget of its own: 9.2 s per test, twice the 95th percentile of the feature tests' times in a CI run with coverage on.
+- A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
 - A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
@@ -88,7 +88,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 
 ## Run profiles and the test kit
 
-[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test cannot import them.
+[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test outside the intake server cannot import them.
 
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
