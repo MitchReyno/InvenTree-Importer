@@ -13,7 +13,7 @@ Use configured actor, target and context. Validate Host, Origin, CSRF, content a
 
 ## Signing in with InvenTree
 
-`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. Startup still refuses sign-in mode, because the launcher and pages for it aren't built yet.
+`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. Startup still refuses sign-in mode, because the pages for it aren't built yet.
 
 `access/gate.ts` decides every request in sign-in mode, inside the same hook as the Host and Origin checks. A new API route is refused until a rule there lets it through. Only status, bootstrap and the sign-in callback are open to a signed-out browser.
 
@@ -21,6 +21,9 @@ Use configured actor, target and context. Validate Host, Origin, CSRF, content a
 - **InvenTree tokens** are encrypted with keys made from `session-key` in the secrets directory. They are sent only to the issuer's own origin, and only to read who the user is. Inventory reads keep their configured token.
 - **Refresh.** A refresh token works once. The session is marked in the database before a refresh is sent, and while the mark stands that token is never sent again.
 - **Permissions.** `access/manifest.ts` lists the InvenTree roles the running release needs, and designation holds the writer to the same list. `access/access-rule.ts` decides how long a stored check may be used. Only a granting answer widens access. A denial or an unusable answer takes effect at once, and an unreachable InvenTree leaves a grant usable for 15 minutes.
+- **Setup.** `access/start.ts` builds the mode from the settings and secret files. While anything is missing, nobody can sign in and readiness fails. The server never falls back to the development key.
+- **Write permissions** are needed whenever the server was started with a deployment, because approvals can write only then. That holds even before the deployment is designated.
+- **Public addresses.** The gateway names its address in `x-intake-public-origin`, replacing whatever the request carried. The server only uses it to choose from its configured list.
 - **Fresh checks.** A new approval, and starting or recovering a run, ask InvenTree themselves before their transaction opens. Repeating an accepted approval or start doesn't, because it only returns the first result.
 - **Live connections** ask at each heartbeat whether their session still has access, and close when it doesn't.
 - **Database use.** No transaction or pooled connection is held while InvenTree is asked.

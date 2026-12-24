@@ -822,3 +822,38 @@ test('the drain switch is refused as unused, whatever it is set to and whichever
     assert.doesNotMatch(startupSummary('fake', resolved), /Cutover/)
   }
 })
+
+test('sign-in mode is refused where it cannot work, naming the setting and never its value', () => {
+  const signIn = { INTAKE_ACCESS_MODE: 'inventree-login' }
+  const local = { INTAKE_USE_LOCAL_INVENTREE: 'true' }
+  for (const [settings, code, name] of [
+    [signIn, 'sign_in_requires_inventree', 'INTAKE_ACCESS_MODE'],
+    [
+      { ...local, INTAKE_ACCESS_MODE: 'anyone' },
+      'invalid_development_setting',
+      'INTAKE_ACCESS_MODE',
+    ],
+    [
+      { ...local, ...signIn, INTAKE_PUBLIC_ORIGINS: 'https://other.example' },
+      'invalid_development_setting',
+      'INTAKE_PUBLIC_ORIGINS',
+    ],
+  ]) {
+    assert.throws(
+      () => resolveDevelopmentSettings(settings),
+      (error) => {
+        const lines = settingsRefusalLines(error).join('\n')
+        assert.equal(error.message, code)
+        assert.ok(lines.includes(name))
+        assert.ok(!lines.includes('anyone') && !lines.includes('other.example'))
+        return true
+      },
+    )
+  }
+  const resolved = resolveDevelopmentSettings({ ...local, ...signIn })
+  assert.match(startupSummary('local-inventree', resolved), /Access: sign-in with InvenTree\./)
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_ACCESS_MODE: '' }).access.mode,
+    'development-key',
+  )
+})

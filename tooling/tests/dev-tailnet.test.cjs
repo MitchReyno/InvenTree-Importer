@@ -53,11 +53,14 @@ test('translation admits only the tailnet host, origin and owner, and presents t
     'tailscale-user-login': login,
     'tailscale-user-name': 'Owner',
     'x-intake-csrf': 'token',
+    'x-intake-public-origin': 'https://attacker.example',
   }
   assert.deepEqual(translate(admitted, options), {
     host: '127.0.0.1:4330',
     origin: 'http://127.0.0.1:4330',
     'x-intake-csrf': 'token',
+    // The gateway's own, not the one the request carried.
+    'x-intake-public-origin': publicOrigin,
   })
   const { origin: _origin, ...navigation } = admitted
   assert.equal(translate(navigation, options).origin, undefined)

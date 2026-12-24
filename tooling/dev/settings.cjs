@@ -342,6 +342,41 @@ function resolveCatalogueCreation(settings, targetSettings) {
   return true
 }
 
+/**
+ * How browsers get access. The API checks the values; here only what the launcher alone can tell
+ * is refused, so a requested sign-in mode never starts as anything else.
+ */
+function resolveAccess(settings, targetKind) {
+  const mode = settings.INTAKE_ACCESS_MODE || 'development-key'
+  if (mode === 'development-key') {
+    return { mode }
+  }
+  if (mode !== 'inventree-login') {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_ACCESS_MODE', hint: 'use development-key or inventree-login' },
+    ])
+  }
+  if (targetKind === 'fake') {
+    throw new DevelopmentSettingsError('sign_in_requires_inventree', [
+      {
+        name: 'INTAKE_ACCESS_MODE',
+        hint: 'the mock inventory has no sign-in; use the local or an external InvenTree',
+      },
+    ])
+  }
+  if (present(settings, 'INTAKE_PUBLIC_ORIGINS')) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_PUBLIC_ORIGINS', hint: 'pnpm dev passes its own addresses; unset this' },
+    ])
+  }
+  return {
+    mode,
+    issuer: settings.INTAKE_SIGN_IN_ISSUER || undefined,
+    clientId: settings.INTAKE_SIGN_IN_CLIENT_ID || undefined,
+    ownerUserId: settings.INTAKE_OWNER_USER_ID || undefined,
+  }
+}
+
 function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   refuseRetiredSettings(settings)
   const evidenceDelivery = resolveEvidenceDelivery(settings)
@@ -354,6 +389,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
+  const access = resolveAccess(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const { profile, mockAgents, agentsInVm } = resolveProcessing(settings)
   const syntheticRoute = 'local'
   if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
@@ -373,6 +409,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     evidenceDelivery,
     targetSettings,
     readOnly,
+    access,
     profile,
     syntheticRoute,
     mockAgents,
@@ -490,6 +527,9 @@ function startupSummary(targetKind, resolved) {
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
+  if (resolved.access.mode === 'inventree-login') {
+    lines.push('Access: sign-in with InvenTree.')
+  }
   if (resolved.ignored.length > 0) {
     lines.push(`Ignored because the mock inventory is selected: ${resolved.ignored.join(', ')}.`)
   }

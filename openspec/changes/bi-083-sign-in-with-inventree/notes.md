@@ -71,7 +71,18 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T12:00+11:00, impact check of the round 2 fixes:** `lastStart` is set only when a check starts, and one server process runs at a time. `quietUntil` is read only by ordinary checks.
 
+- **2026-12-24, PR-D impact check before review:** `createServer`, `registerReadiness` and `startWeb` keep their old behaviour when the new argument is absent. The gateway now sends its address header in both modes, and only the sign-in gate reads it. The header reaches no other service.
+  - Tried: a forged header through the gateway, sign-in with the mock inventory, an unknown mode, sign-in values without the mode, a missing client secret and owner ID, and a user without the write permissions.
+
 ## Decisions made during implementation
+
+- **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
+
+- **2026-12-24, task 4 (PR-D):** `pnpm dev` refuses sign-in mode with the mock inventory (`sign_in_requires_inventree`), because the mock has no sign-in pages and sign-in must use the server the app reads. It also refuses `INTAKE_PUBLIC_ORIGINS`, which it works out itself.
+
+- **2026-12-24, task 4 (PR-D):** `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The two must share an origin anyway.
+
+- **2026-12-24, task 4 (PR-D):** `startWeb` takes `allowSignIn`, which only `tests/fixtures/sign-in-web.ts` sets. Task 5 removes it with the refusal.
 
 - **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.
 
