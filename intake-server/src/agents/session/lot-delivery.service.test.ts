@@ -387,7 +387,7 @@ describe('lot-delivery.service', () => {
       add(GROUP.lineage, HOLD)
       add(FIRST.job)
       const acknowledge = (lane: string, holds = true) =>
-        acknowledgeGroupLane(client, GROUP.lineage, lane, 1n, holds)
+        acknowledgeGroupLane(client, group, lane, 1n, holds)
 
       assert.strictEqual(await acknowledge('controls'), 'cursor')
       assert.strictEqual(await acknowledge('controls'), 'unchanged')
