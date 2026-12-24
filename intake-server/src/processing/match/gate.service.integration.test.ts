@@ -8,6 +8,7 @@ import { edit, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
+import { readStageHolds } from '#/processing/field-questions.service.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { matchGate } from './gate.service.ts'
 import { readMatch } from './state.service.ts'
@@ -126,6 +127,13 @@ describe('match gate', () => {
     })
     await settleClear(batch.fixture)
     assert.deepEqual(await batch.successors(led.lot.id), [])
+    // A read of both lots gives each its own answer.
+    const crystal = await batch.lot('16 mhz crystal')
+    await transaction(batch.fixture.api.pool, async (client) => {
+      const holds = readStageHolds(client)
+      assert.strictEqual(await holds(led.lot.id), true)
+      assert.strictEqual(await holds(crystal.id), false)
+    })
 
     // Starting the Part with the MPN and manufacturer makes both the operator's.
     const refs = await catalogue(batch)

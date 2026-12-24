@@ -1308,7 +1308,13 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - Still open: #1097, the brief sealed for each active grouped job on the same read. The gain on the live batch is not measured yet; that waits for the running app to have this fix.
 
-- My pass: listed every caller of `matchGate`, `startFreshEligibility` and `readContinuations`; only reads share the holds, each for one call, so no write lands between two uses. The first version still read twice more, through `deliveryLineages`, which the new test caught. A retired lot now costs a batch read before it is ruled out, where it was ruled out first; the claims and Start fresh check for a retired lot before the gate.
+- My pass: listed every caller of `matchGate`, `startFreshEligibility` and `readContinuations`; only reads share the holds, each for one call, so no write lands between two uses. The first version still read twice more, through `deliveryLineages`, which the new test caught. A retired lot now costs a batch read before it is ruled out, where it was ruled out first; the claims and Start fresh check for a retired lot before the gate, but group delivery does not.
+
+### PR-D: review round 1 of the read fix (Claude Opus 5.6, `07fe4e9bc`)
+
+- Nothing blocking. Fixed: a read now also keeps each lot's answer, since every ask ran a query over all proposals; a unit test covers the shared reader; the gate test checks two lots get their own answers; the retired-lot sentence above was too broad. Filed: #1390, that query's missing batch condition and the few separate readers in the session list and history.
+
+- Impact of the fixes: `readStageHolds` is the only code changed. Its readers are the same reads as before, each inside one call that writes nothing, so a kept answer cannot go stale in it. A failed ask is kept too, and fails the read as it did.
 
 ## Open items
 
@@ -1323,6 +1329,8 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 - \#1307 (Medium): a reading correction in Examine is refused once an agent has published; found in PR-C round 10, predates this change.
 
 - \#1317 (Low): an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
+
+- \#1390 (Low): the doubtful-identity check decodes every proposal, and session reads repeat it; found in PR-D's review.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 
