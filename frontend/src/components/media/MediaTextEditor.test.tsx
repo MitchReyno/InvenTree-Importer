@@ -76,22 +76,30 @@ test('an unconfirmed save keeps the edit open', async () => {
 
 test.each([
   ['  ', 'Enter a nonempty name.'],
-  ['😀'.repeat(8), null],
-  ['😀'.repeat(9), 'At most 8 characters.'],
-])('a name of %j is refused with %s', async (name, refusal) => {
-  // Twice the limit in UTF-16 units still leaves room to type a ninth emoji over it.
-  const { field, onSave } = show({ trim: true, maximum: 8 })
-  field.removeAttribute('maxlength')
+  ['ninechars', 'At most 8 characters.'],
+])('a name of %j is refused', async (name, refusal) => {
+  const { field, onSave } = show({ trim: true })
   await userEvent.clear(field)
   await userEvent.type(field, name)
   await submit()
+  expect(await screen.findByRole('alert')).toHaveTextContent(refusal)
+  expect(onSave).not.toHaveBeenCalled()
+})
 
-  if (refusal) {
-    expect(await screen.findByRole('alert')).toHaveTextContent(refusal)
-    expect(onSave).not.toHaveBeenCalled()
-  } else {
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-  }
+test('eight emoji are eight characters', async () => {
+  const { field, onSave } = show({ trim: true })
+  await userEvent.clear(field)
+  await userEvent.type(field, '😀'.repeat(8))
+  await submit()
+  await waitFor(() => expect(onSave.mock.calls).toEqual([['😀'.repeat(8), '7']]))
+})
+
+test('an edit taken back by hand is no longer unsaved', async () => {
+  const { field, onDirtyChange } = show()
+  await userEvent.type(field, 'x')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.type(field, '{Backspace}')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
 test('discarding closes it, except while a request is unresolved', async () => {

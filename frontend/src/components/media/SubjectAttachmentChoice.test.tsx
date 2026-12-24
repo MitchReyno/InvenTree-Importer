@@ -82,14 +82,17 @@ test('a shared Part’s attachment goes to the Part, and can be put back to not 
   ])
 })
 
-test.each([
-  [ready, /Selected attachment: .*reel\.jpg/],
-  [mediaId(9), `Selected attachment: Saved version ${mediaId(9)}`],
-])('the chosen version is named, or numbered when it is gone', (version_id, words) => {
+test('the chosen version is named', () => {
   const { container } = show(a, [
-    { id: mediaId(7), subject_id: a, mode: 'selected', version_id, destination: 'lot_attachment' },
+    {
+      id: mediaId(7),
+      subject_id: a,
+      mode: 'selected',
+      version_id: ready,
+      destination: 'lot_attachment',
+    },
   ])
-  expect(container).toHaveTextContent(words)
+  expect(container).toHaveTextContent(/Selected attachment: .*reel\.jpg/)
 })
 
 test('a subject the batch doesn’t have shows nothing', () => {

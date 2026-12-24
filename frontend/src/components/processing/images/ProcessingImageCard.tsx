@@ -18,6 +18,8 @@ type Props = {
   unavailable: boolean
 }
 
+const count = (many: number, noun: string) => `${many} ${noun}${many === 1 ? '' : 's'}`
+
 /** One retained file in Processing › Images: its shown version on a 4:3 stage, opening the viewer. */
 export function ProcessingImageCard({ batchId, source, labels, unavailable }: Props) {
   const [open, setOpen] = useState(false)
@@ -30,8 +32,8 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
     <Panel>
       <Heading>{name}</Heading>
       <Small>
-        {source.versions.length} retained versions · {source.linked_subject_ids.length} linked
-        subjects
+        {count(source.versions.length, 'retained version')} ·{' '}
+        {count(source.linked_subject_ids.length, 'linked subject')}
       </Small>
       <Open
         type="button"
@@ -64,7 +66,7 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
           <div key={version.id}>
             <strong>{version.kind === 'original' ? 'Original' : 'Documentary crop'}</strong>
             <Small>
-              {version.state} · {version.pages.length} pages
+              {version.state} · {count(version.pages.length, 'page')}
             </Small>
             {version.state === 'ready' && version.pages[0] && (
               <Link

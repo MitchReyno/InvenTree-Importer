@@ -27,7 +27,7 @@ const versions = (name: string) => screen.getByLabelText(`Versions of ${name}`)
 
 test('a photo opens in the viewer, and closes again', async () => {
   show(photoEvidence(2, 'a.jpg', { linked_subject_ids: [mediaId(9)] }))
-  expect(screen.getByText('1 retained versions · 1 linked subjects')).toBeVisible()
+  expect(screen.getByText('1 retained version · 1 linked subject')).toBeVisible()
   expect(screen.queryByRole('dialog')).toBeNull()
   const open = screen.getByRole('button', { name: 'Open a.jpg' })
   expect(open.querySelector('img')).toHaveAttribute('src', expect.stringContaining(BATCH))
@@ -41,9 +41,10 @@ test('each version says what it is, and links its preview once it has one', () =
   const original = photoVersion(0x102, 2)
   const crop = photoVersion(0x103, 2, { kind: 'derived', state: 'queued', pages: [] })
   show(photoEvidence(2, 'a.jpg', { versions: [original, crop] }))
+  expect(screen.getByText('2 retained versions · 0 linked subjects')).toBeVisible()
   const [first, second] = [...versions('a.jpg').children] as HTMLElement[]
   expect(first).toHaveTextContent('Original')
-  expect(first).toHaveTextContent('ready · 1 pages')
+  expect(first).toHaveTextContent('ready · 1 page')
   expect(within(first).getByRole('link', { name: 'Open exact original preview' })).toHaveAttribute(
     'href',
     expect.stringContaining(original.pages[0].preview_id),

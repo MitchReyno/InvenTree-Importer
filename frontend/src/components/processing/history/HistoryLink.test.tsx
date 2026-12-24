@@ -56,10 +56,10 @@ test.each<[SessionHistoryLinkDto, string, string]>([
 
 test.each([
   ['its photo', { evidence_id: H.evidence, subject_id: null }, capture(H.evidence)],
-  ['its lot', { evidence_id: null, subject_id: H.lot }, lot],
-  ['Capture, for the whole batch', { evidence_id: null, subject_id: null }, capture()],
+  ['its lot', { subject_id: H.lot }, lot],
+  ['Capture, for the whole batch', { subject_id: null }, capture()],
 ])('a note opens %s', (_where, owner, href) => {
-  show({ kind: 'note', note_id: H.note, label: 'Two reels', ...owner } as SessionHistoryLinkDto)
+  show({ kind: 'note', note_id: H.note, label: 'Two reels', ...owner })
   expect(screen.getByRole('link', { name: 'Open the note: Two reels' })).toHaveAttribute(
     'href',
     href,
@@ -67,7 +67,11 @@ test.each([
 })
 
 test('a failure opens the session shown, or the newest when none is named', () => {
-  const failure = { kind: 'failure', attempt_id: H.attempt2 } as SessionHistoryLinkDto
+  const failure: SessionHistoryLinkDto = {
+    kind: 'failure',
+    attempt_id: H.attempt2,
+    failure_id: H.failure,
+  }
 
   const page = (attempt: string | null) => sessionPageHref(H.batch, 'research', H.job, attempt)
 

@@ -43,9 +43,10 @@ test.each<[Pick<Props, 'count'> & Partial<Props>, string]>([
 
 test('each attempt says how it ended, and links to its page where it has one', () => {
   show({
-    count: 4,
+    count: 5,
     attempts: [
       { ...ended, number: 3, state: 'superseded', sessionState: 'queued', occupiesSlot: true },
+      { ...ended, id: H.answer, number: 4, state: 'superseded', sessionState: 'cancelled' },
       { ...ended, id: H.failure },
       { ...ended, id: H.note, state: 'superseded', sessionState: 'finished' },
       { ...failed, pageHref: '#page' },
@@ -53,6 +54,7 @@ test('each attempt says how it ended, and links to its page where it has one', (
   })
   expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     expect.stringMatching(/^Attempt 3.*Replaced by a later attempt · still holds its slot$/),
+    expect.stringMatching(/^Attempt 4.*Replaced by a later attempt$/),
     expect.stringMatching(/^Attempt 2.*Cancelled$/),
     expect.stringMatching(/^Attempt 2.*Done$/),
     expect.stringMatching(/^Attempt 1.*the cause wasn’t recorded$/),
