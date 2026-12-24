@@ -22,3 +22,12 @@ export function useCachedBatchReads(batchId: string | undefined) {
 
   return { title: batch?.title, revision, attention }
 }
+
+/** The batch's title as last read, kept while its screen is closed and nothing refreshes it. */
+export function useKnownBatchTitle(batchId: string | undefined) {
+  const scope = useServerScope()
+  return useCachedData<CachedBatch>(
+    batchId ? serverQueryKey(scope, 'capture', batchId) : undefined,
+    { lastKnown: true },
+  )?.title
+}
