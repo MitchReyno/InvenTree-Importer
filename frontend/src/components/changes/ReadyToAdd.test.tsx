@@ -770,7 +770,7 @@ describe('ReadyToAdd for new catalogue records', () => {
       'Choices: Commercial, Industrial, Military',
     )
     const links = screen.getByRole('region', { name: 'Template links, 4' })
-    expect(links).toHaveTextContent('Adds the parameter Supply voltage to the category EPROM (new)')
+    expect(links).toHaveTextContent('Its category is new too')
     expect(within(links).getByRole('link', { name: 'Supply voltage in EPROM' })).toHaveAttribute(
       'href',
       recordHref('parameter_template', DRAFTS.supplyLink),

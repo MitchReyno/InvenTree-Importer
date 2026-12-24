@@ -24,13 +24,17 @@ describe('new catalogue records’ rows', () => {
     expect(detailOf('Memory', withCatalogueDetails(alone, cataloguePreview))).toBe('Top level')
   })
 
-  it('say which parameter a link adds to which category', () => {
-    expect(detailOf('Access time in EPROM')).toBe(
-      'Adds the parameter Access time (new) to the category EPROM (new)',
+  it('say which of the records a link joins are new too', () => {
+    expect(detailOf('Access time in EPROM')).toBe('Its parameter and category are new too')
+    expect(detailOf('Supply voltage in EPROM')).toBe('Its category is new too')
+    const joined = catalogueNodes.map((node) =>
+      node.label === 'EPROM' || node.label === 'Access time'
+        ? { ...node, state: 'exists' as const }
+        : node,
     )
-    expect(detailOf('Supply voltage in EPROM')).toBe(
-      'Adds the parameter Supply voltage to the category EPROM (new)',
-    )
+    expect(
+      detailOf('Access time in EPROM', withCatalogueDetails(joined, cataloguePreview)),
+    ).toBeFalsy()
   })
 
   it('keep a template’s units, choices and checkbox', () => {

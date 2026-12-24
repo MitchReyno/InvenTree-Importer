@@ -171,6 +171,7 @@ export function ReadyToAdd({
 
   return (
     <Layout data-columns="two" data-view={treeShown ? 'tree' : 'type'}>
+      {/* TODO(#1402): shows for a moment after preparing, before the list is read again. */}
       {pinnedPreparationId && !current && (
         <Banner tone="warn">
           This preparation can’t be approved here: it is stale, already approved or older than those

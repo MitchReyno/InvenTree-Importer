@@ -723,6 +723,7 @@ export const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDt
 
 function sharedState(value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] }) {
   if (value.draft) {
+    // TODO(#1403): still `new` once a round has created it, as is a created Part.
     return 'new'
   }
   return value.type === 'tag' ? 'update' : 'exists'

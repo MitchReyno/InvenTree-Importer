@@ -237,6 +237,7 @@ export function needsAttention(run: ManualRunDto) {
     run.state === 'recovery_required' ||
     run.state === 'settled_incomplete' ||
     run.operations.some((operation) => operation.recovery_allowed) ||
+    // TODO(#1401): a confirmed record's optional check counts too, so finished rounds are listed.
     (run.supported_effects ?? []).some((effect) => Boolean(effect.recovery_action)) ||
     (run.attachments ?? []).some(
       (attachment) =>

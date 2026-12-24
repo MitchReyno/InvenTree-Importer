@@ -837,7 +837,7 @@ What Changes, Review and Added show for the four creates. No server code changed
 
 ### Decisions
 
-- **Names.** The rows use Review's words: "Parameter templates", "Template links". A link's row says "Adds the parameter Access time (new) to the category EPROM (new)". A category's row says what it is under, or "Top level".
+- **Names.** The rows use Review's words: "Parameter templates", "Template links". A link's name gives its parameter and category, so its row only says which are "new too". A category's row says what it is under, or "Top level".
 
 - **New companies are in the category tree.** That view left out every company, so a new manufacturer had no row there. It now leaves out only companies InvenTree has. New supplier companies from Batch settings show there too. New templates and companies follow the categories and Parts. The location tree still holds only locations, stock and attachments.
 
@@ -891,7 +891,7 @@ Searches ran over `frontend/src`, leaving out tests.
 | A draft renamed after its round                                  | Its Added row and its links keep the names sent                                |
 | A draft retired after a refusal, or before an issue is opened    | No draft link; the issue opens its lot                                         |
 | A link to a template an earlier round made, never observed       | Named by its draft, or "template #640" once the draft is retired               |
-| A link label that doesn't end with its category                  | No "Adds the parameter" line, rather than a wrong one                          |
+| A link label that doesn't end with its category                  | No "new too" line, rather than a wrong one                                     |
 | A new supplier from Batch settings, whose key looks like a draft | No link, since it isn't one of the batch's catalogue drafts                    |
 | The note's create missing from the preview                       | No note                                                                        |
 | A lost category three creates above a Part                       | Everything in between is listed, in the order it would be sent                 |
@@ -1006,3 +1006,11 @@ One blocking finding, brought in by round 1's sixth fix, and two nitpicks, all f
 ### Review round 3 (2026-12-24, `dda54a2e`)
 
 Nothing blocking. The reviewer went through every text for a deleted record, and one nitpick is fixed: a supplier part can be ruled out by the company its manufacturer part names, and its text now covers that.
+
+### Demo recording (2026-12-24)
+
+Recording the demo showed four things in the real app.
+
+- **Fixed here.** A template link's row repeated its name in a sentence too long for the tree, so it wrapped away from its label. It now says only which of the two records are new too.
+- **Pre-existing, left open:** a finished round counts as needing attention (#1401), and Changes says for a moment that a new round or preparation is unavailable (#1402).
+- **Pre-existing for Parts, left open:** Records still marks a record New after a round creates it (#1403). Catalogue drafts show it too since #1379.

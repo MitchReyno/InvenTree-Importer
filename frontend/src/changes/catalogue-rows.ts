@@ -30,7 +30,7 @@ function caseNotes({ supported_effects: effects = [], catalogue_notes: notes = [
 
 const named = ({ label, state }: Node) => (state === 'new' ? `${label} (new)` : label)
 
-/** Where a new category goes, or the two records a new template link joins. */
+/** Where a new category goes, or which of the records in a new template link’s name are new too. */
 function placement(node: Node, nodes: readonly Node[]) {
   const category = nodes.find((item) => item.key === node.parent_key)
   if (node.kind === 'category') {
@@ -43,10 +43,16 @@ function placement(node: Node, nodes: readonly Node[]) {
   }
   const name = node.label.slice(0, -suffix.length)
   const template = nodes.find((item) => item.kind === 'parameter_template' && item.label === name)
-  return `Adds the parameter ${template ? named(template) : name} to the category ${named(category)}`
+  const added = [
+    template?.state === 'new' ? 'parameter' : null,
+    category.state === 'new' ? 'category' : null,
+  ].filter(Boolean)
+  return added.length
+    ? `Its ${added.join(' and ')} ${added.length === 1 ? 'is' : 'are'} new too`
+    : null
 }
 
-/** The preparation's nodes, each new catalogue record saying where it goes and what it joins. */
+/** The preparation's nodes, each new catalogue record saying where it goes or what else is new. */
 export function withCatalogueDetails(nodes: Node[], preview: Preview): Node[] {
   const notes = caseNotes(preview)
   return nodes.map((node) => {
