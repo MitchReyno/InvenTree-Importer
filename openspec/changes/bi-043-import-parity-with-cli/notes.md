@@ -1792,7 +1792,7 @@ Task 13's branch at `8c556cdbf`, with its round 3 and the fixes from the first l
 | Kept as it is, with other data  | Needs confirming or choosing again, or clearing      | Yes                 |
 | Refused, or said not to be made | Confirmed. One approval changes it, or adds the part | No                  |
 
-**Open item, introduced by task 13's pages.** The last row: the Added row says the change isn't sent again and to make it in InvenTree, while its "See in Review" link leads to a green "Confirmed" that promises one approval will do it. Records isn't told what a round did, so this needs a fact added to its contract. It is the same gap as #1432's second point, for changes instead of fills. No issue covers it yet.
+**Open item, introduced by task 13's pages.** The last row: the Added row says the change isn't sent again and to make it in InvenTree, while its "See in Review" link leads to a green "Confirmed" that promises one approval will do it. Records isn't told what a round did, so this needs a fact added to its contract. It is the same gap as #1432's second point, for changes instead of fills. Task 15 owns it: it changes what follows a refusal, and merges before anything turns `/5` on, so no operator can meet it before then.
 
 **Impact check.** Searched `partOf\(`, `notMade|onlyKept|recoverable\(`, `Some changes weren` and `record_kept_as_found` over `frontend`, `contracts` and `intake-server`.
 
@@ -1803,3 +1803,9 @@ Task 13's branch at `8c556cdbf`, with its round 3 and the fixes from the first l
 **Adversarial pass.** Tried a kept record beside a refused change, one that rules out its supplier part, one beside a step to resume, a round still running, and an older plan with no results for its effects. Only a round with nothing else unmade or left to do says it finished.
 
 **Guards.** Nine were removed one at a time, and each failed a test.
+
+**Coordinator's pass before round 1 (2026-12-25).** Read the server half, then the pages, over the whole diff from task 13's head. Two things were wrong, and are the first two points of this section. Also looked for:
+
+- **A result the pages can't name:** a kept manufacturer beside a supplier part it ruled out is still short, since the supplier part counts as not made.
+- **A finished round that still asks for something:** one short only of kept records stays in the needs-you list, as every stopped round does. Its title no longer says that anything failed.
+- **A dead end:** the refused row above, now task 15's.

@@ -447,7 +447,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - **One helper** says which claim is live. Approved contributions, Part and draft identities, transfers, Capture, Review and Match's lot approvals all ask it.
   - **Migration:** the claims' unique keys include the run. The old run keeps its rows.
   - **Reservation** checks for a live claim under the target and source locks.
-  - **Pages:** the way on after a refusal is to correct the value and prepare again.
+  - **Pages:** the way on after a refusal is to correct the value and prepare again. Added and Records must agree on it: today a refused change is never sent again in Added, and Records still calls it "Confirmed".
 
 - Prerequisites: task 14.
 
