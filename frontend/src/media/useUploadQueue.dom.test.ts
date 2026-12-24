@@ -98,6 +98,8 @@ describe('useUploadQueue', () => {
 
     expect(statuses()).toEqual(['a.png uploading', 'b.png waiting'])
     expect(vi.mocked(ports.onDirtyChange).mock.calls).toEqual([[true]])
+    // The second file's revision is read only once the first is kept.
+    expect(ports.currentRevision).toHaveBeenCalledTimes(1)
     await act(async () => first.resolve(receipt(1)))
     await waitFor(() => expect(statuses()).toEqual([]))
     expect(vi.mocked(ports.upload).mock.calls.map(([file, , at]) => [file.name, at])).toEqual([
@@ -201,7 +203,7 @@ describe('useUploadQueue', () => {
     expect(statuses()).toEqual([])
   })
 
-  it('pauses the rest when writes stop, and resumes one when asked', async () => {
+  it('pauses the rest when writes stop, and resumes none while they are off', async () => {
     const first = deferred<MediaReceiptDto>()
     const { add, gate, ports, result, statuses } = queue({
       upload: vi.fn<UploadQueuePorts['upload']>().mockReturnValueOnce(first.promise),
@@ -258,9 +260,7 @@ describe('useUploadQueue', () => {
     })
     await add('a.png', 'b.png')
     unmount()
-    first.resolve(receipt(1))
-    await first.promise
-    await Promise.resolve()
+    await act(async () => first.resolve(receipt(1)))
 
     expect(ports.finish).not.toHaveBeenCalled()
     expect(ports.upload).toHaveBeenCalledTimes(1)

@@ -14,7 +14,7 @@ import {
 } from './model-options'
 
 const NOW = new Date(2026, 10, 26, 10, 0).getTime()
-/** A time so old that the words for it are the same in every zone: none are asserted. */
+/** No read time, so the rows say nothing of when a list was read. */
 const NEVER = null
 
 const MODELS = [
@@ -58,6 +58,17 @@ const claudeAs = (claude: AgentModelCatalogDto['claude'], reads?: CatalogReads) 
   catalogViews(modelCatalog({ claude }), true, undefined, reads)
 
 describe('modelMenu', () => {
+  it('says when the list was read', () => {
+    const read_at = new Date(NOW - 5 * 60_000).toISOString()
+    const claude = providerCatalog([MODELS[0]], { read_at })
+
+    expect(shown({}, claudeAs(claude))).toEqual([
+      {
+        Claude: ['Opus 5.5 claude-opus-5-5', expect.stringMatching(/^Read today .+ · Read again$/)],
+      },
+    ])
+  })
+
   it('lists the current models, with the older ones behind their toggle', () => {
     expect(shown()).toEqual([
       { Claude: ['Opus 5.5 claude-opus-5-5', 'Older models (2)', 'Read again'] },

@@ -27,7 +27,7 @@ function setup(inDraft: string | null = null) {
 }
 
 describe('useCredentialCheck', () => {
-  it('offers a checked credential, and hands it over once', async () => {
+  it('offers a checked credential, and doesn’t release one it has handed over', async () => {
     const { check, releasedHolds, result, send, unmount } = setup()
     send.mockResolvedValueOnce(hold(1))
     await check(KEY)

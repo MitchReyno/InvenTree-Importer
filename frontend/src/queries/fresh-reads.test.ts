@@ -115,7 +115,7 @@ describe('FreshReadRegistry', () => {
     expect(registry.unavailableSinceRead(KEY)).toBe(false)
   })
 
-  it('is not made unavailable by a cancel that keeps what it had', async () => {
+  it('is neither verified nor unavailable after a cancel', async () => {
     const before = registry.nextOrder()
     const read = start()
     await cancelVerified(client, { queryKey: KEY }, { revert: false })
@@ -259,7 +259,7 @@ describe('FreshReadRegistry', () => {
     stopFirst()
   })
 
-  it('tells its listeners of each change until they leave, and nothing once detached', async () => {
+  it('tells its listeners of each change until they leave, and verifies nothing once detached', async () => {
     const listener = vi.fn()
     const leave = registry.subscribe(listener)
     await fetch(async () => 'one')

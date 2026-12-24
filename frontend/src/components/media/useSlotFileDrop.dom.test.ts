@@ -32,8 +32,11 @@ describe('useSlotFileDrop', () => {
     // Its target allows a drop only by preventing the slot's own event.
     expect(over.defaultPrevented).toBe(true)
     inner.dispatchEvent(drag('dragleave'))
-    inner.dispatchEvent(drag('drop'))
+    expect(calls()).toEqual([1, 1, 1, 0])
+    const files = { files: [new File(['data'], 'a.png')] }
+    inner.dispatchEvent(Object.assign(drag('drop'), { dataTransfer: files }))
     expect(calls()).toEqual([1, 1, 1, 1])
+    expect(handlers.onDrop.mock.lastCall?.[0]).toMatchObject({ dataTransfer: files })
 
     unmount()
     inner.dispatchEvent(drag('drop'))
