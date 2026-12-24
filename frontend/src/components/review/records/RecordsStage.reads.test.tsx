@@ -872,4 +872,35 @@ describe('an existing Part’s changes', () => {
     expect(await screen.findByLabelText('New value for Tolerance')).toBeDisabled()
     expect(existingPart).not.toHaveBeenCalled()
   })
+
+  it('keeps an unsaved one, and the guard, when a read has the record no more', async () => {
+    let now = [partRecord([tolerance()])]
+    const dirty = vi.fn()
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={dirty}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    now = []
+    view.rerender(page('10'))
+    expect(await screen.findByText(/isn’t one of this batch’s records any more/)).toBeVisible()
+    expect(screen.getByLabelText('New value for Tolerance')).toHaveValue('2%')
+    expect(screen.getByRole('button', { name: 'Confirm Tolerance' })).toBeDisabled()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
+    expect(screen.getByText(/^Choose a record/)).toBeVisible()
+    expect(dirty).toHaveBeenLastCalledWith(false)
+  })
 })

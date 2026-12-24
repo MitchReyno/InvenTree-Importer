@@ -1290,3 +1290,42 @@ Read every page rule against the server code it relies on, then tried to break t
 - **A company part from a drafted maker** has no record to compare with what the Part holds, so nothing is refused early. Preparation still checks it.
 
 Nothing needed a fix.
+
+### After review, round 1
+
+**The rule.** Once an editor in "Changes to …" holds an unsaved change, no read of InvenTree or of Records unmounts or resets it. It stays shown, disabled, with the reason, until it is saved or discarded. `useLastShown` keeps the rows a later read leaves out, and `useDirtySources` says which of them still have something unsaved. The Part is in each key, so a draft is never taken for another Part's.
+
+**Findings and fixes.**
+
+1. **A read that says less dropped a typed company part.** The editor and its picker now stay, disabled, with "Discard".
+2. **Match looking again dropped the whole section.** The section now stays for every Part record. The record gives no reason for a missing target, so the page says only that Records has no Match decision for that lot now, and that what was confirmed is shown again if Match decides for the same Part. For another Part the old draft stays under its own lot and Part name, beside the new Part's own editors.
+3. **"Open Part" on `/3` and `/4` too.** `parameter_choice_required` is given for those targets as well, so their issue also gains the link. Kept, since the choice is made on the same record.
+4. **A confirmed change's detail contradicted what InvenTree has now.** The moved text replaces it. A chosen company part had the same fault with "already has".
+5. **A stale fill and a change blocked each other.** The change is disabled while a fill is confirmed for that lot and parameter, and says where to clear it.
+6. **Focus and announcements.** A clear or discard moves focus to the section unless the operator has moved it. The reasons are in one status region that is always there.
+7. **The lot is named** whenever the record covers more than one.
+
+**Found by the same rule.**
+
+- **Fills** had the first fault (pre-existing, #316) and are fixed with the same helper.
+- **A record that leaves the batch's records** closed with its drafts. It now stays open, disabled, with "Discard changes".
+- **A late reply cleared another editor's guard.** A clear was under way when Match withdrew the lot, and its reply came after the operator typed in the editor that replaced it. An editor that has closed no longer reports (`useFieldDraft`). Found by a deep run of the sequence test.
+
+**Impact check of the fixes.** Searches over `frontend/src`, leaving out tests.
+
+- **`match_target`, `part_changes`, `fills`:** read by `RecordDetail`, `ExistingPartChanges`, `ExistingPartFills` and `part-lots`. All now go through the kept rows.
+- **`reportFor(`:** the two sections report as one source each, and nothing reads those names.
+- **`useFieldDraft`, `useDraft`:** nine editors use them. The hook is the one place that reports after a reply, so all nine get the fix.
+- **`selected` in `RecordsStage`:** a kept record is disabled, and only its own key can bring it back.
+
+**Adversarial pass.** `ExistingPartChanges.sequence.test.tsx` mixes edits with reads that say less, Research and Match running again, another Part and another tab, some of them while a save's reply is still to come. CI runs 30 seeds; 300 passed locally. A further pass by hand:
+
+- **A returning target** is read again before anything can be confirmed.
+- **The proposal behind a draft leaves Records** and InvenTree can't be read: the editor keeps its value and its name.
+- **One lot of two loses its decision:** only that lot is disabled, and only it is named.
+- **Guards proved by removing them:** ten, one at a time. Each removal failed a test.
+
+**Limits.**
+
+- A record first opened while Match has no decision says nothing about changes confirmed earlier, since the record doesn't carry them.
+- **Pre-existing (#1347).** `useFieldDraft` shows an accepted value until it reads something other than what it was saved over. If another tab puts the old value back before that read, the field goes on showing the accepted one until the record is reopened. No unsaved work is lost. It needs an issue.

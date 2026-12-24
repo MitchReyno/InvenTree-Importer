@@ -143,3 +143,22 @@ export function partRecord(changes: PartChange[] = [], value: Partial<BatchRecor
   validate('BatchRecord', record)
   return record
 }
+
+/** Collects a record page's dirty reports, with a stable callback a source as its owner gives. */
+export function dirtyReports() {
+  const dirty = new Set<string>()
+  const callbacks = new Map<string, (value: boolean) => void>()
+  return {
+    guarded: () => dirty.size > 0,
+    reportFor(source: string) {
+      const callback =
+        callbacks.get(source) ??
+        ((value: boolean) => void (value ? dirty.add(source) : dirty.delete(source)))
+      callbacks.set(source, callback)
+      return callback
+    },
+  }
+}
+
+/** The record while Match has no decision in force for its lots (`existingOf` in contracts). */
+export const searchedAgain = () => partRecord([], { match_target: undefined })

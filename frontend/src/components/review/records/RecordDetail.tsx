@@ -278,12 +278,10 @@ export function RecordDetail({
         disabled={disabled}
         reportFor={reportFor}
       />
-      {record.match_target && (
+      {record.type === 'part' && (
         <ExistingPartChanges
-          key={record.match_target.part_pk}
           batch={batch}
           record={record}
-          target={record.match_target}
           readPart={readPart}
           save={save}
           disabled={disabled}

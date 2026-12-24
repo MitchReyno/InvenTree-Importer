@@ -30,7 +30,6 @@ function section(record: BatchRecordDto, readPart: Read | undefined, save: Save 
     <ExistingPartChanges
       batch={partBatch}
       record={record}
-      target={record.match_target!}
       readPart={readPart}
       save={save}
       disabled={false}
@@ -84,6 +83,7 @@ describe('ExistingPartChanges', () => {
       section(partRecord([tolerance()]), reads(holdings({ locked: true }))),
     )
     expect(await screen.findByText(/^RES-0144 is locked in InvenTree/)).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent(/is locked in InvenTree/)
     expect(screen.getByLabelText('New value for Tolerance')).toBeDisabled()
     expect(screen.getByLabelText('MPN')).toBeEnabled()
     unmount()
@@ -156,8 +156,10 @@ describe('ExistingPartChanges', () => {
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ lot_id: LOT_2 }))
     unmount()
 
+    // The record covers Lot 2 too, so the one lot that can change the Part is named.
     render(section(partRecord([tolerance()]), reads()))
     await screen.findByText('InvenTree has 5%.')
+    expect(screen.getByRole('group', { name: 'Lot 1' })).toBeVisible()
     expect(screen.queryByRole('group', { name: 'Lot 2' })).toBeNull()
   })
 
@@ -190,6 +192,14 @@ describe('ExistingPartChanges', () => {
     await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
     rerender(section(partRecord([]), reads()))
     expect(screen.getByLabelText<HTMLInputElement>('New value for Tolerance').value).toBe('2%')
+  })
+
+  it('moves focus to its heading when a clear removes the pressed button', async () => {
+    const save = vi.fn(async () => true)
+    render(section(partRecord([confirmedTolerance()]), reads(), save))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Tolerance' }))
+    expect(screen.getByRole('heading', { name: 'Changes to RES-0144' })).toHaveFocus()
   })
 
   it('shows what was confirmed where InvenTree can’t be read, such as a restored page', () => {

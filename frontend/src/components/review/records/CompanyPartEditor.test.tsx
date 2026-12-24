@@ -42,6 +42,7 @@ function editor({ role = 'manufacturer', change, rows = makers, save, ready = tr
       disabled={false}
       ready={ready}
       report={() => {}}
+      onGone={() => {}}
     />
   )
 }
@@ -153,6 +154,7 @@ describe('CompanyPartEditor', () => {
     const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC-OTHER' }]
     render(editor({ change: chosen(YAGEO, 'RC0603'), rows }))
     expect(screen.getByText(/already has RC-OTHER from Yageo/)).toBeVisible()
+    expect(screen.queryByText(/One approval adds/)).toBeNull()
   })
 
   it('waits when another tab chose a part under a draft', async () => {

@@ -47,6 +47,8 @@ type Props = {
   /** `rows` are from a read of this page's own that hasn't failed since. */
   ready: boolean
   report: (dirty: boolean) => void
+  /** The press removes its own button, and perhaps this editor. */
+  onGone: (pressed: HTMLElement) => void
 }
 
 const NONE: Draft = { company: null, number: '' }
@@ -109,6 +111,7 @@ export function CompanyPartEditor({
   disabled,
   ready,
   report,
+  onGone,
 }: Props) {
   const inputId = useId()
   const { saving } = useRecordSaving()
@@ -123,6 +126,8 @@ export function CompanyPartEditor({
   const known = choices.some((item) => item.value === picked)
   const offered = companyNamed(choices, proposed?.company)
   const note = rows && heldNote(rows, trimmed(value), role, partName)
+  // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
+  const stuck = dirty && rows === null
   const locked = disabled || busy || rows === null
   const target = { kind: 'confirm_company_part', lot_id: lotId, part_pk: partPk, role } as const
 
@@ -140,10 +145,16 @@ export function CompanyPartEditor({
         : false,
     )
 
-  async function clear(base: NonNullable<PartChange['chosen']>) {
+  async function clear(base: NonNullable<PartChange['chosen']>, pressed: HTMLElement) {
     if (await send({ ...target, choice: null, base })) {
       draft.reset()
+      onGone(pressed)
     }
+  }
+
+  function discard(pressed: HTMLElement) {
+    draft.reset()
+    onGone(pressed)
   }
 
   return (
@@ -157,7 +168,8 @@ export function CompanyPartEditor({
         )}
       </Head>
       {rows && <span>{heldText(rows, noun)}</span>}
-      {chosen && <Small>{change.detail}</Small>}
+      {/* What the Part has already says otherwise. */}
+      {chosen && (dirty || !note) && <Small>{change.detail}</Small>}
       {proposed && (
         <Small>
           Research proposes {proposed.value} from {proposed.company ?? 'a company it didn’t name'}.{' '}
@@ -190,7 +202,7 @@ export function CompanyPartEditor({
           yourself, or read it first under “Read another existing record”.
         </Small>
       )}
-      {rows && (
+      {(rows || stuck) && (
         <>
           <ChoicePicker
             label={title}
@@ -227,7 +239,7 @@ export function CompanyPartEditor({
           onTake={draft.reset}
         />
       )}
-      {(rows || chosen) && (
+      {(rows || chosen || stuck) && (
         <SaveRow
           label={chosen ? `Save ${noun}` : `Add ${noun}`}
           disabled={
@@ -250,9 +262,19 @@ export function CompanyPartEditor({
               size="sm"
               variant="ghost"
               disabled={disabled || busy || saving}
-              onClick={() => void clear(chosen)}
+              onClick={(event) => void clear(chosen, event.currentTarget)}
             >
               Clear {noun}
+            </Button>
+          )}
+          {stuck && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={(event) => discard(event.currentTarget)}
+            >
+              Discard {noun}
             </Button>
           )}
         </SaveRow>

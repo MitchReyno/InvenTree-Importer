@@ -1,25 +1,38 @@
+import { useRef } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Banner, Button, Small } from '#/components/ui'
 import { useReportRefreshing } from '#/context'
+import { useDirtySources } from '#/operator/useDirtySources'
 import { heldCompanyParts, heldParameters, type Held } from '#/records/part-holdings'
+import {
+  awayText,
+  hasChanges,
+  isUndecided,
+  partLotKey,
+  partLots,
+  type PartLot,
+} from '#/records/part-lots'
+import { useLastShown, type LastShown } from '#/records/useLastShown'
 import { useExistingPart, type ExistingPartState } from '#/records/useExistingPart'
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { color, radius, space, type } from '#/theme/generated/tokens'
-import { LotPartChanges } from './LotPartChanges'
+import { LotPartChanges, type HeldRows } from './LotPartChanges'
+import { focusAfter } from './focus-after'
 import type { Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
+  /** The Part's record; its lots change a Part only while Match has decided they use one. */
   record: BatchRecordDto
-  /** The Part its lots use, as decided in Match. */
-  target: NonNullable<BatchRecordDto['match_target']>
   /** Reads what the Part holds; absent while the page only shows what it last read. */
   readPart: RecordsClient['existingPart']
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
 }
+
+const UNKNOWN: HeldRows = { parameters: null, manufacturer: null, supplier: null }
 
 const rowsOf = <Row,>(held: Held<Row> | undefined) => (held && 'rows' in held ? held.rows : null)
 
@@ -34,30 +47,37 @@ function readProblem(state: ExistingPartState, name: string) {
 
 /**
  * What one approval changes on an existing Part beyond filling gaps: new values for parameters it
- * has, and company parts to add. It reads the Part each time its record is opened.
+ * has, and company parts to add. It reads the Part each time its record is opened. A lot stays
+ * while it has an unsaved change, whatever a later read leaves out, so render this for every Part.
  */
-export function ExistingPartChanges({
-  batch,
-  record,
-  target,
-  readPart,
-  save,
-  disabled,
-  reportFor,
-}: Props) {
-  const { name } = target
+export function ExistingPartChanges({ batch, record, readPart, save, disabled, reportFor }: Props) {
+  const title = useRef<HTMLHeadingElement>(null)
+  const target = record.match_target
+  const lots = useLastShown(record, partLots, partLotKey)
+  const drafts = useDirtySources(reportFor('part-changes'))
   // Where the changes can't be applied, those confirmed earlier are shown so they can be cleared.
   const unapplied = record.part_changes_unapplied === true
   const { holdings, state, ready, fetching, readAgain } = useExistingPart(
     readPart,
     batch.id,
-    target.part_pk,
-    !unapplied,
+    target?.part_pk ?? '',
+    target !== undefined && !unapplied,
   )
   useReportRefreshing(holdings !== undefined && fetching)
-  if (state === 'off' && !record.part_changes?.length) {
+  const offered = state !== 'off' || Boolean(record.part_changes?.length)
+  const shown = lots.filter(({ row, current }) => {
+    const unsaved = drafts.isDirty(partLotKey(row))
+    if (current) {
+      return offered || unsaved
+    }
+    return isUndecided(row, record)
+      ? unsaved || !row.unapplied || row.changes.length > 0
+      : hasChanges(row, unsaved)
+  })
+  if (!shown.length) {
     return null
   }
+  const name = target?.name ?? shown[0].row.partName
   const parameters = holdings && heldParameters(holdings, name)
   const manufacturer = holdings && heldCompanyParts(holdings, 'manufacturer', name)
   const supplier = holdings && heldCompanyParts(holdings, 'supplier', name)
@@ -72,51 +92,85 @@ export function ExistingPartChanges({
     manufacturer: rowsOf(manufacturer),
     supplier: rowsOf(supplier),
   }
+
+  const labelOf = (lotId: string) =>
+    batch.lots.find((lot) => lot.id === lotId)?.label ?? 'A lot no longer here'
+
+  function headingOf({ lotId, partName }: PartLot, current: boolean, undecided: boolean) {
+    if (!current && !undecided) {
+      return `${labelOf(lotId)} · ${partName}`
+    }
+    return record.lot_ids.length > 1 ? labelOf(lotId) : undefined
+  }
+
   return (
     <Section aria-label={`Changes to ${name}`}>
       <Head>
-        <Heading>Changes to {name}</Heading>
+        <Heading ref={title} tabIndex={-1}>
+          Changes to {name}
+        </Heading>
         {(state === 'read' || state === 'failed') && (
           <Button size="sm" variant="ghost" disabled={fetching} onClick={() => void readAgain()}>
             Read InvenTree again
           </Button>
         )}
       </Head>
-      <Small>
-        One approval makes the changes confirmed here to the Part InvenTree already has.
-      </Small>
-      {state === 'reading' && <Small role="status">Reading {name} from InvenTree…</Small>}
+      {target && (
+        <Small>
+          One approval makes the changes confirmed here to the Part InvenTree already has.
+        </Small>
+      )}
+      <Status role="status">
+        {state === 'reading' && <Small>Reading {name} from InvenTree…</Small>}
+        {[...reasons].map((reason) => (
+          <Banner key={reason} tone="info">
+            {reason}
+          </Banner>
+        ))}
+        {awayGroups(shown, record).map((group) => (
+          <Banner key={partLotKey(group[0])} tone="warn">
+            {awayText(group, record, {
+              nameOf: labelOf,
+              unsaved: group.some((lot) => drafts.isDirty(partLotKey(lot))),
+            })}
+          </Banner>
+        ))}
+      </Status>
       {problem && (
         <div role="alert">
           <Banner tone="warn">{problem}</Banner>
         </div>
       )}
-      {[...reasons].map((reason) => (
-        <Banner key={reason} tone="info">
-          {reason}
-        </Banner>
-      ))}
-      {target.lot_ids.map((lotId) => (
+      {shown.map(({ row, current }) => (
         <LotPartChanges
-          key={lotId}
+          key={partLotKey(row)}
           batch={batch}
-          record={record}
-          target={target}
-          lotId={lotId}
-          heading={
-            target.lot_ids.length > 1
-              ? (batch.lots.find((lot) => lot.id === lotId)?.label ?? 'A lot no longer here')
-              : undefined
-          }
-          held={held}
+          lot={row}
+          current={current}
+          heading={headingOf(row, current, isUndecided(row, record))}
+          fills={record.fills ?? []}
+          held={current ? held : UNKNOWN}
           ready={ready}
           save={save}
           disabled={disabled}
-          reportFor={reportFor}
+          report={drafts.forSource(partLotKey(row))}
+          onGone={(pressed) => focusAfter(pressed, title.current)}
         />
       ))}
     </Section>
   )
+}
+
+/** The lots Records no longer decides for, by Part and by whether only the decision is missing. */
+function awayGroups(shown: readonly LastShown<PartLot>[], record: BatchRecordDto): PartLot[][] {
+  const groups = new Map<string, PartLot[]>()
+  for (const { row, current } of shown) {
+    if (!current) {
+      const key = `${row.partPk}:${isUndecided(row, record)}`
+      groups.set(key, [...(groups.get(key) ?? []), row])
+    }
+  }
+  return [...groups.values()]
 }
 
 const Section = styled.section`
@@ -133,6 +187,15 @@ const Head = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: ${space[3]};
+`
+
+/** Always there, even empty, so a reason that arrives later is announced. */
+const Status = styled.div`
+  display: grid;
+  gap: ${space[3]};
+  &:empty {
+    position: absolute;
+  }
 `
 
 const Heading = styled.h3`

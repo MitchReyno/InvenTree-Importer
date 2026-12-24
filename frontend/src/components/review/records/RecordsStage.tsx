@@ -144,7 +144,14 @@ export function RecordsStage({
     'part'
   const ofType = records ? records.records.filter((record) => record.type === type) : []
   const shown = ofType.filter((record) => matchesFilter(record, filter))
-  const selected = recordForKey(ofType, type, chosenKey)
+  const found = recordForKey(ofType, type, chosenKey)
+  // A record a later read drops stays open while anything in it is unsaved.
+  const [lastOpen, setLastOpen] = useState({ key: chosenKey, record: found })
+  if (found && (found !== lastOpen.record || chosenKey !== lastOpen.key)) {
+    setLastOpen({ key: chosenKey, record: found })
+  }
+  const dropped = !found && chosenKey === lastOpen.key && drafts.dirty ? lastOpen.record : null
+  const selected = found ?? dropped
   // The target is read only for the mapped keys required by the selected detail or shown Locations.
   const existingKeys = records ? deriveExistingKeys(batch, type, shown, selected) : []
   const existing = useExistingValues(
@@ -287,6 +294,21 @@ export function RecordsStage({
     )
   }
 
+  function discardChanges() {
+    if (selected) {
+      clearPending(`${batch.id}:ask:${selected.key}:`)
+      selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
+    }
+    // The matrix's conflict questions are drafts of this page too.
+    for (const record of records?.records ?? []) {
+      if (record.type === 'parameter') {
+        clearPending(`${batch.id}:ask:${record.key}:conflict`)
+      }
+    }
+    setDiscards((value) => value + 1)
+    setBlocked(false)
+  }
+
   return (
     <ReloadContext.Provider value={reload}>
       <AskReasonContext.Provider value={askReason}>
@@ -389,29 +411,27 @@ export function RecordsStage({
                   changes stay.
                 </Banner>
               )}
+              {dropped && !blocked && (
+                <div role="alert">
+                  <Banner
+                    tone="warn"
+                    action={
+                      <Button size="sm" variant="ghost" onClick={discardChanges}>
+                        Discard changes
+                      </Button>
+                    }
+                  >
+                    {dropped.label} isn’t one of this batch’s records any more, so nothing in it can
+                    be saved. Its unsaved changes stay until you discard them.
+                  </Banner>
+                </div>
+              )}
               {blocked && (
                 <div role="alert">
                   <Banner
                     tone="warn"
                     action={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          if (selected) {
-                            clearPending(`${batch.id}:ask:${selected.key}:`)
-                            selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
-                          }
-                          // The matrix's conflict questions are drafts of this page too.
-                          for (const record of records.records) {
-                            if (record.type === 'parameter') {
-                              clearPending(`${batch.id}:ask:${record.key}:conflict`)
-                            }
-                          }
-                          setDiscards((value) => value + 1)
-                          setBlocked(false)
-                        }}
-                      >
+                      <Button size="sm" variant="ghost" onClick={discardChanges}>
                         Discard changes
                       </Button>
                     }
@@ -479,7 +499,7 @@ export function RecordsStage({
                   record={selected}
                   records={records.records}
                   save={save}
-                  disabled={disabled}
+                  disabled={disabled || dropped !== null}
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}
                   ask={askFor(selected)}

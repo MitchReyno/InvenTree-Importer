@@ -47,6 +47,7 @@ type View = {
   save?: Save
   ready?: boolean
   report?: (dirty: boolean) => void
+  filled?: boolean
 }
 
 const report = vi.fn()
@@ -70,6 +71,8 @@ function editor({
       ready={ready}
       report={rest.report ?? report}
       onEdit={onEdit}
+      filled={rest.filled ?? false}
+      onGone={() => {}}
     />
   )
 }
@@ -180,6 +183,8 @@ describe('ParameterChangeEditor', () => {
     expect(
       screen.getByText(/InvenTree now has 2%, not the 5% this was confirmed over/),
     ).toBeVisible()
+    // The change as it was confirmed would contradict that.
+    expect(screen.queryByText(/One approval changes Tolerance/)).toBeNull()
     await userEvent.click(confirm())
     expect(save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -231,6 +236,22 @@ describe('ParameterChangeEditor', () => {
     expect(confirm()).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Take the new value' }))
     expect(field().value).toBe('1%')
+  })
+
+  // `requireFillBase` (intake-server/src/capture/capture.service.ts) refuses a change whose base
+  // isn't the parameter's one confirmation, a value to fill included.
+  it('waits for an earlier value to fill to be cleared, keeping a draft', async () => {
+    const { rerender } = render(editor({}))
+    await userEvent.type(field(), '3%')
+    rerender(editor({ filled: true }))
+    expect(screen.getByText(/Clear it under “What approval can add”/)).toBeVisible()
+    expect(field()).toBeDisabled()
+    expect(field().value).toBe('3%')
+    expect(confirm()).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard Tolerance' }))
+    expect(field().value).toBe('')
+    rerender(editor({}))
+    expect(field()).toBeEnabled()
   })
 
   it('confirms nothing on a read of InvenTree that isn’t current', async () => {

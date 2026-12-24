@@ -30,6 +30,10 @@ type Props = {
   ready: boolean
   report: (dirty: boolean) => void
   onEdit: () => void
+  /** A value to fill is confirmed for this parameter, and a parameter has one confirmation. */
+  filled: boolean
+  /** The press removes its own button, and perhaps this editor. */
+  onGone: (pressed: HTMLElement) => void
 }
 
 /** A new value, and the row and value it replaces: a draft is for both, so a move of either shows. */
@@ -84,6 +88,8 @@ export function ParameterChangeEditor({
   ready,
   report,
   onEdit,
+  filled,
+  onGone,
 }: Props) {
   const inputId = useId()
   const { observe } = useBatchCommands()
@@ -100,7 +106,7 @@ export function ParameterChangeEditor({
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const text = draft.value.text.trim()
   const working = busy || reading
-  const locked = disabled || working || !held
+  const locked = disabled || working || !held || filled
   const moved = confirmed && held ? movedText(confirmed, held) : null
   const nothingNew = held !== null && text === held.data
   // A clean confirmed value is sent again only over a value it wasn't confirmed over.
@@ -161,7 +167,10 @@ export function ParameterChangeEditor({
       })
     })
 
-  async function clear({ value, expected }: NonNullable<PartChange['confirmed']>) {
+  async function clear(
+    { value, expected }: NonNullable<PartChange['confirmed']>,
+    pressed: HTMLElement,
+  ) {
     setUnnamed(false)
     const accepted = await send({
       ...target,
@@ -172,7 +181,13 @@ export function ParameterChangeEditor({
     })
     if (accepted) {
       draft.reset()
+      onGone(pressed)
     }
+  }
+
+  function discard(pressed: HTMLElement) {
+    draft.reset()
+    onGone(pressed)
   }
 
   return (
@@ -183,8 +198,14 @@ export function ParameterChangeEditor({
       </Head>
       {row && !missing && <span>InvenTree has {row.data}.</span>}
       {missing && <Small>{missing}</Small>}
-      {confirmed && <Small>{change.detail}</Small>}
+      {confirmed && !missing && !moved && <Small>{change.detail}</Small>}
       {moved && <Moved>{moved}</Moved>}
+      {filled && (
+        <Small>
+          An earlier value to fill is confirmed for this parameter. Clear it under “What approval
+          can add” before changing the one InvenTree has.
+        </Small>
+      )}
       {proposed && (
         <Small>
           Research proposes {proposed.value}.{' '}
@@ -233,7 +254,7 @@ export function ParameterChangeEditor({
       )}
       <SaveRow
         label={`Confirm ${label}`}
-        disabled={disabled || !ready || !held || !text || nothingNew || draft.changed || !unsent}
+        disabled={locked || !ready || !text || nothingNew || draft.changed || !unsent}
         busy={working}
         problem={
           unnamed
@@ -248,9 +269,19 @@ export function ParameterChangeEditor({
             size="sm"
             variant="ghost"
             disabled={disabled || working || saving}
-            onClick={() => void clear(confirmed)}
+            onClick={(event) => void clear(confirmed, event.currentTarget)}
           >
             Clear {label}
+          </Button>
+        )}
+        {draft.dirty && (!held || filled) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={working}
+            onClick={(event) => discard(event.currentTarget)}
+          >
+            Discard {label}
           </Button>
         )}
       </SaveRow>

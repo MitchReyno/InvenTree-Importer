@@ -2,12 +2,14 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { ChoicePicker } from '#/forms'
+import { useDirtySources } from '#/operator/useDirtySources'
 import {
   parameterProblem,
   type HeldCompanyPart,
   type HeldParameter,
   type PartRole,
 } from '#/records/part-holdings'
+import type { PartChange, PartLot } from '#/records/part-lots'
 import { space, type } from '#/theme/generated/tokens'
 import { CompanyPartEditor } from './CompanyPartEditor'
 import { ParameterChangeEditor, type ParameterChange } from './ParameterChangeEditor'
@@ -22,46 +24,52 @@ export type HeldRows = {
 
 type Props = {
   batch: CaptureSnapshotDto
-  record: BatchRecordDto
-  target: NonNullable<BatchRecordDto['match_target']>
-  lotId: string
-  /** Shown when the Part's record covers several lots, since each confirms its own changes. */
+  lot: PartLot
+  /** False once Records no longer decides so: then only unsaved changes show, and none is sent. */
+  current: boolean
+  /** Names the lot when the record covers several, since each confirms its own changes. */
   heading: string | undefined
+  /** The record's values to fill, which a change to the same parameter waits for. */
+  fills: NonNullable<BatchRecordDto['fills']>
   held: HeldRows
   ready: boolean
   save: Save
   disabled: boolean
-  reportFor: (source: string) => (dirty: boolean) => void
+  report: (dirty: boolean) => void
+  /** A press that removes its own editor, given the button pressed. */
+  onGone: (pressed: HTMLElement) => void
 }
 
 const ROLES: readonly PartRole[] = ['manufacturer', 'supplier']
 
-const isParameter = (
-  change: NonNullable<BatchRecordDto['part_changes']>[number],
-): change is typeof change & { template_pk: string } =>
+const isParameter = (change: PartChange): change is PartChange & { template_pk: string } =>
   change.kind === 'parameter' && change.template_pk !== undefined
 
-/** The changes one lot confirms to the existing Part it uses. */
+/** The changes one lot confirms to the existing Part it uses. An unsaved one always shows. */
 export function LotPartChanges({
   batch,
-  record,
-  target,
-  lotId,
+  lot,
+  current,
   heading,
+  fills,
   held,
   ready,
   save,
   disabled,
-  reportFor,
+  report,
+  onGone,
 }: Props) {
-  // Kept once edited, so a draft outlives the entry it was made on.
-  const [opened, setOpened] = useState<readonly string[]>([])
-  const changes = (record.part_changes ?? []).filter((item) => item.lot_id === lotId)
+  const { lotId, partPk, partName, changes } = lot
+  // Kept once edited, by the name it had, so a draft outlives the entry it was made on.
+  const [opened, setOpened] = useState<readonly { template: string; label: string }[]>([])
+  const drafts = useDirtySources(report)
   const listed = changes.filter(isParameter)
   const rows = held.parameters ?? []
 
   const nameOf = (template: string) =>
-    rows.find((row) => row.template_pk === template)?.name ?? `Parameter ${template}`
+    rows.find((row) => row.template_pk === template)?.name ??
+    opened.find((item) => item.template === template)?.label ??
+    `Parameter ${template}`
 
   const parameters: ParameterChange[] = [
     ...listed.map((change) =>
@@ -70,44 +78,62 @@ export function LotPartChanges({
         : change,
     ),
     ...opened
-      .filter((template) => !listed.some((change) => change.template_pk === template))
-      .map((template) => ({
+      .filter(({ template }) => !listed.some((change) => change.template_pk === template))
+      .map(({ template }) => ({
         label: nameOf(template),
         lot_id: lotId,
-        part_pk: target.part_pk,
+        part_pk: partPk,
         template_pk: template,
         state: 'needs_confirmation' as const,
         detail: '',
       })),
-  ]
-  const fills = new Set(
-    (record.fills ?? []).flatMap((fill) => (fill.lot_id === lotId ? [fill.template_pk] : [])),
-  )
+  ].filter((change) => current || drafts.isDirty(change.template_pk))
+  const ownFills = fills.filter((fill) => fill.lot_id === lotId)
   const others = rows.filter(
     (row) =>
-      parameterProblem(row, target.name) === null &&
-      !fills.has(row.template_pk) &&
+      current &&
+      parameterProblem(row, partName) === null &&
+      !ownFills.some((fill) => fill.template_pk === row.template_pk) &&
       !parameters.some((change) => change.template_pk === row.template_pk),
   )
+  const companies = ROLES.map((role) => ({
+    role,
+    change: changes.find((item) => item.kind === `${role}_part`),
+  })).filter(
+    ({ role, change }) => drafts.isDirty(role) || (current && Boolean(change ?? held[role])),
+  )
+  if (!parameters.length && !others.length && !companies.length) {
+    return null
+  }
 
-  const open = (template: string) =>
-    setOpened((now) => (now.includes(template) ? now : [...now, template]))
+  function open(template: string, label: string) {
+    setOpened((now) =>
+      now.some((item) => item.template === template) ? now : [...now, { template, label }],
+    )
+  }
 
+  const shared = {
+    batch,
+    partName,
+    save,
+    disabled: disabled || !current,
+    ready,
+    onGone,
+  }
   return (
     <Lot {...(heading ? { role: 'group', 'aria-label': heading } : {})}>
       {heading && <Heading>{heading}</Heading>}
       {parameters.map((change) => (
         <ParameterChangeEditor
-          key={`${target.part_pk}:${change.template_pk}`}
-          batch={batch}
+          key={change.template_pk}
+          {...shared}
           change={change}
-          partName={target.name}
           rows={held.parameters}
-          save={save}
-          disabled={disabled}
-          ready={ready}
-          report={reportFor(`change:${lotId}:${change.template_pk}`)}
-          onEdit={() => open(change.template_pk)}
+          filled={ownFills.some(
+            (fill) => fill.template_pk === change.template_pk && fill.confirmed !== undefined,
+          )}
+          report={drafts.forSource(change.template_pk)}
+          onEdit={() => open(change.template_pk, change.label)}
         />
       ))}
       {others.length > 0 && (
@@ -121,30 +147,21 @@ export function LotPartChanges({
           }))}
           value=""
           disabled={disabled}
-          onChange={open}
+          onChange={(template) => open(template, nameOf(template))}
         />
       )}
-      {ROLES.map((role) => {
-        const change = changes.find((item) => item.kind === `${role}_part`)
-        return (
-          (change || held[role]) && (
-            <CompanyPartEditor
-              key={`${target.part_pk}:${role}`}
-              batch={batch}
-              lotId={lotId}
-              partPk={target.part_pk}
-              partName={target.name}
-              role={role}
-              change={change}
-              rows={held[role]}
-              save={save}
-              disabled={disabled}
-              ready={ready}
-              report={reportFor(`company-part:${lotId}:${role}`)}
-            />
-          )
-        )
-      })}
+      {companies.map(({ role, change }) => (
+        <CompanyPartEditor
+          key={role}
+          {...shared}
+          lotId={lotId}
+          partPk={partPk}
+          role={role}
+          change={change}
+          rows={held[role]}
+          report={drafts.forSource(role)}
+        />
+      ))}
     </Lot>
   )
 }
