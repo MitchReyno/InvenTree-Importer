@@ -126,6 +126,26 @@ describe('ExistingPartChanges', () => {
     expect(screen.queryByText(stuck)).toBeNull()
   })
 
+  it('doesn’t call a change refused when only its list couldn’t be read here', async () => {
+    const maker = makerPart({
+      state: 'ready',
+      detail: 'One approval adds RC0603 from Yageo to RES-0144.',
+      chosen: { company: YAGEO, number: 'RC0603' },
+    })
+    const partial = { rows: holdings().manufacturer_parts!.rows, complete: false }
+    for (const manufacturer_parts of [null, partial]) {
+      const read = reads(holdings({ manufacturer_parts }))
+      const { unmount } = render(section(partRecord([maker]), read))
+      expect(await screen.findByText('Confirmed; not checked here')).toBeVisible()
+      expect(screen.getByText('Preparing checks InvenTree again.')).toBeVisible()
+      expect(screen.queryByText(maker.detail)).toBeNull()
+      unmount()
+    }
+    // An unread list has no row for the value, which isn't the same as the Part not having one.
+    render(section(partRecord([confirmedTolerance()]), reads(holdings({ parameters: null }))))
+    expect(await screen.findByText('Confirmed; not checked here')).toBeVisible()
+  })
+
   it('says a Part InvenTree no longer has once, and keeps Clear for what was confirmed', async () => {
     render(section(partRecord([confirmedTolerance()]), reads(unreadHoldings('not_found'))))
     expect(await screen.findAllByText(/InvenTree no longer has RES-0144/)).toHaveLength(1)

@@ -1424,14 +1424,15 @@ A dropped record also showed an empty "Changes to …" section when its only uns
 
 **One rule for the pill and its sentence.** `changeStanding` gives both from one state, for parameters and company parts, and `ChangeHead` shows them together.
 
-| State                            | Pill                                                           | Sentence                        |
-| -------------------------------- | -------------------------------------------------------------- | ------------------------------- |
-| Not decided for this record now  | Confirmed; not applied here now                                | None                            |
-| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                             |
-| The section says why it can't be | Confirmed; can't be applied now                                | None                            |
-| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here      |
-| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do |
-| As it was confirmed, or not read | Confirmed                                                      | What one approval does          |
+| State                            | Pill                                                           | Sentence                         |
+| -------------------------------- | -------------------------------------------------------------- | -------------------------------- |
+| Not decided for this record now  | Confirmed; not applied here now                                | None                             |
+| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                              |
+| The section says why it can't be | Confirmed; can't be applied now                                | None                             |
+| This page couldn't check it      | Confirmed; not checked here                                    | Preparing checks InvenTree again |
+| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here       |
+| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do  |
+| As it was confirmed, or not read | Confirmed                                                      | What one approval does           |
 
 **Impact check.** Searches over `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/tests`.
 
@@ -1457,4 +1458,16 @@ A dropped record also showed an empty "Changes to …" section when its only uns
 - Records doesn't count confirmed changes to an existing Part (#1431), and its page jumps after each save (#1430, pre-existing). A batch's attention read can use up the web process's database connections (#1429, pre-existing).
 - While the Part can't be read at all, a confirmed change stays "Confirmed", since nothing says otherwise, and the section's alert says it couldn't be read.
 
-**Coordinator's pass (2026-12-25).** One more case of finding 3 was left as a limit, and is fixed here. A confirmed change stayed green on a locked Part, on one that isn't purchaseable, on one InvenTree no longer has, and where a list wasn't whole, though preparation blocks each. The pill is now "Confirmed; can't be applied now", in amber, and the section's banner gives the reason. A value InvenTree has already comes first, as in `heldState`, since a lock can't stop what is done. Each list is judged alone: a lock leaves a company part "Confirmed". Checked too: a draft's company with no name can't match an InvenTree company, whose name is always text; and only a list the read gave decides a pill, so a lot that has left the record keeps "Confirmed; not applied here now".
+**Coordinator's pass (2026-12-25).** One more case of finding 3 was left as a limit, and is fixed here. A confirmed change stayed green on a locked Part, on one that isn't purchaseable, on one InvenTree no longer has, and where a list wasn't whole, though preparation blocks each (not every company part, see round 4). The pill is now "Confirmed; can't be applied now", in amber, and the section's banner gives the reason. A value InvenTree has already comes first, as in `heldState`, since a lock can't stop what is done. Each list is judged alone: a lock leaves a company part "Confirmed". Checked too: a draft's company with no name can't match an InvenTree company, whose name is always text; and only a list the read gave decides a pill, so a lot that has left the record keeps "Confirmed; not applied here now".
+
+**Round 4 (2026-12-25, `595cd0868..8c556cdbf`).** Nothing blocking. Five smaller findings:
+
+1. **Some texts change for `/1`–`/4` too.** Accepted: each says the same thing more clearly, and no plan, preview or row key moves. An added image or file reads "Adds Image: …". A value filled on `/3` and `/4` has the row label "Power", and "· on RES-0144" by type. The two fill messages name the parameter. A value offered as a fill is no longer listed as unsupported too.
+2. **"Choose that number" couldn't be done** for a supplier part, which Records refuses as nothing to add, or where InvenTree has no number. Records and the blocked message now offer it only for a manufacturer part with a number. Otherwise the pill is "Needs clearing".
+3. **"Can't be applied now" could be wrong for a company part.** Preparation reads only the parts from the chosen company, so it can plan one the page couldn't check. Where the page's read failed, or a company list wasn't whole, the pill is now "Confirmed; not checked here", with "Preparing checks InvenTree again." What was read still counts: a part InvenTree has already, or another from that company, says so.
+4. **A blocked value said only "confirm it again"** where Records allows only clearing it. It now says "Confirm it again in Records, or clear it."
+5. **Ready to add could use an older name** of a parameter or company read twice (pre-existing for templates). Both now use the latest read.
+
+One more limit from it: Records can't see that a chosen company was renamed, deleted or lost its role, that a template was deleted, or that it now refuses the value. The change stays "Confirmed" there, and preparing blocks the lot and says why.
+
+**Pass over these fixes.** Every reader of `Held`, `blocked` and `whereBlocked` was searched: the section, its two editors and their tests. A Part InvenTree no longer has, a locked one and one that isn't purchaseable keep "can't be applied now". A parameter list that wasn't whole does too, since preparation reads that same list. A list that failed gives no rows, so it can't say the parameter is gone. Of the other `observations.find` calls in `review/`, each looks an observation up by its ID, so order can't matter, except the location parent's in `runs.service.ts` and `prepare-selection.service.ts`. Those two must pick the same row as each other, since one checks what the other retained, so they stay as they are.

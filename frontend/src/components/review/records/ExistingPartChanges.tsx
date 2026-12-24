@@ -17,7 +17,7 @@ import { useLastShown, type LastShown } from '#/records/useLastShown'
 import { useExistingPart, type ExistingPartState } from '#/records/useExistingPart'
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { color, radius, space, type } from '#/theme/generated/tokens'
-import { LotPartChanges, type HeldRows } from './LotPartChanges'
+import { LotPartChanges, type BlockedRows, type HeldRows } from './LotPartChanges'
 import { focusAfter, useFocusOnLeaving } from './focus-after'
 import type { Save } from './draft'
 
@@ -36,15 +36,15 @@ type Props = {
   recordTitle: RefObject<HTMLElement | null>
 }
 
-const UNKNOWN: HeldRows = { parameters: null, manufacturer: null, supplier: null }
+const UNKNOWN: HeldRows & BlockedRows = { parameters: null, manufacturer: null, supplier: null }
 
 const rowsOf = <Row,>(held: Held<Row> | undefined) => (held && 'rows' in held ? held.rows : null)
 
-/** What was read of a list nothing can be changed in, or null when it can or wasn't read. */
+/** A list nothing can be changed in, or null when it can or the Part wasn't read. */
 const blockedRows = <Row,>(
   held: Held<Row> | undefined,
   list: { rows: readonly Row[] } | null | undefined,
-) => (held && 'why' in held ? (list?.rows ?? []) : null)
+) => (held && 'why' in held ? { rows: list?.rows ?? null, rechecked: held.rechecked } : null)
 
 function readProblem(state: ExistingPartState, name: string) {
   if (state === 'failed') {

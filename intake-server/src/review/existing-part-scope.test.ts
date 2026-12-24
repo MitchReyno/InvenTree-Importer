@@ -182,6 +182,12 @@ describe('existing-part-scope', () => {
         .message,
       'supplier part from Mouser with the SKU “SKU-9”',
     )
+    // Only a manufacturer part with a number can be chosen as InvenTree has it.
+    const advice = (companies: CompanyChoice[], number: string | null) =>
+      scope(lots({ companies, found: [{ ...other, number }] })).issues[0]!.message
+    assert.include(advice([maker()], 'MPN-9'), 'in Records, or choose the same MPN.')
+    assert.match(advice([maker()], null), /Clear the one chosen in Records\.$/)
+    assert.match(advice([supplier()], 'SKU-9'), /Clear the one chosen in Records\.$/)
   })
 
   test('a lot whose reads were never retained is blocked, not planned', () => {
@@ -277,10 +283,10 @@ describe('existing-part-scope', () => {
   test('a value that moved says what InvenTree holds now, when that was read', () => {
     const changed = { template: '12', state: 'changed' } as const
     assert.deepEqual(said([{ ...changed, held: '2%' }]), [
-      'InvenTree now has “2%” for Tolerance, not the value Review showed. Look at it in Records and confirm it again.',
+      'InvenTree now has “2%” for Tolerance, not the value Review showed. Confirm it again in Records, or clear it.',
     ])
     assert.deepEqual(said([changed]), [
-      'What InvenTree has for Tolerance changed since Review showed it. Look at it in Records and confirm it again.',
+      'What InvenTree has for Tolerance changed since Review showed it. Confirm it again in Records, or clear it.',
     ])
     // The longest name and value, with as many others as a plan can hold.
     const others = Array.from({ length: 299 }, (_, at) => ({

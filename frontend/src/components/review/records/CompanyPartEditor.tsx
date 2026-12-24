@@ -20,7 +20,12 @@ import {
   companyNamed,
   type CompanyReference,
 } from '#/records/company-choices'
-import { changeStanding, companyPartFound, whereBlocked } from '#/records/change-standing'
+import {
+  changeStanding,
+  companyPartFound,
+  whereBlocked,
+  type Blocked,
+} from '#/records/change-standing'
 import {
   companyPartText,
   heldFrom,
@@ -45,7 +50,7 @@ type Props = {
   /** The Part's company parts of this role, or null when they aren't known whole. */
   rows: readonly HeldCompanyPart[] | null
   /** What was read when none can be added, for a reason the section gives; null otherwise. */
-  blocked: readonly HeldCompanyPart[] | null
+  blocked: Blocked<HeldCompanyPart> | null
   /** False once Records no longer decides so, when what was chosen isn't added from here. */
   current: boolean
   save: Save
@@ -150,7 +155,7 @@ export function CompanyPartEditor({
     changeStanding(
       change,
       current,
-      blocked ? whereBlocked(foundIn(blocked, chosen)) : foundIn(rows, chosen),
+      blocked ? whereBlocked(foundIn(blocked.rows, chosen), blocked) : foundIn(rows, chosen),
     )
   // The pill and its sentence speak for what is chosen, so this is only for what isn't yet.
   const note = dirty && rows ? heldNote(batch, rows, trimmed(value), role, partName) : null

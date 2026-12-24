@@ -140,7 +140,7 @@ export function insertObservation(
   )
 }
 
-/** Labels of the batch's parameter template observations with these PKs. */
+/** Labels of the batch's parameter template observations with these PKs, the latest read last. */
 export function selectTemplateLabels(
   client: PoolClient,
   batchId: string,
@@ -156,7 +156,8 @@ export function selectTemplateLabels(
           eq(captureObservations.model, 'parameter_template'),
           inArray(captureObservations.pk, [...new Set(templates)]),
         ),
-      ),
+      )
+      .orderBy(asc(captureObservations.observedAt), asc(captureObservations.id)),
   )
 }
 
