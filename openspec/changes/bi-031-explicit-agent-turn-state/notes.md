@@ -1255,3 +1255,12 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - `openingManifest` is exported, not private.
   - The finished-slice prerequisite on BI-029 is dropped from `.openspec.yaml`, and the design names the core flows.
   - Impact check: searched the plan for every other statement about in-flight writes, login, failed polls, `stores` and the shared helpers; the design, tasks and spec delta agree.
+
+### Plan refresh review round 2
+
+- **2026-12-24T14:08+11:00, Codex GPT-6.2 Sol, on `0ea006d65`:** three blocking and two non-blocking findings, all valid, all fixed.
+  - The outcome table had no host API-key login row. Task 5 tests it.
+  - The raw-output observer is given the state settlement returned, which a stale turn didn't write.
+  - PR-E's gate put recording after settlement; only finalizing and storing are.
+  - Stale names for the delivery failure flag, and the design's "private" helpers.
+  - Impact check: read every raw-output and login statement in the design, tasks and proposal again.

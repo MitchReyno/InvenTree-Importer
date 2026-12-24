@@ -59,7 +59,7 @@ Included:
 
 Not included:
 
-- **The `deliveryFailure` flag replacing an earlier error.** Assigned to BI-032, which decides error precedence in one place. The refused-write fix stops setting the flag for a refused write but leaves a failed inbox poll's precedence as it is.
+- **Which of a turn's failures wins.** BI-032 decided error precedence in one place ([#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)). The refused-write fix keeps a refusal out of the delivery failure handler; a failed inbox poll still goes to it.
 - **Journal recovery losing the failure cause.** Assigned to BI-032 ([#1180](https://github.com/MitchReyno/InvenTree-Importer/issues/1180)). It needs a journal format change across guest and coordinator versions.
 - **The coordinator's turn lifecycle** (`runTurn`'s `dispatched` flag and its reap and journal probes). BI-029 PR-C changes the same code, and item 3 owns the outcome frame codec across the VM hops. The new smoke scenarios exercise it as it is.
 - **The refused-write fix for other `AgentChild` users.** Only the Claude session adapter opts in. The Codex adapter doesn't read the out-of-memory count or guard its delivery on the CLI's exit, and probes, logins and catalogue reads keep reporting a refused write at once.
