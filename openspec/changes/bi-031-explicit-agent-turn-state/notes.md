@@ -1272,3 +1272,7 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - Finalizing after settlement is the runner's rule. The VM hops finalize once their terminal frame is sent.
   - Task 5.4 named the wrong document.
   - Impact check: read the settlement section, PR-E's gate and tasks 6 and 7 together for any other statement about when a capture is finalized.
+
+### Plan refresh review round 4
+
+- **2026-12-24T14:25+11:00, Claude Opus 5.6, on `569e11c9e`:** no blocking finding, seven non-blocking, all valid, all fixed: what a startup timeout and an unstarted turn carry into settlement, a missing case in task 6's list, the wait after a success, the count of shared claim helpers (six), who finalizes a capture, two pieces of evidence task 5 didn't list, and a mis-nested line. These fixes are wording only and were not reviewed again.
