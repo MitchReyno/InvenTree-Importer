@@ -22,7 +22,7 @@ A session run on the host (`native-agent/3`) SHALL have no shell, filesystem, we
 
 A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the common tools above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs host sessions; a VM or synthetic `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
 
-**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including a listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
+**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server, or whose only argument names the intake server exactly, SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. The intake server answers a listing that names it with an error, and that error SHALL NOT end the turn. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including any other listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
 
 #### Scenario: Session starts with only app tools
 
@@ -32,14 +32,14 @@ A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-ag
 
 #### Scenario: Codex lists MCP resources
 
-- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates without naming a server
-- **WHEN** Codex reports each call starting and completing
+- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates, naming no server or only the intake server
+- **WHEN** Codex reports each call starting, then completing or failing
 - **THEN** the turn continues, and what the session goes on to propose is published
 
 #### Scenario: Codex uses another tool of its own
 
 - **GIVEN** a running Codex session
-- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server, or another server's tool of the same name, or sends the app a request
+- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server other than the intake server or adds another argument to its name, or another server's tool of the same name, or sends the app a request
 - **THEN** the turn ends as a refused tool
 
 #### Scenario: Intake server with a resource
@@ -112,7 +112,15 @@ Operator answers, chat messages and new-evidence notices SHALL be accepted and p
 
 ### Requirement: Inbox delivery to running sessions
 
-A running session SHALL be able to read pending items with read_inbox. Where the provider supports in-turn input, the adapter SHALL also deliver them that way. Delivery SHALL be at least once: each item has a stable ID and sequence, an item counts as delivered only once the session acknowledges its sequence, and unacknowledged items SHALL be redelivered after a lost response or crash. A redelivered item MUST NOT produce a second distinct answer or chat entry.
+A running session SHALL be able to read pending items with read_inbox. Where the provider supports in-turn input, the adapter SHALL also deliver them that way. Delivery SHALL be at least once: each item has a stable ID and sequence, an item counts as delivered only once the session acknowledges its sequence, and unacknowledged items SHALL be redelivered after a lost response or crash. A redelivered item MUST NOT produce a second distinct answer or chat entry. A lot group's session SHALL acknowledge by the token its last read_inbox returned, since its items come from several inboxes, and its read_inbox description SHALL say so.
+
+#### Scenario: Lot group acknowledges by token
+
+- **GIVEN** a lot group's session whose `read_inbox` returned an item with a `read_token`
+- **WHEN** it reads again with a later sequence and no token
+- **THEN** the item is given again
+- **WHEN** it reads passing the token
+- **THEN** the item is acknowledged and not given again.
 
 #### Scenario: Answer while the agent is running
 
@@ -604,7 +612,7 @@ Each image delivered by `fetch_evidence` SHALL be recorded in the session's hist
 
 ### Requirement: Agent-reported web page sources
 
-A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that carries a web address in any field SHALL be refused as `web_source_unavailable`, a correctable result: a `web_page` source anywhere (top-level sources, a value's or an alternative's sources, identity evidence) or a `datasheet.url`. Its `propose` description SHALL NOT offer web-page sources or a datasheet URL.
+A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that carries a web address in any field SHALL be refused as `web_source_unavailable`, a correctable result: a `web_page` source anywhere (top-level sources, a value's or an alternative's sources, identity evidence) or a `datasheet.url`. Its `propose` description, and the issues a malformed publication is answered with, SHALL NOT offer web-page sources or a datasheet URL.
 
 #### Scenario: Cited datasheet
 
@@ -623,6 +631,14 @@ A proposal MAY cite a web page by URL in its top-level sources, with an optional
 - **GIVEN** a `native-agent/3` Research session
 - **WHEN** it proposes `research/1` listing a web page in its top-level sources with a value citing that page, or with a `datasheet.url`
 - **THEN** the tool server returns `web_source_unavailable`, nothing is stored, and a synthetic or VM session's identical proposal is still accepted, since the page it cites is listed among its own sources
+
+#### Scenario: Host session's malformed source
+
+- **GIVEN** a `native-agent/3` Research session
+- **WHEN** it proposes `research/1` with a source whose `kind` is missing, unknown or `web_page` without its URL
+- **THEN** the validation result names the kinds that session can cite and not `web_page`, while a VM session's missing or unknown kind is still answered with `web_page` among them.
+- **WHEN** it proposes a datasheet URL that is not a web address
+- **THEN** the validation result says to leave the URL out.
 
 ### Requirement: Lot-forming calls record what they did
 
