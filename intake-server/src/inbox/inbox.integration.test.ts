@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, afterAll, beforeAll, test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
+import { assert, test, describe } from 'vitest'
+import { createHash, randomUUID } from 'node:crypto'
 import type {
   CaptureEditDto,
   CaptureSnapshotDto,
@@ -10,22 +10,11 @@ import type {
 import { manualFixture } from '#test/support/manual.ts'
 import { seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { installHostDecoder } from '#test/support/host-decoder.ts'
 
 useSystemClock()
 
 describe('inbox', () => {
   const list = (value: unknown) => value as InboxListDto
-
-  let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
-
-  beforeAll(async () => {
-    hostDecoder = await installHostDecoder()
-  })
-
-  afterAll(async () => {
-    await hostDecoder.restore()
-  })
 
   test('inbox searches before pagination, treats wildcard text literally and scopes every result', async () => {
     const fixture = await manualFixture()
@@ -156,7 +145,6 @@ describe('inbox', () => {
     const fixture = await manualFixture({ media: true })
     try {
       const { mediaService } = await import('#/media/media.service.ts')
-      const { decodeQueuedMedia } = await import('#test/support/media-decode.ts')
       const sharp = (await import('sharp')).default
       const seeded = await fixture.seedCapture()
       assert.ok(fixture.store)
@@ -176,7 +164,27 @@ describe('inbox', () => {
       )
       const before = list((await fixture.http('/inbox')).value).batches[0]
       assert.strictEqual(before.workflow.thumbnail, null)
-      await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, hostDecoder.image)
+      const [command] = (
+        await fixture.db.pool.query<{ id: string; version_id: string }>(
+          'SELECT id, version_id FROM media_decode_command WHERE batch_id=$1',
+          [seeded.batch.id],
+        )
+      ).rows
+      await fixture.db.pool.query(
+        "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','inbox-fixture/1')",
+        [command.id],
+      )
+      await fixture.db.pool.query(
+        `INSERT INTO media_preview(id,batch_id,version_id,command_id,page,width,height,blob_digest)
+         VALUES($1,$2,$3,$4,1,3,2,$5)`,
+        [
+          randomUUID(),
+          seeded.batch.id,
+          command.version_id,
+          command.id,
+          createHash('sha256').update(png).digest(),
+        ],
+      )
       const media = await repository.snapshot(seeded.batch.id)
       const ready = list((await fixture.http('/inbox')).value).batches[0]
       assert.deepEqual(ready.workflow.thumbnail, {

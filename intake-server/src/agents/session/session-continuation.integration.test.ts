@@ -144,7 +144,7 @@ describe('session-continuation', () => {
     }
     if (facts.job === 'unclaimed') {
       // A `/7` lot Start fresh or Match requeues waits unclaimed (`queueLotWork`); this fixture's
-      // session has no lot pipeline, so the requeue is written as `lot-groups.functional.test.ts` writes it.
+      // session has no lot pipeline, so the requeue is written as `lot-groups.integration.test.ts` writes it.
       await transaction(fixture.writer.pool, async (client) => {
         await supersedeJobAttempts(client, session.job)
         await client.query(
