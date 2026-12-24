@@ -61,6 +61,7 @@ The transport SHALL accept only named semantic reads. A read by primary key SHAL
 - on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations` and `list_supplier_companies` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one manufacturer part, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
+- one Part's stock, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.

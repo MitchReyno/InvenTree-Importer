@@ -1014,3 +1014,48 @@ Recording the demo showed four things in the real app.
 - **Fixed here.** A template link's row repeated its name in a sentence too long for the tree, so it wrapped away from its label. It now says only which of the two records are new too.
 - **Pre-existing, left open:** a finished round counts as needing attention (#1401), and Changes says for a moment that a new round or preparation is unavailable (#1402).
 - **Pre-existing for Parts, left open:** Records still marks a record New after a round creates it (#1403). Catalogue drafts show it too since #1379.
+
+## Settling a create with no record ID: investigation for #1244 (2026-12-24)
+
+Design D11. Read from the code and from InvenTree 1.5.0's source; nothing was run. Paths are under `intake-server/src` unless they name InvenTree.
+
+### When an effect ends unknown with no ID
+
+- **A thrown send, a timeout, a reply over 64 KiB or an unreadable one** is kept as `transport_loss` (`execution/effects/effects-request.service.ts`).
+- **Any other reply that isn't a confirmed create,** 400 included, is kept as unknown (`checkpointSupportedRequest` in `effects-journal.service.ts`). The 400 isn't singled out because the spec says an error status alone leaves the effect unknown.
+- **A crash before the result is kept** leaves an intent with no result. `closeInterruptedWrites` needs an ID, so a create stays open.
+- **By kind:** every create and the three uploads. A Part image and an update of an existing row keep their target's ID (`updatedPk`), so they are never in this state.
+
+**What follows.**
+
+- The run stops at the unknown (`effects-apply.service.ts`), reports `recovery_required` and keeps its source. Later rounds get `source_history_unsettled`, or `source_reserved` while the guard is held (`execution/authority.service.ts`).
+- Recovery refuses a check without an ID (`unattributed_effect_not_verifiable`) and refuses to resume other steps (`effects-recovery.service.ts`).
+- A cutover retires such a run as `unattributable_unknown` (`execution/cutover.service.ts`). That exists only on the owned fake.
+
+### Whether InvenTree 1.5.0 can answer 400 after saving
+
+There is no `ATOMIC_REQUESTS`. `InvenTree/exceptions.py` turns any Django `ValidationError` raised in a request into a 400, so each kind was read separately.
+
+- **Atomic, so a 400 undoes the row:** stock (`stock/api.py:1266-1317`), Part (`part/serializers.py:1033`), company (`company/serializers.py:201`), manufacturer part (`:273`) and supplier part (`:576`).
+- **One save, validated before it:** parameter (`common/models.py:2876-2890`), parameter template (`:2819-2834`) and category link (`part/models.py:352-429`).
+- **Two saves, but nothing that answers 400 after the first:** category and location (`InvenTree/models.py:904` and `1124-1148`). Plugin validation runs before the first save only.
+- **A 400 can follow a saved row and file:** attachments (`common/models.py:2005-2047`, `common/tasks.py:210-224`). The row is saved again for its size and thumbnail, each time through plugin validation, with no transaction.
+
+### Surprises
+
+- **The page already overstates a refused upload.** `refusalText` says nothing was created for any 400, which InvenTree doesn't guarantee for an attachment. Pre-existing. PR-M fixes it.
+- **A refused lot can't be prepared again** even once its run settles: approval refuses any lot an earlier run approved, and `executor_operation` is unique on it. Settling alone frees the source, not the value, so D11 has a second task.
+- **`requirePriorPart` compares the stored `remote_pks`,** not the derived state, so a Part whose ID the operator named would fail there. `selectContributionApprovals` (`processing/match/local-reads.repository.ts`) reads stored certainty the same way.
+- **Before `/5`, only a new location rules out what needs it** (`neverMade` in `state-rules.ts`). A refused Part on `/4` would otherwise leave its values and stock shown as resumable.
+
+### Open items
+
+- D11 is approved (2026-12-24). Tasks 14 and 15 build it, and #1251 and #1328 are planned with #1244 in task 14.
+- A 400 whose body is a JSON list isn't accepted as a refusal. None of the recorded 1.5.0 refusals has that shape, and it stays with the operator's answer.
+
+### Added after approval: an item's age
+
+- **Finding.** InvenTree 1.5.0 formats every date and time as `%Y-%m-%d %H:%M` (`InvenTree/settings.py:514`) in the server's zone (`:735`), and no read the app may use gives that zone. So the five-minute age check D11 first had can't be made: an item is proven older only when it is more than about 12 hours older.
+- **Decided.** The operator can overrule a contradicted "Nothing was made" by the exact IDs shown, which the recovery row keeps.
+- **Proof without clocks.** Preparation already keeps the IDs that Match's validation listed for an existing Part's stock (`listReceipt` in `review/match/match-gate.service.ts`), so an ID there is proven older at no new cost.
+- **Stock list.** `creation_date` is an ordering field (`stock/api.py:1344`). A list returns whole items, notes included (`StockItemSerializer`, `stock/serializers.py:315-398`), so a page can pass the journal's 64 KiB. The list therefore only says which items to read, and each item's own retained read is the evidence.

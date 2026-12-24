@@ -1,0 +1,93 @@
+## MODIFIED Requirements
+
+### Requirement: Added
+
+Changes › Added SHALL show:
+
+- an outcome strip;
+- each approval run's records, linking its stock items and ready Parts into InvenTree when the connection gives an InvenTree address;
+- failures with their own fix, as "Added failures" describes;
+- lots not included;
+- new pending changes;
+- an activity log.
+
+The test-target note SHALL appear here and in the Ready to add footer only when approvals write to the owned test inventory.
+
+#### Scenario: Uncertain stock result
+
+- **GIVEN** a stock item, under a plan before `/4`, whose create result is unknown
+- **WHEN** Added renders
+- **THEN** it says the item's result isn't known yet and is checked by its import reference, offers no create-again action, and updates once the result is known.
+
+#### Scenario: Lost create under the `/4` plan
+
+- **GIVEN** a stock create under a `/4` plan, on the owned test inventory or a designated server, whose response was lost before any primary key was retained
+- **WHEN** Added renders, whatever the connection now says about where approvals write, including after a read-only restart or before the connection is read
+- **THEN** it says it isn't known whether the lot was added to where approvals now write (a designated server by its label; otherwise, or before the connection is read, InvenTree), names the Part and location to inspect there, takes the operator's answer, never mentions an import reference, offers no create-again action, and keeps the lot's later rounds blocked until an answer settles it.
+
+#### Scenario: Matched stock under the `/4` plan
+
+- **GIVEN** a stock create under a `/4` plan whose result is unknown but whose primary key was retained
+- **WHEN** Added renders
+- **THEN** it says the lot's result isn't known yet and names the matched stock item, never mentions an import reference, and offers no create-again action.
+
+#### Scenario: Run that names no plan
+
+- **GIVEN** a run read without its plan's capability and a stock create whose result is unknown
+- **WHEN** Added renders
+- **THEN** it makes no import-reference claim and uses the `/4` wording: the result isn't known yet when a record is matched, otherwise which Part and location to inspect.
+
+## ADDED Requirements
+
+### Requirement: Added failures
+
+Each failure in Added SHALL come with its own fix, and never a plain retry that could duplicate a record:
+
+- an attachment never sent offers its retry;
+- a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
+- a value InvenTree refused is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture;
+- a create with no retained record names the record to look for in InvenTree.
+
+#### Scenario: Refused value
+
+- **GIVEN** a round whose only failure is a refused parameter template
+- **WHEN** Added renders
+- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
+
+#### Scenario: Refused upload
+
+- **GIVEN** a stock photo whose upload InvenTree answered with a 400
+- **WHEN** Added renders
+- **THEN** it says InvenTree may have kept the file, names the item to look on, and never says nothing was created.
+
+#### Scenario: Create still being sent
+
+- **GIVEN** a create the runner has sent and has no answer for yet
+- **WHEN** Added renders
+- **THEN** it says the record is being added, and names nothing to look for.
+
+### Requirement: Added stock checks follow the run's plan
+
+An uncertain stock result SHALL be checked as the run's own plan allows, whatever the current connection: by import reference under a plan before `/4`. Under `/4` and later, whose stock create carries no import reference, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.
+
+#### Scenario: Fifth plan version
+
+- **GIVEN** a stock create under a `/5` plan whose response was lost before any primary key was retained
+- **WHEN** Added renders
+- **THEN** it names the Part and location to look in, and never mentions an import reference.
+
+### Requirement: Added answers for a lost create
+
+A create with no retained record SHALL take an InvenTree ID or link, or "Nothing was made". Added SHALL say from the server's own answer when "Nothing was made" becomes available. For stock that may be the item, it SHALL show each one's ID with a link, quantity, location, batch and creation time, labelled as InvenTree's own time, and offer to use it or to rule out every item shown.
+
+#### Scenario: Stock that may be the item
+
+- **GIVEN** an answer that nothing was made, contradicted by item 42
+- **WHEN** Added renders
+- **THEN** it offers to use stock item 42, and to say nothing was made and 42 isn't it.
+
+#### Scenario: Named record differs
+
+- **GIVEN** a category the operator named, whose description differs from what was sent
+- **WHEN** Added renders
+- **THEN** it names the field that differs, and offers another ID, "Nothing was made" and "Keep it as it is".

@@ -5,8 +5,8 @@
 - **Change:** `bi-043-import-parity-with-cli`, delivering [BI-043](.openspec.yaml). Every branch and every commit or PR subject carries the change name. `.openspec.yaml` owns the item's current metadata.
 - **Plan:**
   - [proposal](proposal.md);
-  - [design](design.md), decisions D1–D10;
-  - delta specs for `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection` and `capture-media`.
+  - [design](design.md), decisions D1–D11;
+  - delta specs for `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection`, `changes-commit` and `capture-media`.
 - **Builds on** BI-042 (`bi-042-write-to-real-inventree`): `/4`, manifest gating, real reply decoders, `pnpm dev`'s mock on a new namespace, where earlier builds fail normal validation (BI-042 D8: no cutover, data wiped) and the local qualification script.
 - **Reuse:**
   - the `/3` layering;
@@ -34,9 +34,11 @@
 | 10. `/5` catalogue creates                                | Behaviour                     | Tasks 3, 5                                                                    | "Catalogue records created before the Parts that use them", "Apply catalogue creates", "Target effect capability gating" for catalogue creation, "Target semantic read allowlist" (category, template search, link and company name list reads)                                                                                                                                                                                        |
 | 12. Catalogue creates in Review and Changes               | UI                            | Task 10                                                                       | "Unsupported record changes are honest" (new category); the preview and result rows of "Catalogue records created before the Parts that use them" and "Apply catalogue creates"                                                                                                                                                                                                                                                        |
 | 11. `/5` changes to existing Parts                        | Behaviour, UI                 | Tasks 10, 12                                                                  | "Existing-Part changes expect the value Review showed", "Apply expected-state changes on existing Parts", "Supported record edits" (populated parameter; manufacturer or supplier part on an existing Part), "Target effect capability gating" for existing-Part changes, "Target semantic read allowlist" (Part parameter, manufacturer part and supplier part reads)                                                                 |
+| 14. Settling a create with no record ID                   | Behaviour, migration, UI      | Task 12                                                                       | "Apply refused creates", "Apply answers for a lost create", "Apply stock that contradicts an answer", "Apply keeping a changed record", "Apply what a settled create rules out", "Added failures", "Added answers for a lost create"                                                                                                                                                                                                   |
+| 15. Releasing what a settled run never made               | Behaviour, migration, UI      | Task 14                                                                       | "Claims released by an earlier run", "Preparation cumulative contribution history"                                                                                                                                                                                                                                                                                                                                                     |
 | 6. Datasheets: extracts, fetched copies and placement     | Behaviour, dependency, UI     | Task 11                                                                       | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                                                                                                                                                        |
 | 7. Provenance and the import archive                      | Behaviour                     | Task 11                                                                       | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads)                                                                                                                                                                                                                                            |
-| 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
+| 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7, 15; BI-042 PR-E, PR-F (task 7, local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
 | 9. Sync specs and archive                                 | Lifecycle                     | Every other bundle merged; BI-022 and BI-042 archived                         | –                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## PR delivery map
@@ -51,12 +53,14 @@
 | PR-I   | `/5` creates categories, templates, links and manufacturers in dependency order                                                                                           | Task 10                 | One new kind of record create, with its own ordering, uniqueness reads and blocking                | PR-C, PR-E                                            | `main`; `feat/bi-043-import-parity-with-cli-effects-5-catalogue`; `feat(bi-043-import-parity-with-cli): create catalogue drafts`                    | PG tests per step; sequence test extended; review; CI                                                                                                                                           |
 | PR-K   | Changes, preview and results show the catalogue creates, and refusals link to their drafts                                                                                | Task 12                 | Display only, on data PR-I already returns; reviewed with a demo                                   | PR-I                                                  | `main`; `feat/bi-043-import-parity-with-cli-effects-5-catalogue-rows`; `feat(bi-043-import-parity-with-cli): show catalogue creates`                | Frontend tests; review; CI                                                                                                                                                                      |
 | PR-J   | `/5` changes populated parameters and adds manufacturer and supplier parts on existing Parts                                                                              | Task 11                 | Expected-state writes share one re-read rule, unlike creates                                       | PR-I, PR-K                                            | `main`; `feat/bi-043-import-parity-with-cli-effects-5-existing-parts`; `feat(bi-043-import-parity-with-cli): change existing Parts`                 | PG tests per step; sequence test extended; frontend tests; review; CI                                                                                                                           |
+| PR-M   | A refused create settles; a lost one takes the operator's answer; pages say what was never made                                                                           | Task 14                 | Everything one run can settle about its own effects; no claim changes                              | PR-K                                                  | `main`; `feat/bi-043-import-parity-with-cli-settle-unknown`; `feat(bi-043-import-parity-with-cli): settle creates with no record ID`                | State and PG tests; sequence test extended; frontend tests; review; CI                                                                                                                          |
+| PR-N   | What a settled run never made can be prepared and approved again                                                                                                          | Task 15                 | Changes who may claim a lot, apart from how a run settles                                          | PR-M                                                  | `main`; `feat/bi-043-import-parity-with-cli-release-claims`; `feat(bi-043-import-parity-with-cli): prepare again what a run never made`             | Preparation, approval and identity PG tests; sequence test extended; review; CI                                                                                                                 |
 | PR-F   | Datasheet extracts, Fetch PDF and placement                                                                                                                               | Task 6                  | Adds a dependency and a fetch path, reviewed apart                                                 | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-datasheets`; `feat(bi-043-import-parity-with-cli): attach datasheets like the CLI`                      | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI                                                                                                                         |
 | PR-G   | Provenance and archive                                                                                                                                                    | Task 7                  | Generated-bytes steps with their own recovery rules                                                | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-provenance`; `feat(bi-043-import-parity-with-cli): attach provenance and the import archive`            | Golden-bytes tests; recovery PG tests; review; CI                                                                                                                                               |
-| PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server                                               | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G                   | `main`; `feat/bi-043-import-parity-with-cli-effects-5-provision`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                   | Setup and designation tests; qualification evidence on the PR; review; CI                                                                                                                       |
+| PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server                                               | PR-F, PR-G, PR-N; BI-042 PR-E, PR-F, PR-G             | `main`; `feat/bi-043-import-parity-with-cli-effects-5-provision`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                   | Setup and designation tests; qualification evidence on the PR; review; CI                                                                                                                       |
 | PR-Z   | Sync the delta specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9                  | Closes the change                                                                                  | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/bi-043-import-parity-with-cli-archive`; `docs(bi-043-import-parity-with-cli): sync specs and archive`                                 | Overlap check, strict validation, no unchecked box, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
-PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in that order, and PR-F and PR-G can proceed in parallel after PR-J. Tasks 10 to 12 were split from task 5, and task 12 from task 10, so they come before task 6; tasks 6 to 9 keep their numbers.
+PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in that order, and PR-F and PR-G can proceed in parallel after PR-J. Tasks 10 to 12 were split from task 5, and task 12 from task 10, so they come before task 6; tasks 6 to 9 keep their numbers. PR-M and PR-N come after PR-K and before PR-H, in that order, beside the others.
 
 ## 1. Record InvenTree 1.5.0 behaviour for the new kinds
 
@@ -355,6 +359,79 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [ ] 11.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
+## 14. Settling a create with no record ID
+
+- PR delivery: PR-M.
+
+- Outcome: A create InvenTree refused settles by itself. A lost create, or a refused upload, settles on the operator's answer. The run goes on and frees its source, and no page calls a settled or ruled-out step waiting (design D11).
+
+- Scope and approach:
+  - **One derivation.** `supportedStates` works out refusals, answers, the named record and what is ruled out, and every reader of certainty or of a create's record uses it. That includes the two that read stored rows now: the prior-Part check and Match's lot approvals.
+  - **By kind.** One typed record over every supported effect kind says what a 400 means for it. Tasks 11, 6 and 7 add kinds, and none compiles without an entry.
+  - **Migration `0099`:** three recovery kinds, two conflict reasons, and the named and ruled-out IDs on the recovery row.
+  - **Transport:** one Part's stock, newest first, with its allowlist test.
+  - **Command, runner and contracts:** the fifth form of `recover`, the offer check, and result fields under a new read level.
+  - **Pages:** the refused, lost, differing, contradicted, settled and ruled-out texts, for effects, uploads and stock lines.
+  - **Not here:** sending a corrected value again (task 15).
+
+- Prerequisites: task 12. Independent of task 11, which adds kinds to the same files.
+
+- Acceptance: listed in the task map.
+
+- TDD approach: RED with state-rule tests for each kind and reply, PG tests for each answer against the fakes, and frontend tests on replies the server can produce. The catalogue sequence test gains the events and invariants in D11, injected between any two calls. GREEN once implemented. Remove each key guard once and see a test fail.
+
+- Verification: the touched PG test files and the sequence tests; `/1`–`/5` byte-stability and review fingerprint tests; contract regeneration; frontend typecheck, lint, tests and build; a demo on the PR.
+
+- Risks: the merge with task 11's pull request, which changes the same files. A create can still land after "Nothing was made" (design risks).
+
+- [ ] 14.1 Baseline: run the effect state, recovery, sequence, runner and Added tests.
+
+- [ ] 14.2 RED then GREEN: refusals by kind, and what a settled create rules out on every plan version.
+
+- [ ] 14.3 RED then GREEN: migration `0099`, the three answers, the stock read and the proof of age.
+
+- [ ] 14.4 RED then GREEN: the command, runner offer, result fields and read level; contracts regenerated.
+
+- [ ] 14.5 RED then GREEN: the pages.
+
+- [ ] 14.6 Extend the sequence test and run one wide seed search. Prove each key guard by removing it.
+
+- [ ] 14.7 Refactor; update `intake-server/src/execution/ARCHITECTURE.md`, `effects.md` and the docs its rows change.
+
+- [ ] 14.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+
+## 15. Releasing what a settled run never made
+
+- PR delivery: PR-N.
+
+- Outcome: A lot, Part, draft or upload that a run can no longer make can be prepared and approved again, with a corrected value, without typing the lot again (design D11, "Preparing again").
+
+- Scope and approach:
+  - **One helper** says which claim is live. Approved contributions, Part and draft identities, transfers, Capture, Review and Match's lot approvals all ask it.
+  - **Migration:** the claims' unique keys include the run. The old run keeps its rows.
+  - **Reservation** checks for a live claim under the target and source locks.
+  - **Pages:** the way on after a refusal is to correct the value and prepare again.
+
+- Prerequisites: task 14.
+
+- Acceptance: listed in the task map.
+
+- TDD approach: RED with PG tests that prepare and approve again after a refusal, "Nothing was made" and a ruled-out step, and that refuse it for every claim still kept. The sequence test gains a second preparation racing a settle, and checks that at most one claim is live. GREEN once implemented.
+
+- Verification: preparation, approval, identity, Match and sequence PG tests; frontend tests; contract regeneration if a reply changes.
+
+- Risks: a reader left on the old rows would refuse a released lot, or allow a claimed one. The search for claim readers is recorded in `notes.md`.
+
+- [ ] 15.1 Baseline: run the preparation, approval, identity and Match tests.
+
+- [ ] 15.2 RED: add the preparation, approval and sequence tests above.
+
+- [ ] 15.3 GREEN: implement the helper, migration and reservation check, and move every reader.
+
+- [ ] 15.4 Pages and docs.
+
+- [ ] 15.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+
 ## 6. Datasheets: extracts, fetched copies and placement
 
 - PR delivery: PR-F.
@@ -440,7 +517,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. #1244 is fixed before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
+- Prerequisites: tasks 6, 7, 14 and 15; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 

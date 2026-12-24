@@ -1,3 +1,27 @@
+## MODIFIED Requirements
+
+### Requirement: Preparation cumulative contribution history
+
+Review, preparation and approval SHALL be blocked with `source_history_unsettled` while an earlier run holds the source or is queued or recovery-required, and with `original_contribution_already_approved` for a lot whose original contribution an earlier run claims. Each accepted approval SHALL be a new numbered round, and earlier rounds SHALL remain unchanged. An issue SHALL name an earlier run only when the operator may read it, and SHALL still block when it can't.
+
+#### Scenario: Later round
+
+- **GIVEN** round 1 approved lot A and settled
+- **WHEN** lot B is prepared and approved
+- **THEN** round 2 contains only B, reuses A's confirmed Part output, and round 1 is unchanged.
+
+#### Scenario: Deleted stock is not replenished
+
+- **GIVEN** A's confirmed stock was later deleted from the target
+- **WHEN** A is selected for a new preparation
+- **THEN** it is blocked with `original_contribution_already_approved` and no stock create is planned.
+
+#### Scenario: Unknown earlier result
+
+- **GIVEN** round 1 left A's stock create unknown
+- **WHEN** B is prepared
+- **THEN** it is blocked by the unsettled earlier run, which is named when the operator may read it; otherwise the blocker names no run.
+
 ## ADDED Requirements
 
 ### Requirement: Stock details in the plan
@@ -210,3 +234,25 @@ Preparation SHALL build the batch's archive from its present retained evidence a
 - **GIVEN** a batch with no supplier company
 - **WHEN** it is prepared
 - **THEN** the preview says the archive has nowhere to attach, and the other effects are planned.
+
+### Requirement: Claims released by an earlier run
+
+A run SHALL claim each lot, Part, catalogue draft and upload it was approved for. The claim SHALL be released once that run can never make it: its create was refused or answered as not made, or its step was never sent and is ruled out. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.
+
+#### Scenario: Refused lot prepared again
+
+- **GIVEN** a lot whose stock create InvenTree refused for its currency, and the operator corrects the currency
+- **WHEN** the lot is prepared and approved again
+- **THEN** a new round creates its stock once, and the earlier round is unchanged.
+
+#### Scenario: Draft refused, then corrected
+
+- **GIVEN** a template draft refused for its units, with a Part and lot ruled out by it
+- **WHEN** the units are corrected and the lot is prepared again
+- **THEN** the plan creates the template, the Part and the stock.
+
+#### Scenario: Resumable step keeps its claim
+
+- **GIVEN** a settled run whose stock was never sent and can still be resumed
+- **WHEN** its lot is prepared again
+- **THEN** it is blocked with `original_contribution_already_approved`.
