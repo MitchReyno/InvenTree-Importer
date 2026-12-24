@@ -17,15 +17,15 @@ gh issue list --label known-issue --label frontend --state open --search 'type:"
 
 Debt is merged code, tests or tooling that works but makes later changes slower, riskier or harder to check. Choose the type by what someone would notice:
 
-| What you found                                                                            | Record it as                                                    |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| It behaves correctly, but each change to it costs more than it should                     | Tech Debt                                                       |
-| Someone can reach wrong behaviour, lost data or a misleading message                      | Bug, even when debt is the cause. Relate it to the debt         |
-| A test is missing, flaky or proves too little                                             | Testing                                                         |
-| It is too slow                                                                            | Performance                                                     |
-| New behaviour someone wants                                                               | An [OpenSpec change](openspec.md), not an issue                 |
-| A rule contributors must follow, or a limit accepted on purpose                           | The guide that owns the code, not an issue                      |
-| Code that an active change already removes                                                | Nothing new. The change owns it                                 |
+| What you found                                                        | Record it as                                            |
+| --------------------------------------------------------------------- | ------------------------------------------------------- |
+| It behaves correctly, but each change to it costs more than it should | Tech Debt                                               |
+| Someone can reach wrong behaviour, lost data or a misleading message  | Bug, even when debt is the cause. Relate it to the debt |
+| A test is missing, flaky or proves too little                         | Testing                                                 |
+| It is too slow                                                        | Performance                                             |
+| New behaviour someone wants                                           | An [OpenSpec change](openspec.md), not an issue         |
+| A rule contributors must follow, or a limit accepted on purpose       | The guide that owns the code, not an issue              |
+| Code that an active change already removes                            | Nothing new. The change owns it                         |
 
 ## Registering debt
 
@@ -40,18 +40,19 @@ Register debt when you find it and don't fix it in the same change, whatever its
    - **Impact:** what it costs that change, with evidence such as the number of copies or a past failure.
    - **Direction:** the likely fix, and the OpenSpec change that plans it, if any.
    - **Found in:** the change that found it.
+   - **Origin:** `Introduced` when that change added the debt or made it worse, otherwise `Pre-existing`, [with the evidence and, when easily found, the PR that added it](KNOWN_ISSUES.md#stating-the-origin).
 5. **[Connect it](#connecting-debt)** to related debt.
 
 ## Ranking debt
 
 The Priority field ranks debt, so there is no separate order to maintain.
 
-| Priority | For debt                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------- |
-| Critical | Not used. Debt that risks wrong or lost data in normal use has a Bug                               |
-| High     | It repeatedly causes defects that reach users, or blocks planned work                             |
-| Medium   | Frequent changes run into it, or it has let a defect through                                      |
-| Low      | It is occasional or cosmetic, or few changes touch the code                                       |
+| Priority | For debt                                                              |
+| -------- | --------------------------------------------------------------------- |
+| Critical | Not used. Debt that risks wrong or lost data in normal use has a Bug  |
+| High     | It repeatedly causes defects that reach users, or blocks planned work |
+| Medium   | Frequent changes run into it, or it has let a defect through          |
+| Low      | It is occasional or cosmetic, or few changes touch the code           |
 
 Set Effort when the size is clear. A parent's Effort covers what is left across its sub-issues.
 
