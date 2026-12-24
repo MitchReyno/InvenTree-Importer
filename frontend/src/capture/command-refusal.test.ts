@@ -15,7 +15,8 @@ describe('captureCommandRefusal', () => {
     for (const error of [
       new WritesBlocked('no_access'),
       new IntakeRequestError(401, 'sign_in_required'),
-      new IntakeRequestError(503, 'access_unverified'),
+      new IntakeRequestError(403, 'access_unverified'),
+      new IntakeRequestError(503, 'setup_required'),
     ]) {
       expect(captureCommandRefusal(error)).toMatchObject({ kind: 'refused' })
     }

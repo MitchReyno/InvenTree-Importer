@@ -336,12 +336,17 @@ test('onRejected is not called for an uncertain outcome', async () => {
   expect(onRejected).not.toHaveBeenCalled()
 })
 
-test.each(['sign_in_required', 'access_unverified', 'access_denied', 'setup_required'])(
-  'a save refused with %s waits for the operator, then goes with their latest edit',
-  async (code) => {
+test.each([
+  [401, 'sign_in_required'],
+  [403, 'access_unverified'],
+  [403, 'access_denied'],
+  [503, 'setup_required'],
+])(
+  'a save refused with %i %s waits for the operator, then goes with their latest edit',
+  async (status, code) => {
     const value = queue()
     value.update('settings', 'b', { immediate: true })
-    replies[0].reject(new IntakeRequestError(401, code))
+    replies[0].reject(new IntakeRequestError(status, code))
     await settle()
     expect(value.state()).toMatchObject({ blocked: 'no_access', lanes: { settings: 'pending' } })
 

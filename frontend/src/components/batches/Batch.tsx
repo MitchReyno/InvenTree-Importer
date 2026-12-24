@@ -1,4 +1,4 @@
-import { refusedForAccess } from '#/operator/command-failure'
+import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
 import {
@@ -520,9 +520,11 @@ export function Batch({
           : current,
       )
       return observed
-    } catch {
+    } catch (error) {
       setError(
-        'Inventory read unavailable or incomplete. No choice was selected. Check the fixed read target and try again.',
+        refusedForAccess(error)
+          ? failureMessage(classifyFailure(error))
+          : 'Inventory read unavailable or incomplete. No choice was selected. Check the fixed read target and try again.',
       )
       return null
     } finally {

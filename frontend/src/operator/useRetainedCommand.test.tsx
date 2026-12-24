@@ -41,13 +41,18 @@ describe('useRetainedCommand', () => {
     expect(result.current.failure).toBeNull()
   })
 
-  it.each(['sign_in_required', 'access_unverified', 'access_denied', 'setup_required'])(
-    'an unconfirmed attempt keeps its key when its retry is refused with %s',
-    async (code) => {
+  it.each([
+    [401, 'sign_in_required'],
+    [403, 'access_unverified'],
+    [403, 'access_denied'],
+    [503, 'setup_required'],
+  ])(
+    'an unconfirmed attempt keeps its key when its retry is refused with %i %s',
+    async (status, code) => {
       const send = vi
         .fn<(input: string, key: string) => Promise<string>>()
         .mockRejectedValueOnce(new TypeError('network_failed'))
-        .mockRejectedValueOnce(new IntakeRequestError(401, code))
+        .mockRejectedValueOnce(new IntakeRequestError(status, code))
         .mockResolvedValueOnce('started')
       const { result } = renderHook(() => useRetainedCommand(send))
       await act(async () => void (await result.current.submit('start')))

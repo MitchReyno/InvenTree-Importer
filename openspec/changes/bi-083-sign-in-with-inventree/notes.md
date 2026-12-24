@@ -129,3 +129,5 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 - **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.
 
 - **Pre-existing:** [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395). Settings' back link loses the batch's name after a live refresh. Reproduced on `main` while checking PR-E's CI, and reopened with its cause.
+
+- **Merge review of PR-E (round 7):** nothing blocking. Two wording faults fixed: `setup_required` arrives as a 503 and was called unconfirmed, and choosing a record without access blamed the inventory. The tests now give each refusal the status the server sends.

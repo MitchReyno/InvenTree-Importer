@@ -37,6 +37,10 @@ export function classifyFailure(error: unknown): CommandFailure {
     return { kind: 'rejected', code: error.reason }
   }
   if (error instanceof IntakeRequestError) {
+    // Definite whatever its status: a server without its sign-in settings answers 503.
+    if (refusedForAccess(error)) {
+      return { kind: 'rejected', code: error.code }
+    }
     if (error.status >= 500) {
       return { kind: 'uncertain', code: error.code }
     }
@@ -70,6 +74,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
   sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
   access_unverified:
     'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',
+  setup_required:
+    'This server isn’t fully set up, so this wasn’t saved. Your input is kept; try again once it is.',
   access_denied:
     'This page’s access was out of date, so this wasn’t saved. Your input is kept; try again.',
   no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
