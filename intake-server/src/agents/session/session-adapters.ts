@@ -451,7 +451,7 @@ export async function runCodexSession(
   const policy: CodexToolPolicy = {
     server: SESSION_MCP_SERVER,
     tools: turn.tools,
-    guestTools: host.guest,
+    guest: host.guest,
   }
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()

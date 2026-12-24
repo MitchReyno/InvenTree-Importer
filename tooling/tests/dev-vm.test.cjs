@@ -112,7 +112,7 @@ test('stopping runs limactl stop and reports a failure without the command outpu
   await assert.rejects(stopVm(PLAN, { exec: failing.exec }), { message: 'vm_stop_failed' })
 })
 
-test('one relay per provider and method starts with tools, and no credential tunnel or forward', () => {
+test('one relay per provider and method starts, and no credential tunnel or forward', () => {
   const { launch, launched } = fakeLaunch()
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   assert.deepEqual(
@@ -154,18 +154,14 @@ test('one relay per provider and method starts with tools, and no credential tun
   assert.equal(codex.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, undefined)
 })
 
-test('relays always carry tools, whatever the shell sets, and honour LIMA_HOME', () => {
+test('relays honour LIMA_HOME', () => {
   const { launch, launched } = fakeLaunch()
   startVmChildren(PLAN, {
     ...CONTEXT,
     baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' },
     launch,
   })
-  const [claude, codex] = launched
-  assert.deepEqual(
-    launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
-    ['claude', 'codex'],
-  )
+  assert.equal(launched.length, 4)
   for (const relay of launched) {
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }

@@ -185,7 +185,7 @@ describe('shared-vm-turn-capacity', () => {
     await running
   })
 
-  test('a tool turn whose route has no connection fails with agent_vm_unavailable', async (t) => {
+  test('a turn whose route has no connection fails with agent_vm_unavailable', async (t) => {
     const { bridge } = await bridgeFixture(t)
     const turnContext = context(claudeManifest(), new AbortController().signal)
     await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(

@@ -610,7 +610,7 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 | `shared-vm-agent/1` in the coordinator, the guest and the session worker's drivers       | Refused. The profile entry, its database row and the contract stay until PR-G     |
 | The 15 s connection wait, and `agent_login_required` for a route with no connection      | Removed. Every turn waits 45 s, then fails with `agent_vm_unavailable`            |
 | The supervisor's own provider run and provider proxy                                     | Removed. `nativeTurn` stays: the tool worker runs it                              |
-| `guestTools` on the native host                                                          | Removed: a guest always has tools. `guest` alone says where the CLI runs          |
+| `guestTools` on the native host and in the Codex policy                                  | Removed: a guest always has tools. `guest` alone says where the CLI runs          |
 | The preview refusal for `shared-vm-agent/1`                                              | Removed with the lane that could not carry a preview                              |
 | `INTAKE_VM_BUILTIN_TOOLS`, `INTAKE_VM_TOOL_WORKER`                                       | Removed. A relay that still gets the first ignores it                             |
 | The keeper's plain launch, its container and its key policy                              | Removed. `bench-turn launch` keeps its arguments and refuses any kind but `tools` |
@@ -639,6 +639,10 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 - **Core flows: `agent-turn`, `agent-web-tools`.** `guest-route.test.ts`, `lane-offers.test.ts`, `turns/guest-turn.test.ts` and `shared-vm-lanes.functional.test.ts`.
 
 - **Before round 1.** Took out the lane-offer, guest-profile and keeper-kind checks in turn: a test failed each time. Read every reader of `vmAgentProfile` for the lost `/1`, which showed the integration fixtures above. Searched for tests that write their own offers or greetings: three wrote a `plain` offer as a working lane, and one now lacks only its provider. Traced a run an older keeper journaled as `plain`: it is cleared, without its container. Checked each launch directory, reap receipt and cleanup step for a plain branch: none is left.
+
+- **Round 1.** No behaviour finding. Fixed two guides and BI-036's draft spec that still described a plain guest, and two launcher test names that no longer matched their checks.
+
+- **Before round 2.** Searched the guides and open plans for "plain", "tool-less", "tool-capable" and "without tools". What is left is the requirements PR-Z owns. The `guest` rename reaches every reader of the Codex policy and changes no value.
 
 New rows for the design's "Deferred spec deltas", for PR-Z:
 

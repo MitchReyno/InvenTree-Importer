@@ -111,7 +111,7 @@ These turns receive the managed Codex home and a provider-specific outbound prox
 
 ## Native tools in the shared VM
 
-The sealed `shared-vm-agent/4` profile selects a tool-capable paired supervisor and a separate provider container inside the same guest kernel.
+The sealed `shared-vm-agent/4` profile selects a paired supervisor and a separate provider container inside the same guest kernel.
 The coordinator matches the provider route during dispatch and refuses any guest without the tool worker. The supervisor owns the TLS identity and turn journal.
 A per-turn Unix socket carries the opening and scoped application tool requests into the worker; the coordinator supplies the MCP URL and attempt capability.
 Disconnect closes the worker transport and the guest launcher removes the turn containers.

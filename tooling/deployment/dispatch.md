@@ -69,7 +69,7 @@ Host Docker management remains outside both the coordinator and the guest.
 Its code is in `keeper/`, and `bridge/turn-keeper.sh VM GUEST_DIRECTORY IMAGE DIGEST MARKER` installs it; `pnpm vm:setup` and `pnpm dev` run that for you.
 
 - **Launches.** The relay runs `bench-turn launch RUN ROUTE KIND DELIVERY GUEST_DIRECTORY IMAGE SELECTOR` in the VM for each turn or check, with the selector its start line named (`default`, `probe` or a version ID).
-  The keeper journals the run to disk, creates its containers (the guest container, or the tool worker, its egress and its peer), and the client attaches the relay's connection to the guest with `docker start -ai`.
+  The keeper journals the run to disk, creates its containers (the tool worker, its egress and its peer), and the client attaches the relay's connection to the guest with `docker start -ai`.
   The client holds its keeper connection for the whole run: when it ends or dies, the keeper removes every container of the run.
 - **Stops.** `bench-turn stop RUN` removes a run from any connection; the relay's overdue path uses it. The keeper retries a failed removal until Docker lists none of the run's containers.
   It then writes the tool worker's digest-checked `.reaped` receipt and a removal record, `runs/RUN.removed`, kept for seven days, before it clears the run from its journal.
@@ -194,12 +194,12 @@ Stop the coordinator before its relays, so a stopping coordinator can still conf
 
 ## Evidence delivery mode
 
-Set `INTAKE_VM_EVIDENCE_DELIVERY=file` in the development environment to return temporary file paths instead of inline images from `fetch_evidence` inside tool-capable VM sessions.
-Restart `pnpm dev` to apply it; the managed launcher refreshes an outdated runner image. For manually managed installations, rebuild/load the runner image and set the variable on each tool-capable provider relay before restarting those relays.
+Set `INTAKE_VM_EVIDENCE_DELIVERY=file` in the development environment to return temporary file paths instead of inline images from `fetch_evidence` inside VM sessions.
+Restart `pnpm dev` to apply it; the managed launcher refreshes an outdated runner image. For manually managed installations, rebuild/load the runner image and set the variable on each provider relay before restarting those relays.
 An existing turn keeps its selected mode.
 
 File delivery is the default, including for an empty value. Explicit `inline` keeps the inline image and local file. Other values are refused.
-Both Claude and Codex receive the setting. Tool-less and direct native sessions retain their existing delivery. The setting controls representation.
+Both Claude and Codex receive the setting. Direct native sessions retain their existing delivery. The setting controls representation.
 It does not change evidence permission. File delivery does not apply the 8 MiB run image budget; inline delivery does.
 
 The development launcher forwards the selected mode to the session coordinator as well as the relay, because the coordinator decides the budget before the guest writes the file.
