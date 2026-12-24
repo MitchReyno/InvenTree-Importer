@@ -6,6 +6,8 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 
 /** One delivery lane of a lot group: its controls, the group's own items or one lot's. */
 export interface LaneFilter {
+  /** The group's attempt, which reads the lane. */
+  reader: string
   groupId: string
   lineageId: string
   controls: boolean
@@ -29,7 +31,7 @@ function laneConditions(lane: LaneFilter) {
     gt(inbox.seq, after),
     lane.lastGiven !== undefined ? gt(inbox.seq, lane.lastGiven) : undefined,
     lane.controls ? controlItem : lane.groupLane ? not(controlItem) : undefined,
-    deliverableInboxItem(),
+    deliverableInboxItem(lane.reader),
   )
 }
 
@@ -53,15 +55,17 @@ export function selectLaneItems(client: PoolClient, lane: LaneFilter, limit: num
   )
 }
 
-export function selectWithdrawnOnly(client: PoolClient, lineageId: string) {
+/** Counts only items for session `reader`: another session's message says nothing about its wake. */
+export function selectWithdrawnOnly(client: PoolClient, lineageId: string, reader: string) {
   return client.query<{ withdrawn: boolean }>(
     `SELECT count(*) > 0 AND bool_and(w.item_id IS NOT NULL) AS withdrawn
        FROM public.agent_session_inbox i
        LEFT JOIN public.agent_session_inbox_withdrawal w ON w.item_id=i.id
       WHERE i.session_lineage_id=$1
         AND i.seq > coalesce((SELECT c.acked_seq FROM public.agent_session_cursor c
-                               WHERE c.session_lineage_id=$1),0)`,
-    [lineageId],
+                               WHERE c.session_lineage_id=$1),0)
+        AND public.inbox_item_reads(i.id, i.expected_attempt_id, $2)`,
+    [lineageId, reader],
   )
 }
 

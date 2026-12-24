@@ -13731,6 +13731,9 @@ export interface components {
                     })[];
                     who: "operator" | "app";
                     read: boolean;
+                    undelivered?: "not_delivered" | "unconfirmed";
+                    moved_from?: string;
+                    moved_to?: string | null;
                     details: {
                         /** @constant */
                         kind: "status";
@@ -14281,6 +14284,9 @@ export interface components {
                 })[];
                 who: "operator" | "app";
                 read: boolean;
+                undelivered?: "not_delivered" | "unconfirmed";
+                moved_from?: string;
+                moved_to?: string | null;
                 details: {
                     /** @constant */
                     kind: "status";
@@ -14469,6 +14475,14 @@ export interface components {
             sections: {
                 name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
                 count: number;
+            }[];
+            lot_briefs?: {
+                job_id: string;
+                lot_id: string;
+                sections: {
+                    name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
+                    count: number;
+                }[];
             }[];
         };
         SessionHistoryCursor: string;

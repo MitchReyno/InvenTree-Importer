@@ -35,7 +35,7 @@ export async function grantProcessing(
     agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
-    agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
+    agent_session_inbox_release,agent_session_inbox_handover,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
     processing_proposal_image,processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
@@ -71,6 +71,8 @@ export async function grantProcessing(
       GRANT INSERT ON agent_settings,agent_provider_settings,agent_session,agent_session_inbox,processing_proposal_stale TO ${role};
       -- Ungrouping withdraws a group's pending instruction items from stage sessions.
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
+      -- Start fresh moves unread named chat to its replacement, or on to a newer queue entry.
+      GRANT INSERT, UPDATE(queue_generation) ON agent_session_inbox_handover TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
@@ -198,7 +200,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
       processing_brief_view,agent_session_inbox_withdrawal,
-      agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
+      agent_session_inbox_release,agent_session_inbox_handover,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_match_answer,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
@@ -208,6 +210,8 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
     GRANT UPDATE(state,ended_at) ON processing_attempt_lot TO ${role};
+    -- The claim names the session a restarted lot's moved chat goes to.
+    GRANT UPDATE(to_attempt_id,queue_generation) ON agent_session_inbox_handover TO ${role};
     GRANT UPDATE(unclaimed_since,queue_generation,retry_match,step_instructions) ON processing_job TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
     GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
