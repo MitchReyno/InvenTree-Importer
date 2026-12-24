@@ -43,15 +43,19 @@ export function BriefCard({
   reference,
   context,
   load,
+  label,
 }: {
   reference: SessionHistoryBriefRefDto
   context: HistoryContext
   load: BriefLoader
+  /** The lot whose brief this is, where the session's others are beside it. */
+  label?: string
 }) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
   const { batchId, jobId } = context
-  const summaryId = briefSummaryId(reference.attempt_id)
+  const id = label === undefined ? reference.attempt_id : `${reference.attempt_id}:${jobId}`
+  const summaryId = briefSummaryId(id)
   const [open, setOpen] = useState(false)
   // Each opening reads under a key of its own, so a read from an earlier opening, settled or
   // still in flight, never shows: evidence removed while it was closed can't come back from it.
@@ -86,9 +90,9 @@ export function BriefCard({
   }
 
   return (
-    <Card id={`brief:${reference.attempt_id}`} aria-labelledby={summaryId} onToggle={toggled}>
+    <BriefDisclosure id={`brief:${id}`} aria-labelledby={summaryId} onToggle={toggled}>
       <summary id={summaryId}>
-        <HistoryText>{briefRefSummary(reference)}</HistoryText>
+        <HistoryText>{briefRefSummary(reference, label)}</HistoryText>
         <HistoryTime>
           <EventTime at={reference.at} />
         </HistoryTime>
@@ -102,11 +106,11 @@ export function BriefCard({
           retryButton={retryButton}
         />
       )}
-    </Card>
+    </BriefDisclosure>
   )
 }
 
-const Card = styled.details`
+export const BriefDisclosure = styled.details`
   min-width: 0;
   border: 1px solid ${color.lineStrong};
   border-radius: ${radius.card};

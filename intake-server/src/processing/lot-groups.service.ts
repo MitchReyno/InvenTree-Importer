@@ -114,7 +114,8 @@ export async function endGroupMembership(
 
 /**
  * Tells a group that one of its lots left it. A group item on the group's own lineage, not the
- * lot's, so it stays deliverable there once the lot's own items move on with it.
+ * lot's, so it stays deliverable there once the lot's own items, except chat naming this session,
+ * move on with it.
  */
 async function tellGroup(
   client: PoolClient,

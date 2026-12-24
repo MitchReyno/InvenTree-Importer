@@ -39,7 +39,11 @@ export function selectRunIdentity(client: PoolClient, config: Actor, runId: stri
 }
 
 /** The actor's approval of a preparation, if one was already recorded. */
-export function selectPreparationApproval(client: PoolClient, preview: Preview, config: Actor) {
+export function selectPreparationApproval(
+  client: PoolClient,
+  preview: Pick<Preview, 'id'>,
+  config: Actor,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualApprovals.id })

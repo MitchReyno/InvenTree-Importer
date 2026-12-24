@@ -9,8 +9,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * history and batch activity reads; level 5 added what a turn was refused for to the failure
  * details read; level 6 added the agent's reason to a record's value and origin, and a removed file's
  * versions to the media snapshot; level 7 added whether a counted batch is archived to the header
- * and attention reads, and whether more batches wait than the header
- * counts. Level 8 added the value a proposed name or description would replace to the records read.
+ * and attention reads, and whether more batches wait than the header counts; level 8 added the value
+ * a proposed name or description would replace to the records read; level 9 added what became of a
+ * message sent to one session, and each lot's brief in a group's, to the session history.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -30,6 +31,10 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   removed_versions: 6,
   batch_archived: 7,
   waiting_truncated: 7,
+  undelivered: 9,
+  moved_from: 9,
+  moved_to: 9,
+  lot_briefs: 9,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

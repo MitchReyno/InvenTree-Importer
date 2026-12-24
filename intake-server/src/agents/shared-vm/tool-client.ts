@@ -71,8 +71,8 @@ export function isolatedToolTurnAt(
         ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
       })
       for (;;) {
-        const message = await frames.read().catch(() => {
-          throw new ResearchReapPendingError()
+        const message = await frames.read().catch((error: unknown) => {
+          throw new ResearchReapPendingError({ cause: error })
         })
         const end = readWorkerFrame(message, context.manifest.agent?.provider, reportDrop)
         if (end?.outcome === 'done') {

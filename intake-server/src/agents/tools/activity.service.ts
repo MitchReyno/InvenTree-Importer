@@ -86,6 +86,7 @@ export async function readBatchActivity(
       jobs,
       capture: snapshot,
       ackedSeq: await inboxCursors(client, jobIds),
+      viewer: null,
     }
     const entries = await resolveHistoryEntries(client, context, rows)
     const statuses = await latestStatuses(

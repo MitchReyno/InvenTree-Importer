@@ -107,7 +107,8 @@ export function SessionPage(props: Props) {
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one shown, or the job's newest the history reads as current.
   const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
-  const storeKey = usePendingSendKey(batchId, jobId, sendAttempt ?? UNPINNED_SESSION)
+  // TODO(#1359): without a named session, a newer one changes this key and hides the typed draft.
+  const storeKey = usePendingSendKey(batchId, sendAttempt ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
   if (isNotFound(query.error)) {
@@ -197,6 +198,7 @@ export function SessionPage(props: Props) {
             loadFailure={props.loadFailure}
             rawOutput={props.rawOutput}
             loadBrief={client.brief}
+            lotLabel={props.subjectLabel}
             startFresh={
               ended
                 ? undefined
@@ -211,6 +213,8 @@ export function SessionPage(props: Props) {
           />
           {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
+            // A link to another session starts its box afresh; a read naming a newer one doesn't.
+            key={props.attemptId ?? jobId}
             storeKey={storeKey}
             batchId={batchId}
             jobId={jobId}
@@ -218,12 +222,13 @@ export function SessionPage(props: Props) {
             state={sessionState}
             continuation={continuation}
             lotLabel={(lotId) => props.subjectLabel(lotId)}
+            grouped={(lots?.length ?? 0) > 1}
             label={`Message ${stepLabel}`}
-            newestInboxSeq={newestInboxSeq(entries)}
-            send={(text, key) =>
+            newestInboxSeq={newestInboxSeq(held, jobId)}
+            send={(text, key, lotJobId) =>
               client.chat(
                 batchId,
-                jobId,
+                lotJobId,
                 { idempotency_key: key, text, attempt_id: sendAttempt! },
                 key,
               )

@@ -6,10 +6,13 @@ import {
   lotStockSelections,
   type CaptureStockDetailsDto,
   type ManualPreparationResultDto,
+  type ManualWorkspaceDto,
   type PreparationTreeDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { manualFixture } from '#test/support/manual.ts'
+import { MAX_PREVIEW_BYTES } from './prepare-selection.service.ts'
 
 useSystemClock()
 
@@ -131,5 +134,44 @@ describe('stock details through review, preparation and apply', () => {
     await fourth.save({ batch: set('9402') })
     await fourth.review()
     assert.include(codes(await fourth.prepare()), 'stock_details_unavailable')
+  })
+
+  test('repeated large preparations leave the batch readable, listing the newest that fit', async (t) => {
+    const { fixture, capture, save, review, prepare } = await seeded(t, 'fifth')
+    const workspace = async () => {
+      const read = await fixture.http(`/batches/${capture.batch.id}/manual`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      return read.value as ManualWorkspaceDto
+    }
+    const prepared: string[] = []
+    const prepareAgain = async () => {
+      const result = await prepare()
+      assert(result.status === 'prepared', JSON.stringify(codes(result)))
+      prepared.unshift(result.preparation.id)
+      return Buffer.byteLength(canonical(result.preparation))
+    }
+    const listed = (read: ManualWorkspaceDto) => read.preparations.map((value) => value.id)
+
+    // Notes that make eight previews fill the limit exactly, whatever else a preview holds.
+    await save({ notes: set('n') })
+    assert.isTrue(await review())
+    const withoutNotes = (await prepareAgain()) - 1
+    const wanted = MAX_PREVIEW_BYTES / 8
+    const filler = wanted - withoutNotes
+    await save({ notes: set('😀'.repeat(Math.floor(filler / 4)) + 'n'.repeat(filler % 4)) })
+    assert.isTrue(await review())
+    prepared.length = 0
+    for (let count = 0; count < 8; count += 1) {
+      assert.strictEqual(await prepareAgain(), wanted)
+    }
+    const full = await workspace()
+    assert.deepEqual(listed(full), prepared)
+    assert.isFalse(full.preparations_truncated)
+    assert.isAbove(Buffer.byteLength(canonical(full)), MAX_PREVIEW_BYTES, 'lots are never counted')
+
+    await prepareAgain()
+    const over = await workspace()
+    assert.deepEqual(listed(over), prepared.slice(0, 8))
+    assert.isTrue(over.preparations_truncated)
   })
 })

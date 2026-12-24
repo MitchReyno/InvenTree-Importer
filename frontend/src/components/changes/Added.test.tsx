@@ -1210,6 +1210,34 @@ describe('Added', () => {
     expect(screen.queryByText(/no times are kept/)).toBeNull()
   })
 
+  it.each([
+    [false, 'Ready, not prepared yet'],
+    [true, 'Ready, not in a preparation listed here'],
+  ])(
+    'a ready lot outside the listed preparations, with the list shortened: %s',
+    (shortened, said) => {
+      const read = workspace([])
+      render(
+        <Added
+          batch={batch}
+          workspace={{
+            ...read,
+            lots: [{ lot_id: lotC, reviewed: true, issues: [] }],
+            preparations_truncated: shortened,
+          }}
+          busy={false}
+          command={vi.fn()}
+          targetUrl="https://inventory.example.test/"
+          writesTo={OWNED}
+        />,
+      )
+      const notIncluded = screen.getByRole('region', { name: 'Not included' })
+      expect(
+        within(notIncluded).getByRole('link', { name: 'Packet C' }).closest('li'),
+      ).toHaveTextContent(said)
+    },
+  )
+
   it('says when nothing has been added yet', () => {
     setup([])
     expect(

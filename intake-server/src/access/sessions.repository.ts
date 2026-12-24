@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, gt, isNull, lte, ne, notInArray, or } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { CheckResult } from './access-rule.ts'
 import type { IdentityBinding } from './identities.repository.ts'
 import { accessSessions, operatorIdentities, type SessionRow } from './schema.ts'
 
@@ -10,7 +11,13 @@ export interface SessionCutoffs {
   createdAfter: Date
 }
 
-export async function insertSession(client: PoolClient, row: SessionRow) {
+/** A session's columns apart from its check, which it starts without. */
+export type NewSession = Omit<
+  SessionRow,
+  'checkResult' | 'checkMissing' | 'checkNeeded' | 'checkStartedAt' | 'checkCompletedAt'
+>
+
+export async function insertSession(client: PoolClient, row: NewSession) {
   await executeDatabaseQuery(queryDatabase(client).insert(accessSessions).values(row))
 }
 
@@ -106,6 +113,42 @@ export async function clearRefreshStarted(pool: Pool, idHash: Buffer, startedAt:
       .where(
         and(eq(accessSessions.idHash, idHash), eq(accessSessions.refreshStartedAt, startedAt)),
       ),
+  )
+}
+
+/** A completed check, as stored. */
+export interface StoredCheck {
+  result: CheckResult
+  /** Named only for a denial. */
+  missing: string[]
+  needed: string
+  startedAt: Date
+  completedAt: Date
+}
+
+/** The session's row, locked so checks that finish together are stored one after the other. */
+export async function lockSession(client: PoolClient, idHash: Buffer) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(accessSessions)
+      .where(eq(accessSessions.idHash, idHash))
+      .for('update'),
+  )
+}
+
+export async function storeCheck(client: PoolClient, idHash: Buffer, check: StoredCheck) {
+  await executeDatabaseQuery(
+    queryDatabase(client)
+      .update(accessSessions)
+      .set({
+        checkResult: check.result,
+        checkMissing: check.missing,
+        checkNeeded: check.needed,
+        checkStartedAt: check.startedAt,
+        checkCompletedAt: check.completedAt,
+      })
+      .where(eq(accessSessions.idHash, idHash)),
   )
 }
 

@@ -557,6 +557,76 @@ test('an unconfirmed send can’t be retried while a read is pending or the batc
   await waitFor(() => expect(reply).toHaveBeenCalledTimes(2))
 })
 
+test('a group’s unconfirmed send shows through another lot, and retries through its own', async () => {
+  const read = vi.fn(() => Promise.resolve(history([])))
+  const chat = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('lost acknowledgement'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+
+  const panel = (jobId: string) => (
+    <SessionPanel
+      key={jobId}
+      batchId={H.batch}
+      job={{ ...job, id: jobId }}
+      client={{ history: read, chat }}
+      attemptId={H.attempt}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const view = render(panel(H.job), { cache: createServerQueryClient() })
+  await screen.findByLabelText('Message Research')
+  send('Check the reel')
+  await screen.findByText(/was not confirmed/)
+  fireEvent.change(screen.getByLabelText('Message Research'), { target: { value: 'For lot A' } })
+
+  view.rerender(panel(H.otherJob))
+  await screen.findByLabelText('Message Research')
+  expect(screen.getByText(/“Check the reel” was not confirmed/)).toBeVisible()
+  // A draft goes to the lot it is typed for, so it stays there.
+  expect(screen.getByLabelText('Message Research')).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '“Check the reel” wasn’t sent: this session isn’t reading messages from the lot it went through now.',
+  )
+  const [first, second] = chat.mock.calls
+  expect(first[1]).toBe(H.job)
+  expect(second).toEqual(first)
+
+  // The text is lot A's, so it waits in that lot's box, ahead of its draft.
+  expect(screen.getByLabelText('Message Research')).toHaveValue('')
+  view.rerender(panel(H.job))
+  expect(await screen.findByLabelText('Message Research')).toHaveValue(
+    'Check the reel\n\nFor lot A',
+  )
+})
+
+test('a stopped group’s drawer says Start fresh moves only this lot’s messages', async () => {
+  const lots = [H.job, H.otherJob].map((id) => ({
+    job_id: id,
+    lot_id: id === H.job ? H.lot : H.otherLot,
+    state: 'failed' as const,
+    membership: 'active' as const,
+    held: false,
+  }))
+  mount(() =>
+    Promise.resolve(
+      history([status(1, 5, 'Stopped')], {
+        attempts: [
+          attemptHeader({
+            lots,
+            session_state: 'resume_unavailable',
+            continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+          }),
+        ],
+      }),
+    ),
+  )
+
+  expect(await screen.findByText(/messages sent through this lot that/)).toBeVisible()
+})
+
 test('a send the session refuses says it wasn’t sent', async () => {
   mount(
     () => Promise.resolve(history([status(1, 5, 'Reading')])),
@@ -568,6 +638,41 @@ test('a send the session refuses says it wasn’t sent', async () => {
     /“Check the reel label” wasn’t sent: this session isn’t reading this lot’s messages now/,
   )
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
+})
+
+test('a refused send goes back in the box, ahead of what was typed since', async () => {
+  const refused = deferred<never>()
+  mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => refused.promise,
+  )
+  const box = await screen.findByLabelText('Message Research')
+  send('Check the reel label')
+  await waitFor(() => expect(box).toHaveValue(''))
+  fireEvent.change(box, { target: { value: 'And the back' } })
+  refused.reject(new IntakeRequestError(409, 'session_not_reading'))
+
+  await screen.findByRole('alert')
+  expect(box).toHaveValue('Check the reel label\n\nAnd the back')
+})
+
+test('text too long once a refused send is back can’t be sent until it is shortened', async () => {
+  const refused = deferred<never>()
+  const client = mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => refused.promise,
+  )
+  const box = await screen.findByLabelText('Message Research')
+  send('a'.repeat(3000))
+  await waitFor(() => expect(box).toHaveValue(''))
+  fireEvent.change(box, { target: { value: 'b'.repeat(3000) } })
+  refused.reject(new IntakeRequestError(409, 'session_not_reading'))
+
+  expect(await screen.findByText('Shorten this to 4096 characters to send it.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  fireEvent.change(box, { target: { value: 'b'.repeat(4096) } })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  expect(client.chat).toHaveBeenCalledOnce()
 })
 
 test('with every lot of its group held, the drawer says no lot can message the session, and nothing else', async () => {

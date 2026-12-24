@@ -263,7 +263,7 @@ export async function requireRunningSession(
 export async function principalPending(client: PoolClient, principal: SessionPrincipal) {
   return principal.group
     ? groupPendingInbox(client, principal.group, true)
-    : pendingSessionInbox(client, principal.lineageId!)
+    : pendingSessionInbox(client, principal.lineageId!, principal.attemptId)
 }
 
 /** Whether a group's attempt still holds the lot (or, with none named, any lot) as current. */

@@ -20,6 +20,10 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T04:30+11:00, task 2 (PR-B):** The gate already refuses every workspace route by default, with `access_unverified` for a signed-in owner. Task 3 replaces that last answer with the permission check.
 
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** Signing in now ends with a permission check, so the callback's limit for InvenTree's answers dropped from nine seconds to six. Together they stay under the server's ten-second connection limit.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
@@ -54,7 +58,43 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T08:00+11:00, impact check of the round 3 fix:** `storeRefreshed` and `createSession` are the only writers of sealed tokens, and both now revoke a pair they couldn't store.
 
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** The first version of the sequence test passed with the order rule removed, because a later check rarely overtook an earlier one with a different answer. The generator now does that often, and removing any of the three rules makes it fail within CI's 60 seeds.
+
+- **2026-12-24T11:30+11:00, PR-C review round 1 (`f42a4ee59`):** No blocking finding. Fixed: an error page too large to read, or an answer cut off, counted as an outage and kept a grant for up to 15 minutes. The status alone now decides, except for a 200.
+  - Also fixed: a clock set back no longer extends a grant or hides a later denial, a live connection checks access again when it subscribes, and forgetting the fresh check for approvals no longer compiles.
+  - The deep sequence run and the reviewer found the same fault in the test's own model. It applied a denial that a later check had already overtaken.
+  - Left to task 4: the needed permissions are fixed at startup, but an approval reads the deployment each time.
+
+- **2026-12-24T11:30+11:00, impact check of the round 1 fixes:** `roles()` has one caller. `readRoles` is unchanged for designation. Development-key mode's live connections now wait for one resolved promise before the first pass. `registerManual` has two callers, `main.ts` and the test fixture.
+
+- **2026-12-24T12:00+11:00, PR-C review round 2 (`73a882528`):** No blocking finding. The first clock fix allowed any stored check more than 60 seconds ahead to be replaced, so a computer sleeping during a check could have brought back a grant from before a denial. The order rule now compares with the latest check this process started. The pause after an outage uses the monotonic clock.
+
+- **2026-12-24T12:00+11:00, impact check of the round 2 fixes:** `lastStart` is set only when a check starts, and one server process runs at a time. `quietUntil` is read only by ordinary checks.
+
+- **2026-12-24, PR-D impact check before review:** `createServer`, `registerReadiness` and `startWeb` keep their old behaviour when the new argument is absent. The gateway now sends its address header in both modes, and only the sign-in gate reads it. The header reaches no other service.
+  - Tried: a forged header through the gateway, sign-in with the mock inventory, an unknown mode, sign-in values without the mode, a missing client secret and owner ID, and a user without the write permissions.
+
+- **2026-12-24, PR-D review round 1 (`2f2cca21a`):** No blocking finding. Fixed:
+  - A server without a deployment checks only the read permissions, but accepted Start and Recover for a run approved earlier. A writable server would have carried it out later. Both are now refused there.
+  - Vite logged a sign-in's code when InvenTree returned the browser while the API was restarting.
+  - The dev server's guard now knows the two sign-in secret files.
+  - A plain HTTP InvenTree is refused by name before setup.
+
+- **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
+
 ## Decisions made during implementation
+
+- **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
+
+- **2026-12-24, task 4 (PR-D):** `pnpm dev` refuses sign-in mode with the mock inventory (`sign_in_requires_inventree`), because the mock has no sign-in pages and sign-in must use the server the app reads. It also refuses `INTAKE_PUBLIC_ORIGINS`, which it works out itself.
+
+- **2026-12-24, task 4 (PR-D):** `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The two must share an origin anyway.
+
+- **2026-12-24, task 4 (PR-D):** `startWeb` takes `allowSignIn`, which only `tests/fixtures/sign-in-web.ts` sets. Task 5 removes it with the refusal.
+
+- **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.
+
+- **2026-12-24T09:20+11:00, task 3 (PR-C):** The stored check also keeps the names of the missing roles, which the design's field table did not list, so bootstrap can name them without asking InvenTree again.
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.
 
