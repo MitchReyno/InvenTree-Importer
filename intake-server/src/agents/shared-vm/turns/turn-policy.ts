@@ -1,3 +1,4 @@
+import { GuestTurnRefusal } from './turn-faults.ts'
 import { providerRoute, type LaneRoute } from '#/agents/shared-vm/lane-binding.ts'
 import { rename, writeFile } from 'node:fs/promises'
 import type { SessionInputDto } from '@invimport/contracts'
@@ -32,7 +33,7 @@ function validProtectedHosts(value: unknown): value is string[] {
  */
 export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): TurnPolicy {
   if (!manifest.agent || !validProtectedHosts(protectedHosts)) {
-    throw new Error('invalid_turn')
+    throw new GuestTurnRefusal('invalid_turn')
   }
   const webProfile = vmToolProfile(manifest.profile_id)
   const policy: TurnPolicy = {
@@ -42,7 +43,7 @@ export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): 
     protected_hosts: protectedHosts,
   }
   if (Buffer.byteLength(JSON.stringify(policy)) > MAX_TURN_POLICY_BYTES) {
-    throw new Error('invalid_turn')
+    throw new GuestTurnRefusal('invalid_turn')
   }
   return policy
 }

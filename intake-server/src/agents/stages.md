@@ -104,7 +104,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 - **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
-- **Texts** (migrations `0086`, `0090` and `0094`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+- **Texts** (migrations `0086`, `0090` and `0095`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)

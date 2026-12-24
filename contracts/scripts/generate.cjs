@@ -221,6 +221,9 @@ async function main() {
       '/api/v1/session/activity': {
         post: bodiless('SignInActivity'),
       },
+      '/api/v1/session/check': {
+        post: bodiless('SignInChecked'),
+      },
       '/api/v1/session/sign-out': {
         post: bodiless('SignedOut'),
       },

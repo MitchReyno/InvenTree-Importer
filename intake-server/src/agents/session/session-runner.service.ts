@@ -1353,7 +1353,10 @@ export async function runSessionTurn(
       rawOutput?.discard()
       turnControl.abort()
       await watching
-      const pendingFailure = captureFailure(new NativeSessionError('agent_reap_pending'), 'reap')
+      const pendingFailure = captureFailure(
+        new NativeSessionError('agent_reap_pending', { cause: error.interruption }),
+        'reap',
+      )
       log.warn({
         event: 'session_reap_pending',
         attempt_id: attemptId,

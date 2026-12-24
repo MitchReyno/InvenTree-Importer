@@ -313,6 +313,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description SignInChecked */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignInChecked"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session/sign-out": {
         parameters: {
             query?: never;
@@ -6794,7 +6883,8 @@ export interface components {
         } | {
             /** @constant */
             mode: "inventree-login";
-            status: "setup_required" | "sign_in_required" | "access_unverified";
+            status: "setup_required" | "sign_in_required" | "access_unverified" | "access_denied" | "configured";
+            missing_permissions: string[];
             actor_id: string;
             target_id: string;
             target_context_id: string;
@@ -6813,6 +6903,10 @@ export interface components {
         SignInActivity: {
             /** @constant */
             status: "active";
+        };
+        SignInChecked: {
+            /** @constant */
+            status: "checked";
         };
         SignedOut: {
             /** @constant */
@@ -18350,6 +18444,7 @@ export type Bootstrap = components['schemas']['Bootstrap']
 export type SignInStart = components['schemas']['SignInStart']
 export type SignInStarted = components['schemas']['SignInStarted']
 export type SignInActivity = components['schemas']['SignInActivity']
+export type SignInChecked = components['schemas']['SignInChecked']
 export type SignedOut = components['schemas']['SignedOut']
 export type CaptureSettingsIntent = components['schemas']['CaptureSettingsIntent']
 export type CaptureSettingsIntentRecord = components['schemas']['CaptureSettingsIntentRecord']

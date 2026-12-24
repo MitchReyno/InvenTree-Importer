@@ -6,6 +6,7 @@ import { nativeAgentHost } from '#/agents/environment.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { nativeDriver } from '#/agents/session/turn/turn-runtime.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
+import { readInboxReply } from './turn-faults.ts'
 import { join } from 'node:path'
 import { SECRET_FILE } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { keepClaudeTranscripts } from '#/agents/shared-vm/claude-transcripts.ts'
@@ -115,12 +116,7 @@ export async function nativeTurn(
         ...opening,
         capability: proxy.capability,
         toolUrl: proxy.toolUrl,
-        nextDelivery: async () => {
-          const reply = await request({ nextDelivery: true })
-          return typeof reply.text === 'string' && typeof reply.seq === 'string'
-            ? { text: reply.text, seq: BigInt(reply.seq) }
-            : undefined
-        },
+        nextDelivery: async () => readInboxReply(await request({ nextDelivery: true })),
         onDelivered: (seq) => delivered.accept(seq),
         onStarted: async (details) => {
           await request({ provider: details })

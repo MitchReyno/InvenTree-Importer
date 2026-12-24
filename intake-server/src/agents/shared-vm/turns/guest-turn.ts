@@ -24,6 +24,13 @@ import {
   trailerBytes,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
+import {
+  GuestTurnRefusal,
+  sendRefusal,
+  speaksTurnFaults,
+  TURN_FAULTS_FIELD,
+  TURN_FAULTS_VERSION,
+} from './turn-faults.ts'
 import { providerRoute } from '#/agents/shared-vm/lane-binding.ts'
 import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from '#/agents/shared-vm/tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
@@ -79,17 +86,26 @@ function laneCredential(
   const credential = commandCredential(command.credential)
   if (probe) {
     if (command.credential !== undefined && credential?.route !== lane.route) {
-      throw new Error('credential_mismatch')
+      throw new GuestTurnRefusal('credential_mismatch')
     }
     return credential
   }
   if (lane.selector === 'probe' || lane.credential_missing) {
-    throw new Error('credential_mismatch')
+    throw new GuestTurnRefusal('credential_mismatch')
   }
   if (!credential || !sameCredential(credential, turnCredential(lane))) {
-    throw new Error('credential_mismatch')
+    throw new GuestTurnRefusal('credential_mismatch')
   }
   return credential
+}
+
+/** The command's sealed manifest, refused when this build can't read it. */
+function guestManifest(value: unknown) {
+  try {
+    return sessionManifest(value)
+  } catch (error) {
+    throw new GuestTurnRefusal('invalid_manifest', { cause: error })
+  }
 }
 
 /** The removal record of the command's run, when this probe guest can read the keeper's. */
@@ -139,7 +155,7 @@ function nativeOpening(command: Record<string, unknown>) {
     (command.resume !== undefined &&
       (typeof command.resume !== 'string' || command.resume.length === 0))
   ) {
-    throw new Error('invalid_opening')
+    throw new GuestTurnRefusal('invalid_opening')
   }
   return {
     text: command.text,
@@ -149,10 +165,38 @@ function nativeOpening(command: Record<string, unknown>) {
   }
 }
 
-/** Serves exactly one turn or terminal probe on `socket`, then ends it. */
+/** What the turn learns about its coordinator's connection, for the refusal it may end with. */
+interface CoordinatorLink {
+  /** The coordinator asked to be told why its turn or probe is refused. */
+  wantsRefusal: boolean
+  /** The first request that failed, which the turn's own error is then only the abort of. */
+  requestFailure?: unknown
+}
+
+/**
+ * Serves exactly one turn or terminal probe on `socket`, then ends it. A refusal is told to a
+ * coordinator that asked, then rejects as it always did; the caller closes the connection.
+ */
 export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOptions) {
-  const { provider, isolated, reapProof, lane } = options
   const frames = new Frames(socket)
+  const link: CoordinatorLink = { wantsRefusal: false }
+  try {
+    await serveTurn(socket, frames, options, link)
+  } catch (error) {
+    if (link.wantsRefusal) {
+      await sendRefusal(socket, frames, link.requestFailure ?? error)
+    }
+    throw error
+  }
+}
+
+async function serveTurn(
+  socket: TLSSocket,
+  frames: Frames,
+  options: GuestTurnOptions,
+  link: CoordinatorLink,
+) {
+  const { provider, isolated, reapProof, lane } = options
   // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
   const greetedAt = clock.now()
   await frames.send({
@@ -175,6 +219,8 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     credentialCommands: true,
     // And send a turn's raw output record after its final frame when the command asks.
     [RAW_OUTPUT_FIELD]: true,
+    // And say why a turn or probe is refused, and take a failed inbox read, when it asks.
+    [TURN_FAULTS_FIELD]: TURN_FAULTS_VERSION,
     memoryBytes: options.memoryBytes,
     // The offer this guest was started for and the version it mounted; the coordinator admits
     // it only on that offer, for the waiter it was started for.
@@ -183,7 +229,12 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const received = await frames.read()
   // The cutoff travels beside the command, so the journal digests the command the coordinator
   // recorded, and a recovery probe, which never carries it, still matches.
-  const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
+  const {
+    [RAW_OUTPUT_FIELD]: rawOutputField,
+    [TURN_FAULTS_FIELD]: turnFaultsField,
+    ...packet
+  } = received
+  link.wantsRefusal = speaksTurnFaults(turnFaultsField)
   options.onClaimed?.()
   const probe = 'inspectTerminal' in packet
   if (
@@ -192,7 +243,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       typeof packet.inspectTerminal !== 'object' ||
       Array.isArray(packet.inspectTerminal))
   ) {
-    throw new Error('invalid_probe')
+    throw new GuestTurnRefusal('invalid_probe')
   }
   const command = probe ? (packet.inspectTerminal as Record<string, unknown>) : packet
   if (
@@ -204,22 +255,22 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     typeof command.turn !== 'string' ||
     !/^[1-9][0-9]{0,18}$/.test(command.turn)
   ) {
-    throw new Error('invalid_turn')
+    throw new GuestTurnRefusal('invalid_turn')
   }
-  const manifest = sessionManifest(command.manifest)
+  const manifest = guestManifest(command.manifest)
   if (!vmAgentProfile(manifest.profile_id) || isolated !== vmToolProfile(manifest.profile_id)) {
-    throw new Error('invalid_profile')
+    throw new GuestTurnRefusal('invalid_profile')
   }
   if (
     !manifest.agent ||
     manifest.agent.provider !== provider ||
     providerRoute(manifest.agent.provider, manifest.agent.authentication) !== lane.route
   ) {
-    throw new Error('wrong_guest_route')
+    throw new GuestTurnRefusal('wrong_guest_route')
   }
   // Validated before any effect; probes inspect a finished turn and change no policy.
   if (isolated && !probe && command.evidenceRelease !== 1) {
-    throw new Error('runner_evidence_release_unsupported')
+    throw new GuestTurnRefusal('runner_evidence_release_unsupported')
   }
   const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
@@ -230,7 +281,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     if (packet.requireReap === true) {
       const receipt = reapProof ? path + '.reaped' : undefined
       if (!removed && !receipt) {
-        throw new Error('reap_proof_unavailable')
+        throw new GuestTurnRefusal('reap_proof_unavailable')
       }
       const digest = commandDigest(command)
       const deadline = clock.now() + REAP_PROOF_WAIT_MS
@@ -239,7 +290,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       // TODO(#1000): a record found after the deadline is still sent as proof.
       while (!(await workerRemoved(removed, receipt, digest))) {
         if (clock.now() >= deadline || socket.destroyed) {
-          throw new Error('unconfirmed_worker_removal')
+          throw new GuestTurnRefusal('unconfirmed_worker_removal')
         }
         await sleep(100)
       }
@@ -257,6 +308,9 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       const incomplete = error instanceof Error && error.message === 'turn_requires_reconciliation'
       if (runRemoved && (absent || incomplete)) {
         return undefined
+      }
+      if (absent || incomplete) {
+        throw new GuestTurnRefusal('turn_outcome_missing', { cause: error })
       }
       throw error
     })
@@ -304,6 +358,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
             isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
           )
         } catch (error) {
+          link.requestFailure ??= error
           abort.abort()
           throw error
         }
