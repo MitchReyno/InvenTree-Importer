@@ -131,7 +131,7 @@ Each flow is an entry in the register's `flows` list:
   "process": false,
   "server": [
     "intake-server/src/capture/capture.integration.test.ts",
-    "intake-server/src/inbox/inbox.functional.test.ts"
+    "intake-server/src/inbox/inbox.integration.test.ts"
   ],
   "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
 }

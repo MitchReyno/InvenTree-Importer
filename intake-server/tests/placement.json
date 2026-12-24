@@ -72,13 +72,13 @@
     "why": "cases publish a lot's facts and identities through the session tools and assert currentLotFacts, stableIdentityOf, proposalCurrentnessFacts and Match's search generation (processing), the tools' refusals, the Research brief's facts entry and session history's links (agents), and the records read's withdrawn estimate (records)"
   },
   {
-    "file": "tests/processing/lot-groups-more.functional.test.ts",
+    "file": "tests/processing/lot-groups-more.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "cases assert claimLotGroups, finishLotWork, cancelProcessing, startFreshEligibility and lotGroupOf (processing), and claimGroupLots, read_inbox and runSessionTurn (agents)"
   },
   {
-    "file": "tests/processing/lot-groups.functional.test.ts",
+    "file": "tests/processing/lot-groups.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"

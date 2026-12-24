@@ -14,7 +14,7 @@ import { formedBatch, type Fixture } from './lot-pipeline.ts'
 import { stageJobs, groupBatch } from './lot-jobs.ts'
 
 import { call, withClients, type StageToolResult } from './stage-sessions.ts'
-import { childImageOperations } from './decoder-child.ts'
+import { fakeImageOperations } from './fake-image-operations.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
@@ -252,8 +252,8 @@ export function refusingClaims(writer: Pool) {
 }
 
 /**
- * One of the two shared photo previews. Each lot-groups file runs one, so each file starts
- * the image decoder child. A functional file that starts none fails the placement guard.
+ * One of the two shared photo previews. Uses the in-process `SessionImageOperations` fake so
+ * both lot-groups files run in the integration tier.
  */
 export async function lotLeavingDuringSharedPreview(t: TestHooks, releaseOnPreview: 1 | 2) {
   const batch = await formedBatch(t, {
@@ -267,7 +267,7 @@ export async function lotLeavingDuringSharedPreview(t: TestHooks, releaseOnPrevi
   const attempt = jobs[0].attempt_id!
   assert.strictEqual(jobs[1].attempt_id, attempt)
   let leaving: (typeof jobs)[number] | undefined
-  const decoder = childImageOperations()
+  const decoder = fakeImageOperations()
   let previews = 0
   let released = false
   const server = await startSessionToolServer({

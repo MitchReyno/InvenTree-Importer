@@ -351,3 +351,34 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 ### Round 13 — Claude Opus 5.6 (`claude-opus-5-6`) on `9e4026122` (2026-12-24T00:58+11:00)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Confirmed Round 12 fix, verified all 203 base test declarations preserved (192 identical, 11 with added assertions) plus all 7 scheduler URL vectors moved to `database-urls.test.ts`, re-ran all 6 changed unit files (36/36), `pnpm lint:tests`, and `pnpm test:obligations`. Ready to mark PR `#1280` ready for CI, Deep, and Tier baseline verification.
+
+## PR-F implementation notes (Task 6 — decode in process, 2026-12-24T15:52+11:00)
+
+### Changes and confirmations
+
+- **6.1 (`@invimport/media-decoder/decode` & in-process stand-in dispatcher):**
+  - Exported `./decode` (`./src/decode.ts`) from `media-decoder/package.json` and documented its test-only scope in `media-decoder/README.md`.
+  - Added `inProcessDecodePacket`, `IN_PROCESS_DECODER_IMAGE`, `'in-process'` mode (with optional `inProcessImage` check returning 502 on unknown images), and `installInProcessDispatcher()` to `intake-server/tests/support/stand-in-dispatcher.ts`.
+  - Added unit tests in `intake-server/tests/support/stand-in-dispatcher.test.ts` covering `media-decode/1`, `media-renditions/1`, malformed/unsupported replies, invalid headers, unknown-image refusal, and `fail` mode.
+  - Added D4 boundary agreement assertions to the kept `media-renditions.functional.test.ts` case verifying `inProcessDecodePacket` matches the real decoder container's page and rendition dimensions on the same photo.
+- **6.2 (`SessionImageOperations` fake):**
+  - Added `fakeImageOperations(calls)` in `intake-server/tests/support/fake-image-operations.ts` validating inputs with `checkedGridInput`/`checkedPreviewInput`/`checkedLogoMatchInput`, returning cached valid PNGs matching declared dimensions, and returning `malformed` on out-of-bounds regions/recipes.
+  - Added unit test `intake-server/tests/support/fake-image-operations.test.ts` validating outputs against `assertMediaGridOutputHeader`, `assertMediaPreviewOutputHeader`, and `assertMediaLogoMatchOutputHeader`.
+  - Added D5 boundary agreement test in kept `image-tools.service.functional.test.ts` comparing `childImageOperations()` and `fakeImageOperations()` on grid, preview, and logo outcomes.
+- **6.3 (Moved and split suites):**
+  - `tests/processing/lot-groups.functional.test.ts` → `lot-groups.integration.test.ts` and `lot-groups-more.functional.test.ts` → `lot-groups-more.integration.test.ts` (switching `tests/support/lot-groups.ts` from `childImageOperations()` to `fakeImageOperations()`).
+  - `src/agents/tools/image-tools.service.functional.test.ts` split: 15 expanded cases (14 declarations) → `image-tools.service.integration.test.ts` using `fakeImageOperations()`; kept `an image rendered while its photo was removed is not returned` (preserving `processing-rework` and `processing-images` functional proof) plus the D5 boundary agreement test in `image-tools.service.functional.test.ts`.
+  - `src/media/media-backfill.functional.test.ts` → `src/media/media-backfill.integration.test.ts` (all 20 cases using `installInProcessDispatcher()`, no `{ skip }`). Note on `#956`: moving `media-backfill` to the in-process dispatcher eliminates container-startup interruptions on slow runners; will update `#956` once merged.
+  - `src/media/media-renditions.functional.test.ts` split: 3 route/rollback/crop cases → `src/media/media-renditions.integration.test.ts` using `installInProcessDispatcher()`; kept the `gc-main.ts` immutability case (preserving `capture-media-pipeline`) in `media-renditions.functional.test.ts`.
+  - `src/inbox/inbox.functional.test.ts` → `src/inbox/inbox.integration.test.ts` (all 4 cases; seeded the preview photo's `media_decode_result` + `media_preview` by SQL); updated `capture-archive-resume` in `tooling/test-obligations/register.json`, `docs/test-obligations.md`, and `intake-server/tests/qualification/host-decoder-contention.ts` (`inbox` → kept `batch-settings-journey`).
+  - Updated `formerPg` and `SUITES.backfill` in `intake-server/scripts/run-media-pg.cjs`, `formerPg` in `tooling/tests/test-scripts.test.mjs`, `intake-server/tests/placement.json`, and the comment in `session-continuation.integration.test.ts`.
+  - Kept `processing-suggestions.functional.test.ts` functional (`capture-proposed-values`' only server test).
+
+### Pre-review impact check and self-pass (2026-12-24T15:52+11:00)
+
+- **Readers & siblings:** Searched all references to `@invimport/media-decoder`, `standInDispatcher`, `installPrivateDispatcher`, `withPrivateDispatcher`, `childImageOperations`, and every moved/split functional file across the repo. Existing `standInDispatcher()` callers (`media-busy-decoder`, `media-image-selection`, `worker.claim-locks`, `worker.log-context`) keep default `'busy'` / `'free'` modes untouched. Production `intake-server/src/` still imports only `@invimport/media-decoder/protocol`.
+- **Order & state:** `installInProcessDispatcher()` restores `INTAKE_MEDIA_DISPATCH_SOCKET` and closes all connections (`server.closeAllConnections()`) before removing the temp directory. `standInDispatcher.close()` now also calls `server.closeAllConnections()` so keep-alive sockets do not delay teardown.
+- **Adversarial checks:**
+  - Verified `stand-in-dispatcher.test.ts` (2/2) and `fake-image-operations.test.ts` (1/1) pass; checked unknown-image 502 refusal (`decoder_dispatch_refused`), `fail` mode, malformed dimension mismatch, unsupported bytes, and missing-newline header rejection.
+  - Verified `inbox.integration.test.ts` (4/4), `media-renditions.integration.test.ts` (3/3), `image-tools.service.functional.test.ts` (2/2), `image-tools.service.integration.test.ts` (15/15), `media-backfill.integration.test.ts` (20/20), `lot-groups.integration.test.ts` (21/21), and `lot-groups-more.integration.test.ts` (23/23) pass locally.
+  - Verified `pnpm typecheck:intake`, `pnpm --filter @invimport/media-decoder test` (150/150), `pnpm --filter @invimport/intake-server test:policy` (65/65), and 235/235 tooling tests (`intake-runners`, `test-scripts`, `test-placement`, `test-obligations`).

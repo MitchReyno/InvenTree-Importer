@@ -34,7 +34,7 @@ The program that runs inside the pinned, network-less media container. It decode
   Each box name goes at the first of its box's inner corners, or just outside its top or bottom, where all its ink (measured glyph bounds, accents included) fits the preview and covers no other name; failing that, or when the name draws no ink, its number in the request is drawn instead, and each box reports the `drawn_label` it got (null if neither fitted).
   An axis label that won't fit the preview or whose chip would intersect another is left out, and the result lists only the labels drawn.
 - `src/logo-match.ts` is `match_logo` (`media-logo-match/1`), ported from chip-logo-identification's match.py: a view of a page, turned upright with the shared geometry, shrunk to at most 1024 px on its long edge, and ranked against the bundled logo set in `src/chip-logos/` (a byte-for-byte copy of the skill's `data/index.json` and `data/logos/`, checked by a test), with a candidate sheet.
-- `src/decoder-protocol.ts` holds the request and result types and the limits. It is the only module the intake server imports, as `@invimport/media-decoder/protocol`.
+- `src/decoder-protocol.ts` holds the request and result types and the limits. Production intake-server code imports only `@invimport/media-decoder/protocol`; tests may also import `@invimport/media-decoder/decode` for in-process stand-ins.
 
 The intake server builds the image (`intake-server/scripts/build-media-image.cjs`), runs it (`intake-server/src/media/decoder-runner.ts`) and parses its output (`intake-server/src/media/decoder-output.ts`).
 See the [retained media boundary](../intake-server/ARCHITECTURE.md#retained-media-and-additive-attachment-execution) for the container limits and the worker.

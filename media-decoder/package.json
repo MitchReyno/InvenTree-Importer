@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./protocol": "./src/decoder-protocol.ts"
+    "./protocol": "./src/decoder-protocol.ts",
+    "./decode": "./src/decode.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
