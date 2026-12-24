@@ -100,22 +100,6 @@ import { log } from '#/events/log.ts'
 const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'
 
 /**
- * A test worker's reap budget. Unset, `STARTUP_REAP_CHECK_MS` stays the budget. Set only by a
- * test; a running deployment does not set it.
- */
-function reapCheckMsFromTestEnv() {
-  const raw = process.env.INTAKE_TEST_REAP_CHECK_MS
-  if (raw === undefined) {
-    return undefined
-  }
-  const reapCheckMs = Number(raw)
-  if (!Number.isSafeInteger(reapCheckMs) || reapCheckMs < 1) {
-    throw new Error('invalid_reap_check_ms')
-  }
-  return reapCheckMs
-}
-
-/**
  * How long a stopping worker waits for its turns to settle, so a confirmed reap releases its slot.
  * Inside the development launcher's 45 s stop grace, with room for the scheduler's own shutdown.
  */
@@ -269,7 +253,6 @@ async function main() {
       confirmVmReaped: bridge?.confirmReaped,
       // Losing the lock ends the checks; the releases run on its connection and fail with it.
       signal: shutdown.signal,
-      reapCheckMs: reapCheckMsFromTestEnv(),
     }
     const recovered = await requireFreeCapacity(owner, config, capacityChecks)
     // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.

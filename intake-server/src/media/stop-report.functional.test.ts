@@ -26,22 +26,10 @@ describe('stop-report', () => {
     stderr: string
   }
 
-  async function runDevelopmentDecoder(
-    env: NodeJS.ProcessEnv,
-    preload: string[] = [],
-  ): Promise<DecoderRun> {
-    const preloads = preload.flatMap((fixture) => [
-      '--import',
-      fileURLToPath(new URL(`../../tests/fixtures/${fixture}`, import.meta.url)),
-    ])
+  async function runDevelopmentDecoder(env: NodeJS.ProcessEnv): Promise<DecoderRun> {
     const child = spawn(
       process.execPath,
-      [
-        '--import',
-        'tsx',
-        ...preloads,
-        fileURLToPath(new URL('../dev/media-main.ts', import.meta.url)),
-      ],
+      ['--import', 'tsx', fileURLToPath(new URL('../dev/media-main.ts', import.meta.url))],
       { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     )
     let stdout = ''

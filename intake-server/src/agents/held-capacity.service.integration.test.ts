@@ -606,7 +606,22 @@ describe('held-capacity', () => {
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
-    await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"no-receipt"}')
+    const command = '{"command":"no-receipt"}'
+    await heldSlot(fixture, 0, session.attempt, 'vm', command)
+    await fixture.db.pool.query(
+      "UPDATE agent_session SET capability_sha256=decode(repeat('ab',32),'hex') WHERE attempt_id=$1",
+      [session.attempt],
+    )
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_failure(id, attempt_id, turn_count, diagnostic)
+       VALUES($1, $2, 1, $3::jsonb)`,
+      [
+        randomUUID(),
+        session.attempt,
+        JSON.stringify({ code: 'agent_reap_pending', message: 'reap pending' }),
+      ],
+    )
+    const asked: string[] = []
     const captureLogs = startLogCapture({ role: 'agent' })
     let outcomes: Awaited<ReturnType<typeof recheckSettledCapacity>>
     try {
@@ -614,13 +629,23 @@ describe('held-capacity', () => {
         recheckSettledCapacity(
           owner,
           fixture.config,
-          { confirmVmReaped: async () => false },
+          {
+            reapCheckMs: 50,
+            confirmVmReaped: (recorded, signal) => {
+              asked.push(recorded)
+              return new Promise((resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+                void delay(5000).then(() => resolve(true))
+              })
+            },
+          },
           new Set(),
         ),
       )
     } finally {
       captureLogs.stop()
     }
+    assert.deepEqual(asked, [command])
     assert.deepEqual(outcomes, [
       {
         holds: 'slot',
@@ -637,6 +662,19 @@ describe('held-capacity', () => {
     ).rows
     assert.deepEqual(rows, [{ attempt_id: session.attempt }])
     assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
+    const capability = await fixture.db.pool.query<{ held: boolean }>(
+      'SELECT capability_sha256 IS NOT NULL AS held FROM agent_session WHERE attempt_id=$1',
+      [session.attempt],
+    )
+    assert.strictEqual(capability.rows[0]?.held, true)
+    const codes = await fixture.db.pool.query<{ code: string }>(
+      "SELECT diagnostic->>'code' AS code FROM agent_session_failure WHERE attempt_id=$1 ORDER BY created_at, id",
+      [session.attempt],
+    )
+    assert.deepEqual(
+      codes.rows.map((row) => row.code),
+      ['agent_reap_pending'],
+    )
     assert.deepEqual(
       captureLogs.records.filter((record) => record.event === 'held_capacity_released'),
       [],
@@ -653,6 +691,10 @@ describe('held-capacity', () => {
     const witnessCommand = '{"command":"witness"}'
     await heldSlot(fixture, 0, driving.attempt, 'vm', drivingCommand)
     await heldSlot(fixture, 1, witness.attempt, 'vm', witnessCommand)
+    await fixture.db.pool.query(
+      "UPDATE agent_session SET capability_sha256=decode(repeat('ab',32),'hex') WHERE attempt_id=ANY($1::uuid[])",
+      [[driving.attempt, witness.attempt]],
+    )
     const asked: string[] = []
     const outcomes = await asSupervisor(fixture, (owner) =>
       recheckSettledCapacity(
@@ -684,5 +726,12 @@ describe('held-capacity', () => {
     ).rows
     assert.deepEqual(rows, [{ attempt_id: driving.attempt }])
     assert.strictEqual(await sessionState(fixture, driving.attempt), 'running')
+    const capabilities = await fixture.db.pool.query<{ attempt_id: string }>(
+      'SELECT attempt_id FROM agent_session WHERE capability_sha256 IS NOT NULL',
+    )
+    assert.deepEqual(
+      capabilities.rows.map((row) => row.attempt_id),
+      [driving.attempt],
+    )
   })
 })
