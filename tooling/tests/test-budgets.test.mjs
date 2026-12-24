@@ -475,9 +475,10 @@ test('an elapsed gate is not scaled by the run speed', () => {
   ])
 })
 
-test('the checked-in budgets scale only the frontend, so node:test timings cannot loosen a unit budget', () => {
+test('the checked-in budgets scale by unit files alone in the intake server, so its slow tiers cannot loosen them', () => {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
-  assert.deepEqual(Object.keys(budgets.runSpeed.referenceMedianSeconds), ['frontend'])
+  const { referenceMedianSeconds } = budgets.runSpeed
+  assert.deepEqual(Object.keys(referenceMedianSeconds), ['frontend', 'intake-server'])
 
   const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
     file: `intake-server/tests/a/f${index}.integration.test.ts`,
@@ -497,6 +498,18 @@ test('the checked-in budgets scale only the frontend, so node:test timings canno
   assert.equal(result.runSpeed['intake-server'], undefined)
   assert.deepEqual(result.violations, [
     'intake-server/src/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
+  ])
+
+  const slowUnits = Array.from({ length: 25 }, (_, index) => ({
+    ...unit,
+    file: `intake-server/src/f${index}.test.ts`,
+    seconds: referenceMedianSeconds['intake-server'] * 1.5,
+  }))
+  const beyond = { ...unit, file: 'intake-server/src/beyond.test.ts', seconds: 4 }
+  const slowRun = evaluate([...slowIntegration, ...slowUnits, unit, beyond], {}, budgets, [])
+  assert.equal(slowRun.runSpeed['intake-server'].toFixed(2), '1.50')
+  assert.deepEqual(slowRun.violations, [
+    "intake-server/src/beyond.test.ts: 4.00 s over the unit budget of 2.6 s × 1.50 for this run's speed",
   ])
 
   const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)
