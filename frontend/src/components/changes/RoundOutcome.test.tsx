@@ -15,6 +15,7 @@ import {
   activeRequest,
   activeRun,
   needsAttention,
+  notMade,
   refused,
   RoundOutcome,
   roundStatus,
@@ -134,6 +135,19 @@ type Shown = { busy?: boolean; writesTo?: ApprovalTarget; targetUrl?: string | n
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 
+/** A round with one change InvenTree refused, and nothing left to send. */
+const refusedRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ rejected: true })],
+}
+/** A round the operator cancelled, whose unsent change can still be resumed. */
+const cancelledRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ recovery_action: 'resume_effect' })],
+}
+
 test.each<[string, Partial<ManualRunDto>]>([
   ['Approved, waiting to be queued', { ...queued, dispatch_state: 'not_requested' }],
   ['Queued for the supervised runner', { ...queued, dispatch_state: 'queued' }],
@@ -148,6 +162,8 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['Request queued for the supervised runner', { ...checking, dispatch_state: 'queued' }],
   ['The runner is working on this round', { ...checking, dispatch_state: 'running' }],
   ['Added', {}],
+  ['Some changes weren’t made', refusedRound],
+  ['Stopped before every record was added', cancelledRound],
 ])('a round reads “%s”', (status, state) => {
   expect(roundStatus(round(state))).toBe(status)
 })
@@ -158,17 +174,31 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['needs checking', checking],
   ['1 stock item added', { confirmed_stock_ids: ['7'] }],
   ['2 stock items added', { confirmed_stock_ids: ['7', '8'] }],
-  ['stopped, 1 stock item added', { state: 'settled_incomplete', confirmed_stock_ids: ['7'] }],
+  ['stopped, 1 stock item added', { ...cancelledRound, confirmed_stock_ids: ['7'] }],
   [
-    'stopped, 0 stock items added',
-    {
-      state: 'settled_incomplete',
-      effect_certainty: 'none',
-      supported_effects: [effect({ rejected: true })],
-    },
+    'some changes weren’t made, 1 stock item added',
+    { ...refusedRound, confirmed_stock_ids: ['7'] },
   ],
 ])('a round is summed up as “%s”', (summary, state) => {
   expect(roundSummary(round(state))).toBe(summary)
+})
+
+test('what a round didn’t make counts each change that is over, and none that may still be made', () => {
+  const over = [
+    effect({ rejected: true }),
+    effect({ conflict: 'existing_value_changed' }),
+    effect({ target_deleted: true }),
+    effect({ not_sent_because: 'not_made' }),
+  ]
+  const others = [
+    effect({ certainty: 'confirmed', remote_pks: ['55'] }),
+    effect({ certainty: 'unknown' }),
+    // A link whose item carries another barcode stays unknown while a sent link may still land.
+    effect({ certainty: 'unknown', conflict: 'attribution_conflict' }),
+    effect({ recovery_action: 'resume_effect' }),
+  ]
+  expect(notMade(round({ supported_effects: [...over, ...others] }))).toEqual(over)
+  expect(notMade(round())).toEqual([])
 })
 
 test('a round is active while the runner holds or will take it', () => {

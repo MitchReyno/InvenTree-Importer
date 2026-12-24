@@ -295,6 +295,11 @@ export function partRun(results: Results, { drafted = false } = {}): ManualRunDt
     })),
   )
   const unknown = supported.some(({ certainty }) => certainty === 'unknown')
+  const complete = supported.every(({ certainty }) => certainty === 'confirmed')
+  // The stock is added once every change is made or over (`existing-part-changes.md`).
+  const added = !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
+  const stock = added ? 'confirmed' : 'none'
+  const stockPks = added ? ['7101'] : []
   return {
     run_id: id(60),
     batch_id: BATCH_ID,
@@ -304,10 +309,10 @@ export function partRun(results: Results, { drafted = false } = {}): ManualRunDt
     approved_at: '2026-12-20T11:00:00.000Z',
     capability: 'owned-fake-effects/5',
     revision: '3',
-    state: unknown ? 'recovery_required' : 'settled_incomplete',
-    effect_certainty: 'none',
-    confirmed_stock_ids: [],
-    attributed_stock_ids: [],
+    state: unknown ? 'recovery_required' : complete ? 'settled_complete' : 'settled_incomplete',
+    effect_certainty: stock,
+    confirmed_stock_ids: stockPks,
+    attributed_stock_ids: stockPks,
     cancellation_requested: false,
     dispatch_state: 'finished',
     operations: [
@@ -316,8 +321,8 @@ export function partRun(results: Results, { drafted = false } = {}): ManualRunDt
         lot_id: LOT,
         lot_label: '10 kΩ resistors (reel)',
         quantity: '25',
-        certainty: 'none',
-        remote_pk: null,
+        certainty: stock,
+        remote_pk: stockPks[0] ?? null,
         recovery_allowed: false,
         part_label: 'RES-0144',
         location_label: 'Drawer 43',

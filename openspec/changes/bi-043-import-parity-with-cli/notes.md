@@ -1629,3 +1629,68 @@ Task 11's branch (`3e59ff058`) merged into task 14's, with everything past the c
 **`uncertain()` in `RoundOutcome.tsx`** was suspected of counting a stock photo twice, as a result and as an attachment. It doesn't: `attachmentOperations` gives none for `/4` and `/5`, the only plans whose photos are effects, and earlier plans' photos are attachments alone.
 
 **Main's tests of a refused round (#1422)** merged without a conflict but failed. They were written for the page before refusals settled, and gave a refused result as still unknown in a round that needs checking. The server no longer sends that. Five tests now use a settled round. Their expected text changed only where this change removed it: the round is summed up as stopped, with no banner. The case of a refused upload went, since an upload is never refused.
+
+### Merge of the existing-Part pages (2026-12-25)
+
+Task 13's branch (`1bccff19e`) merged into task 14's. The merge moves its readers to `not_sent_because`, and a second commit holds the round's heading and the sequence test's cost.
+
+**Every way a change to an existing Part can end,** and what its Added row says. Each row is a test in `Added.test.tsx` or `existing-part-results.test.ts`.
+
+| Ending                          | New value                                                                                             | Manufacturer part                                                         | Supplier part                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Made                            | Changed from the old to the new value                                                                 | Added, with its number                                                    | The same                                                                       |
+| Refused by a 400                | The value wasn't changed. Change it on the Part in InvenTree                                          | This manufacturer part was refused. Add it to the Part in InvenTree       | The same, as a supplier part                                                   |
+| Stopped by the re-read          | What InvenTree held, or the lock, or that the value would be refused                                  | The part the Part had, the lost role, or that the Part isn't purchaseable | The same                                                                       |
+| Lost, not checked yet           | It isn't known whether it changed. An inspection reads it, and entering the value yourself settles it | Look on the Part for this manufacturer part number                        | The same, by its supplier part number                                          |
+| Checked, and differs            | The parameter differs in its value. Keep it as it is                                                  | It may have been added. Keep the record as it is                          | The same                                                                       |
+| Named by the operator           | Can't be: its row is known                                                                            | Added, with its number and when it was answered                           | The same                                                                       |
+| Kept as it is                   | You kept it as it is                                                                                  | The same                                                                  | The same                                                                       |
+| Nothing was made                | Can't be: its row is known                                                                            | You said nothing was made                                                 | The same                                                                       |
+| What it needs isn't known yet   | Needs nothing                                                                                         | It waits until it is known whether the manufacturer was added             | The same, naming the manufacturer part, or its manufacturer                    |
+| What it needs was never made    | Needs nothing                                                                                         | Never sent: its manufacturer was never added                              | Never sent: the manufacturer part, by name, was never added                    |
+| What it needs was kept as it is | Needs nothing                                                                                         | Never sent: its manufacturer was kept as it is                            | Never sent: the manufacturer part was kept as it is, or was itself never added |
+| The Part or a record deleted    | The Part, or its template, was deleted                                                                | The Part, or the company, was deleted                                     | The Part, its manufacturer part, or a company was deleted                      |
+
+A row that is over links to the choice in Review. One that is lost, or waits, doesn't.
+
+**What the reading changed.**
+
+- **A lost value** said "no create retry is allowed". Nothing was being created.
+- **A refused value** said to add it to the Part, which already has the parameter. A refused company part was called "this value".
+- **A supplier part held by a lost record** said "No effect confirmed". It now says what it waits for.
+- **A supplier part of a kept manufacturer part** said the manufacturer part was never added.
+- **The check of a value** said "record" and "data". It says "parameter" and "value".
+
+**The round itself.** In the running app, a round with one change stopped by the re-read was headed "Stopped before every record was added", over "0 uncertain" and "0 refused by InvenTree". Nothing in the summary said a change wasn't made.
+
+- **The heading and Activity** say "Some changes weren’t made" when nothing is left to recover. The rule, `recoverable`, moved from the needs-you list to the contracts package, so the two can't differ. A cancelled round that can be resumed keeps the old heading.
+- **A "not made" pill** counts every change that is over without being made: refused, stopped, ruled out or answered. "Refused by InvenTree" stays, and counts those among them.
+- **The header still says "Import failed".** It is left: the header read sends only a run's state, and `header-workflow-status` requires those words for any run settled incomplete. Pre-existing (#255, required since #1333).
+
+**Fixtures.** `partRun` now works out what is ruled out and offered with the same helper as `catalogueRun`, refuses a refusal that is unknown, and adds the stock once every change is made or over.
+
+**Sequence test cost.** CI took 162 s for #1416's 42 seeds, the fifth longest of 214 files, in a shard that ended after 6 of its 20 minutes. Task 14 adds two seeds, and answers to each. Locally, fixture setup is about 1 s of a seed's 7 s and the rest is its own attempts, so only fewer seeds saves much.
+
+- **CI runs 26 seeds:** the 22 whose focus is inside a run, and four that reach the outcomes those miss. It must still reach every listed outcome.
+- **What it leaves out** is a change made before the run, which the scenario tests cover.
+- **Local runs keep all 44,** and the seed variables still widen the search.
+
+**Impact check.** Searched `dependency_conflict|manual_inspection|PART_VALUES`, `recoverable\(|BAD_CHECKS`, `settled_incomplete`, `roundStatus|roundSummary|notMade`, `neverSentBecause|neededPart|awaitedRecord` and `partRun\(` over `frontend`, `contracts` and `intake-server`.
+
+- **The dropped fields** have no reader left.
+- **`recoverable`** has two callers, the needs-you title and the round's state text.
+- **`neverSentBecause`** is also asked for a stock line, which passes no manufacturer part and reads as before.
+- **`settled_incomplete`** is also read by the header, the tab counts and `needsAttention`. None of them changes.
+
+**Adversarial pass**
+
+| Tried                                                                | Result                                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A drafted manufacturer kept, so its manufacturer part was never sent | The supplier part says its manufacturer part was never added, not that it was kept           |
+| A drafted manufacturer lost                                          | Both company parts wait for the manufacturer, not for each other                             |
+| A link with a conflict that a sent request may still overturn        | Unknown, so counted as uncertain and not as not made                                         |
+| A stopped round whose optional checks are still offered              | "Some changes weren’t made": a check of a record last seen as made recovers nothing          |
+| A stopped round whose check found a record changed                   | Keeps "Stopped before every record was added", and the needs-you list says it needs recovery |
+| A waiting catalogue create                                           | Reads as before; only changes to an existing Part gained the waiting text                    |
+
+**Guards.** 16 were removed one at a time from the row texts. Fourteen failed a test. One was redundant and is gone, and the other, which keeps catalogue rows as they were, has a test now. Eight more, on the heading, the summary and the pill, each failed a test.

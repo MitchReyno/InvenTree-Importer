@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, chai, describe, test } from 'vitest'
+import { selectedProfile } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import { catalogueCreateKey } from '#/execution/effects/catalogue-plan.ts'
@@ -275,9 +276,18 @@ describe('existing-part-changes-sequence', () => {
 
   /** A pass over the focuses, and the start of another, which reaches the outcomes it missed. */
   const DEFAULT_SEEDS = FOCUSES.length + 8
-  const SEEDS = Number(process.env.EXISTING_PART_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
+  const range = (first: number, count: number) =>
+    Array.from({ length: count }, (_, index) => first + index)
+  /**
+   * CI's share of them: each focus inside a run, then the seeds that reach what those miss. Changes
+   * made before the run are left to the scenarios in `apply.service.existing-parts.integration.test.ts`.
+   */
+  const CI_SEEDS = [...range(15, 22), 14, 37, 38, 39]
   // A wide search runs as several processes, each from its own first seed.
-  const FIRST_SEED = Number(process.env.EXISTING_PART_SEQUENCE_FIRST_SEED ?? 1)
+  const { EXISTING_PART_SEQUENCE_SEEDS: COUNT, EXISTING_PART_SEQUENCE_FIRST_SEED: FIRST } =
+    process.env
+  const PINNED = selectedProfile() === 'ci' ? CI_SEEDS : range(1, DEFAULT_SEEDS)
+  const SEEDS = COUNT || FIRST ? range(Number(FIRST ?? 1), Number(COUNT ?? DEFAULT_SEEDS)) : PINNED
   const ATTEMPTS = 6
   const DRAIN_ROUNDS = 24
 
@@ -951,16 +961,16 @@ describe('existing-part-changes-sequence', () => {
     { timeout: 900000 },
     async () => {
       const reached = new Set<string>()
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+      for (const seed of SEEDS) {
         for (const outcome of await sequence(seed)) {
           reached.add(outcome)
         }
       }
-      if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
+      if (SEEDS === PINNED) {
         assert.deepEqual(
           REACHED.filter((outcome) => reached.has(outcome)),
           REACHED,
-          'the default seeds reach every outcome',
+          'the pinned seeds reach every outcome',
         )
       }
     },

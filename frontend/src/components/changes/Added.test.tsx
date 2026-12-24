@@ -1017,7 +1017,7 @@ describe('Added', () => {
     const refusedLine = { certainty: 'none', rejected: true } as const
     setup([fourthRound(4, { stock: refusedLine, link: NONE, dispatch: 'finished' })])
     const round = screen.getByRole('region', { name: 'Round 4' })
-    expect(round).toHaveTextContent('Round 4 · Stopped before every record was added')
+    expect(round).toHaveTextContent('Round 4 · Some changes weren’t made')
     expect(round).not.toHaveTextContent(/isn’t known|hasn’t confirmed|stays open/)
     expect(round).toHaveTextContent('InvenTree refused this stock item, so it was not created.')
     expect(round).toHaveTextContent(
@@ -1031,7 +1031,7 @@ describe('Added', () => {
     expect(strip).toHaveTextContent('0 uncertain')
     expect(strip).toHaveTextContent('1 refused by InvenTree')
     expect(screen.getByRole('list', { name: 'Activity' })).toHaveTextContent(
-      'Round 4 approved: stopped, 0 stock items added',
+      'Round 4 approved: some changes weren’t made, 0 stock items added',
     )
   })
 
@@ -1754,5 +1754,15 @@ describe('Added for a round that changes an existing Part', () => {
     expect(
       row.getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
     ).toBeVisible()
+  })
+
+  it('a change InvenTree had moved past is counted, though InvenTree refused nothing', () => {
+    show({ ...MADE, tolerance: { conflict: 'existing_value_changed' } })
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('1 not made')
+    expect(strip).toHaveTextContent('0 refused by InvenTree')
+    expect(screen.getByRole('region', { name: 'Round 1' })).toHaveTextContent(
+      'Round 1 · Some changes weren’t made',
+    )
   })
 })

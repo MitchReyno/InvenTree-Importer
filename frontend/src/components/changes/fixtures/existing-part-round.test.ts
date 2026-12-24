@@ -45,3 +45,15 @@ test('a round works out what is ruled out and offered, as the server does', () =
     'a refusal is never unknown',
   )
 })
+
+test('the stock is added once each change is made or over, as the server goes on', () => {
+  expect(partRun(MADE)).toMatchObject({ state: 'settled_complete', confirmed_stock_ids: ['7101'] })
+  const short = { ...MADE, tolerance: refusal('data') }
+  expect(partRun(short)).toMatchObject({
+    state: 'settled_incomplete',
+    confirmed_stock_ids: ['7101'],
+  })
+  expect(partRun({})).toMatchObject({ state: 'settled_incomplete', confirmed_stock_ids: [] })
+  const lost = { ...MADE, supplierPart: LOST }
+  expect(partRun(lost)).toMatchObject({ state: 'recovery_required', confirmed_stock_ids: [] })
+})

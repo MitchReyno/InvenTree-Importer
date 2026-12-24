@@ -10,6 +10,7 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
+import { recoverable } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualRunDto,
@@ -132,6 +133,12 @@ const STATES: Record<ManualRunDto['state'], string> = {
   recovery_required: 'Needs checking',
 }
 
+/** Whether a round stopped with nothing left to send, so what wasn't made never will be by it. */
+const endedShort = (run: ManualRunDto) => run.state === 'settled_incomplete' && !recoverable(run)
+
+const stateText = (run: ManualRunDto) =>
+  endedShort(run) ? 'Some changes weren’t made' : STATES[run.state]
+
 const dispatchActive = (run: ManualRunDto) =>
   run.dispatch_state === 'queued' || run.dispatch_state === 'running'
 
@@ -149,7 +156,7 @@ export function roundStatus(run: ManualRunDto) {
     return 'The runner is working on this round'
   }
   if (run.dispatch_state !== 'queued') {
-    return STATES[run.state]
+    return stateText(run)
   }
   if (run.state === 'stopping') {
     return 'Cancelling; nothing more is sent'
@@ -199,6 +206,17 @@ const SET_IN: Record<
 /** Values InvenTree refused as invalid; it stored nothing for them. */
 export function refused(run: ManualRunDto) {
   return (run.supported_effects ?? []).filter((effect) => effect.rejected === true)
+}
+
+/** Changes that are over without being made as approved, InvenTree's refusals among them. */
+export function notMade(run: ManualRunDto) {
+  return (run.supported_effects ?? []).filter(
+    (effect) =>
+      effect.certainty === 'none' &&
+      Boolean(
+        effect.rejected || effect.conflict || effect.target_deleted || effect.not_sent_because,
+      ),
+  )
 }
 
 const effectOf = (run: ManualRunDto, key: string) =>
@@ -284,7 +302,7 @@ export function roundSummary(run: ManualRunDto) {
     return 'waiting to be queued'
   }
   if (run.state === 'settled_incomplete') {
-    return `stopped, ${added} stock ${added === 1 ? 'item' : 'items'} added`
+    return `${endedShort(run) ? 'some changes weren’t made' : 'stopped'}, ${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
   if (run.state === 'settled_complete') {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
