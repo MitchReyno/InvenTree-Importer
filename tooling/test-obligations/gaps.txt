@@ -28,11 +28,8 @@ flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
 frontend/src/components/masthead/ActivityIndicator.tsx unit-test
 frontend/src/components/media/EvidenceDropZone.tsx unit-test
-frontend/src/components/media/EvidenceGroupPanel.tsx unit-test
-frontend/src/components/processing/figures/QuestionFigureDialog.tsx unit-test
 frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
 frontend/src/components/review/ReviewWorkspace.tsx unit-test
-frontend/src/components/settings/agents/ProviderCard.tsx unit-test
 frontend/src/electronics-current/parts/integrated.ts unit-test
 frontend/src/electronics-current/parts/nixie.ts unit-test
 frontend/src/electronics-current/parts/passives.ts unit-test
