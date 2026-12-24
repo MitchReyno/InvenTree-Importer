@@ -171,7 +171,7 @@ const TRANSPORT = 'src/inventory/transport.ts'
 const EFFECTS = 'src/execution/effects/effects-body.service.ts'
 const WIRE = 'src/execution/company-wire.ts'
 
-const NAMED = { name: text, ordering: is('name') }
+const NAMED = { name: text, search: text, ordering: is('name') }
 const MAKER_LIST = { manufacturer_detail: is('true'), part_detail: is('true'), ordering: is('MPN') }
 const SUPPLIER_LIST = { supplier_detail: is('true'), part_detail: is('true'), ordering: is('SKU') }
 const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ordering: is('part') }
@@ -200,7 +200,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   lists(
     'part/category',
     [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED)],
-    'category_list_*.json, D4',
+    `category_list_*.json, D4, ${TRANSPORT}`,
     categoryList,
   ),
   reads('part/category', TRANSPORT, catalogueDetail('part/category')),
@@ -212,8 +212,8 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'parameter/template',
-    [paged({ name: text }), paged({ search: text })],
-    'template_list_by_name*.json, template_search_other_case.json, D4',
+    [paged({ name: text }), paged({ search: text }, { ordering: is('name') })],
+    `template_list_by_name*.json, template_search_other_case.json, D4, ${TRANSPORT}`,
     templateList,
   ),
   reads('parameter/template', TRANSPORT, catalogueDetail('parameter/template')),
@@ -230,7 +230,11 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'company',
-    [paged(NAMED, { is_manufacturer: is('true') }), SUPPLIERS],
+    [
+      paged({ name: text, ordering: is('name') }, { is_manufacturer: is('true') }),
+      paged({ search: text, ordering: is('name') }),
+      SUPPLIERS,
+    ],
     `company_list_*.json, D4, supplier_list*.json, ${TRANSPORT}`,
     companies,
   ),
@@ -314,6 +318,10 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
     stored: 'part_create',
     reply: ({ pk }) => [{ pk }, { pk: '7777' }, { pk: 'invalid' }],
   },
+  category_malformed: { stored: 'category_create', reply: pkAlone },
+  template_malformed: { stored: 'template_create', reply: pkAlone },
+  category_link_malformed: { stored: 'category_link', reply: pkAlone },
+  maker_malformed: { stored: 'manufacturer_create', reply: pkAlone },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
   manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
   supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },

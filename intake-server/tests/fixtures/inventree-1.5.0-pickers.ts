@@ -1,11 +1,13 @@
 import {
   COMPANY_LISTED,
+  COMPANY_SEARCHED,
   companyFields,
   pageOf,
   type CompanyRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
 import { unseededCatalogue } from './effects-fake.ts'
 import { is, paged, queryTaken, text } from './inventree-1.5.0-front-door.ts'
+import { byName, found } from './inventree-1.5.0-search.ts'
 import {
   generated,
   locationDeleted,
@@ -39,45 +41,6 @@ const LOCATION_LISTED = without((recorded('location_list').results as Json[])[0]
  */
 const EXISTING_LOCATIONS = ['43', '48']
 const EXISTING_SUPPLIERS = ['602', '603']
-
-/**
- * A search's words as `search_smart_split` gives them (rest_framework/filters.py in DRF 3.17.1):
- * split at spaces and, outside quotes, at commas. `InvenTreeSearchFilter.get_search_terms`
- * (InvenTree/filters.py) then trims each and drops blank ones.
- */
-export function searchWords(search: string): string[] {
-  // `smart_split_re`, django/utils/text.py in Django 5.2.16.
-  const terms = search.match(
-    /(?:[^\s'"]*(?:(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')[^\s'"]*)+)|\S+/g,
-  )
-  return (terms ?? [])
-    .map((term) => term.replace(/^,+|,+$/g, ''))
-    .flatMap((term) => {
-      const quote = term[0]
-      return (quote === '"' || quote === "'") && term.endsWith(quote)
-        ? [term.slice(1, -1).replaceAll(`\\${quote}`, quote).replaceAll('\\\\', '\\')]
-        : term.split(',')
-    })
-    .map((word) => word.trim())
-    .filter((word) => word !== '')
-}
-
-/** Rows that hold every word in one field or another, in any case (`location_list_search_*.json`). */
-function found(rows: Json[], fields: string[], search: string | null) {
-  const words = searchWords(search ?? '').map((word) => word.toUpperCase())
-  return rows.filter((row) =>
-    words.every((word) => fields.some((name) => String(row[name]).toUpperCase().includes(word))),
-  )
-}
-
-const collator = new Intl.Collator('en')
-
-/** `location_list.json`: by name whatever its case, then by PK (`get_ordering`, InvenTree/filters.py). */
-function byName(left: Json, right: Json) {
-  return (
-    collator.compare(String(left.name), String(right.name)) || Number(left.pk) - Number(right.pk)
-  )
-}
 
 interface Location {
   pk: number
@@ -190,9 +153,7 @@ function companyRow(row: CompanyRow): Json {
 export async function supplierList(turn: Turn, companies?: CompanyRow[]): Promise<Answer> {
   const held = companies ?? (await companiesHeld(turn.client))
   const rows = held.filter((row) => row.is_supplier).map(companyRow)
-  // `search_fields` of `CompanyList` (company/api.py).
-  const fields = ['name', 'description', 'website', 'tax_id']
-  return pageOf(turn, found(rows, fields, turn.query.get('search')).sort(byName))
+  return pageOf(turn, found(rows, COMPANY_SEARCHED, turn.query.get('search')).sort(byName))
 }
 
 /** `company_read.json`, whose fields are a list row's, or `company_read_missing.json`. */

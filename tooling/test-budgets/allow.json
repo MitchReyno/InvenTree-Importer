@@ -156,6 +156,10 @@
     "issue": 1271
   },
   {
+    "file": "intake-server/src/execution/effects/effects-apply.service.catalogue.test.ts",
+    "issue": 1271
+  },
+  {
     "file": "intake-server/src/execution/effects/effects-apply.service.recovery.test.ts",
     "issue": 1271
   },

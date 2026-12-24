@@ -159,6 +159,12 @@ const NOT_FOUND = {
   // Nor these: each detail view (company/api.py) reads through the same `get_object`.
   ManufacturerPart: { detail: 'No ManufacturerPart matches the given query.' },
   SupplierPart: { detail: 'No SupplierPart matches the given query.' },
+  // Nor these (part/api.py and common/api.py).
+  PartCategory: { detail: 'No PartCategory matches the given query.' },
+  ParameterTemplate: { detail: 'No ParameterTemplate matches the given query.' },
+  PartCategoryParameterTemplate: {
+    detail: 'No PartCategoryParameterTemplate matches the given query.',
+  },
 }
 
 /**

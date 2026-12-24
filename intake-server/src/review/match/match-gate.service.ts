@@ -44,14 +44,15 @@ import {
   insertMatchFindingPage,
   insertMatchValidation,
   selectMatchValidations,
+  type ListReadScope,
 } from './match-validations.repository.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 
-/** What preparation and approval need to apply Match's gate: absent in a manual-only setup. */
+/** What preparation and approval need for Match's gate and their list reads. */
 export interface MatchGateDeps {
   /** The Processing configuration Start uses to tell a batch's pipeline version. */
   processing?: ProcessingConfig
-  /** Match's InvenTree reads, bound to the configured target; none makes every read unavailable. */
+  /** InvenTree's list reads, bound to the configured target; none makes every read unavailable. */
   reader?: MatchReader
   /** The operator's confirmed key-parameter values for fill lots (the Records slice's reader). */
   confirmedFills?: ConfirmedFillReader
@@ -108,7 +109,7 @@ export async function matchStandings(
 type JournalOutcome = 'found' | 'empty' | 'unavailable'
 
 /** One read's committed intent: its kind, named filters and page. */
-function listIntent(operation: MatchListOperation) {
+export function listIntent(operation: MatchListOperation) {
   const { kind, ...rest } = operation
   const { limit, offset, ...filters } = rest as Record<string, unknown> & {
     limit?: number
@@ -155,7 +156,7 @@ function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
 }
 
 /**
- * Match's reader with every read journalled as a preparation target read: an intent committed
+ * The list reader with every read journalled as a preparation target read: an intent committed
  * before the read and its result after, within the preparation's read budget. A read the budget
  * cuts short, or one asked for once it is spent, which is never sent, is retained as unavailable;
  * a list read's own timeout is at most the time left. `settled` waits for every result to be written, and
@@ -164,7 +165,7 @@ function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
 export function journalledReader(
   pool: Pool,
   reader: MatchReader,
-  scope: { batchId: string; commandId: string; lotId: string },
+  scope: ListReadScope,
   deadline: number,
 ) {
   const receipts: MatchReadReceipt[] = []
@@ -432,7 +433,12 @@ export async function runValidations(
   const validations: LotValidation[] = []
   for (const standing of standings) {
     const journal = deps.reader
-      ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline)
+      ? journalledReader(
+          pool,
+          deps.reader,
+          { ...scope, subjectKind: 'lot', subjectId: standing.lotId },
+          deadline,
+        )
       : undefined
     let search: ValidationSearch
     let stage: StageFacts | null
