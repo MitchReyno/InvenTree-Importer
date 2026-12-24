@@ -1264,3 +1264,11 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - PR-E's gate put recording after settlement; only finalizing and storing are.
   - Stale names for the delivery failure flag, and the design's "private" helpers.
   - Impact check: read every raw-output and login statement in the design, tasks and proposal again.
+
+### Plan refresh review round 3
+
+- **2026-12-24T14:13+11:00, Codex GPT-6.2 Sol, on `46e1f3c66`:** two blocking findings and one non-blocking, all valid, all fixed.
+  - The outcome table now says its rows start with the refusal. An authentication error the adapter read first already wins today.
+  - Finalizing after settlement is the runner's rule. The VM hops finalize once their terminal frame is sent.
+  - Task 5.4 named the wrong document.
+  - Impact check: read the settlement section, PR-E's gate and tasks 6 and 7 together for any other statement about when a capture is finalized.
