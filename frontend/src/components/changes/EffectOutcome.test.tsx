@@ -316,7 +316,7 @@ test('an unsent effect names the record it needed, or both when either could hav
     const view = render(
       <EffectOutcome
         effect={fill({ kind, inputs: {}, target_deleted: true })}
-        createsCatalogue
+        followsCatalogue
         busy={false}
         recover={() => {}}
       />,
@@ -328,7 +328,7 @@ test('an unsent effect names the record it needed, or both when either could hav
   }
 })
 
-test('a round that creates no catalogue record doesn’t blame one', () => {
+test('a round before `/5` doesn’t blame a catalogue record', () => {
   for (const [kind, needed] of [
     ['supplier', 'the Part, or the manufacturer part it names,'],
     ['manufacturer', 'Part 144'],

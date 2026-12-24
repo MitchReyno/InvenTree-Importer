@@ -984,9 +984,21 @@ One blocking finding, five minor and a nitpick, all fixed.
 3. The lists of what waits, or is held back, name a link's records as `effectTitle` does, from every round.
 4. A record read more than once is named by its latest read.
 5. While the runner works, a create without a result no longer says to look for it in InvenTree, or lists what it holds back.
-6. In a round that creates no catalogue record, a value or part number never sent again blames only the Part, or the manufacturer part, as before. A new supplier's row in the category tree stays for every version.
+6. In a round before `/5`, a value or part number that never will be sent blames only the Part, or the manufacturer part, as before. A new supplier's row in the category tree stays for every version.
 7. The fixture's `effect_certainty` is `none`, as the server works it out.
 
 **Impact check.** `git grep "target_deleted"` over `frontend/src`: `heldRecords`, `dependantsOf`, `partNeverMade`, `stockNeverAdded`, `EffectOutcome` and `RoundOutcome`. Only `heldRecords` followed needs without stopping at it. `git grep "observations.find("`: the other uses look a read up by its ID, so only `inputName` needed the latest.
 
 **Adversarial pass.** Tried a deleted category beside a changed manufacturer, a barcode step whose line is only waiting, a `/4` line ruled out by its location, a running round after a create was lost, and a Part result without a name.
+
+### Review round 2 (2026-12-24, `4c623a8a`)
+
+One blocking finding, brought in by round 1's sixth fix, and two nitpicks, all fixed.
+
+1. **Blocking.** The page chose which records to blame by whether the round creates any. The server follows them for every `/5` plan, so a round that only uses existing records could say "the Part was deleted" of a Part never made. It now goes by the plan's version (`CATALOGUE_PLANS`), and a test covers a `/5` round without catalogue creates.
+2. A refused create keeps its list of what it holds back while the runner is at work, since it already has its answer.
+3. The running-round test uses the state the server reports, `recovery_required`.
+
+**Impact check.** `git grep "isCatalogueCreate\|capability"` over `frontend/src/components/changes` and `frontend/src/changes`: every other use of `isCatalogueCreate` asks about one effect, not the plan.
+
+**Adversarial pass.** Tried a ruled-out Part and value without any catalogue create, on `/5` of the owned fake and of a designated server, and on `/4`. A run that names no plan keeps the older text.

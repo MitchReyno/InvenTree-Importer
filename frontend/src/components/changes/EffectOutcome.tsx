@@ -71,7 +71,7 @@ const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>>
   create_location: 'the location it was to go in',
 }
 
-/** The same in a round that creates catalogue records, any of which can go before it is used. */
+/** The same in a round that also follows a deleted category, template or company. */
 const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   ...DELETED_TARGETS,
   supplier: 'the Part, or a company or manufacturer part it names,',
@@ -84,14 +84,14 @@ const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
 
 function deletedTarget(
   effect: SupportedEffectResultDto,
-  { partNeverMade, createsCatalogue }: { partNeverMade: boolean; createsCatalogue: boolean },
+  { partNeverMade, followsCatalogue }: { partNeverMade: boolean; followsCatalogue: boolean },
 ) {
   if (partNeverMade) {
     return effect.kind === 'create_stock'
       ? 'its Part, a location it needs, or a record its Part needs,'
       : 'a record its Part needs'
   }
-  const targets = createsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
+  const targets = followsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
   return targets[effect.kind] ?? inspectionTarget(effect)
 }
 
@@ -160,8 +160,8 @@ interface Props {
   partNeverMade?: boolean
   /** It is a step on a stock line that was ruled out, so it is never sent either. */
   stockNeverAdded?: boolean
-  /** Its round creates catalogue records, so one of those can be what was deleted. */
-  createsCatalogue?: boolean
+  /** Its round also follows catalogue records, so one of those can be what was deleted. */
+  followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
   busy: boolean
@@ -178,7 +178,7 @@ export function EffectOutcome({
   waitingFor = [],
   partNeverMade = false,
   stockNeverAdded = false,
-  createsCatalogue = false,
+  followsCatalogue = false,
   sending = false,
   busy,
   recover,
@@ -204,7 +204,7 @@ export function EffectOutcome({
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict)
   } else if (effect.target_deleted) {
-    status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, createsCatalogue })} was deleted in InvenTree.`
+    status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
   } else if (stockNeverAdded) {
     status = 'Not sent, and never will be: its stock item can’t be added.'
   } else if (waitingFor.length > 0) {
@@ -228,7 +228,7 @@ export function EffectOutcome({
     <EffectRow>
       <strong>{title}</strong>
       <Paragraph>{status}</Paragraph>
-      {!sending && heldBack.length > 0 && (
+      {(!sending || effect.rejected) && heldBack.length > 0 && (
         <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>
       )}
       {effect.remote_pks.length > 0 && (

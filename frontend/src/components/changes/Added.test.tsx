@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { validate } from '@invimport/contracts'
@@ -20,6 +20,7 @@ import {
   LOST,
   PARAMETER_KEY,
   PART_KEY,
+  RULED_OUT,
   catalogueBatch,
   catalogueRun,
   categoryDeleted,
@@ -1311,12 +1312,41 @@ describe('Added for a round that creates catalogue records', () => {
 
   it('doesn’t send the operator looking for a create the runner may still be sending', () => {
     const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST }, catalogueBatch, {
-      state: 'running',
       dispatch_state: 'running',
     })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
     expect(maker).toHaveTextContent('may have been created')
     expect(maker).not.toHaveTextContent(/Look for it|because they need it/)
+  })
+
+  it('a refused create still lists what it holds back while the runner checks something else', () => {
+    const refused = { ...madeBefore(KEYS.maker), [KEYS.maker]: refusal('name') }
+    const round = show(refused, catalogueBatch, { dispatch_state: 'running' })
+    expect(row(round, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
+      'because they need it: Part “27C256 EPROM”',
+    )
+  })
+
+  it('a round that only uses existing records can blame one of them, unlike an earlier plan', () => {
+    const { supported_effects: effects = [] } = catalogueRun({
+      [PART_KEY]: RULED_OUT,
+      [PARAMETER_KEY]: RULED_OUT,
+    })
+
+    const only = (key: string) => effects.filter((effect) => effect.operation_key === key)
+
+    for (const [capability, key, needed] of [
+      ['owned-fake-effects/5', PART_KEY, 'its category, or another record it needs,'],
+      ['owned-fake-effects/5', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
+      ['inventree-effects/2', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
+      ['owned-fake-effects/4', PARAMETER_KEY, 'the Part'],
+    ] as const) {
+      const round = show({}, catalogueBatch, { capability, supported_effects: only(key) })
+      expect(round.getByText(/^Not sent, and never/), capability).toHaveTextContent(
+        `never will be: ${needed} was deleted in InvenTree.`,
+      )
+      cleanup()
+    }
   })
 
   it('says which field InvenTree refused, and links to the draft in Review', () => {

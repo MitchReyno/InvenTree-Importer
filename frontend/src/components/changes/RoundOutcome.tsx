@@ -60,6 +60,15 @@ const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set(
   'owned-fake-effects/3',
 ] as const)
 
+/**
+ * Plans since `/5` follow a deleted category, template or company to what names it
+ * (`namedCatalogueRecords`), whether or not the round creates any.
+ */
+const CATALOGUE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
+  'owned-fake-effects/5',
+  'inventree-effects/2',
+] as const)
+
 /** Plans since `/4` have no import reference to search by, and a run that doesn't name its plan claims none. */
 function checksByImportReference(run: ManualRunDto) {
   return IMPORT_REFERENCE_PLANS.has(run.capability)
@@ -406,7 +415,7 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
           waitingFor={held.get(effect.operation_key)}
           partNeverMade={partNeverMade(effect, effects)}
           stockNeverAdded={stockNeverAdded(effect, effects)}
-          createsCatalogue={effects.some(isCatalogueCreate)}
+          followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
           sending={run.dispatch_state === 'running'}
           busy={busy}
           unstarted={unstarted}
