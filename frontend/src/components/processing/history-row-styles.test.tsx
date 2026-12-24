@@ -14,5 +14,6 @@ test('only what the operator or the app put in is marked', () => {
     </>,
   )
   const borders = [...container.children].map((row) => getComputedStyle(row).borderLeft)
-  expect(borders.map((border) => border === UNMARKED)).toEqual([false, false, true, true])
+  expect(borders.slice(2)).toEqual([UNMARKED, UNMARKED])
+  expect(borders.slice(0, 2)).not.toContain(UNMARKED)
 })

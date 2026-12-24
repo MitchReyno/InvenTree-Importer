@@ -69,8 +69,13 @@ function show({
       edited,
       problems,
       changes: changes.map((key) => ({ key, label: key })),
-      credential: () =>
-        credentialView({
+      credential: (asked: string, by: string) => {
+        expect([asked, by]).toEqual([
+          provider,
+          form.getValues(`providers.${provider}.authentication`),
+        ])
+
+        return credentialView({
           draft: null,
           applied: undefined,
           sent: null,
@@ -78,7 +83,8 @@ function show({
           status: true,
           failed: false,
           ...known,
-        }),
+        })
+      },
     } as unknown as AgentsPage
 
     return (

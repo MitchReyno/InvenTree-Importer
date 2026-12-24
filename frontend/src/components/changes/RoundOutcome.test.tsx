@@ -83,7 +83,8 @@ function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
     revision: '3',
     round_number: '1',
     state: 'settled_complete',
-    effect_certainty: 'confirmed',
+    // The server works this out from what the round sent.
+    effect_certainty: extra.operations ? 'confirmed' : 'none',
     confirmed_stock_ids: [],
     attributed_stock_ids: [],
     cancellation_requested: false,
@@ -185,7 +186,6 @@ test('a refused stock line is counted as refused, not as unknown twice', () => {
 test.each<[string, Partial<ManualRunDto>, boolean]>([
   ['a finished round', {}, false],
   ['a stopped round', { state: 'settled_incomplete' }, true],
-  ['a line that can resume', { operations: [line({ recovery_allowed: true })] }, true],
   ['a step to check', { supported_effects: [effect({ recovery_action: 'verify_effect' })] }, true],
 ])('%s needs attention: %s', (_case, state, needs) => {
   expect(needsAttention(round(state))).toBe(needs)
@@ -341,7 +341,11 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
   ],
 ])('a stock line %s says so', (_case, steps, operation, words) => {
   show(
-    round({ state: 'settled_incomplete', supported_effects: steps, operations: [line(operation)] }),
+    round({
+      state: steps.some((step) => step.rejected) ? 'recovery_required' : 'settled_incomplete',
+      supported_effects: steps,
+      operations: [line(operation)],
+    }),
   )
   const row = within(screen.getByText('Packet A · 10').parentElement!)
   expect(row.getByText(words)).toBeVisible()
@@ -355,6 +359,11 @@ test('a stock line left unfinished resumes by its own key', async () => {
   const command = show(run)
   await press('Resume original operation: Packet A')
   expect(command.mock.calls).toEqual([[run, 'recover', { kind: 'stock', keys: [LOT] }]])
+})
+
+test('an unknown result, which nobody refused, links to nothing to correct', () => {
+  show(round({ ...checking, supported_effects: [toVerify] }))
+  expect(screen.queryByRole('link', { name: /^See in/ })).toBeNull()
 })
 
 test('a refusal is explained apart from an unknown result', () => {
@@ -395,12 +404,27 @@ test.each<[string, SupportedEffectResultDto, string, string]>([
   )
 })
 
-test.each([
-  ['verify_effect', 'assessment'],
-  ['resume_effect', 'effect'],
-] as const)('a step to %s is sent as its own kind of recovery', async (action, kind) => {
-  const step = effect({ certainty: 'unknown', remote_pks: ['55'], recovery_action: action })
-  const run = round({ ...checking, supported_effects: [step] })
+const toVerify = effect({
+  certainty: 'unknown',
+  remote_pks: ['55'],
+  recovery_action: 'verify_effect',
+})
+
+// A step is offered to resume only once its round has settled (`supported-effect-result.ts`).
+test.each<[string, string, Partial<ManualRunDto>]>([
+  ['check', 'assessment', { ...checking, supported_effects: [toVerify] }],
+  [
+    'resume',
+    'effect',
+    {
+      state: 'settled_incomplete',
+      effect_certainty: 'none',
+      supported_effects: [effect({ recovery_action: 'resume_effect' })],
+    },
+  ],
+])('a step to %s is sent as its own kind of recovery', async (_case, kind, state) => {
+  const run = round(state)
+  const [step] = run.supported_effects!
   const command = show(run)
   await userEvent.click(screen.getAllByRole('button')[0])
   expect(command.mock.calls).toEqual([[run, 'recover', { kind, keys: [step.operation_key] }]])

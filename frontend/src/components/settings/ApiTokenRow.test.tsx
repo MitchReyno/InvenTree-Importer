@@ -113,7 +113,7 @@ test('a saved token leaves the page, and focus goes back to where it began', asy
   await press('Check and save')
 
   expect(replaceToken).toHaveBeenCalledExactlyOnceWith('inv-abc')
-  expect(screen.getByRole('status')).toHaveTextContent('Saved. Reads now use this token.')
+  expect(await screen.findByRole('status')).toHaveTextContent('Saved. Reads now use this token.')
   expect(screen.queryByLabelText('New API token')).toBeNull()
   expect(button('Replace token…')).toHaveFocus()
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
@@ -160,7 +160,7 @@ test.each([
   const { replaceToken } = show()
   replaceToken.mockRejectedValueOnce(refusal(code))
   await submit('inv-abc')
-  expect(screen.getByRole('status')).toHaveTextContent(words)
+  expect(await screen.findByRole('status')).toHaveTextContent(words)
   expect(field()).toHaveValue('inv-abc')
 })
 
@@ -168,7 +168,9 @@ test('a lost answer never says the save failed', async () => {
   const { replaceToken } = show()
   replaceToken.mockRejectedValueOnce(new TypeError('Failed to fetch'))
   await submit('inv-abc')
-  expect(screen.getByRole('status')).toHaveTextContent('The server didn’t confirm the change.')
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'The server didn’t confirm the change.',
+  )
 })
 
 test('while a token is checked it can’t be edited, sent twice or cancelled', async () => {
@@ -208,7 +210,9 @@ test('deleting the saved token is confirmed first, and keeping it is the default
   await press('Use the environment token…')
   await press('Delete and use the environment token')
   expect(revertToken).toHaveBeenCalledOnce()
-  expect(screen.getByRole('status')).toHaveTextContent('Reads use the environment token again.')
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Reads use the environment token again.',
+  )
   expect(button('Replace token…')).toHaveFocus()
 })
 
@@ -231,6 +235,8 @@ test('a refused delete is explained and can be tried again', async () => {
   revertToken.mockRejectedValueOnce(refusal('credential_change_in_progress'))
   await press('Use the environment token…')
   await press('Delete and use the environment token')
-  expect(screen.getByRole('status')).toHaveTextContent(/Another token change is still running/)
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    /Another token change is still running/,
+  )
   expect(button('Use the environment token…')).toHaveFocus()
 })

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
@@ -97,7 +97,7 @@ test('a name is saved trimmed over the one it replaces, and never empty', async 
   expect(save.mock.calls).toEqual([
     [change({ op: 'set_name', value: 'Metal film resistor', base: 'Carbon film resistor' })],
   ])
-  expect(reports.name).toBe(false)
+  await waitFor(() => expect(reports.name).toBe(false))
 })
 
 test('a name saved elsewhere must be kept or taken first', async () => {
@@ -121,6 +121,7 @@ test('tags are saved once each, without blanks, and may all be removed', async (
   expect(save.mock.lastCall).toEqual([
     change({ op: 'set_tags', tags: ['SMD', 'axial'], base: ['SMD'] }),
   ])
+  await waitFor(() => expect(box('Tags')).toBeEnabled())
   await retype('Tags', '')
   await press('Save tags')
   expect(save.mock.lastCall![0]).toMatchObject({ operation: { op: 'set_tags', tags: [] } })
@@ -170,7 +171,7 @@ test('a move offers the other categories, and maps or drops each parameter', asy
       }),
     ],
   ])
-  expect(pickerText(MOVE)).not.toContain('Capacitors')
+  await waitFor(() => expect(pickerText(MOVE)).not.toContain('Capacitors'))
   expect(reports.category).toBe(false)
 })
 

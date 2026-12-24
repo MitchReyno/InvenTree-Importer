@@ -10,7 +10,7 @@ import { frontendUnitTestFiles, unitTestImportRule } from '../tooling/test-place
 const fixtureImports = {
   patterns: [
     {
-      regex: '(^|/)fixtures/',
+      regex: '(^|/)fixtures(/|$)',
       message: 'Fixtures are for the proof pages and tests; move what the app needs out of them.',
     },
   ],

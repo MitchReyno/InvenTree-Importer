@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type BatchMatchDto,
@@ -11,6 +11,7 @@ import {
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { matchLot, matchOutcome, matchPart, matchQuestion } from '#/test/match'
 import { render } from '#/test/render'
@@ -43,6 +44,12 @@ const checked: MatchCheckReceiptDto = {
 
 const asking = (asked: MatchQuestionDto) =>
   matchLot({ lot_id: asked.lot_id, state: 'question', question_id: asked.id })
+
+let cache = createServerQueryClient()
+
+beforeEach(() => {
+  cache = createServerQueryClient()
+})
 
 /** Match over a server whose answer the test can change. */
 async function show({
@@ -102,6 +109,7 @@ async function show({
       onDirtyChange={vi.fn()}
       onSaved={onSaved}
     />,
+    { cache },
   )
   if (available) {
     await screen.findByRole('region', { name: 'Lots and their matches' })
@@ -203,8 +211,8 @@ test.each([
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test('a decided lot can be decided again', async () => {
-  const { client } = await show({ lots: [matchLot({ state: 'held' })] })
+test.each(['decided', 'held'] as const)('a %s lot can be decided again', async (state) => {
+  const { client } = await show({ lots: [matchLot({ state })] })
   await press('Change: Packet A')
   expect(client.reopenMatch).toHaveBeenCalledExactlyOnceWith(H.batch, LOT_A, expect.any(String))
 })
@@ -240,6 +248,19 @@ test('several exact matches are answered at once, and the batch is read for the 
   ])
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
   expect(screen.queryByRole('button', { name: each })).toBeNull()
+})
+
+test('the answer goes while a newer read is out, since it names the revisions it saw', async () => {
+  const { client } = await show(both)
+  const reading = deferred<BatchMatchDto>()
+  client.match.mockReturnValueOnce(reading.promise)
+  await act(async () => void cache.invalidateQueries())
+  expect(client.match).toHaveBeenCalledTimes(2)
+  // Searching again names no revision, so it waits for that read.
+  await press(all)
+  expect(client.checkMatches).not.toHaveBeenCalled()
+  await press(each)
+  expect(client.answerMatches).toHaveBeenCalledOnce()
 })
 
 test('one exact match is asked by itself, never as several', async () => {

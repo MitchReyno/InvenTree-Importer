@@ -1385,8 +1385,10 @@ test('ESLint allows a type-only pg import in a frontend unit file', async (t) =>
 test('ESLint keeps frontend fixtures out of the code the app runs', async () => {
   const frontend = join(root, 'frontend')
   const source = "import { x } from '#/components/agents/fixtures/heyyy'\nexport const y = x\n"
-  const lint = (file) =>
-    lintAt(frontend, join(frontend, 'eslint.config.js'), join(frontend, file), source)
+  const lint = (file, text = source) =>
+    lintAt(frontend, join(frontend, 'eslint.config.js'), join(frontend, file), text)
+  const whole = await lint('src/App.tsx', "import { x } from './fixtures'\nexport const y = x\n")
+  assert.ok(whole.includes('no-restricted-imports'), 'the directory itself')
   for (const file of ['src/App.tsx', 'src/forms/inputs.tsx']) {
     assert.ok((await lint(file)).includes('no-restricted-imports'), file)
   }
