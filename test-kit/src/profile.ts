@@ -27,6 +27,7 @@ export const CI_COUNTS = {
   'intake/field-outcomes': 4,
   'intake/check-list-sequence': 12,
   'intake/sign-in-refresh': 60,
+  'intake/access-checks': 60,
   'intake/claude-turns': 400,
   'intake/dispatch-wait': 10,
   'intake/lot-claim': 4,

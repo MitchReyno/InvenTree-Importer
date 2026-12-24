@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { schemas, type SignInFailure, type SignInStartDto } from '@invimport/contracts'
 import { log } from '#/events/log.ts'
-import type { AccessContext } from './context.ts'
+import type { accessChecks } from './checks.service.ts'
+import { stored, type AccessContext } from './context.ts'
 import { clearCookie, readCookie, setCookie } from './cookies.ts'
 import { START_ROUTE, SESSION_ROUTES, type SignInGate } from './gate.ts'
 import { ProviderError } from './provider.ts'
@@ -26,7 +27,12 @@ const seconds = (ms: number) => Math.floor(ms / 1000)
 const failurePage = (reason: SignInFailure) => `/?sign_in=${reason}`
 
 /** Signing in and out. The gate has already decided who reaches these. */
-export function registerAccess(app: FastifyInstance, context: AccessContext, gate: SignInGate) {
+export function registerAccess(
+  app: FastifyInstance,
+  context: AccessContext,
+  gate: SignInGate,
+  checks: ReturnType<typeof accessChecks>,
+) {
   const revoking = new Set<Promise<void>>()
 
   /** Revokes without making the browser wait; the server waits for it before it closes. */
@@ -107,6 +113,10 @@ export function registerAccess(app: FastifyInstance, context: AccessContext, gat
     if (result.kind === 'refused') {
       return reply.redirect(failurePage(result.reason), 303)
     }
+    // So the page opens already knowing; bootstrap says what this found.
+    await checks.checkAgain(stored(result.sessionId)).catch((error: unknown) => {
+      log.warn({ event: 'sign_in_check_failed', error })
+    })
     return reply
       .header('set-cookie', [
         setCookie('intake_session', result.sessionId, publicOrigin, seconds(SESSION_LIMIT_MS)),
@@ -123,6 +133,15 @@ export function registerAccess(app: FastifyInstance, context: AccessContext, gat
         return refuse(request, reply, 401, 'sign_in_required')
       }
       return { status: 'active' }
+    },
+  )
+
+  app.post(
+    `${SESSION_ROUTES}check`,
+    { schema: { response: { 200: schemas.SignInChecked } } },
+    async (request) => {
+      await checks.checkAgain(gate.sessionOf(request)!.idHash)
+      return { status: 'checked' }
     },
   )
 

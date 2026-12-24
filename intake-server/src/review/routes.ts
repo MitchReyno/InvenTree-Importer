@@ -2,7 +2,7 @@ import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { readPreparationIssues } from './preparation/preparation-issues.service.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import { schemas, type ManualScopeDto, type CaptureListQueryDto } from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
@@ -48,8 +48,16 @@ export function registerManual(
    * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
    * of the operator's confirmed key-parameter fills.
    */
-  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
+  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'>,
+  /**
+   * What a new approval, start or recovery must pass first in sign-in mode. Development-key mode
+   * says `undefined`, so forgetting it doesn't compile.
+   */
+  requireFreshAccess: ((request: FastifyRequest) => Promise<void>) | undefined,
 ) {
+  const freshAccess = (request: FastifyRequest) =>
+    requireFreshAccess && (() => requireFreshAccess(request))
+
   const repository = manualService(pool, config, read, attachmentRead, {
     processing,
     reader: match.reader,
@@ -117,7 +125,7 @@ export function registerManual(
         if (pathId(request) !== request.body.preparation_id) {
           fail('approval_binding_mismatch', 409)
         }
-        return repository.approve(commandKey(request), request.body)
+        return repository.approve(commandKey(request), request.body, freshAccess(request))
       },
     )
     scope.get(
@@ -148,7 +156,14 @@ export function registerManual(
             response: { 200: schemas.ManualAccepted },
           },
         },
-        (request) => repository.command(pathId(request), commandKey(request), request.body, action),
+        (request) =>
+          repository.command(
+            pathId(request),
+            commandKey(request),
+            request.body,
+            action,
+            freshAccess(request),
+          ),
       )
     }
   })

@@ -62,7 +62,7 @@ function isLive({ keys, owner }: AccessContext, session: SessionRow, identity: I
  * The stored session while it counts. One that has expired, or belongs to another owner, server or
  * key, is deleted before its tokens are opened, so they are never sent anywhere.
  */
-async function liveSession(context: AccessContext, idHash: Buffer) {
+export async function liveSession(context: AccessContext, idHash: Buffer) {
   const [found] = await findSession(context.pool, idHash)
   if (!found) {
     return undefined
