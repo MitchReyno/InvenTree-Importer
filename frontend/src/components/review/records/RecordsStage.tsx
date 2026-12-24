@@ -14,6 +14,7 @@ import { clearPending } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { recordForKey } from '#/records/catalogue-drafts'
 import { forgetSent, sentKey } from '#/records/sent-answers'
 import { TYPE_LABELS, STATE_LABELS } from '#/records/model'
 import {
@@ -143,7 +144,7 @@ export function RecordsStage({
     'part'
   const ofType = records ? records.records.filter((record) => record.type === type) : []
   const shown = ofType.filter((record) => matchesFilter(record, filter))
-  const selected = ofType.find((record) => record.key === chosenKey) ?? null
+  const selected = recordForKey(ofType, type, chosenKey)
   // The target is read only for the mapped keys required by the selected detail or shown Locations.
   const existingKeys = records ? deriveExistingKeys(batch, type, shown, selected) : []
   const existing = useExistingValues(

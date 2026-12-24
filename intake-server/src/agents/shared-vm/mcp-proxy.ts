@@ -18,6 +18,8 @@ import { strictJson } from '@invimport/contracts/json'
 import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { registerSecret } from '#/redaction/secrets.ts'
 
 function safeToolRequest(body: string, key: string) {
@@ -78,7 +80,8 @@ export async function startMcpProxy(
             const evidence = guestTools && reply.status === 200 && evidenceRequest(body)
             let responseBody = reply.body
 
-            const stagingDirectory = () => (evidenceDir ??= mkdtemp('/tmp/bench-evidence-'))
+            const stagingDirectory = () =>
+              (evidenceDir ??= mkdtemp(join(tmpdir(), 'bench-evidence-')))
 
             // Only a fetched image is released for citation; the other kinds are staged alike.
             const citable = evidence && evidence.kind === 'fetch'

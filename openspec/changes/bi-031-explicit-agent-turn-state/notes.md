@@ -1174,7 +1174,7 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 - **2026-12-23, planning:** Mitch cancelled `bi-080-split-session-turn-and-worker-start` and folded what remained into this change as optional task 9 (PR-G). No delivered or in-progress task changed.
 
-- Task 7 still names a retired-profile claim branch that the current runner no longer has. PR-E re-traces it; task 9 must not restore that branch.
+- Task 7 named a retired-profile claim branch that the current runner no longer has; the [plan refresh](#plan-refresh-against-main) removed it. Task 9 must not restore that branch.
 
 - Carried over from PR #1143's review round 2 as task 9's known traps: the shared runner helpers, the wait's early `'queued'` return, the fence's `SupervisorLockLostError` and `devConfig`'s earlier refusals.
 
@@ -1233,3 +1233,100 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 - **2026-12-23T00:57+11:00, planning:** Codex round 5 on PR #1143 at `5a56af4f` found PR-G's delivery gate still naming the worker suite's old path (N1). Valid; the gate now names the path after BI-077's bridge retirement PR. Rejected: none. The round 4 entry's timestamp is corrected to when it was written.
   - Pre-review impact check: searched this change for `session-worker.functional`; task 9's acceptance and PR-G's gate are the only matches, and both now agree.
+
+## Plan refresh against `main`
+
+- **2026-12-24T13:50+11:00, planning, on `4a27d15f`:** the plan was last checked against the code on 2026-12-07 for tasks 5 to 7. Each remaining task was read again against `main`. The spec delta still holds; the changes are:
+  - Task 5: BI-032 PR-B already added the `refusedWrite` fact and the row that maps an expired wait, so `turn-error.ts` doesn't change. Claude's success is provisional since #1132, so a write refused after it now leaves the drain running; the design says what each later ending gives.
+  - Task 5: when stdin's `error` event is the first notification, the child has to know what was being written. The design now says so; it had said only that the second notification is a no-op.
+  - Tasks 6 and 7: the retired-profile path went with #1063, leaving six paths and three retention sites. #629 moved raw-output storage after settlement, so `retainTurn` writes only the diagnostic and the table decides whether the capture reaches the writer. The bounded wait before settlement no longer exists.
+  - Task 9: both BI-077 PRs it waited for have merged (#1164, #1289). Only PR-E is left.
+  - File names, test commands and test paths follow the source and test moves since. Full PG and functional tiers run in CI, as `AGENTS.md` now requires.
+  - PR-A's delivery box was unticked although #375 merged on 2026-12-08.
+- `pnpm openspec:overlap` reports that BI-032 also changes "Memory exhaustion is its own failure". Known: BI-032's design already says whichever change syncs second merges the two blocks.
+
+### Plan refresh review round 1
+
+- **2026-12-24T13:55+11:00, Codex GPT-6.2 Sol, on `31fddd68e`:** five blocking and two non-blocking findings, all valid, all fixed in the plan.
+  - The stdin `error` rule took an error with no write in flight as an opted-in refusal. It now needs an `'awaitExit'` write in flight.
+  - The login row named only the subscription route; API-key turns give it too.
+  - The plan said a failed poll always fails the delivery; after a success it is only noted.
+  - The raw-output column is the writer's eligibility, not the capture. The observer is separate and is now pinned on its own.
+  - `openingManifest` is exported, not private.
+  - The finished-slice prerequisite on BI-029 is dropped from `.openspec.yaml`, and the design names the core flows.
+  - Impact check: searched the plan for every other statement about in-flight writes, login, failed polls, `stores` and the shared helpers; the design, tasks and spec delta agree.
+
+### Plan refresh review round 2
+
+- **2026-12-24T14:08+11:00, Codex GPT-6.2 Sol, on `0ea006d65`:** three blocking and two non-blocking findings, all valid, all fixed.
+  - The outcome table had no host API-key login row. Task 5 tests it.
+  - The raw-output observer is given the state settlement returned, which a stale turn didn't write.
+  - PR-E's gate put recording after settlement; only finalizing and storing are.
+  - Stale names for the delivery failure flag, and the design's "private" helpers.
+  - Impact check: read every raw-output and login statement in the design, tasks and proposal again.
+
+### Plan refresh review round 3
+
+- **2026-12-24T14:13+11:00, Codex GPT-6.2 Sol, on `46e1f3c66`:** two blocking findings and one non-blocking, all valid, all fixed.
+  - The outcome table now says its rows start with the refusal. An authentication error the adapter read first already wins today.
+  - Finalizing after settlement is the runner's rule. The VM hops finalize once their terminal frame is sent.
+  - Task 5.4 named the wrong document.
+  - Impact check: read the settlement section, PR-E's gate and tasks 6 and 7 together for any other statement about when a capture is finalized.
+
+### Plan refresh review round 4
+
+- **2026-12-24T14:25+11:00, Claude Opus 5.6, on `569e11c9e`:** no blocking finding, seven non-blocking, all valid, all fixed: what a startup timeout and an unstarted turn carry into settlement, a missing case in task 6's list, the wait after a success, the count of shared claim helpers (six), who finalizes a capture, two pieces of evidence task 5 didn't list, and a mis-nested line. These fixes are wording only and were not reviewed again.
+
+## PR-D: refused operator writes
+
+- **2026-12-24T14:37+11:00, task 5, departures:**
+  - `child.ts` had no unit test. `child.test.ts` now runs the interpreter on a scripted process and clock. It is the only test where the input's `error` event comes before the write's callback, which no real process does.
+  - In the runner tests the agent reads or acknowledges the chat after it is handed out and before its write is refused. An item acknowledged before delivery starts is never handed out, so no write would be refused.
+  - The VM route, group instructions and owed continuations have no new runner test. The adapter gives the same result on both routes, `native-outcome.test.ts` and `session-failures.policy.test.ts` map it, and settlement's code did not change.
+  - BI-032's task 3.5 asked to keep a stop-wins test on the failing path. Codex's teardown and refused-steer tests are that path.
+- **Pre-review impact and adversarial pass, task 5:**
+  - Readers: `send` has one caller that opts in. Every other caller passes no option, and the differential test still matches the old `AgentChild` on that path. `sendCheck`, `readStep` and `exitFailure` were read against the new `input` state. `turn-error.ts` didn't change.
+  - Siblings: searched for `child.send(`, `noteRefusedWrite` and `inputError`. The Codex steer has the same defect and stays #420's, marked at its site.
+  - State: `input` is set only by a refusal, never cleared, and read by `sendCheck`, the companion notification and the wait's timer. A new `AgentChild` starts open.
+  - Tried: both notification orders; an input error with no write in flight; the exit before, at and after the deadline; a memory kill before and after the wait ran out; an earlier limit failure; a cancellation during the wait; a refusal after the success, with delivery already stopped; an item handed out in the exit's own step. Each has a test.
+  - Six mutations were each caught: treating every input error as a waiting one, removing the exit guard, not stopping the loop, not latching at the callback, never arming the timer, and ignoring the event-first order.
+
+### PR-D review round 1 (Claude Opus 5.6, at `f8d71f1fe`)
+
+- **2026-12-24T14:55+11:00: nothing blocking, three small findings, all fixed.**
+  - The runner tests had the agent call its tools inside the one-second wait, so a loaded machine could fail them. It now acts before the write is refused.
+  - Two fixture comments described the order from before this change.
+  - \#420 has to be narrowed to Codex when this merges.
+- **The Linux `--init` loop found a race in a test, once in 30 runs.** A second send after a failing CLI's refusal is refused with the exit's own code when the exit was seen first. The code is right; the test accepted only `agent_input_closed`. `child.test.ts` still pins the latch.
+- **Impact of the fixes:** tests, a fixture and notes only. `inboxActions` has one caller, and modes without `agent` skip the new wait.
+- **Open: the guest-side turn on the real VM.** It launches through the VM's shared turn keeper, which needs Mitch's go-ahead each time. Task 5.5 stays unticked until it has run.
+
+### PR-D review round 2 (Claude Opus 5.6, at `cc119b771`)
+
+- **2026-12-24T15:18+11:00: nothing blocking.** Two small findings on the round 1 fixes, both fixed: a fixture comment named a Codex path that mode doesn't have, and the runner test's waits for the fake CLI had no limit. They now fail with a named error after 20 s.
+- **Impact of the fixes:** one test helper and one comment.
+
+## PR-E: settlement paths
+
+- **2026-12-24T15:07+11:00, task 6, what already covered each path.** None checked whether the raw-output writer was given the record, so the new file takes one snapshot of every path.
+  - Unstarted requeue: `turn-capacity.integration.test.ts`. Startup timeout: `startup-timeouts.integration.test.ts`. Reap pending and a normal failure: `session-failures.integration.test.ts`. Interruption: `session-failures` and `stale-slots.functional.test.ts`. Fence refusals: `supervisor-fence.service.integration.test.ts`.
+  - Not covered before: a stale settlement, by turn count or by slot; what a cancelled startup timeout or unstarted turn stores; a reap whose diagnostic insert is refused; one failure row after a fence replay.
+  - Keeping the failure on the stale path failed both stale tests on the old code. The runner was restored from a copy.
+- **Task 7, departures:**
+  - A startup timeout carries the state its error gives rather than a fixed `failed`. Today's code works that state out the same way, and a CLI crash caused by an admission timeout would be `interrupted`.
+  - `MAX_STARTUP_RETRIES` moved to the new module, which decides with it. No other production file used it.
+- **Pre-review impact and adversarial pass, tasks 6 and 7:**
+  - Searched `retainSessionFailure(`, `stores`, `unstarted`, `startupTimeout` and `MAX_STARTUP_RETRIES`. `retainTurn` is now the only caller of `retainSessionFailure`, and no flag is left in the runner.
+  - Order: the classification reads the abort signals at the same point as before, ahead of `cancelDeadline` and `turnControl.abort()`. The diagnostic is still built once, before the first settlement try. Lock, publication and release order did not move.
+  - Tried: a shutdown past the deadline, a reap pending under each signal, a thrown `undefined`, capacity or an admission timeout after a cancellation, and a path chosen again on a replay. `next` changes only after the fence check, as before.
+  - Mutations: `retainTurn` ignoring the table, and the runner ignoring `rawOutput`, each failed the integration tests.
+
+### PR-E review round 1 (Claude Opus 5.6, at `bef0802dd`)
+
+- **2026-12-24T15:18+11:00: nothing blocking, five small findings, all fixed.**
+  - The stale-settlement cases left states a replacement worker can't commit. They now claim the next turn, or interrupt and release, as the real code does.
+  - Task 7.1 claimed the replay test checks the diagnostic's IDs. It checks for one row and its timestamp, so the task now says that.
+  - The crash caused by an admission timeout has a unit row, and the design no longer says a startup timeout always asks for `failed`.
+  - Tasks 7.3 and 7.5 stay open until CI has run the full tiers.
+  - The reap diagnostic's stage, which no test checked before, is asserted.
+- **Impact of the fixes:** tests and plan only; no production line moved.

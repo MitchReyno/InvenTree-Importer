@@ -135,6 +135,7 @@ export function Added({
           {runs.length === 0 && (
             <Paragraph $onField>Nothing has been added to InvenTree from this batch yet.</Paragraph>
           )}
+          {/* TODO(#1402): shows for a moment after Approve, before the new round is read. */}
           {focusedRunId && !focused && (
             <div role="status">
               <Banner tone="warn">
@@ -148,7 +149,9 @@ export function Added({
           {rounds.map((run) => (
             <RoundOutcome
               key={run.run_id}
+              batch={batch}
               run={run}
+              runs={runs}
               busy={busy}
               command={command}
               targetUrl={targetUrl}

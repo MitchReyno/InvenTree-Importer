@@ -914,15 +914,20 @@ describe('lot-groups', () => {
       )
     await chat(research[0].job_id, 'first lot')
     await chat(research[1].job_id, 'second lot')
-    type Read = Result & { items?: { id: string; lot_id?: string }[]; read_token?: string }
+    type Read = Result & {
+      items?: { id: string; seq: string; lot_id?: string }[]
+      read_token?: string
+    }
     const first = (await result(session.read_inbox(token, { after_seq: '0' }))) as Read
     const firstChats = first.items!.filter((item) => item.lot_id)
     assert.deepEqual(
       firstChats.map((item) => item.lot_id).sort(),
       [research[0].lot_id, research[1].lot_id].sort(),
     )
-    // The response was lost: a read without its token gives the same items again.
-    const again = (await result(session.read_inbox(token, { after_seq: '0' }))) as Read
+    // The response was lost: a read without its token gives the same items again, and a sequence
+    // acknowledges nothing.
+    const given = first.items!.at(-1)!.seq
+    const again = (await result(session.read_inbox(token, { after_seq: given }))) as Read
     assert.deepEqual(
       again.items!.map((item) => item.id),
       first.items!.map((item) => item.id),

@@ -332,9 +332,19 @@ When a revision's values would make its item larger than the session inbox holds
 - **WHEN** the operator answers a question about it with text whose values, with the stale proposals, would pass the inbox's bound
 - **THEN** each session receives one item that names the answered fields and the stale proposals, the operator and the new brief revision, without the values, and the session reads the answer from its brief.
 
+### Requirement: An identity rests on its lot's observation set
+
+A `/7` `examine-identity/2` that gives anything beyond its markings (a candidate, the maker, an NSN, match notes or a field it could not determine), or that names `identity` among the fields it relies on, SHALL rely on `identity` and cite its lot's observation set. One that does not SHALL be refused with a correctable validation result. One that cites an earlier version of the set SHALL be refused as stale. Each figure in its question material SHALL show only evidence given to the session.
+
+#### Scenario: Undetermined identity without its observation set
+
+- **GIVEN** a lot whose MPN the `/7` lead could not read
+- **WHEN** the lead publishes the lot's identity with no candidate and the MPN undetermined, relying only on `markings`
+- **THEN** the publish is refused with a validation result that says to name `identity` and cite the lot's observation set, nothing is stored, and the lead can publish it again citing the set, which starts the lot's Match search.
+
 ### Requirement: One current facts record for each lot
 
-For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's current facts. Publishing one SHALL make the lot's earlier one stale as superseded. It SHALL rely on its lot's observation set and on the sources its values name, and SHALL become stale when any of them changes or is removed. The estimate Review › Records shows SHALL stand only while the facts record that gave it is current; the lot's stored estimate, shown elsewhere, SHALL be kept.
+For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's current facts. Publishing one SHALL make the lot's earlier one stale as superseded. It SHALL rely on its lot's observation set and on the sources its values name, and SHALL become stale when any of them changes or is removed. Each figure in its question material SHALL show only evidence given to the session, whichever field it is for. The estimate Review › Records shows SHALL stand only while the facts record that gave it is current; the lot's stored estimate, shown elsewhere, SHALL be kept.
 
 #### Scenario: A corrected date code
 
@@ -353,6 +363,12 @@ For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's 
 - **GIVEN** a lot with current facts
 - **WHEN** an observation is moved out of the lot
 - **THEN** the facts are stale, and the lead session is told to examine the lot again.
+
+#### Scenario: Question figure of evidence the session never opened
+
+- **GIVEN** a lead session that was never given a photo
+- **WHEN** it publishes the lot's facts with that photo as a question figure on any field, NOS signals included
+- **THEN** the publish is refused with a correctable result naming the figure and the field, and nothing is stored.
 
 ### Requirement: Facts and identities do not rely on each other
 

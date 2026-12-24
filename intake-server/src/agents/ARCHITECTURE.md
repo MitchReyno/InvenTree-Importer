@@ -68,7 +68,7 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
 - **Lock order:** capture (when publishing), then job and attempt, then the session row, for tool calls, claims, settlement, answers and interruption. Each tool call checks its capability and the running attempt again under those locks.
 - **Cancellation:** Processing owns it. The runner aborts a turn when its attempt leaves `running`; a cancelled or superseded attempt is never revived, and the session settles `cancelled` once its child is reaped.
 - **Unconfirmed reap:** when a turn's process can't be confirmed gone, its slot stays held, and the session runner (`session/session-runner.service.ts`) logs `session_reap_pending` with the attempt ID and the error, whose cause is what left the reap pending. The stored `agent_reap_pending` failure names that cause by code when it has one, such as `agent_frame_capacity` for a VM frame over its limit (see [a VM turn cut short](diagnostics.md#a-vm-turn-cut-short)).
-- **State machine** (`session/session-runner.service.ts`): a guarded claim moves a session from `queued` to `running` with a slot; settlement revokes the capability, frees the slot and moves it to `queued` (more inbox items), `waiting_input` (an open question) or `finished`, or to a typed failure state.
+- **State machine** (`session/session-runner.service.ts`): a guarded claim moves a session from `queued` to `running` with a slot; settlement revokes the capability, frees the slot and moves it to `queued` (more inbox items), `waiting_input` (an open question) or `finished`, or to a typed failure state. A turn that sent nothing, or whose CLI didn't start in time, goes back to `queued`, and one another worker has already settled is left alone (`settlementPath` in `session/turn/turn-settlement.service.ts`).
   No turn is continued silently: after an abrupt stop, a running session still holds its slot until a check confirms its turn gone and releases it (see [held capacity](#held-capacity-at-startup)).
   That check runs when a worker starts, and again while a worker stays up for slots whose turns it is no longer driving. A released session is marked `interrupted`, unless its attempt was already cancelled.
 - **Slots** (`session/slots.service.ts`): a configurable limit (1–8, default 3) from Agent settings, lowered for a worker with a VM bridge to the [VM's turn capacity](#shared-vm-session-driver).
@@ -127,5 +127,8 @@ A credential check prepares a temporary hold. The paired guest retains the mater
 Check [credential lifetime and cleanup](credentials.md) before changing settings, status or dispatch. The [catalogue](catalogue.md) describes available choices and cannot grant readiness.
 
 ## Retained failure diagnostics
+
+What a turn keeps is decided in one place, `session/turn/turn-settlement.service.ts`: how its driver ended and what settlement read give one path, and `turnRetention` says for each path whether the failure diagnostic and the raw output record are kept.
+The diagnostic is written in the path's own transaction. The raw output record is handed to its writer only after settlement commits.
 
 Distinguish a confirmed failure from an unknown turn outcome. Keep secrets and raw transcripts out of ordinary logs and public failure summaries. Use [diagnostics](diagnostics.md) for retained output, access controls and terminal ordering.

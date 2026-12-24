@@ -287,7 +287,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 10.5 Refactor; verify `/1`–`/4` unchanged; update `intake-server/src/execution/ARCHITECTURE.md`.
 
-- [ ] 10.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 10.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 12. Catalogue creates in Review and Changes
 
@@ -309,13 +309,13 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: frontend typecheck, lint, tests and build; a demo on the PR.
 
-- [ ] 12.1 Baseline: run the Changes, Added and records tests.
+- [x] 12.1 Baseline: run the Changes, Added and records tests.
 
-- [ ] 12.2 RED: add the component tests above.
+- [x] 12.2 RED: add the component tests above.
 
-- [ ] 12.3 GREEN: implement the rows, notes, refusals and messages.
+- [x] 12.3 GREEN: implement the rows, notes, refusals and messages.
 
-- [ ] 12.4 Refactor; update the frontend docs its rows change.
+- [x] 12.4 Refactor; update the frontend docs its rows change.
 
 - [ ] 12.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
@@ -436,6 +436,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` in a fresh namespace, so an older mock namespace, `/4` included, fails normal validation with `invalid_dev_profile`.
   - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with `pnpm inventree:dev reset --yes --database-server` and designated again.
   - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
+  - Before `/5` is switched on, either give `catalogue`, `catalogue_notes`, `choices` and `refused_fields` a level in `intake-server/src/api/read-level.ts`, or say that open tabs must be reloaded at the switch.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 

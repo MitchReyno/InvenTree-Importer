@@ -172,7 +172,6 @@ frontend/src/main.tsx unit-test
 frontend/src/media/pan-zoom-controller.ts unit-test
 intake-server/src/agents/agent-readiness.repository.ts integration-test
 intake-server/src/agents/agent-readiness.service.ts integration-test
-intake-server/src/agents/child/child.ts unit-test
 intake-server/src/agents/credentials/credential-cleanup.repository.ts integration-test
 intake-server/src/agents/credentials/credential-cleanup.service.ts integration-test
 intake-server/src/agents/credentials/credential-command-channel.ts integration-test
@@ -208,7 +207,6 @@ intake-server/src/agents/session/slots.repository.ts integration-test
 intake-server/src/agents/session/turn/turn-runtime.ts unit-test
 intake-server/src/agents/settings.repository.ts integration-test
 intake-server/src/agents/shared-vm/catalog-main.ts unit-test
-intake-server/src/agents/shared-vm/coordinator.ts unit-test
 intake-server/src/agents/shared-vm/credential-main.ts unit-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts functional-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts unit-test

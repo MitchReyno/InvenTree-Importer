@@ -1661,6 +1661,7 @@ describe('raw-output', () => {
     const text = `${'Bearer'.repeat(40_000)}${'t'.repeat(400_000)}`
     const started = performance.now()
     const spans = bearerSpans(text)
+    // TODO(#1392): a busy machine can take longer than this, which fails the test.
     assert.ok(performance.now() - started < 1000)
     assert.strictEqual(spans.at(-1)![1], text.length)
     assert.ok(spans.every(([start, end]) => start < end))
@@ -1686,6 +1687,7 @@ describe('raw-output', () => {
     const text = `${'Bearer '.repeat(30_000)}${'\\t'.repeat(200_000)}token`
     const started = performance.now()
     const spans = bearerSpans(text)
+    // TODO(#1392): a busy machine can take longer than this, which fails the test.
     assert.ok(performance.now() - started < 1000)
     assert.strictEqual(spans.at(-1)![1], text.length)
   })
