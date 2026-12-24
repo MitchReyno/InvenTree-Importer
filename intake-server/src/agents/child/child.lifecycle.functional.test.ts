@@ -991,8 +991,11 @@ describe('agent-child-lifecycle', () => {
         await release('exit')
         const outcomes = await within(Promise.allSettled(sends))
         assert.ok(outcomes.some((outcome) => outcome.status === 'rejected'))
-        // The refusal is latched before the write settles, so nothing more is written.
-        await refusedWithoutWrite(() => child.send({}, AWAIT_EXIT), /agent_input_closed/, log)
+        // The refusal is latched before the write settles, so nothing more is written. A failed
+        // exit already seen is the code the send is refused with.
+        const refused =
+          code === 0 ? /agent_input_closed/ : /agent_input_closed|agent_process_failed/
+        await refusedWithoutWrite(() => child.send({}, AWAIT_EXIT), refused, log)
         await until(() => log.includes('close'), 'the close')
         assertRefusedInFlight(log)
         // A failed exit is known before the read, and a failure is read first, as with no write.

@@ -734,14 +734,10 @@ async function laterTurn(sessionId, init, deliveries, success, refusal) {
  * by a second read past it, or also `ask` a question.
  */
 async function inboxActions(opening) {
-  if (!settings.agent) {
-    return
-  }
   const read = await callTool('read_inbox', { after_seq: '0' })
-  if (settings.agent === 'read') {
-    return
+  if (settings.agent !== 'read') {
+    await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
   }
-  await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
   if (settings.agent === 'ask') {
     await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
   }
@@ -825,8 +821,12 @@ async function claudeOrderingMode(sessionId, init, deliveries, opening) {
         process.exit(9)
       })
       closeInput()
+      if (settings.agent) {
+        await released('handed-out')
+        await inboxActions(opening)
+        log({ event: 'inbox-acted' })
+      }
       await released('release-end')
-      await inboxActions(opening)
       switch (settings.then) {
         case 'success':
           send(success)
@@ -854,7 +854,7 @@ async function claudeOrderingMode(sessionId, init, deliveries, opening) {
       return true
     case 'output-after-refused-write': {
       // A success and a later refusal in one chunk, written once the test has confirmed the
-      // refused write, or on the app's SIGTERM that follows it, whichever comes first. Logged only
+      // refused write, or on a SIGTERM (a Codex refusal's, or the end of Claude's wait). Logged only
       // once the pipe has taken them.
       let writing
       const writeResults = () =>

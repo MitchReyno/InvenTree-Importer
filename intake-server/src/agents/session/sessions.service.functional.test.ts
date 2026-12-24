@@ -1181,7 +1181,8 @@ describe('sessions', () => {
 
   /**
    * One Claude turn whose CLI refuses the operator's chat while it runs, then ends as `then` says.
-   * `agent` is what its agent does with the inbox first; `onRefused` runs before the CLI goes on.
+   * `agent` is what its agent does with the inbox before the refusal; `onRefused` runs before the CLI
+   * goes on.
    */
   async function refusedChatTurn(
     h: SessionHarness,
@@ -1205,7 +1206,16 @@ describe('sessions', () => {
         while (!(await h.events()).some((event) => event.event === 'stdin-closed')) {
           await delay(10)
         }
-        return turn.nextDelivery()
+        const item = await turn.nextDelivery()
+        if (item && 'agent' in settings) {
+          // The agent acts on the item handed out before the write is refused, so its tool calls
+          // take none of the time the turn then waits for the CLI's exit.
+          writeFileSync(join(context.cwd, 'handed-out'), '')
+          while (!(await h.events()).some((event) => event.event === 'inbox-acted')) {
+            await delay(10)
+          }
+        }
+        return item
       }
       await runClaudeSession(
         deps.host,
