@@ -1,16 +1,17 @@
 import { useId, useState } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto, ExpectedParameterDto } from '@invimport/contracts'
-import { Button, Pill, Small, type PillTone } from '#/components/ui'
+import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { useBatchCommands, useRecordSaving } from '#/context'
 import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
-import { NOT_APPLIED_HERE } from '#/records/part-lots'
+import { changeStanding, parameterFound, type Standing } from '#/records/change-standing'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+import { space } from '#/theme/generated/tokens'
+import { ChangeHead } from './ChangeHead'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type PartChange = NonNullable<BatchRecordDto['part_changes']>[number]
@@ -44,44 +45,15 @@ type Draft = { text: string; over: ExpectedParameterDto | null }
 
 const trimmed = ({ text, over }: Draft): Draft => ({ text: text.trim(), over })
 
-const sameRow = (left: ExpectedParameterDto, right: ExpectedParameterDto) =>
-  left.row_pk === right.row_pk && left.data === right.data
-
-/** What became of a confirmed change's value in InvenTree since, or null when it still stands. */
-function movedText(
-  { value, expected }: NonNullable<PartChange['confirmed']>,
-  held: ExpectedParameterDto,
-) {
-  if (held.data === value) {
-    return `InvenTree already has ${value}, so approval changes nothing here.`
+/** A change nobody confirmed yet has no sentence of its own. */
+function unconfirmed(change: ParameterChange, held: string | undefined): Standing {
+  const same = held !== undefined && held === change.proposed?.value
+  return {
+    tone: 'neutral',
+    pill: same ? 'Nothing to change' : 'Not confirmed',
+    text: null,
+    moved: false,
   }
-  if (sameRow(held, expected)) {
-    return null
-  }
-  const moved =
-    held.data === expected.data
-      ? 'InvenTree has replaced this parameter since this was confirmed.'
-      : `InvenTree now has ${held.data}, not the ${expected.data} this was confirmed over.`
-  return `${moved} Confirm it again or clear it before approving.`
-}
-
-function statusOf(
-  change: ParameterChange,
-  held: string | undefined,
-  current: boolean,
-): [PillTone, string] {
-  if (change.confirmed && !current) {
-    return ['warn', NOT_APPLIED_HERE]
-  }
-  if (change.state === 'ready') {
-    return ['ok', 'Confirmed']
-  }
-  if (change.state === 'confirmed_unavailable') {
-    return ['warn', 'Confirmed; not applicable here yet']
-  }
-  return held !== undefined && held === change.proposed?.value
-    ? ['neutral', 'Nothing to change']
-    : ['neutral', 'Not confirmed']
 }
 
 /**
@@ -118,11 +90,12 @@ export function ParameterChangeEditor({
   const text = draft.value.text.trim()
   const working = busy || reading
   const locked = disabled || working || !held || filled
-  const moved = confirmed && held ? movedText(confirmed, held) : null
   const nothingNew = held !== null && text === held.data
   // A clean confirmed value is sent again only over a value it wasn't confirmed over.
-  const unsent = draft.dirty || (confirmed !== undefined && moved !== null)
-  const [tone, status] = statusOf(change, held?.data, current)
+  const standing = confirmed
+    ? changeStanding(change, current, parameterFound(confirmed, rows, change.template_pk, partName))
+    : unconfirmed(change, held?.data)
+  const unsent = draft.dirty || standing.moved
   const target = {
     kind: 'confirm_fill',
     lot_id: change.lot_id,
@@ -203,14 +176,10 @@ export function ParameterChangeEditor({
 
   return (
     <Editor>
-      <Head>
-        <strong>{label}</strong>
-        <Pill tone={tone}>{status}</Pill>
-      </Head>
-      {row && !missing && <span>InvenTree has {row.data}.</span>}
-      {missing && <Small>{missing}</Small>}
-      {confirmed && current && !missing && !moved && <Small>{change.detail}</Small>}
-      {moved && <Moved>{moved}</Moved>}
+      <ChangeHead title={label} standing={standing}>
+        {row && !missing && <span>InvenTree has {row.data}.</span>}
+        {missing && <Small>{missing}</Small>}
+      </ChangeHead>
       {filled && (
         <Small>
           An earlier value to fill is confirmed for this parameter. Clear it under “What approval
@@ -304,16 +273,4 @@ const Editor = styled.div`
   display: grid;
   gap: ${space[2]};
   justify-items: start;
-`
-
-const Head = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: ${space[3]};
-`
-
-const Moved = styled.span`
-  color: ${color.warn};
-  font-size: ${typeVar.small.size};
 `

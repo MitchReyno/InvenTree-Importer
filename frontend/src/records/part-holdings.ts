@@ -95,10 +95,12 @@ export function parameterProblem(row: HeldParameter | undefined, part: string): 
 /** What the Part already has from a company: this number, another one, or nothing. */
 export function heldFrom(
   rows: readonly HeldCompanyPart[],
-  companyPk: string | null,
+  company: { pk: string } | { name: string | null },
   number: string,
 ): { kind: 'none' } | { kind: 'same' | 'other'; row: HeldCompanyPart } {
-  const own = rows.filter((row) => row.company_pk === companyPk)
+  const own = rows.filter((row) =>
+    'pk' in company ? row.company_pk === company.pk : row.company === company.name,
+  )
   const same = own.find((row) => row.number === number)
   if (same) {
     return { kind: 'same', row: same }

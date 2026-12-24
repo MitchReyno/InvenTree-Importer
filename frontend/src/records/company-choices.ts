@@ -40,6 +40,18 @@ export function companyChoices(
   ]
 }
 
+/** How the companies of a Part's own parts name it: a drafted one has only its name to go by. */
+export function companyIdentity(
+  batch: Pick<CaptureSnapshotDto, 'catalogue_drafts'>,
+  company: CompanyReference,
+): { pk: string } | { name: string | null } {
+  if (!isDraftReference(company)) {
+    return { pk: company.pk }
+  }
+  const draft = batch.catalogue_drafts?.find((item) => item.draft_id === company.draft_id)
+  return { name: draft?.kind === 'manufacturer' ? draft.value.name : null }
+}
+
 /** The one company of that name, or undefined when none or several have it. */
 export function companyNamed(choices: readonly CompanyChoice[], name: string | undefined) {
   const named = choices.filter(({ label }) => label === name || label === `${name} (new)`)

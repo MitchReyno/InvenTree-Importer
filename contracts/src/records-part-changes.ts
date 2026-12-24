@@ -227,7 +227,7 @@ export function saysChange(
   }
   const { template, name, value } = given
   return (
-    changes.some(
+    [...changes, ...(record.fills ?? [])].some(
       (item) => item.template_pk === template.pk && item.proposed?.value === clip(value),
     ) ||
     (record.unsupported ?? []).some(

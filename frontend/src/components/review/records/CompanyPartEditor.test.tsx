@@ -154,8 +154,31 @@ describe('CompanyPartEditor', () => {
   it('says when the Part gained a chosen company’s part since', () => {
     const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC-OTHER' }]
     render(editor({ change: chosen(YAGEO, 'RC0603'), rows }))
-    expect(screen.getByText(/already has RC-OTHER from Yageo/)).toBeVisible()
+    expect(screen.getByText('Needs choosing again')).toBeVisible()
+    expect(screen.getByText(/already has RC-OTHER from Yageo.*clear this/)).toBeVisible()
     expect(screen.queryByText(/One approval adds/)).toBeNull()
+  })
+
+  it('has nothing left to do once the Part has the part chosen, which can still be cleared', async () => {
+    const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC0603' }]
+    render(editor({ change: chosen(YAGEO, 'RC0603'), rows }))
+    expect(screen.getByText('InvenTree has this already')).toBeVisible()
+    expect(screen.getByText(/^Nothing is left to do here/)).toBeVisible()
+    expect(screen.queryByText(/already has/)).toBeNull()
+    expect(screen.queryByText('Confirmed')).toBeNull()
+    expect(screen.queryByText(/One approval adds/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear manufacturer part' })).toBeEnabled()
+    // The pill stays about what is chosen while a draft says something else.
+    await userEvent.type(screen.getByLabelText('MPN'), '-9')
+    expect(screen.getByText('InvenTree has this already')).toBeVisible()
+    expect(screen.getByText(/never adds another/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
+  })
+
+  it('knows a drafted maker an earlier round made by its name', () => {
+    const rows = [{ row_pk: '7102', company_pk: '640', company: 'SEEQ', number: 'DQ2816' }]
+    render(editor({ change: chosen(DRAFT_MAKER, 'DQ2816'), rows }))
+    expect(screen.getByText('InvenTree has this already')).toBeVisible()
   })
 
   it('waits when another tab chose a part under a draft', async () => {

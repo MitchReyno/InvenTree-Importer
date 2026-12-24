@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest'
 import { DRAFT_MAKER, VISHAY, YAGEO, partBatch } from '#/test/existing-part'
-import { companyChoiceValue, companyChoices, companyNamed } from './company-choices'
+import {
+  companyChoiceValue,
+  companyChoices,
+  companyIdentity,
+  companyNamed,
+} from './company-choices'
 
 const makers = companyChoices(partBatch, 'manufacturer')
 
@@ -14,6 +19,12 @@ it('offers the companies read in the role, and drafts as manufacturers only', ()
     makers.map(({ value }) => value),
   )
   expect(companyChoiceValue(null)).toBe('')
+})
+
+it('knows a drafted company by its name, and any other by its PK', () => {
+  expect(companyIdentity(partBatch, YAGEO)).toEqual({ pk: YAGEO.pk })
+  expect(companyIdentity(partBatch, DRAFT_MAKER)).toEqual({ name: 'SEEQ' })
+  expect(companyIdentity({}, DRAFT_MAKER)).toEqual({ name: null })
 })
 
 it('finds a company by name only when one company has it', () => {

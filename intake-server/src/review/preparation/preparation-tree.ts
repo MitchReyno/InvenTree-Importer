@@ -294,7 +294,7 @@ export function preparationTree(
     }
   }
   addStageEffects(plan, nodes, add, partKey, names)
-  addExistingPartChanges(plan, nodes, add, partKey, {
+  addExistingPartChanges(plan, add, partKey, {
     template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
     company: (company) => tree.namedBy('manufacturer', company).label,
   })
@@ -431,16 +431,15 @@ function targetKey(
   return operation ? partKey(operation) : `part:pk:${part}`
 }
 
-/** `/5`'s changes to an existing Part, each under the Part; one that adds a record updates it. */
+/** `/5`'s changes to an existing Part, each under the Part. */
 function addExistingPartChanges(
   plan: ExecutablePlan,
-  nodes: Node[],
   add: AddNode,
   partKey: (operation: Operation) => string,
   names: ChangeNames,
 ) {
   const changes = (isEffectsPlan(plan) && plan.existingPartChanges) || []
-  for (const { part, node, gains } of existingPartNodes(changes, names)) {
+  for (const { part, node } of existingPartNodes(changes, names)) {
     const parent = targetKey(plan, partKey, part, null)
     const shown = node.changes?.map(({ field, before, after }) => ({
       field: clip(field),
@@ -448,9 +447,6 @@ function addExistingPartChanges(
       after: after && clip(after),
     }))
     add({ ...node, parent_key: parent, ...(shown ? { changes: shown } : {}) })
-    if (gains) {
-      partGains(nodes, parent, gains.field, gains.after)
-    }
   }
 }
 
@@ -509,7 +505,8 @@ function addStageEffects(
     add({
       key: `parameter_fill:${key}`,
       kind: 'parameter',
-      label: `${template}: ${fill.value}`,
+      // An update's row names the field, and its change gives the value.
+      label: update ? template : `${template}: ${fill.value}`,
       state: update ? 'update' : 'new',
       parent_key: parent,
       part_subject_id: fill.partSubjectId,

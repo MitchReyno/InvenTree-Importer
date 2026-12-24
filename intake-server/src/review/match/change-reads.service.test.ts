@@ -109,6 +109,60 @@ describe('change-reads.service', () => {
     }
   })
 
+  test('a value that moved is kept for the issue, only where one other value was read', async () => {
+    const cases: [Held, string | undefined][] = [
+      [{ parameters: [{ ...row, data: '1 kΩ' }] }, '1 kΩ'],
+      // Someone made the row again.
+      [{ parameters: [{ ...row, pk: '56', data: '1 kΩ' }] }, '1 kΩ'],
+      [{ parameters: [{ ...row, pk: '56' }] }, undefined],
+      [{ parameters: [{ ...row, data: ' ' }] }, undefined],
+      [{ parameters: [] }, undefined],
+      // Neither of two speaks for the parameter.
+      [
+        {
+          parameters: [
+            { ...row, data: '1 kΩ' },
+            { ...row, pk: '56', data: '2 kΩ' },
+          ],
+        },
+        undefined,
+      ],
+    ]
+    for (const [held, value] of cases) {
+      const { reader } = target(held)
+      const reads = { part: '144', parameters: [change], companies: [] }
+      const { parameters } = await readChangeFacts(reader, reads, DEADLINE)
+      assert.deepEqual(parameters, [
+        { template: '12', state: 'changed', ...(value === undefined ? {} : { held: value }) },
+      ])
+    }
+  })
+
+  test('only the first value that moved is kept, so the validation stays in its bound', async () => {
+    const { reader } = target({
+      parameters: ['12', '13', '14'].map((template, at) => ({
+        pk: String(at + 55),
+        template,
+        data: at === 0 ? change.value : '1 kΩ',
+      })),
+    })
+    const parameters = ['12', '13', '14'].map((template, at) => ({
+      ...change,
+      template,
+      expected: { ...change.expected, row: String(at + 55) },
+    }))
+    const facts = await readChangeFacts(
+      reader,
+      { part: '144', parameters, companies: [] },
+      DEADLINE,
+    )
+    assert.deepEqual(facts.parameters, [
+      { template: '12', state: 'held' },
+      { template: '13', state: 'changed', held: '1 kΩ' },
+      { template: '14', state: 'changed' },
+    ])
+  })
+
   test('a value its template wouldn’t keep is refused, for a fill as for a change', async () => {
     const values = { ...RULES, choices: ['10 kΩ'] }
     const template: Held['template'] = { kind: 'found', value: { pk: '12', values } }

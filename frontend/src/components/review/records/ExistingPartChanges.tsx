@@ -84,6 +84,9 @@ export function ExistingPartChanges({
   const offered = state !== 'off' || Boolean(record.part_changes?.length)
   const shown = lots.filter(({ row, current }) => {
     const unsaved = isUnsaved(row)
+    if (dropped) {
+      return unsaved
+    }
     if (current) {
       return offered || unsaved
     }

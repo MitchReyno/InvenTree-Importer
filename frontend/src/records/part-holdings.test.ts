@@ -74,10 +74,12 @@ it('only a value of up to 500 characters can be replaced', () => {
 it('a company part is the same, another number, or none of that company', () => {
   const unnumbered = { ...maker, row_pk: '7102', number: null }
   const rows = [unnumbered, maker]
-  expect(heldFrom(rows, '601', 'CRCW-10K')).toEqual({ kind: 'same', row: maker })
-  expect(heldFrom(rows, '601', 'crcw-10k')).toEqual({ kind: 'other', row: unnumbered })
-  expect(heldFrom(rows, '12', 'CRCW-10K')).toEqual({ kind: 'none' })
-  expect(heldFrom(rows, null, 'CRCW-10K')).toEqual({ kind: 'none' })
+  expect(heldFrom(rows, { pk: '601' }, 'CRCW-10K')).toEqual({ kind: 'same', row: maker })
+  expect(heldFrom(rows, { pk: '601' }, 'crcw-10k')).toEqual({ kind: 'other', row: unnumbered })
+  expect(heldFrom(rows, { pk: '12' }, 'CRCW-10K')).toEqual({ kind: 'none' })
+  // A company drafted in the batch is known only by its name, which InvenTree keeps unique.
+  expect(heldFrom(rows, { name: 'Vishay' }, 'CRCW-10K')).toEqual({ kind: 'same', row: maker })
+  expect(heldFrom(rows, { name: 'vishay' }, 'CRCW-10K')).toEqual({ kind: 'none' })
   expect(rows.map(companyPartText)).toEqual([
     'one without a number from Vishay',
     'CRCW-10K from Vishay',

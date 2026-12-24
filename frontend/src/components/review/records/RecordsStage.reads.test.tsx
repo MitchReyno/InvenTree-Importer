@@ -988,6 +988,51 @@ describe('an existing Part’s changes', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus())
   })
 
+  it('shows no empty section for a record that is gone when its unsaved change is elsewhere', async () => {
+    const fill = {
+      kind: 'parameter',
+      label: 'Voltage rating',
+      lot_id: LOT_1,
+      part_pk: PART.pk,
+      template_pk: '214',
+      state: 'needs_confirmation',
+      detail: 'Enter the value to fill, or leave it empty.',
+    } as const
+    let now = [
+      partRecord([confirmedTolerance()], {
+        fills: [fill],
+        match_target: {
+          decision: 'fill_gaps',
+          part_pk: PART.pk,
+          name: PART.name,
+          lot_ids: [LOT_1],
+        },
+      }),
+    ]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.type(screen.getByLabelText('Voltage rating to fill'), '16V')
+    now = []
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByLabelText('Voltage rating to fill')).toHaveValue('16V')
+    expect(screen.queryByRole('region', { name: 'Changes to RES-0144' })).toBeNull()
+  })
+
   it('focuses the record’s title once its changes are discarded to open another', async () => {
     render(stage(async () => holdings(), false))
     await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
