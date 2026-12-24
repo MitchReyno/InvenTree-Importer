@@ -587,6 +587,7 @@ export function leadBatch(mode: 6 | 7, sealed: readonly Photo[], options: BatchO
             (row !== undefined && String(row.revision) === String(source.revision))
           )
         }) &&
+        // TODO(#1393): the server also refuses a `/7` record that cites no set.
         sources.sets.every((source) => {
           const lot = lots.find((each) => each.id === source.lot_id)
           return lot !== undefined && String(lot.version) === String(source.version)
