@@ -6,6 +6,7 @@ import type {
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import {
+  isUsableVersion,
   MEDIA_INPUT_MAX_BYTES,
   MEDIA_INPUT_MAX_SUBJECTS,
   MEDIA_INPUT_MAX_VERSIONS,
@@ -194,7 +195,10 @@ export const BATCH_MEDIA_SCOPE = Symbol('batch media scope')
 
 type Evidence = MediaSnapshotDto['evidence']
 
-/** The batch scope skips evidence still preparing; it arrives later as new evidence. */
+/**
+ * The batch scope skips evidence still preparing; it arrives later as new evidence. It also skips
+ * a PDF too long to preview, since the lead reads only page previews.
+ */
 function readyEvidence(snapshot: MediaSnapshotDto): Evidence {
   return snapshot.evidence.filter((evidence) => {
     const originals = evidence.versions.filter((version) => version.kind === 'original')
@@ -254,7 +258,7 @@ export function scopeMediaInputs(
       const selected = chosenVersions.has(version.id)
       const original = version.kind === 'original'
       if (selected || original) {
-        if (version.state !== 'ready') {
+        if (!isUsableVersion(version)) {
           throw unavailable('not_ready')
         }
         versions.push({

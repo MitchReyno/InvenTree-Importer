@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
+import { isUsableVersion } from '@invimport/contracts/media'
 import { mediaIdentityLabels } from '#/media/identity-labels'
 import { ChoicePicker } from '#/forms'
 
@@ -41,7 +42,7 @@ export function SubjectAttachmentChoice({ batch, subjectId, snapshot, disabled, 
           { value: 'declined', label: `No attachment for this ${noun}` },
           ...snapshot.evidence.flatMap((evidence) =>
             evidence.versions
-              .filter((version) => version.state === 'ready')
+              .filter((version) => isUsableVersion(version))
               .map((version) => ({
                 value: version.id,
                 label: labels.versions.get(version.id) ?? version.id,

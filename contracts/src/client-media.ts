@@ -1,4 +1,4 @@
-import type { MediaEditDto } from './media.ts'
+import type { MediaDatasheetFetchDto, MediaEditDto } from './media.ts'
 import { isMediaLabel, isMediaSourceSize } from './media.ts'
 import { Revision } from './scalars.ts'
 import { successfulData } from './client-policy.ts'
@@ -48,6 +48,15 @@ export function mediaClient(baseUrl: string, csrfToken: string, transport: typeo
     edit: (batchId: string, input: MediaEditDto, key: string) =>
       successfulData(
         client.POST('/api/v1/batches/{batchId}/media/commands', {
+          params: { path: { batchId } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    fetchDatasheet: (batchId: string, input: MediaDatasheetFetchDto, key: string) =>
+      successfulData(
+        client.POST('/api/v1/batches/{batchId}/media/datasheets', {
           params: { path: { batchId } },
           body: input,
           headers: commandHeaders(key),

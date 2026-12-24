@@ -1,8 +1,6 @@
 {
   "owners": {
-    "access": {
-      "tables": ["access_login", "access_session", "operator_identity"]
-    },
+    "access": { "tables": ["access_login", "access_session", "operator_identity"] },
     "agents": {
       "tables": [
         "agent_attempt_credential",
@@ -2765,6 +2763,21 @@
         "processing_lot_work": "processing"
       },
       "reason": "Reads the lot's Research and Images jobs whose sealed input names another outcome and whose session has no match item for this one, so each is told the new outcome once."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "f56a107365bcb923",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_match": "processing/match",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
     },
     {
       "file": "src/processing/proposals.repository.ts",

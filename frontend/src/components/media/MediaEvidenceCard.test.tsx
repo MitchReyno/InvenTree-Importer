@@ -16,7 +16,12 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
 
-function show(versions: MediaVersionDto[], linked?: string, disabled = false) {
+function show(
+  versions: MediaVersionDto[],
+  linked?: string,
+  disabled = false,
+  extract?: Parameters<typeof MediaEvidenceCard>[0]['extract'],
+) {
   const onCrop = vi.fn()
   const evidence = photoEvidence(2, 'a.jpg', { versions })
 
@@ -34,6 +39,7 @@ function show(versions: MediaVersionDto[], linked?: string, disabled = false) {
       linkedVersionId={linked}
       disabled={disabled}
       onCrop={onCrop}
+      extract={extract}
     />,
   )
 
@@ -107,4 +113,40 @@ test('debug mode shows the kept bytes, and the decoder once one has read them', 
   expect(version('Shown original').getByText('decoder/7')).toBeInTheDocument()
   expect(version('Shown derived').getByText('SHA-256')).toBeInTheDocument()
   expect(version('Shown derived').queryByText('Decoder build')).toBeNull()
+})
+
+test('pages are cut from a PDF original, even one too long to preview, and progress is said there', async () => {
+  const long = photoVersion(0x102, 2, {
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  })
+  const onExtract = vi.fn(async () => true)
+  const derivation = {
+    id: mediaId(9),
+    evidence_id: mediaId(2),
+    recipe: {
+      version: 'pdf-page-extract/1' as const,
+      source_version_id: long.id,
+      source_digest: long.digest,
+      first_page: 3,
+      last_page: 5,
+    },
+    state: 'queued' as const,
+    version_id: null,
+  }
+  show([long, crop], undefined, false, {
+    derivations: [derivation],
+    disabled: false,
+    onExtract,
+    onDirtyChange: vi.fn(),
+  })
+  const document = version('Shown original')
+  expect(document.getByText(/Too long or too large to preview/)).toBeVisible()
+  expect(document.getByRole('status')).toHaveTextContent('Cutting pages 3–5…')
+  expect(version('Shown derived').queryByRole('form')).toBeNull()
+
+  await userEvent.type(document.getByRole('textbox', { name: 'First page' }), '7')
+  await userEvent.click(document.getByRole('button', { name: 'Cut pages' }))
+  expect(onExtract.mock.calls).toEqual([[long, { first_page: 7, last_page: 7 }]])
 })

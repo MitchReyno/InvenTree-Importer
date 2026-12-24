@@ -1,8 +1,6 @@
 import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, DecidedTarget, ManualIssueDto } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
@@ -18,7 +16,7 @@ import { requireBoundedClosure } from './media/media-material.service.ts'
 import { confirmedFills } from '#/records/fills.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media/media-plan.ts'
-import { lotProposals } from '#/processing/reads.service.ts'
+import { researchDatasheet } from '#/processing/research-datasheet.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
@@ -160,22 +158,6 @@ export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillRea
       ]),
     )
   }
-}
-
-/** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
-async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
-  const rows = await lotProposals(client, lotId, facts)
-  for (const row of rows.rows) {
-    verifyBytes(row.value_bytes, row.value_digest)
-    const value = strictJson(row.value_bytes.toString('utf8')) as {
-      schema_version?: unknown
-      datasheet?: { url?: string; version?: { version_id: string } }
-    }
-    if (value.schema_version === 'research/1') {
-      return value.datasheet
-    }
-  }
-  return undefined
 }
 
 /** What a deployment and its caller give `stageScope` beyond the lots themselves. */

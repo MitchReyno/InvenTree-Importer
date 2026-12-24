@@ -121,6 +121,26 @@ describe('inputs.service', () => {
     assert.deepEqual(versionsOf(snapshot({ evidence }), BATCH_MEDIA_SCOPE), [testId('6', 2)])
   })
 
+  test('a linked PDF too long to preview holds no lot up, and the lead is not given it', () => {
+    const photo = decodedPhoto(1, { linked_subject_ids: [LOT] })
+    const document = {
+      ...photo,
+      versions: photo.versions.map((version) => ({
+        ...version,
+        media_type: 'application/pdf' as const,
+        state: 'limit_exceeded' as const,
+        pages: [],
+      })),
+    }
+    const evidence = [document, decodedPhoto(2)]
+
+    assert.deepEqual(versionsOf(snapshot({ evidence }), [LOT]), [document.versions[0]!.id])
+    assert.notInclude(
+      versionsOf(snapshot({ evidence }), BATCH_MEDIA_SCOPE),
+      document.versions[0]!.id,
+    )
+  })
+
   test('more subjects or versions than a manifest holds are refused', () => {
     const subjects = Array.from({ length: MEDIA_INPUT_MAX_SUBJECTS + 1 }, (_, n) =>
       testId('8', n + 1),

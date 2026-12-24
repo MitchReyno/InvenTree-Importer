@@ -221,6 +221,23 @@ export function selectLotProposals(
   )
 }
 
+/** A lot's proposals under its outcome and identity as Match has them now, newest first. */
+export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
+  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
+    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+     JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
+     JOIN public.processing_match current ON current.lot_id = pm.lot_id
+       AND current.outcome_revision = pm.outcome_revision
+       AND current.identity_revision = pm.identity_revision
+     JOIN public.processing_message m ON m.id = p.message_id
+     LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     WHERE pm.lot_id = $1
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
+     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+    [lotId],
+  )
+}
+
 /** How many proposals an attempt has published. */
 export function countAttemptProposals(client: PoolClient, attemptId: string) {
   return executeDatabaseQuery(

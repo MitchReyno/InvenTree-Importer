@@ -14,6 +14,7 @@ import type {
   WebPageSourceDto,
 } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
+import { isUsableVersion, type MediaSnapshotDto, type MediaVersionDto } from './media.ts'
 import { companiesAgree, partNumber } from './identifiers.ts'
 import {
   citedEntry,
@@ -1192,7 +1193,7 @@ export function existingPartFills(
       detail: ready
         ? clip(`One approval adds the confirmed datasheet to ${name}.`)
         : urlOnly
-          ? 'Research found only a web address; add the datasheet PDF in Capture and select it.'
+          ? 'Research found only a web address. Fetch the PDF or add it in Capture, then select it as the Part’s attachment.'
           : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
     })
   }
@@ -1210,6 +1211,56 @@ export function existingPartFills(
     .sort((a, b) => priority(a) - priority(b))
     .slice(0, 40)
     .map(applies)
+}
+
+/** The newest copy fetched from each address, and whether it can be chosen yet. */
+export type FetchedCopies = ReadonlyMap<
+  string,
+  NonNullable<NonNullable<BatchRecordDto['datasheet_fetch']>['copy']>
+>
+
+export function fetchedCopiesOf(media: Pick<MediaSnapshotDto, 'evidence'>): FetchedCopies {
+  const copies = new Map<string, { evidence_id: string; at: string; state: CopyState }>()
+  for (const { id, fetched_from: source, versions } of media.evidence) {
+    const original = versions.find((version) => version.kind === 'original')
+    if (source && original && source.fetched_at > (copies.get(source.url)?.at ?? '')) {
+      copies.set(source.url, { evidence_id: id, at: source.fetched_at, state: copyState(original) })
+    }
+  }
+  return new Map([...copies].map(([url, { evidence_id, state }]) => [url, { evidence_id, state }]))
+}
+
+type CopyState = 'preparing' | 'usable' | 'unusable'
+
+function copyState(version: MediaVersionDto): CopyState {
+  if (version.state === 'queued') {
+    return 'preparing'
+  }
+  return isUsableVersion(version) ? 'usable' : 'unusable'
+}
+
+/**
+ * The address to fetch a Part's datasheet from: the first of its lots whose own Research names one
+ * without a file, unless a datasheet is already chosen. The server fetches only a lot's own address.
+ */
+export function datasheetFetch(
+  partId: string | null,
+  lotIds: readonly string[],
+  ownResearch: ResearchOf,
+  chosen: ReadonlySet<string>,
+  copies: FetchedCopies,
+): NonNullable<BatchRecordDto['datasheet_fetch']> | undefined {
+  if ([partId, ...lotIds].some((subject) => subject !== null && chosen.has(subject))) {
+    return undefined
+  }
+  for (const lotId of lotIds) {
+    const datasheet = ownResearch(lotId)?.value.datasheet
+    if (datasheet?.url !== undefined && datasheet.version === undefined) {
+      const copy = copies.get(datasheet.url)
+      return { lot_id: lotId, url: datasheet.url, ...(copy ? { copy } : {}) }
+    }
+  }
+  return undefined
 }
 
 /** One fill lot's key parameters Match found missing, each with Research's value and its own. */

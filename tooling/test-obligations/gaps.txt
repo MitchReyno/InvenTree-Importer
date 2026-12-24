@@ -184,7 +184,6 @@ intake-server/src/media/decoder-cleanup.ts functional-test
 intake-server/src/media/dispatcher-main.ts unit-test
 intake-server/src/media/docker-decoder.ts functional-test
 intake-server/src/media/docker-decoder.ts unit-test
-intake-server/src/media/edit.service.ts integration-test
 intake-server/src/media/encoding.service.ts integration-test
 intake-server/src/media/evidence.repository.ts integration-test
 intake-server/src/media/figure-renders/figure-render-consumer.ts integration-test
@@ -194,13 +193,11 @@ intake-server/src/media/groups.repository.ts integration-test
 intake-server/src/media/image-selections/image-selections.repository.ts integration-test
 intake-server/src/media/local-launcher.ts functional-test
 intake-server/src/media/locks.repository.ts integration-test
-intake-server/src/media/media.service.ts integration-test
 intake-server/src/media/pins.repository.ts integration-test
 intake-server/src/media/previews.repository.ts integration-test
 intake-server/src/media/removal/removals.repository.ts integration-test
 intake-server/src/media/rendition-backfill.repository.ts integration-test
 intake-server/src/media/transaction.ts integration-test
-intake-server/src/media/worker.service.ts integration-test
 intake-server/src/operations/activation-lock.repository.ts integration-test
 intake-server/src/operations/archive.service.ts integration-test
 intake-server/src/operations/config.ts integration-test

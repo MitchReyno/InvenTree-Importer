@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg'
 import {
   DEFAULT_DECISION_SETTINGS,
   lotLocationGroups,
+  fetchedCopiesOf,
   mediaKindsOf,
   projectRecords,
   type BatchRecordsDto,
@@ -116,6 +117,7 @@ export function recordsReader(
             )
           : [],
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
+        ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
         fillConfirmations: fillsOf(confirmed),
         changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>
           expected ? [{ ...value, expected }] : [],

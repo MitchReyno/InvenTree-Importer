@@ -890,6 +890,70 @@ test('a shared Part lists each lot’s fills, whichever lot comes first', () => 
   }
 })
 
+test('a Part offers to fetch a datasheet Research has only an address for, until one is chosen', () => {
+  const url = 'https://example.com/crystal.pdf'
+  const input = (values: object, more: Partial<RecordsInput> = {}) => ({
+    processing: processing([
+      job(700, crystalLot, 'research', [
+        proposal(701, research(crystalLot, { datasheet: { sources: [note], ...values } })),
+      ]),
+    ]),
+    match: match([matchLot(crystalLot)]),
+    fetchedCopies: new Map(),
+    ...more,
+  })
+  const offered = (values: object, more?: Partial<RecordsInput>) =>
+    byKey(project(input(values, more)), `part:${crystalPart}`).datasheet_fetch
+
+  assert.deepEqual(offered({ url }), { lot_id: crystalLot, url })
+  const copy = { evidence_id: id(850), state: 'usable' as const }
+  assert.deepEqual(offered({ url }, { fetchedCopies: new Map([[url, copy]]) }), {
+    lot_id: crystalLot,
+    url,
+    copy,
+  })
+  // Nothing to fetch: a file already chosen, a file Research found itself, or no media to keep it.
+  assert.equal(offered({ url }, { datasheetSubjects: [crystalPart] }), undefined)
+  assert.equal(offered({ url }, { datasheetSubjects: [crystalLot] }), undefined)
+  assert.equal(offered({ url, version: { evidence_id: id(860), version_id: id(861) } }), undefined)
+  assert.equal(offered({ url }, { fetchedCopies: undefined }), undefined)
+})
+
+test('an existing Part offers it only where the file has somewhere to go', () => {
+  const url = 'https://example.com/mcu.pdf'
+  const mcu = { pk: '12', name: 'MCU-0012' }
+  const part = { pk: '12', name: 'MCU-0012', has_image: true }
+  const offered = (decision: object, more: Partial<RecordsInput> = {}) =>
+    byKey(
+      project({
+        capture: captureWith(capture.parts as unknown as object[], [
+          agentLot(fillLot, fillPart, 'MCU tube'),
+        ]),
+        processing: processing([
+          job(702, fillLot, 'research', [
+            proposal(703, research(fillLot, { datasheet: { url, sources: [note] } })),
+          ]),
+        ]),
+        match: match([decision]),
+        fetchedCopies: new Map(),
+        ...more,
+      }),
+      `part:${fillPart}`,
+    ).datasheet_fetch
+
+  const lacking = { part, missing: [{ kind: 'datasheet' }] }
+  assert.deepEqual(offered(decided(fillLot, 'fill_gaps', mcu, lacking)), { lot_id: fillLot, url })
+  const stocked = decided(fillLot, 'add_stock', mcu, { part })
+  assert.equal(offered(stocked), undefined)
+  const chosen = {
+    lot_id: fillLot,
+    part_pk: '12',
+    role: 'manufacturer' as const,
+    choice: { company: ref(909, 'company'), number: 'MCU-12' },
+  }
+  assert.deepEqual(offered(stocked, { companyParts: [chosen] }), { lot_id: fillLot, url })
+})
+
 test('two lots filling one shared Part each show their own confirmed parameter, in either order', () => {
   const secondLot = id(115)
   const mcu = { pk: '12', name: 'MCU-0012' }

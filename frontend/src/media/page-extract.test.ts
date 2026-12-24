@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import type { MediaSnapshotDto } from '@invimport/contracts'
+import { mediaId, photoVersion } from '#/test/media-evidence'
+import {
+  canCutPages,
+  derivationText,
+  extractedPages,
+  pageRangeText,
+  parsePageRange,
+} from './page-extract'
+
+const extract = {
+  version: 'pdf-page-extract/1',
+  source_version_id: mediaId(2),
+  source_digest: 'a'.repeat(64),
+  first_page: 3,
+  last_page: 5,
+} as const
+
+const derivation = (extra: Partial<MediaSnapshotDto['derivations'][number]>) => ({
+  id: mediaId(9),
+  evidence_id: mediaId(1),
+  recipe: extract,
+  state: 'queued' as const,
+  version_id: null,
+  ...extra,
+})
+
+describe('page extracts', () => {
+  it('cuts only a PDF original the decoder could open, however long', () => {
+    const can = (extra: Parameters<typeof photoVersion>[2]) =>
+      canCutPages(photoVersion(2, 1, { pages: [], ...extra }))
+
+    const pdf = { media_type: 'application/pdf' } as const
+
+    expect(can({ ...pdf, state: 'limit_exceeded' })).toBe(true)
+    expect(can({ ...pdf, state: 'ready' })).toBe(true)
+    expect(can({ ...pdf, state: 'encrypted' })).toBe(false)
+    expect(can({ ...pdf, state: 'queued' })).toBe(false)
+    expect(can({ ...pdf, state: 'ready', kind: 'derived' })).toBe(false)
+    expect(can({})).toBe(false)
+  })
+
+  it('names the pages of an extract, and of nothing else', () => {
+    expect(extractedPages(photoVersion(2, 1, { kind: 'derived', recipe: extract }))).toBe(
+      'pages 3–5',
+    )
+    expect(extractedPages(photoVersion(2, 1))).toBeNull()
+    expect(pageRangeText({ first_page: 7, last_page: 7 })).toBe('page 7')
+  })
+
+  it.each([
+    ['3', '5', 0, { first_page: 3, last_page: 5 }],
+    [' 7 ', '', 0, { first_page: 7, last_page: 7 }],
+    ['4999', '5000', 0, { first_page: 4999, last_page: 5000 }],
+    ['1', '30', 30, { first_page: 1, last_page: 30 }],
+    ['1', '31', 0, 'Choose at most 30 pages.'],
+    ['5', '3', 0, 'The last page can’t come before the first.'],
+    ['2', '13', 12, 'This document has 12 pages.'],
+    ['0', '3', 0, 'Enter whole page numbers, starting from 1.'],
+    ['1.5', '3', 0, 'Enter whole page numbers, starting from 1.'],
+    ['3, 5', '6', 0, 'Enter whole page numbers, starting from 1.'],
+    ['', '', 0, 'Enter whole page numbers, starting from 1.'],
+  ])('reads “%s” to “%s” of %i pages', (first, last, length, expected) => {
+    expect(parsePageRange(first, last, length)).toEqual(expected)
+  })
+
+  it('says how a crop or an extract is going, and what to do about a refusal', () => {
+    expect(derivationText(derivation({}))).toBe('Cutting pages 3–5…')
+    expect(derivationText(derivation({ state: 'interrupted' }))).toBe(
+      'Couldn’t cut pages 3–5. Try again.',
+    )
+    expect(
+      derivationText(derivation({ state: 'encrypted', extract_failure: 'pdf_encrypted' })),
+    ).toBe('Couldn’t cut pages 3–5: the PDF is protected. Save an unprotected copy and add that.')
+    const crop = {
+      version: 'documentary-region/1',
+      source_version_id: mediaId(2),
+      source_digest: 'a'.repeat(64),
+    } as unknown as MediaSnapshotDto['derivations'][number]['recipe']
+    expect(derivationText(derivation({ recipe: crop, state: 'limit_exceeded' }))).toBe(
+      'Crop preparation: limit exceeded',
+    )
+  })
+})

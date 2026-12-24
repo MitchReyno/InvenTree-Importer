@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
@@ -15,11 +15,11 @@ const evidence = photoEvidence(2, 'reel.jpg', {
   versions: [photoVersion(0x102, 2), photoVersion(0x103, 2, { state: 'queued', pages: [] })],
 })
 
-function show(subjectId: string, attachments: Attachment[] = []) {
+function show(subjectId: string, attachments: Attachment[] = [], shown = evidence) {
   const snapshot: MediaSnapshotDto = {
     batch_id: batch.id,
     revision: '1',
-    evidence: [evidence],
+    evidence: [shown],
     attachments,
     groups: [],
     derivations: [],
@@ -97,4 +97,21 @@ test('the chosen version is named', () => {
 
 test('a subject the batch doesn’t have shows nothing', () => {
   expect(show(mediaId(9)).container).toBeEmptyDOMElement()
+})
+
+test('a document too long to preview is offered whole, and one that can’t be opened isn’t', async () => {
+  const files = (state: 'limit_exceeded' | 'encrypted') =>
+    photoEvidence(2, 'book.pdf', {
+      versions: [photoVersion(0x102, 2, { media_type: 'application/pdf', pages: [], state })],
+    })
+
+  const { edit } = show(a, [], files('limit_exceeded'))
+  await userEvent.click(picker('Attachment for Packet A'))
+  await userEvent.click(screen.getAllByRole('option')[2])
+  expect(edit).toHaveBeenCalledWith(expect.objectContaining({ version_id: ready }))
+  cleanup()
+
+  show(a, [], files('encrypted'))
+  await userEvent.click(picker('Attachment for Packet A'))
+  expect(screen.getAllByRole('option')).toHaveLength(2)
 })

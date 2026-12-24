@@ -10,6 +10,8 @@ import {
   photoIds,
 } from '#test/support/fake-media-batch.ts'
 import type { BlobStore } from './blobs/blob-store.service.ts'
+import type { DatasheetSources } from './fetch/datasheet-fetch.service.ts'
+import { FETCH_REFUSALS, FetchRefusal } from './fetch/fetch-refusal.ts'
 import { registerMediaRoutes } from './routes.ts'
 
 const { evidence, original, preview } = photoIds(1)
@@ -17,7 +19,11 @@ const PAGE_DIGEST = sha256Hex(Buffer.from('page'))
 const MEDIA = `/api/v1/batches/${FAKE_BATCH}/media`
 
 /** The media routes over a batch of one photo, with each blob's bytes its own digest. */
-function routes({ configured = true } = {}) {
+function routes({
+  configured = true,
+  lots = [],
+  datasheets,
+}: { configured?: boolean; lots?: string[]; datasheets?: DatasheetSources } = {}) {
   const verified: string[] = []
   const store = {
     read: async (digest: string) => Buffer.from(digest),
@@ -27,6 +33,7 @@ function routes({ configured = true } = {}) {
     },
   } as unknown as BlobStore
   const { pool } = fakeMediaBatch({
+    lots,
     routes: [
       {
         match: /^select "blob_digest", "version_id" from "media_preview"/,
@@ -46,6 +53,8 @@ function routes({ configured = true } = {}) {
       ...(configured ? { apiKey: 'token' } : {}),
     },
     store,
+    undefined,
+    datasheets,
   )
   return { app, verified }
 }
@@ -106,6 +115,41 @@ describe('routes', () => {
     for (const ids of ['', `${evidence},${evidence}`, 'first']) {
       assert.strictEqual((await impact(ids)).statusCode, 400)
     }
+  })
+
+  test('Fetch PDF is not offered without Processing, whose Research has the address', async () => {
+    const response = await routes().app.inject({
+      method: 'POST',
+      url: `${MEDIA}/datasheets`,
+      payload: { lot_id: testId('a', 1), url: 'https://maker.example/a.pdf' },
+      headers: { 'idempotency-key': testId('8', 1) },
+    })
+
+    assert.deepEqual([response.statusCode, response.json().code], [503, 'processing_unavailable'])
+  })
+
+  test('a refused fetch says what the operator can do', async () => {
+    const lot = testId('a', 1)
+    const url = 'https://maker.example/a.pdf'
+    const { app } = routes({
+      lots: [lot],
+      datasheets: {
+        researchUrl: async () => url,
+        fetch: () => Promise.reject(new FetchRefusal('datasheet_redirected')),
+      },
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: `${MEDIA}/datasheets`,
+      payload: { lot_id: lot, url },
+      headers: { 'idempotency-key': testId('8', 1) },
+    })
+
+    assert.strictEqual(response.statusCode, 409)
+    assert.deepInclude<object>(response.json(), {
+      code: 'datasheet_redirected',
+      message: FETCH_REFUSALS.datasheet_redirected,
+    })
   })
 
   test('an upload without its revision or a printable label is refused', async () => {

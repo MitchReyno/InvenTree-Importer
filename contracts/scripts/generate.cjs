@@ -18,6 +18,8 @@ const {
 const SETUP_TIMEOUT_MS = 5000
 const CAPTURE_TIMEOUT_MS = 10000
 const MANUAL_TIMEOUT_MS = 45000
+/** Longer than the server's own 30-second fetch, so its reason arrives first. */
+const DATASHEET_FETCH_TIMEOUT_MS = 60000
 // Exceeds the server's 15-second bounded candidate snapshot plus its context fences.
 const CATALOGUE_SNAPSHOT_TIMEOUT_MS = 20000
 // Outside the server's wait and its connection's extra time, so the server's refusal arrives first.
@@ -550,6 +552,9 @@ async function main() {
         },
       },
       '/api/v1/batches/{batchId}/media/commands': { post: post('MediaEdit', 'MediaSnapshot') },
+      '/api/v1/batches/{batchId}/media/datasheets': {
+        post: post('MediaDatasheetFetch', 'MediaReceipt', '200', DATASHEET_FETCH_TIMEOUT_MS),
+      },
       '/api/v1/batches/{batchId}/media/originals': {
         post: {
           'x-intake-client': { timeoutMs: MANUAL_TIMEOUT_MS, errorMode: 'typed' },

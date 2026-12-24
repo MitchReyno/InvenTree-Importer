@@ -11,6 +11,7 @@ import type {
 import { Paragraph, Small, Banner, Toast, Button, HelpButton, ReadState } from '#/components/ui'
 import { EvidenceSkeleton } from './EvidenceSkeleton'
 import { ChoicePicker } from '#/forms'
+import { derivationText } from '#/media/page-extract'
 import type { MediaClient } from '#/media/types'
 import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
 import { uploadProgress, useUploadQueue, type UploadItem } from '#/media/useUploadQueue'
@@ -725,7 +726,7 @@ export function MediaWorkspace({
             .filter((item) => item.state !== 'ready')
             .map((item) => (
               <Paragraph key={item.id} role="status">
-                Crop preparation: {item.state.replaceAll('_', ' ')}
+                {derivationText(item)}
               </Paragraph>
             ))}
         </>

@@ -1,7 +1,6 @@
 import { countAttemptProposals } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
-import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { StageProfileId } from '@invimport/contracts'
 import {
@@ -267,14 +266,6 @@ export function ownProposalsCount(client: PoolClient, added: string[], jobJobId:
 
 export function sessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
   return selectSessionInputVersion(client, writer)
-}
-
-export function lotProposals(
-  client: PoolClient,
-  lotId: string,
-  facts: { outcome_revision: string; identity_revision: string },
-) {
-  return selectLotProposals(client, lotId, facts)
 }
 
 export function attemptProposalCount(client: PoolClient, attemptId: string) {

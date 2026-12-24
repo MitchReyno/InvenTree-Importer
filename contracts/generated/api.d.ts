@@ -4698,6 +4698,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batchId}/media/datasheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    batchId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MediaDatasheetFetch"];
+                };
+            };
+            responses: {
+                /** @description MediaReceipt */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MediaReceipt"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batchId}/media/originals": {
         parameters: {
             query?: never;
@@ -9227,6 +9324,14 @@ export interface components {
             }[];
             /** @constant */
             part_changes_unapplied?: true;
+            datasheet_fetch?: {
+                lot_id: string;
+                url: string;
+                copy?: {
+                    evidence_id: string;
+                    state: "preparing" | "usable" | "unusable";
+                };
+            };
             location_proposal?: {
                 /** Format: int64 */
                 pk: string;
@@ -12939,6 +13044,13 @@ export interface components {
                     gamma_thousandths: number | null;
                     sharpen: boolean;
                 };
+            } | {
+                /** @constant */
+                version: "pdf-page-extract/1";
+                source_version_id: string;
+                source_digest: string;
+                first_page: number;
+                last_page: number;
             }) | null;
             pages: {
                 page: number;
@@ -12954,6 +13066,10 @@ export interface components {
             evidence: {
                 id: string;
                 label: string;
+                fetched_from?: {
+                    url: string;
+                    fetched_at: string;
+                };
                 group_id: string | null;
                 linked_subject_ids: string[];
                 note?: {
@@ -13036,9 +13152,17 @@ export interface components {
                         gamma_thousandths: number | null;
                         sharpen: boolean;
                     };
+                } | {
+                    /** @constant */
+                    version: "pdf-page-extract/1";
+                    source_version_id: string;
+                    source_digest: string;
+                    first_page: number;
+                    last_page: number;
                 };
                 state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
                 version_id: string | null;
+                extract_failure?: "page_range_out_of_bounds" | "pdf_encrypted" | "pdf_malformed" | "pdf_too_many_pages" | "extract_too_large";
             }[];
         };
         MediaReceipt: {
@@ -13098,7 +13222,14 @@ export interface components {
                 kind: "derive";
                 evidence_id: string;
                 derivation_id?: string;
-                recipe: components["schemas"]["MediaRecipe"];
+                recipe: components["schemas"]["MediaRecipe"] | {
+                    /** @constant */
+                    version: "pdf-page-extract/1";
+                    source_version_id: string;
+                    source_digest: string;
+                    first_page: number;
+                    last_page: number;
+                };
             } | {
                 /** @constant */
                 kind: "select_attachment";
@@ -13161,6 +13292,10 @@ export interface components {
                     };
                 }[];
             };
+        };
+        MediaDatasheetFetch: {
+            lot_id: string;
+            url: string;
         };
         MediaRemovalImpact: {
             evidence_ids: string[];
@@ -18836,6 +18971,7 @@ export type MediaVersion = components['schemas']['MediaVersion']
 export type MediaSnapshot = components['schemas']['MediaSnapshot']
 export type MediaReceipt = components['schemas']['MediaReceipt']
 export type MediaEdit = components['schemas']['MediaEdit']
+export type MediaDatasheetFetch = components['schemas']['MediaDatasheetFetch']
 export type MediaRemovalImpact = components['schemas']['MediaRemovalImpact']
 export type LiveCursor = components['schemas']['LiveCursor']
 export type LiveReadyCursor = components['schemas']['LiveReadyCursor']

@@ -395,9 +395,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Outcome: An operator can cut a page range from a retained PDF and fetch a Research datasheet URL as a retained PDF. `/5` plans attach datasheets to the Part and its manufacturer part as the CLI does.
 
 - Scope and approach:
-  - **Decoder:** confirm `pdf-lib`'s license, latest release and maintenance, and its behaviour on encrypted and malformed PDFs, and record the version adopted in `notes.md`. Add a `pdf-page-extract` operation to `media-decoder/` that copies pages and checks the result with `pdfjs-dist`.
+  - **Decoder:** confirm `pdf-lib`'s license, latest release and maintenance, and its behaviour on encrypted and malformed PDFs, and record the outcome in `notes.md`. Add a `media-extract/1` operation to `media-decoder/` that copies pages with `qpdf` and checks the result with `pdfjs-dist`.
   - **Media:** the derivation kind for extracts.
-  - **Fetch:** a Fetch PDF command reusing `research/source-policy.ts` and `source-fetch.ts`.
+  - **Fetch:** a Fetch PDF command on the research source policy and fetch, restored from before #1052.
   - **Plan:** placement in preparation and the plan (D6).
   - **Frontend:** the page range field and the Fetch PDF action on the Part record.
 
@@ -411,7 +411,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: if `pdf-lib` fails the checks, use `qpdf` in the decoder image (design D6), and record the change in `notes.md` and the PR body.
 
-- [ ] 6.1 Check `pdf-lib` as described and record the outcome.
+- [x] 6.1 Check `pdf-lib` as described and record the outcome.
 
 - [ ] 6.2 Baseline: run the decoder, media derivation and research fetch tests.
 

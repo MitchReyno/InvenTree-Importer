@@ -252,8 +252,50 @@ export const MediaLitViewRecipe = object({
 })
 export type MediaViewLightDto = Static<typeof MediaViewLight>
 export type MediaLitViewRecipeDto = Static<typeof MediaLitViewRecipe>
-/** Every recipe a derived version may have: Capture's crops, and the lit crops Images proposes. */
-export const MediaDerivedRecipe = Type.Union([MediaRecipe, MediaLitViewRecipe])
+/** An extract holds at most the pages the decoder renders. */
+export const PDF_EXTRACT_MAX_PAGES = 30
+/** A longer document is refused rather than searched. */
+export const PDF_SOURCE_MAX_PAGES = 5000
+const sourcePage = Type.Integer({ minimum: 1, maximum: PDF_SOURCE_MAX_PAGES })
+/** One run of a retained PDF's pages, first and last included, copied into a PDF of its own. */
+export const PdfExtractRecipe = object({
+  version: Type.Literal('pdf-page-extract/1'),
+  source_version_id: Id,
+  source_digest: Digest,
+  first_page: sourcePage,
+  last_page: sourcePage,
+})
+export type PdfExtractRecipeDto = Static<typeof PdfExtractRecipe>
+
+export function assertPdfExtractRecipe(value: unknown): asserts value is PdfExtractRecipeDto {
+  if (!Value.Check(PdfExtractRecipe, value)) {
+    throw new Error('invalid_extract_recipe')
+  }
+}
+
+/** Why a page range can't be cut from any document, or null; the source's length isn't known here. */
+export function pdfExtractRangeRefusal(range: { first_page: number; last_page: number }) {
+  const pages = range.last_page - range.first_page + 1
+  if (pages < 1) {
+    return 'page_range_invalid'
+  }
+  return pages > PDF_EXTRACT_MAX_PAGES ? 'page_range_too_long' : null
+}
+
+/** Why the decoder made no extract. The original is unchanged and stays usable. */
+export const PDF_EXTRACT_FAILURES = [
+  'page_range_out_of_bounds',
+  'pdf_encrypted',
+  'pdf_malformed',
+  'pdf_too_many_pages',
+  'extract_too_large',
+] as const
+export const PdfExtractFailure = Type.Union(
+  PDF_EXTRACT_FAILURES.map((reason) => Type.Literal(reason)),
+)
+export type PdfExtractFailureDto = (typeof PDF_EXTRACT_FAILURES)[number]
+/** Every recipe a derived version may have: Capture's crops, Images' lit crops and page extracts. */
+export const MediaDerivedRecipe = Type.Union([MediaRecipe, MediaLitViewRecipe, PdfExtractRecipe])
 export type MediaDerivedRecipeDto = Static<typeof MediaDerivedRecipe>
 /** A lot keeps at most this many confirmed stock images, beside its one Part image. */
 export const MEDIA_STOCK_IMAGES_MAX = 8
@@ -302,9 +344,15 @@ export const MediaHumanNote = object({
   created_at: Type.String(),
 })
 const evidenceLotIds = Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true })
+/** Where a file the server fetched came from. Omitted for an upload. */
+export const MediaFetchedSource = object({
+  url: Type.String({ minLength: 1, maxLength: 2048 }),
+  fetched_at: Type.String(),
+})
 export const MediaEvidence = object({
   id: Id,
   label,
+  fetched_from: Type.Optional(MediaFetchedSource),
   group_id: nullableId,
   linked_subject_ids: Type.Array(Id, { maxItems: 200, uniqueItems: true }),
   note: Type.Optional(MediaHumanNote),
@@ -386,6 +434,8 @@ export const MediaSnapshot = object({
       recipe: MediaDerivedRecipe,
       state: MediaDecodeState,
       version_id: nullableId,
+      /** Why a page extract failed. Omitted otherwise. */
+      extract_failure: Type.Optional(PdfExtractFailure),
     }),
     { maxItems: 200 },
   ),
@@ -397,6 +447,12 @@ export const MediaReceipt = object({
   evidence_id: Id,
   version: MediaVersion,
 })
+/** Fetch PDF: the lot, and the Research address the operator saw on it. */
+export const MediaDatasheetFetch = object({
+  lot_id: Id,
+  url: Type.String({ minLength: 1, maxLength: 2048 }),
+})
+export type MediaDatasheetFetchDto = Static<typeof MediaDatasheetFetch>
 const evidenceIds = Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true })
 export const MediaEdit = object({
   expected_revision: Revision,
@@ -424,7 +480,7 @@ export const MediaEdit = object({
       kind: Type.Literal('derive'),
       evidence_id: Id,
       derivation_id: Type.Optional(Id),
-      recipe: MediaRecipe,
+      recipe: Type.Union([MediaRecipe, PdfExtractRecipe]),
     }),
     object({
       kind: Type.Literal('select_attachment'),
@@ -462,7 +518,20 @@ export const mediaSchemas = {
   MediaSnapshot,
   MediaReceipt,
   MediaEdit,
+  MediaDatasheetFetch,
   MediaRemovalImpact,
+}
+
+/**
+ * Whether a plan or a lot can use a version: it was decoded, or it is a PDF the decoder opened and
+ * found too long or too large to preview, whose bytes are still a readable document.
+ */
+export function isUsableVersion(version: Pick<MediaVersionDto, 'kind' | 'media_type' | 'state'>) {
+  if (version.state === 'ready') {
+    return true
+  }
+  const document = version.kind === 'original' && version.media_type === 'application/pdf'
+  return document && version.state === 'limit_exceeded'
 }
 
 /** Interpreted validation for the isolated decoder, where dynamic code generation is disabled. */
@@ -508,6 +577,36 @@ const MediaOutputHeader = Type.Union([
     pages: Type.Array(MediaOutputPage, { maxItems: 0 }),
   }),
 ])
+
+/** The extract's own toolchain, so a `qpdf` update never relabels an ordinary decode. */
+export const PDF_EXTRACT_TOOLCHAIN = `qpdf/12.4.4;${MEDIA_TOOLCHAIN}` as const
+
+/** A page extract: the PDF's bytes follow the header, then its pages as a decode's do. */
+const PdfExtractOutputHeader = Type.Union([
+  object({
+    state: Type.Literal('ready'),
+    toolchain: Type.Literal(PDF_EXTRACT_TOOLCHAIN),
+    extract: object({
+      byte_size: Type.Integer({ minimum: 1, maximum: MEDIA_SOURCE_MAX_BYTES }),
+      digest: Digest,
+    }),
+    pages: Type.Array(MediaOutputPage, { minItems: 1, maxItems: PDF_EXTRACT_MAX_PAGES }),
+  }),
+  object({
+    state: Type.Literal('refused'),
+    toolchain: Type.Literal(PDF_EXTRACT_TOOLCHAIN),
+    reason: PdfExtractFailure,
+  }),
+])
+export type PdfExtractOutputHeaderDto = Static<typeof PdfExtractOutputHeader>
+
+export function assertPdfExtractOutputHeader(
+  value: unknown,
+): asserts value is PdfExtractOutputHeaderDto {
+  if (!Value.Check(PdfExtractOutputHeader, value)) {
+    throw new Error('invalid_decoder_output')
+  }
+}
 
 /** A renditions-only result; `malformed` means the bytes are not the recorded PNG. */
 const MediaRenditionOutputHeader = Type.Union([
@@ -816,6 +915,13 @@ const MediaDecoderInputHeader = Type.Union([
     version: Type.Literal('media-decode/1'),
     digest: Digest,
     recipe: Type.Union([MediaRecipe, MediaLitViewRecipe, Type.Null()]),
+  }),
+  /** A PDF original, from which the decoder copies one run of pages. */
+  object({
+    version: Type.Literal('media-extract/1'),
+    digest: Digest,
+    first_page: sourcePage,
+    last_page: sourcePage,
   }),
   /** One retained page PNG, rendered into its renditions only. */
   object({

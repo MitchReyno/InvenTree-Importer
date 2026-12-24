@@ -7,6 +7,7 @@ import {
   decodedPage,
   decoderReply,
   describedImage,
+  extractedPage,
   fakePng,
   renditionsOf,
 } from '#test/support/decoder-images.ts'
@@ -19,6 +20,7 @@ import {
 } from '#test/support/scripted-decoder.ts'
 import {
   decodeIsolated,
+  extractIsolated,
   gridIsolated,
   logoMatchIsolated,
   previewIsolated,
@@ -47,6 +49,30 @@ async function sent<T>(
 }
 
 describe('decoder-runner', () => {
+  test('a page extract sends the PDF whole with its range, and refuses a range it can’t make', async (t) => {
+    const pdf = Buffer.from('%PDF-1.7 three pages')
+    const input = {
+      version: 'media-extract/1' as const,
+      digest: sha256Hex(pdf),
+      bytes: pdf,
+      first_page: 3,
+      last_page: 3,
+    }
+    const cut = Buffer.from('%PDF-1.7 one page')
+
+    const { header, bytes, result } = await sent(t, extractedPage(cut, 100, 50), () =>
+      extractIsolated(DECODER_IMAGE, input),
+    )
+
+    const { bytes: _pdf, ...asked } = input
+    assert.deepEqual(header, asked)
+    assert.isTrue(bytes.equals(pdf))
+    assert.deepEqual(result.state === 'ready' && result.extract, cut)
+    await expect(extractIsolated(DECODER_IMAGE, { ...input, last_page: 40 })).rejects.toThrow(
+      'invalid_decode_input',
+    )
+  })
+
   test('an upload is sent whole after its header, and its pages come back', async (t) => {
     const input = { version: 'media-decode/1', digest, bytes: page } as const
 

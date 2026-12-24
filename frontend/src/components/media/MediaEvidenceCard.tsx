@@ -2,10 +2,12 @@ import type { MediaIdentityLabels } from '#/media/identity-labels'
 import { useEffect, useRef } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
 import { Button, DebugDetails, Link, PhotoStage, Small, Subheading } from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { previewImage } from '#/media/images'
+import { canCutPages, derivationText, type PageRange } from '#/media/page-extract'
+import { PageRangeForm } from './PageRangeForm'
 
 /** The file viewer's page stage: one height for every page, so the dialog never jumps. */
 const PREVIEW_HEIGHT = 280
@@ -20,6 +22,14 @@ interface Props {
   evidence: MediaEvidenceDto
   disabled: boolean
   onCrop: (version: MediaVersionDto, page: number) => void
+  /** Cutting pages out of a PDF; absent where it can't be offered. */
+  extract?: {
+    /** This file's crops and extracts, whose progress or refusal is said beside the document. */
+    derivations: MediaSnapshotDto['derivations']
+    disabled: boolean
+    onExtract: (version: MediaVersionDto, range: PageRange) => Promise<boolean>
+    onDirtyChange: (dirty: boolean) => void
+  }
 }
 
 export function MediaEvidenceCard({
@@ -30,6 +40,7 @@ export function MediaEvidenceCard({
   labels,
   names,
   linkedVersionId,
+  extract,
 }: Props) {
   const linked = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -84,6 +95,28 @@ export function MediaEvidenceCard({
               )}
             </figure>
           ))}
+          {canCutPages(version) && version.state !== 'ready' && (
+            <Small>
+              Too long or too large to preview. It can still be attached whole, or cut below.
+            </Small>
+          )}
+          {extract && canCutPages(version) && (
+            <>
+              <PageRangeForm
+                pageCount={version.pages.length}
+                disabled={extract.disabled}
+                onExtract={(range) => extract.onExtract(version, range)}
+                onDirtyChange={extract.onDirtyChange}
+              />
+              {extract.derivations
+                .filter((item) => item.state !== 'ready')
+                .map((item) => (
+                  <Small key={item.id} role="status">
+                    {derivationText(item)}
+                  </Small>
+                ))}
+            </>
+          )}
           <Link href={mediaResource(batchId, 'versions', version.id)} download>
             Download retained {version.kind}
           </Link>

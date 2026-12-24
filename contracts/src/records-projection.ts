@@ -26,9 +26,11 @@ import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-as
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
 import {
+  datasheetFetch,
   existingPartFills,
   existingTargets,
   existingPartUnsupported,
+  type FetchedCopies,
   type FillConfirmation,
   inheritsEstimate,
   lotEstimate,
@@ -171,6 +173,8 @@ export interface RecordsInput {
   partImages?: readonly { lotId: string; versionId: string }[]
   /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
   datasheetSubjects?: readonly string[]
+  /** Copies fetched from Research's datasheet addresses; without media none can be fetched. */
+  fetchedCopies?: FetchedCopies
   /** The operator's current key parameter fill confirmations, by lot. */
   fillConfirmations?: readonly FillConfirmation[]
   /**
@@ -864,6 +868,7 @@ export function projectRecords({
   match,
   partImages = [],
   datasheetSubjects = [],
+  fetchedCopies,
   fillConfirmations = [],
   stageEffects = false,
   stockDetails = false,
@@ -942,6 +947,19 @@ export function projectRecords({
     return entry
       ? { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
       : undefined
+  }
+
+  /** Fetch PDF for a Part record whose lots have a datasheet address and no chosen file. */
+  const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
+    const own = (lotId: string) => {
+      const entry = currentOf([lotId])
+      return entry && { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
+    }
+
+    const offer =
+      fetchedCopies &&
+      datasheetFetch(partId, lotIds, own, new Set(datasheetSubjects), fetchedCopies)
+    return offer ? { datasheet_fetch: offer } : {}
   }
 
   const outcomeCache = new Map<string, FieldOutcome[]>()
@@ -1074,8 +1092,22 @@ export function projectRecords({
       ),
       ...unchanged,
     ].slice(0, 40)
+    // A chosen manufacturer part takes the datasheet too, whatever the Part itself lacks.
+    const datasheetLots = targets
+      .map((target) => target.lot.lot_id)
+      .filter(
+        (lotId) =>
+          fills.some((fill) => fill.kind === 'datasheet') ||
+          companyParts.some(
+            (choice) =>
+              choice.lot_id === lotId &&
+              choice.role === 'manufacturer' &&
+              choice.part_pk === found.target.part_pk,
+          ),
+      )
     return {
       match_target: { decision: found.decision, ...found.target },
+      ...fetchOf(part.id, datasheetLots),
       ...(fills.length ? { fills } : {}),
       ...(changes.length ? { part_changes: changes } : {}),
       ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),
@@ -1285,6 +1317,7 @@ export function projectRecords({
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
         ...proposedOf(part, proposed, accepted),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
       if (spec.manufacturer) {
         record({
@@ -1387,6 +1420,7 @@ export function projectRecords({
           detail: 'Choose an existing Part or start a new one.',
         },
         ...proposedOf(part),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
     }
   }
@@ -1435,6 +1469,7 @@ export function projectRecords({
       },
       proposed_values: values.slice(0, 64),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
+      ...fetchOf(null, [lot.id]),
     })
   }
 

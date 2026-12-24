@@ -91,6 +91,25 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'Each parameter needs a link in the new category, or to be dropped. Nothing was saved.',
   mapping_observation_invalid:
     'An existing record this names is no longer read for this batch. Read it again, then try again.',
+  page_range_invalid: 'The last page can’t come before the first.',
+  page_range_too_long: 'Cut at most 30 pages at a time.',
+  page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
+  media_capacity:
+    'This batch, or this file, holds as many versions as it can, so nothing more was added.',
+  datasheet_url_changed:
+    'Research’s datasheet address changed or is no longer on this lot. Refresh and try again.',
+  datasheet_address_refused:
+    'That address isn’t a public web page the server may fetch from. Download the PDF yourself and add it in Capture.',
+  datasheet_redirected:
+    'That address sends the reader to another one, which isn’t followed. Open it in your browser, then add the PDF in Capture.',
+  datasheet_unreachable:
+    'The address didn’t answer with a file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_timed_out:
+    'The address took too long to send the file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_not_pdf:
+    'The address doesn’t serve a PDF. It may be a web page or viewer: open it, download the PDF and add it in Capture.',
+  datasheet_too_large:
+    'The file at that address is over 20 MiB, the most this app keeps. Add a smaller PDF in Capture.',
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 

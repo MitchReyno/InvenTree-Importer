@@ -16,6 +16,12 @@ A retained PDF with a confirmed page range SHALL get a derived extract holding e
 - **WHEN** the extract is requested
 - **THEN** it fails with `page_range_out_of_bounds`, and the whole document stays the datasheet.
 
+#### Scenario: A data book too long to preview
+
+- **GIVEN** a retained 190-page PDF, over the decoder's 30-page preview limit
+- **WHEN** the operator links it to a lot, cuts pages from it or chooses it whole as a datasheet
+- **THEN** each is accepted without page previews, and the lot isn't held up as waiting for the file.
+
 ### Requirement: Datasheet copies fetched from a web address
 
 The operator SHALL be able to fetch a Research datasheet URL as a retained PDF, under the research fetch policy's limits on hosts, redirects, size and time. The copy SHALL be kept only when its bytes are a PDF. A page that is HTML, a login wall or a viewer SHALL be refused and nothing retained. The retained copy SHALL record its URL and fetch time as its source, and be selectable as a datasheet like any other retained PDF.

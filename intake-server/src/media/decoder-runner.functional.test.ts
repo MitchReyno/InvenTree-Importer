@@ -3,7 +3,7 @@ import { assert, test, describe } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
-import { decodeIsolated } from '#/media/decoder-runner.ts'
+import { decodeIsolated, extractIsolated } from '#/media/decoder-runner.ts'
 import type { DecodeInput } from '@invimport/media-decoder/protocol'
 
 useSystemClock()
@@ -61,6 +61,27 @@ describe('decoder-runner', () => {
     bytes += `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
     return Buffer.from(bytes)
   }
+
+  mediaTest('a page extract is cut and rendered in the container, or refused by name', async () => {
+    const pdf = vectorPdf()
+    const extract = (bytes: Buffer, page: number) =>
+      extractIsolated(decoderImage(), {
+        version: 'media-extract/1',
+        digest: createHash('sha256').update(bytes).digest('hex'),
+        bytes,
+        first_page: page,
+        last_page: page,
+      })
+
+    const cut = await extract(pdf, 1)
+    assert.ok(cut.state === 'ready')
+    assert.strictEqual(cut.extract.subarray(0, 5).toString(), '%PDF-')
+    assert.lengthOf(cut.pages, 1)
+    const past = await extract(pdf, 2)
+    assert.strictEqual(past.state === 'refused' && past.reason, 'page_range_out_of_bounds')
+    const junk = await extract(Buffer.from('%PDF-1.7\njunk'), 1)
+    assert.strictEqual(junk.state === 'refused' && junk.reason, 'pdf_malformed')
+  })
 
   mediaTest(
     'actual image bytes crop then rotate with independent literal pixel ordering',
