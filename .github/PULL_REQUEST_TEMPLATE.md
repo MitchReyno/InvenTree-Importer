@@ -22,7 +22,7 @@ Introduced by this PR, or an earlier PR of the same change (it causes the proble
 
 - None.
 
-Pre-existing, found while working on this PR (the change neither causes it nor makes it worse):
+Pre-existing, and found or only partly fixed by this PR (the change neither causes it nor makes it worse):
 
 - None.
 

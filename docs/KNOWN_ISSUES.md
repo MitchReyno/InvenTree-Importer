@@ -141,7 +141,7 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    ### Found in
 
-   The change or pull request that found it.
+   The change or pull request that found it, or how it was found outside one.
 
    ### Origin
 
