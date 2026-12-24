@@ -15,6 +15,9 @@ interface FakeDocument {
   cut?: number
   /** The bytes `qpdf` writes in the end. By default the pages that were asked for. */
   extract?: Buffer
+  /** What the source's catalogue says of its layers, and the objects it refers to. */
+  layers?: unknown
+  objects?: Record<string, unknown>
 }
 
 const PAGE_JSON = {
@@ -29,12 +32,27 @@ const PAGE_JSON = {
   '/B': ['9 0 R'],
   '/StructParents': 4,
 }
+const CATALOGUE = {
+  '/Type': '/Catalog',
+  '/Pages': '2 0 R',
+  '/OpenAction': '8 0 R',
+  '/AcroForm': '8 0 R',
+}
+const PAGE_TREE = { '/Type': '/Pages', '/Count': 1, '/Kids': ['3 0 R'], '/AA': { '/O': '8 0 R' } }
 const HEADER = { jsonversion: 2, pdfversion: '1.7', maxobjectid: 9 }
 
 function fakeQpdf(document: FakeDocument) {
   const calls: string[][] = []
   const files = new Map<string, Buffer>()
   let extract = document.extract ?? Buffer.alloc(0)
+  const layers = document.layers === undefined ? {} : { '/OCProperties': document.layers }
+  const values: Record<string, unknown> = {
+    trailer: { '/Root': '1 0 R', '/Info': '8 0 R', '/Size': 10 },
+    'obj:1 0 R': { ...CATALOGUE, ...layers },
+    'obj:2 0 R': PAGE_TREE,
+    'obj:3 0 R': PAGE_JSON,
+    ...document.objects,
+  }
   const run: QpdfWorkspace['run'] = async (args) => {
     calls.push([...args])
     const has = (option: string) => args.includes(option)
@@ -47,7 +65,7 @@ function fakeQpdf(document: FakeDocument) {
         ? { code: 0, stdout: `${pages}\n` }
         : { code: pages.exit, stdout: '' }
     }
-    if (has('--empty')) {
+    if (has('--pages')) {
       const [first, last] = args[args.indexOf('--') - 1].split('-').map(Number)
       const asked = Array.from({ length: last - first + 1 }, (_, index) => first + index)
       extract = document.extract ?? numberedPdf(asked)
@@ -56,14 +74,14 @@ function fakeQpdf(document: FakeDocument) {
     if (has('--json-key=pages')) {
       return { code: 0, stdout: JSON.stringify({ pages: [{ object: '3 0 R' }] }) }
     }
-    if (has('--json-object=trailer')) {
-      const trailer = { trailer: { value: { '/Root': '1 0 R' } } }
-      return { code: 0, stdout: JSON.stringify({ qpdf: [HEADER, trailer] }) }
-    }
     if (has('--json=2')) {
-      const root = { '/Type': '/Catalog', '/Pages': '2 0 R', '/AcroForm': '8 0 R' }
-      const objects = { 'obj:1 0 R': { value: root }, 'obj:3 0 R': { value: PAGE_JSON } }
-      return { code: 0, stdout: JSON.stringify({ qpdf: [HEADER, objects] }) }
+      const asked = args.flatMap((arg) => /^--json-object=(.*)$/.exec(arg)?.[1] ?? [])
+      const found = asked.map((name) => {
+        const [id, generation] = name.split(',')
+        const key = generation ? `obj:${id} ${generation} R` : id
+        return [key, { value: values[key] }]
+      })
+      return { code: 0, stdout: JSON.stringify({ qpdf: [HEADER, Object.fromEntries(found)] }) }
     }
     files.set(args.at(-1)!, extract)
     return { code: 0, stdout: '' }
@@ -78,7 +96,11 @@ function fakeQpdf(document: FakeDocument) {
   return {
     workspace,
     calls,
-    updated: () => JSON.parse(files.get('update.json')!.toString('utf8')) as unknown,
+    updated: (name: 'document.json' | 'pages.json') => {
+      const { qpdf } = JSON.parse(files.get(name)!.toString('utf8')) as { qpdf: unknown[] }
+      assert.deepEqual(qpdf[0], HEADER)
+      return qpdf[1] as Record<string, { value: Record<string, unknown> }>
+    },
   }
 }
 
@@ -112,7 +134,7 @@ describe('extract', () => {
       result.pages.map((page) => [page.page, page.width]),
       [140, 141, 142].map((page, index) => [index + 1, pageWidth(page)]),
     )
-    const cut = qpdf.calls.find((args) => args.includes('--empty'))!
+    const cut = qpdf.calls.find((args) => args.includes('--pages'))!
     assert.strictEqual(cut[cut.indexOf('--') - 1], '140-142')
   })
 
@@ -121,15 +143,48 @@ describe('extract', () => {
     await extractPages(request(book, 1, 1), qpdf.workspace)
     const { '/Annots': _links, '/AA': _actions, '/B': _beads, ...rest } = PAGE_JSON
     const { '/StructParents': _structure, ...drawn } = rest
-    assert.deepEqual(qpdf.updated(), {
-      qpdf: [
-        HEADER,
-        {
-          'obj:1 0 R': { value: { '/Type': '/Catalog', '/Pages': '2 0 R' } },
-          'obj:3 0 R': { value: drawn },
-        },
-      ],
+    assert.deepEqual(qpdf.updated('document.json'), {
+      // `qpdf` puts the real size in, but writes a damaged trailer when there is none to replace.
+      trailer: { value: { '/Root': '1 0 R', '/Size': 1 } },
+      'obj:1 0 R': { value: { '/Type': '/Catalog', '/Pages': '2 0 R' } },
     })
+    assert.deepEqual(qpdf.updated('pages.json'), {
+      'obj:2 0 R': { value: { '/Type': '/Pages', '/Count': 1, '/Kids': ['3 0 R'] } },
+      'obj:3 0 R': { value: drawn },
+    })
+  })
+
+  test('keeps which layers are off, and nothing else said of them', async () => {
+    const groups = ['5 0 R', '6 0 R']
+    const usage = [{ '/Event': '/View', '/Category': ['/View'], '/OCGs': groups }]
+    const defaults = { '/BaseState': '/OFF', '/ON': ['6 0 R'], '/OFF': ['5 0 R'], '/AS': usage }
+    const said = { ...defaults, '/Order': groups, '/Name': 'u:Drawing' }
+    const expected = { '/OCGs': groups, '/D': defaults }
+
+    for (const document of [
+      { layers: { '/OCGs': groups, '/D': said, '/Configs': [said] } },
+      {
+        layers: '9 0 R',
+        objects: { 'obj:9 0 R': { '/OCGs': groups, '/D': '7 0 R' }, 'obj:7 0 R': said },
+      },
+    ]) {
+      const qpdf = fakeQpdf(document)
+      await extractPages(request(book, 1, 1), qpdf.workspace)
+      const { value } = qpdf.updated('document.json')['obj:1 0 R']
+      assert.deepEqual(value['/OCProperties'], expected)
+      // The cut keeps the source's object numbers, which the layers are known by.
+      const cut = qpdf.calls.find((args) => args.includes('--pages'))!
+      assert.deepEqual(cut.slice(0, 2), ['source.pdf', '--update-from-json=document.json'])
+    }
+  })
+
+  test('a document that doesn’t say which layers show keeps nothing about them', async () => {
+    for (const layers of [7, null, '9 0 R', { '/OCGs': [] }, { '/OCGs': [], '/D': '9 0 R' }]) {
+      const qpdf = fakeQpdf({ layers })
+      await extractPages(request(book, 1, 1), qpdf.workspace)
+      const { value } = qpdf.updated('document.json')['obj:1 0 R']
+      assert.notProperty(value, '/OCProperties')
+    }
   })
 
   test('refuses an encrypted PDF, with or without a password to open it', async () => {
@@ -145,7 +200,7 @@ describe('extract', () => {
       toolchain: PDF_EXTRACT_TOOLCHAIN,
       reason: 'page_range_out_of_bounds',
     })
-    assert.notOk(qpdf.calls.some((args) => args.includes('--empty')))
+    assert.notOk(qpdf.calls.some((args) => args.includes('--pages')))
   })
 
   test('refuses a document with more pages than it will search', async () => {

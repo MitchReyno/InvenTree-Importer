@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { testId } from '@invimport/contracts/testing'
-import type { MediaReceiptDto } from '@invimport/contracts'
+import { clientOperation, testId } from '@invimport/contracts/testing'
+import { DATASHEET_FETCH_BUDGET_MS, type MediaReceiptDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { MANUAL_WALL_START, manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
@@ -10,7 +10,7 @@ import {
   FAKE_BATCH,
   type FakeMediaBatch,
 } from '#test/support/fake-media-batch.ts'
-import { fetchDatasheet, fetchedLabel } from './datasheet-fetch.service.ts'
+import { FETCH_CONNECTION_MS, fetchDatasheet, fetchedLabel } from './datasheet-fetch.service.ts'
 import { FetchRefusal } from './fetch-refusal.ts'
 
 useSystemClock()
@@ -58,6 +58,15 @@ function fetching({ batch = {}, lot = LOT, research = [URL_], fetch, key }: Fetc
 }
 
 describe('datasheet-fetch.service', () => {
+  test('the fetch ends before the connection, and the connection before the browser', () => {
+    const { timeoutMs } = clientOperation('POST', '/api/v1/batches/{batchId}/media/datasheets')!
+
+    // A transaction may wait 3 s for a connection and 5 s for a statement (`db/database.ts`), and
+    // one comes before the fetch and one after.
+    assert.isAtLeast(FETCH_CONNECTION_MS - DATASHEET_FETCH_BUDGET_MS, 2 * (3000 + 5000))
+    assert.isAtLeast(timeoutMs - FETCH_CONNECTION_MS, 5000)
+  })
+
   test('the PDF is retained like an upload, with where and when it was fetched', async (t) => {
     useClock(t, manualClock().clock)
     const { receipt, written, published, statements } = fetching()
@@ -138,6 +147,30 @@ describe('datasheet-fetch.service', () => {
 
     assert.deepEqual(await again.receipt, receipt)
     assert.deepEqual(again.statements, [])
+  })
+
+  test('a refused repeat answers with the file its first send kept meanwhile', async () => {
+    const key = randomUUID()
+    const first = fetching({ key })
+    const receipt = await first.receipt
+    const [kept] = first.written('idempotency_record')
+    let reads = 0
+    const again = fetching({
+      key,
+      fetch: () => Promise.reject(new FetchRefusal('datasheet_timed_out')),
+      batch: {
+        routes: [
+          {
+            match: 'from "idempotency_record"',
+            reply: () =>
+              reads++ ? [[kept!.semantic_bytes, kept!.semantic_digest, kept!.response_bytes]] : [],
+          },
+        ],
+      },
+    })
+
+    assert.deepEqual(await again.receipt, receipt)
+    assert.lengthOf(again.statements, 1)
   })
 
   test('the file is named after its address, or its site', () => {

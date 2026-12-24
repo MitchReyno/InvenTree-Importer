@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
 import type { MediaReceiptDto, MediaSnapshotDto } from '@invimport/contracts'
-import { sha256Hex } from '@invimport/test-kit'
+import { deferred, sha256Hex } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { currentDatasheetUrl } from '#/processing/research-datasheet.service.ts'
@@ -14,6 +14,7 @@ import {
   type StageFixture,
 } from '#test/support/stage-preparation.ts'
 import { fetchDatasheet } from './datasheet-fetch.service.ts'
+import { FetchRefusal } from './fetch-refusal.ts'
 
 useSystemClock()
 
@@ -87,6 +88,46 @@ describe('datasheet-fetch.service', () => {
 
     assert.strictEqual(first.statusCode, 200, first.body)
     assert.strictEqual(again.json().evidence_id, first.json().evidence_id)
+    const { evidence } = await media(fixture, batchId)
+    assert.lengthOf(
+      evidence.filter((item) => item.fetched_from),
+      1,
+    )
+  })
+
+  test('a repeat sent while the first still runs keeps one copy, whichever ends first', async (t) => {
+    const fixture = await stageFixture(t, res0144())
+    const { batchId, lots } = await researched(fixture)
+    const key = randomUUID()
+    const sites = [deferred<Buffer>(), deferred<Buffer>(), deferred<Buffer>()]
+    const [first, second, third] = sites.map(({ promise }) => {
+      const asked = deferred<void>()
+      const receipt = fetchDatasheet(
+        fixture.api.pool,
+        fixture.config,
+        fixture.store!,
+        {
+          researchUrl: currentDatasheetUrl,
+          fetch: async (url) => {
+            asked.resolve()
+            return { url, bytes: await promise }
+          },
+        },
+        batchId,
+        key,
+        { lot_id: lots[0], url: URL_ },
+      ) as Promise<MediaReceiptDto>
+      return { receipt, asked: asked.promise }
+    })
+    await Promise.all([first.asked, second.asked, third.asked])
+
+    sites[1].resolve(PDF)
+    const kept = await second.receipt
+    sites[0].resolve(Buffer.from('%PDF-1.7 a later revision'))
+    sites[2].reject(new FetchRefusal('datasheet_timed_out'))
+
+    assert.deepEqual(await first.receipt, kept)
+    assert.deepEqual(await third.receipt, kept)
     const { evidence } = await media(fixture, batchId)
     assert.lengthOf(
       evidence.filter((item) => item.fetched_from),

@@ -1,12 +1,10 @@
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http'
 import { request as httpsRequest } from 'node:https'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { DATASHEET_FETCH_BUDGET_MS, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { timeoutSignal } from '#/time/clock.ts'
 import { FetchRefusal, refuseFetch } from './fetch-refusal.ts'
 import { pinSource, type PinnedSource, type SourceResolver } from './source-policy.ts'
 
-/** Long enough for 20 MiB from an ordinary site, and short enough to wait for. */
-export const FETCH_MILLISECONDS = 30_000
 const PDF_START = Buffer.from('%PDF-')
 const WEB_PAGE_TYPES = ['text/html', 'application/xhtml+xml']
 
@@ -127,7 +125,7 @@ export function pdfFetcher(
   { resolve, transport }: { resolve?: SourceResolver; transport?: SourceTransport } = {},
 ): PdfFetcher {
   return async (value) => {
-    const deadline = timeoutSignal(FETCH_MILLISECONDS)
+    const deadline = timeoutSignal(DATASHEET_FETCH_BUDGET_MS)
 
     const fetched = async () => {
       const source = await pinSource(value, protectedOrigins, resolve)

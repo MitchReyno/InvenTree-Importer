@@ -19,7 +19,8 @@ class ExtractRefusal extends Error {
   }
 }
 
-const [SOURCE, CUT, UPDATE, EXTRACT] = ['source.pdf', 'cut.pdf', 'update.json', 'extract.pdf']
+const [SOURCE, CUT, EXTRACT] = ['source.pdf', 'cut.pdf', 'extract.pdf']
+const [DOCUMENT_UPDATE, PAGES_UPDATE] = ['document.json', 'pages.json']
 
 /** `qpdf` exits 3 for a file it could read despite damage, as most viewers can. */
 const READ = [0, 3]
@@ -45,50 +46,101 @@ const PAGE_KEYS = new Set([
   '/Group',
 ])
 const CATALOGUE_KEYS = new Set(['/Type', '/Pages'])
+const PAGE_TREE_KEYS = new Set(['/Type', '/Kids', '/Count'])
+/** What decides which layers show; without it a layer that is off would be drawn. */
+const LAYERS = '/OCProperties'
+const LAYERS_KEYS = new Set(['/OCGs'])
+const LAYERS_DEFAULT = '/D'
+const LAYERS_DEFAULT_KEYS = new Set(['/BaseState', '/ON', '/OFF', '/AS', '/Intent'])
 
-type QpdfObjects = Record<string, { value?: Record<string, unknown> }>
+type Dictionary = Record<string, unknown>
+type QpdfObjects = Record<string, { value?: unknown }>
 type QpdfJson = { qpdf: [header: object, objects: QpdfObjects] }
 
-function kept(object: { value?: Record<string, unknown> }, keys: ReadonlySet<string>) {
+const JSON_ARGUMENTS = ['--json=2', '--json-stream-data=none']
+const REFERENCE = /^\d+ \d+ R$/
+
+function isReference(value: unknown): value is string {
+  return typeof value === 'string' && REFERENCE.test(value)
+}
+
+function kept(value: unknown, keys: ReadonlySet<string>): Dictionary {
+  return Object.fromEntries(Object.entries(value as Dictionary).filter(([key]) => keys.has(key)))
+}
+
+/** Reads objects of `file` by name: `trailer`, or a reference such as `12 0 R`. */
+async function readObjects(qpdf: QpdfWorkspace, file: string, names: readonly string[]) {
+  const asked = names.map((name) => {
+    const [id, generation] = name.split(' ')
+    return `--json-object=${generation ? `${id},${generation}` : id}`
+  })
+  const reply = await required(qpdf, [...JSON_ARGUMENTS, '--json-key=qpdf', ...asked, file])
+  const [header, objects] = (JSON.parse(reply) as QpdfJson).qpdf
+
+  const value = (name: string) => objects[name.includes(' ') ? `obj:${name}` : name]?.value
+
+  return { header, value }
+}
+
+/** The document's catalogue, which it has, since `qpdf` has counted its pages by now. */
+async function readCatalogue(qpdf: QpdfWorkspace, file: string) {
+  const trailer = (await readObjects(qpdf, file, ['trailer'])).value('trailer') as Dictionary
+  const root = trailer['/Root'] as string
+  const { header, value } = await readObjects(qpdf, file, [root])
+  return { header, root, catalogue: value(root) as Dictionary }
+}
+
+/** The source's dictionary at `entry`, direct or referred to. */
+async function dictionary(qpdf: QpdfWorkspace, entry: unknown) {
+  const value = isReference(entry) ? (await readObjects(qpdf, SOURCE, [entry])).value(entry) : entry
+  return value as Dictionary | null | undefined
+}
+
+/** Which layers show by default, or nothing when the source doesn't say. */
+async function layers(qpdf: QpdfWorkspace, catalogue: Dictionary): Promise<Dictionary> {
+  const properties = await dictionary(qpdf, catalogue[LAYERS])
+  const defaults = await dictionary(qpdf, properties?.[LAYERS_DEFAULT])
+  if (!defaults) {
+    return {}
+  }
   return {
-    value: Object.fromEntries(Object.entries(object.value ?? {}).filter(([key]) => keys.has(key))),
+    [LAYERS]: {
+      ...kept(properties, LAYERS_KEYS),
+      [LAYERS_DEFAULT]: kept(defaults, LAYERS_DEFAULT_KEYS),
+    },
   }
 }
 
-/** The `--json-object` form of a reference such as `12 0 R`. */
-function objectArgument(reference: string) {
-  const [id, generation] = reference.split(' ')
-  return `--json-object=${id},${generation}`
+/** Copies the pages, with a trailer and a catalogue that hold only what drawing needs. */
+async function cutRange(qpdf: QpdfWorkspace, range: string) {
+  const { header, root, catalogue } = await readCatalogue(qpdf, SOURCE)
+  const replaced = {
+    // `qpdf` writes the real size, but only where there is one.
+    trailer: { value: { '/Root': root, '/Size': 1 } },
+    [`obj:${root}`]: {
+      value: { ...kept(catalogue, CATALOGUE_KEYS), ...(await layers(qpdf, catalogue)) },
+    },
+  }
+  await qpdf.write(DOCUMENT_UPDATE, JSON.stringify({ qpdf: [header, replaced] }))
+  // Cut from the source rather than into an empty file, which would lose the layers' references.
+  const update = `--update-from-json=${DOCUMENT_UPDATE}`
+  await required(qpdf, [SOURCE, update, '--deterministic-id', '--pages', '.', range, '--', CUT])
 }
 
-/** Rewrites the pages and the catalogue with only the entries drawing needs. */
+/** Rewrites the copied pages with only the entries drawing needs. */
 async function drawingOnly(qpdf: QpdfWorkspace) {
-  const json = ['--json=2', '--json-stream-data=none']
-  const pages = await required(qpdf, [...json, '--json-key=pages', CUT])
-  const references = (JSON.parse(pages) as { pages: { object: string }[] }).pages.map(
+  const listed = await required(qpdf, [...JSON_ARGUMENTS, '--json-key=pages', CUT])
+  const pages = (JSON.parse(listed) as { pages: { object: string }[] }).pages.map(
     (page) => page.object,
   )
-  const trailer = JSON.parse(
-    await required(qpdf, [...json, '--json-key=qpdf', '--json-object=trailer', CUT]),
-  ) as QpdfJson
-  const root = trailer.qpdf[1].trailer.value?.['/Root'] as string
-  const objects = JSON.parse(
-    await required(qpdf, [
-      ...json,
-      '--json-key=qpdf',
-      ...[root, ...references].map(objectArgument),
-      CUT,
-    ]),
-  ) as QpdfJson
-  const [header, found] = objects.qpdf
-  const replaced = Object.fromEntries(
-    Object.entries(found).map(([name, object]) => [
-      name,
-      kept(object, name === `obj:${root}` ? CATALOGUE_KEYS : PAGE_KEYS),
-    ]),
-  )
-  await qpdf.write(UPDATE, JSON.stringify({ qpdf: [header, replaced] }))
-  await required(qpdf, [CUT, `--update-from-json=${UPDATE}`, '--deterministic-id', EXTRACT])
+  const tree = (await readCatalogue(qpdf, CUT)).catalogue['/Pages'] as string
+  const { header, value } = await readObjects(qpdf, CUT, [tree, ...pages])
+  const replaced = Object.fromEntries([
+    [`obj:${tree}`, { value: kept(value(tree), PAGE_TREE_KEYS) }],
+    ...pages.map((page) => [`obj:${page}`, { value: kept(value(page), PAGE_KEYS) }]),
+  ])
+  await qpdf.write(PAGES_UPDATE, JSON.stringify({ qpdf: [header, replaced] }))
+  await required(qpdf, [CUT, `--update-from-json=${PAGES_UPDATE}`, '--deterministic-id', EXTRACT])
 }
 
 async function required(qpdf: QpdfWorkspace, args: readonly string[]) {
@@ -114,8 +166,7 @@ async function cutPages(qpdf: QpdfWorkspace, input: ExtractInput) {
   if (input.last_page > count) {
     throw new ExtractRefusal('page_range_out_of_bounds')
   }
-  const range = `${input.first_page}-${input.last_page}`
-  await required(qpdf, ['--empty', '--deterministic-id', '--pages', SOURCE, range, '--', CUT])
+  await cutRange(qpdf, `${input.first_page}-${input.last_page}`)
   await drawingOnly(qpdf)
   if ((await qpdf.size(EXTRACT)) > MEDIA_LIMITS.sourceBytes) {
     throw new ExtractRefusal('extract_too_large')

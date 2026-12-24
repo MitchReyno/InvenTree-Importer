@@ -272,7 +272,8 @@ The choice belongs to the Part. A lot's own attachment is a different one, for i
 **Extracts.** The media decoder gains `media-extract/1`, which runs `qpdf` 12.4.4 in the decoder image. Task 6 checked `pdf-lib` and refused it: its last release was in 2021 and it has one maintainer, too little for a parser of untrusted files (`notes.md`, PR-F). The operation:
 
 - refuses an encrypted source (`pdf_encrypted`), one `qpdf` can't read (`pdf_malformed`), one over 5,000 pages (`pdf_too_many_pages`), a range past the last page (`page_range_out_of_bounds`) and an extract over 20 MiB or the preview limits (`extract_too_large`);
-- copies the pages into an empty document and drops each page's annotations, actions and other non-drawing entries, so no script, form or link comes along;
+- copies the pages and keeps only what drawing needs, in the pages and in the document around them, so no script, form or link comes along;
+- keeps which layers are off by default, so that a layer the source hides stays hidden;
 - reopens the result with `pdfjs-dist`, checks its page count and renders its pages as ordinary previews.
 
 The extract is retained as a derived version of the original, in the crops' derivation table, with recipe `pdf-page-extract/1` naming the range and the source digest. A range is one run of up to 30 pages, the decoder's page limit. The original may be over 30 pages. It then has no previews and its state is `limit_exceeded`, but the decoder has opened it, so one rule (`isUsableVersion`) lets it be linked, cut and chosen whole. Examine's lead, which reads only previews, isn't given it.
@@ -281,6 +282,7 @@ The extract is retained as a derived version of the original, in the crops' deri
 
 - the request names the URL the operator saw, and the server refuses it unless it is the one in the lot's current Research proposal, before the fetch and again after it;
 - the fetch runs outside any transaction under the research policy, restored from before #1052 (canonical public URL, DNS pinned to a public address, protected origins refused, no redirect followed, 20 MiB and 30 seconds at most);
+- three limits end in order, so the reason always reaches the page: the fetch at 30 seconds, its connection at 50 and the browser at 60. The server goes on when the browser has gone, and a repeat of the command answers with the copy it kept;
 - it judges the reply by its bytes, since many sites serve a PDF as another type or none. A web page (`text/html`, `application/xhtml+xml`) is refused by its type, and anything else as soon as its first bytes aren't `%PDF-`. The API never launches decoders, so the copy is then decoded like an upload, and one the decoder can't open can't be selected;
 - the retained media records the URL and fetch time as its source. It isn't linked to the lot, since a new input would run the lot's agents again; Records offers it by its source instead.
 

@@ -1,5 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
-import type { MediaDatasheetFetchDto } from '@invimport/contracts'
+import {
+  DATASHEET_FETCH_BUDGET_MS,
+  DATASHEET_SOCKET_MARGIN_MS,
+  type MediaDatasheetFetchDto,
+} from '@invimport/contracts'
 import { isMediaLabel } from '@invimport/contracts/media'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -13,6 +17,9 @@ import { retainOriginal } from '../media.service.ts'
 import { requireActiveLot } from '../edit-checks.ts'
 import { refuseFetch } from './fetch-refusal.ts'
 import type { PdfFetcher } from './source-fetch.ts'
+
+/** How long Fetch PDF's connection may be silent: the fetch, and what is done around it. */
+export const FETCH_CONNECTION_MS = DATASHEET_FETCH_BUDGET_MS + DATASHEET_SOCKET_MARGIN_MS
 
 /** The datasheet address Research has on the lot now, if any. */
 export type ResearchDatasheetUrl = (
@@ -96,11 +103,15 @@ export async function fetchDatasheet(
     }
   }
 
-  const fetched = await fetch(request.url)
+  const fetched = await fetch(request.url).catch((refusal: unknown) => ({ refusal }))
   const fetchedAt = clock.wallNow()
 
   return transaction(pool, (client) =>
     idempotentMedia(client, scope, request, async () => {
+      // Thrown only here, since an earlier send of this command may have kept the file meanwhile.
+      if ('refusal' in fetched) {
+        throw fetched.refusal
+      }
       // Adding a file overwrites nothing, so it needs no media revision to still be current.
       const capture = await lockMediaBatch(client, binding, batchId, null)
       await requireCurrent(client, capture)

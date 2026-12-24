@@ -61,9 +61,9 @@
   ],
   "socketTimeouts": [
     {
-      "file": "src/agents/credentials/credential-routes.ts",
+      "file": "src/api/hold-connection.ts",
       "calls": 2,
-      "reason": "Node HTTP request/socket inactivity timeout on credential upload"
+      "reason": "Node HTTP request/socket inactivity timeout on a request that waits on something slow"
     },
     {
       "file": "src/agents/shared-vm/bridge/catalog-service.ts",

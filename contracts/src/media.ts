@@ -453,6 +453,15 @@ export const MediaDatasheetFetch = object({
   url: Type.String({ minLength: 1, maxLength: 2048 }),
 })
 export type MediaDatasheetFetchDto = Static<typeof MediaDatasheetFetch>
+/** How long Fetch PDF waits for the other site: enough for 20 MiB from an ordinary one. */
+export const DATASHEET_FETCH_BUDGET_MS = 30_000
+/**
+ * Fetch PDF's connection stays open this long past the wait, for the transactions before and after
+ * it. Each may wait 3 s for a database connection and 5 s for a statement.
+ */
+export const DATASHEET_SOCKET_MARGIN_MS = 20_000
+/** The browser gives up this long after the API's connection would. */
+export const DATASHEET_CLIENT_MARGIN_MS = 10_000
 /** Why Fetch PDF kept nothing. The page words each one. */
 export const DATASHEET_FETCH_REFUSALS = [
   'datasheet_url_changed',

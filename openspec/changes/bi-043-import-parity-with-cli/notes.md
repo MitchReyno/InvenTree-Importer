@@ -1383,3 +1383,49 @@ Main's #1423 was merged first; it touched only tests and `gaps.txt`.
 | A reply in pieces smaller than the header, an empty one, `%PDF`      | Read once five bytes are there; the other two refused         |
 
 **Guards proved by removing them.** Fourteen, each failing a unit test: the two choices in the fill row and the one on Fetch PDF (`records-projection.proposed.contract.test.ts`); the block's rule (`stage-plan.service.test.ts`); unset and lot choices left out (`fills.service.test.ts`); the size rule, its exact limit and the decoder's two uses (`manufacturer-datasheets.test.ts`); Review's sentence (`existing-part-tree.test.ts`); and the web page refusal, the header check and stopping at it (`source-fetch.test.ts`). A fifteenth, a second check of the pages beside a book, changed nothing when removed, so it is gone.
+
+### Changes after the coordinator's second read (2026-12-25)
+
+1. **Fetch PDF is no longer cut off after 10 seconds.** The server drops a silent connection after 10 s, and nothing is sent while the fetch runs. `holdConnection` moved from the credential routes to `api/hold-connection.ts` and takes its time as an argument. Both use it, and the credential times are unchanged.
+   - **The order** is the fetch at 30 s, its connection at 50 s and the browser at 60 s, as before. The two margins are new constants beside the fetch's in `contracts/src/media.ts`, and the browser's deadline is their sum. The connection's 20 s covers the transactions before and after the fetch, each of which may wait 3 s for a connection and 5 s for a statement.
+   - **The path between.** The real development proxy (`tooling/dev/ui.cjs`) passed on a reply that took 35 s. The tailnet gateway sets no time limit on a request, by reading. `tailscale serve` in front of it wasn't tried. A Codex sign-in, which may take 95 s, already uses the same path.
+2. **A repeat answers with the copy that was kept.** Before, a repeat whose own fetch was refused said so even when the first had kept the file meanwhile. The refusal is now thrown under the command's lock, after its receipt is looked for.
+3. **A hidden layer stays hidden in a cut page.** With the real `qpdf` 12.4.4, a cut showed every layer the source hides, since the catalogue's `/OCProperties` was dropped. Now the pages are cut from the source itself, which keeps the layers' object numbers, and the catalogue keeps the list of layers and their default state (`/BaseState`, `/ON`, `/OFF`, `/AS`, `/Intent`). The trailer and the page tree are reduced to what drawing needs as well, since they now come from the source. The hidden content is still in the file, as it is in the source.
+
+**When the browser gives up or the page is closed.** The fetch goes on and keeps its file, and Records shows the copy when it next loads or hears of it.
+
+- The same command sent again after that finds the receipt, and doesn't fetch.
+- Sent while the first still runs, it fetches a second time. Whichever finishes first is kept, and both get its answer. If the second is refused first, the page gives that reason, and the copy still appears if the first then keeps it.
+- **Limit:** a closed page, or "Stop trying", forgets the command. Fetch PDF pressed again before the first has finished is a new command, so the batch may hold the same PDF twice. Nothing is overwritten, and either can be removed in Capture. `Introduced`, low.
+
+**State.** Nothing new is stored.
+
+**Impact check.** Searches over the repository, without this change's own files:
+
+- `holdConnection`, `CREDENTIAL_SOCKET_MARGIN_MS`: the six credential routes, and `generate.cjs`. All six give the same times as before.
+- `FETCH_MILLISECONDS`: only the fetch and its test. It is now `DATASHEET_FETCH_BUDGET_MS`.
+- `connectionTimeout`: `createServer` only. No other media route waits on another server.
+- `NotFetchedYet` and `idempotentMedia` in the fetch: the first transaction is unchanged, so a repeat after the copy is kept still sends no request.
+- `extractPages`: the decoder's entry point only. The toolchain's name is unchanged, as no extract has been kept by a released build.
+
+**Adversarial pass.** The layered and damaged documents were cut with the real `qpdf`, and each page was then rendered with `pdfjs-dist`.
+
+| Tried                                                                              | Result                                                  |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| A layer off by `/OFF`, by `/BaseState`, by its usage, and through a membership     | Hidden, and the layers that are on still show           |
+| A form that belongs to a hidden layer                                              | Hidden                                                  |
+| `/OCProperties`, `/D` and `/OFF` each as a reference, with a script beside them    | Hidden, and no script in the cut                        |
+| `/OCProperties` that is a number, or refers to itself                              | Everything shows, as it does in the source              |
+| A hidden layer in a file cut short                                                 | Still cut, and `qpdf` finds no fault in the result      |
+| Outlines, structure tree, embedded file, metadata, scripts by name and on the tree | None in the cut                                         |
+| Nested page trees, object streams, a linearized file, one page listed twice        | The same pages and sizes as before the change           |
+| 19 MiB in two pages, one page of forty in 19 MiB, the last of 5,000 pages          | 0.6 s or less each                                      |
+| No catalogue, or one without pages                                                 | `pdf_malformed`, as before                              |
+| The maker's site replies after the server's own limit                              | The page gets the reason                                |
+| The page is closed while the fetch runs                                            | One copy and its receipt                                |
+| Three sends of one command at once: one kept, one later and different, one refused | One copy, and all three get its answer                  |
+| The address changes, or the lot is retired, while two sends run                    | By reading: neither is kept, as each checks again first |
+
+One fault of my own was found this way: a file cut short has no `/Size` in its trailer, and `qpdf` then wrote a cut without one, which readers must repair. The trailer is now given one.
+
+**Guards proved by removing them.** Thirteen, each failing a test: the hold, its end and its check for an injected request (`hold-connection.test.ts`); each of the three limits (`datasheet-fetch.service.test.ts`, one test); the late refusal (the same file); the route's hold (`routes.integration.test.ts`); and the layers, their kept keys, the page tree, the trailer's size and cutting from the source (`extract.test.ts`).

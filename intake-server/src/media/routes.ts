@@ -12,6 +12,7 @@ import {
   type MediaDatasheetFetchDto,
   type MediaEditDto,
 } from '@invimport/contracts'
+import { holdConnection } from '#/api/hold-connection.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
@@ -19,7 +20,11 @@ import { BlobStore, MAX_UPLOAD_BYTES } from './blobs/blob-store.service.ts'
 import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
 import { editMedia } from './edit.service.ts'
-import { fetchDatasheet, type DatasheetSources } from './fetch/datasheet-fetch.service.ts'
+import {
+  FETCH_CONNECTION_MS,
+  fetchDatasheet,
+  type DatasheetSources,
+} from './fetch/datasheet-fetch.service.ts'
 import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
 
 function identifier(value: unknown) {
@@ -170,13 +175,14 @@ export function registerMediaRoutes(
     scope.post(
       '/api/v1/batches/:batchId/media/datasheets',
       { schema: { body: schemas.MediaDatasheetFetch, response: { 200: schemas.MediaReceipt } } },
-      (request) => {
+      (request, reply) => {
         const key = identifier(request.headers['idempotency-key'])
         if (!datasheets) {
           fail('processing_unavailable', 503)
         }
         const { batchId } = parameters(request)
         const body = request.body as MediaDatasheetFetchDto
+        holdConnection(request, reply, FETCH_CONNECTION_MS)
         return fetchDatasheet(pool, config, store, datasheets, batchId, key, body)
       },
     )

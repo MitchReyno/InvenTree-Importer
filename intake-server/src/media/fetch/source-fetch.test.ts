@@ -1,12 +1,11 @@
 import { createServer, type RequestListener } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { DATASHEET_FETCH_BUDGET_MS, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import {
-  FETCH_MILLISECONDS,
   pdfFetcher,
   pinnedRequest,
   readPdfBody,
@@ -162,7 +161,7 @@ describe('source-fetch', () => {
         const fetched = expect(pdfFetcher([], slow)(URL_)).rejects.toEqual(
           code('datasheet_timed_out'),
         )
-        time.advance(FETCH_MILLISECONDS)
+        time.advance(DATASHEET_FETCH_BUDGET_MS)
         await fetched
       }
     })
