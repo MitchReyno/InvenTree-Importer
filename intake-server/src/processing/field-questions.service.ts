@@ -203,13 +203,11 @@ export async function lotFieldState(
   if (!lot || lot.retired || lot.excluded) {
     return none
   }
-  const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const match = await matchFor(client, config, capture, processing)
-  if (!match) {
+  const read = await batchFields(client, config, capture)
+  if (!read) {
     return none
   }
-  const settings = await readAgentSettings(client, config)
-  const input = { capture, processing, match }
+  const { input, settings } = read
   const fields = lotFields(input, lotId)
   return {
     given: operatorGiven(input, lotId),
@@ -219,12 +217,59 @@ export async function lotFieldState(
   }
 }
 
+/** What a `/7` batch's field models are worked out from, with the settings; none for another. */
+async function batchFields(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+) {
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  return (
+    match && {
+      input: { capture, processing, match },
+      settings: await readAgentSettings(client, config),
+    }
+  )
+}
+
+/** Whether a lot's MPN or manufacturer holds its Research and Images. */
+export type StageHolds = (lotId: string) => Promise<boolean>
+
+/**
+ * The holds for one read, which asks about many lots and more than once each: a batch is read the
+ * first time one of its lots needs it. Only for a transaction that writes nothing, since a later
+ * answer comes from the first read.
+ */
+export function readStageHolds(client: PoolClient): StageHolds {
+  const batches = new Map<string, ReturnType<typeof batchFields>>()
+
+  const once = (config: ProcessingConfig, batchId: string) => {
+    const read =
+      batches.get(batchId) ??
+      captureInTransaction(client, config, batchId).then(({ snapshot }) =>
+        batchFields(client, config, snapshot),
+      )
+    batches.set(batchId, read)
+    return read
+  }
+
+  return (lotId) => identityHoldsStages(client, lotId, once)
+}
+
 /**
  * Whether the lot's MPN or manufacturer holds its Research and Images (design D8): its outcome
  * is held. Only an undetermined value, or a Low one while Low values hold, can be, so the field
  * model is read only for a lot an Examine identity gave one.
  */
-export async function identityHoldsStages(client: PoolClient, lotId: string): Promise<boolean> {
+export async function identityHoldsStages(
+  client: PoolClient,
+  lotId: string,
+  readBatch = async (config: ProcessingConfig, batchId: string) => {
+    const { snapshot } = await captureInTransaction(client, config, batchId)
+    return batchFields(client, config, snapshot)
+  },
+): Promise<boolean> {
   const doubtful = (await selectDoubtfulIdentityBatch(client, lotId)).rows[0]
   if (!doubtful || !(doubtful.undetermined || doubtful.low)) {
     return false
@@ -241,14 +286,13 @@ export async function identityHoldsStages(client: PoolClient, lotId: string): Pr
     return false
   }
   const config = await batchReadConfig(client, binding, doubtful.batch_id)
-  if (!config) {
+  const read = config && (await readBatch(config, doubtful.batch_id))
+  const lot = read?.input.capture.lots.find((item) => item.id === lotId)
+  if (!read || !lot || lot.retired || lot.excluded) {
     return false
   }
-  const { snapshot } = await captureInTransaction(client, config, doubtful.batch_id)
-  const { fields, settings } = await lotFieldState(client, config, snapshot, lotId)
-  return (
-    settings !== undefined &&
-    fields.some((field) => valueOutcome(field, settings).holds?.stages === true)
+  return lotFields(read.input, lotId).some(
+    (field) => valueOutcome(field, read.settings).holds?.stages === true,
   )
 }
 

@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { catalogue, ledLot, type Batch, type Led } from '#test/support/field-figures.ts'
@@ -6,7 +6,9 @@ import { formedBatch, settleClear, settleMatch } from '#test/support/lot-pipelin
 import { running } from '#test/support/stage-sessions.ts'
 import { edit, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
+import { processingSnapshot } from '#/processing/read.service.ts'
 import { matchGate } from './gate.service.ts'
 import { readMatch } from './state.service.ts'
 
@@ -155,6 +157,36 @@ describe('match gate', () => {
     // The search by the MPN settles clear: the manufacturer can't be settled, so nothing holds.
     await settleClear(batch.fixture)
     assert.strictEqual((await gate(batch, led.lot.id, 'research')).allowed, true)
+  })
+
+  test('one Processing read works out a batch’s holds once, however many sessions ask', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const led = await ledLot(batch)
+    await identity(batch, led, {
+      candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
+      undetermined: { manufacturer: { why: 'The maker’s logo is worn off.' } },
+      questions: material('manufacturer'),
+    })
+    await settleClear(batch.fixture)
+    const stages = (await batch.successors(led.lot.id)).map((row) => row.stage)
+    assert.includeMembers(stages, ['research', 'images'])
+
+    const { api, config } = batch.fixture
+    const proposalReads = await transaction(api.pool, async (client) => {
+      const { snapshot } = await captureInTransaction(client, config, batch.batchId)
+      const query = vi.spyOn(client, 'query')
+      try {
+        await processingSnapshot(client, config, snapshot, { startFresh: true })
+        return query.mock.calls.filter(([sql]) => {
+          const text = String(sql)
+          return text.includes('WITH ranked AS') && text.includes('FROM public.processing_proposal')
+        }).length
+      } finally {
+        query.mockRestore()
+      }
+    })
+    // The page's own read, and one more for the holds of every session's gates.
+    assert.strictEqual(proposalReads, 2)
   })
 
   test('identify-mode Research is not held by an undetermined identity', async (t) => {
