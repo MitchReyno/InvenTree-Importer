@@ -111,7 +111,7 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
   return bySubject
 }
 
-const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
+export const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
 export type Evidence = Pick<
   RecordProposedValueDto,
@@ -136,7 +136,7 @@ interface CitingValue {
 }
 
 /** A Research value's level, medium and sources summary, its alternatives in conflict with it. */
-function citingEvidence(
+export function citingEvidence(
   media: MediaKinds,
   proposalId: string,
   value: CitingValue,
@@ -398,7 +398,7 @@ function confirmedMaker(
   }
 }
 
-type ObservedIn = Pick<CaptureSnapshotDto, 'target_context_id' | 'observations'>
+export type ObservedIn = Pick<CaptureSnapshotDto, 'target_context_id' | 'observations'>
 
 /** Whether the parameter at an index of a catalogue could enter a Part spec as it stands. */
 export function usableParameters(catalogue: CatalogueProposalDto, capture: ObservedIn) {
@@ -1295,10 +1295,14 @@ function parameterFills(
   return fills
 }
 
-/** Research's values for an existing Part beyond what a fill applies: not supported yet. */
+/**
+ * Research's values for an existing Part beyond what a fill or a change applies: not supported yet.
+ * Its maker is one only while the deployment can't add company parts to an existing Part.
+ */
 export function existingPartUnsupported(
   research: ResearchV1Dto | undefined,
   name: string,
+  addsCompanyParts: boolean,
 ): Unsupported[] {
   if (!research) {
     return []
@@ -1319,7 +1323,7 @@ export function existingPartUnsupported(
   if (research.category?.choice === 'existing') {
     add('category', 'Another category')
   }
-  if (research.manufacturer) {
+  if (research.manufacturer && !addsCompanyParts) {
     add('manufacturer', research.manufacturer.mpn)
   }
   return out

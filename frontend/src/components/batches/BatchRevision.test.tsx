@@ -192,7 +192,7 @@ const asking: ProcessingSnapshotDto = {
       // turn settled (`transitionAttempt` in `processing/state.service.ts`).
       revision: '3',
       // A turn that ends with its question open leaves the session waiting for input
-      // (`runSessionTurn`, `attemptStateFor` in `agents/session/session-runner.service.ts`).
+      // (`attemptStateFor` in `agents/session/session-transition.service.ts`).
       state: 'waiting_for_user',
       session_state: 'waiting_input',
       // A waiting current attempt can be cancelled (`canCancelProcessingAttempt` in

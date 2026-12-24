@@ -300,6 +300,7 @@ export async function listAgentSessions(
     const failures = await latestSessionFailures(client, binding, views)
     const statuses = await latestStatuses(client, attemptIds)
     const earlier = await earlierAttempts(client, scope, page)
+    // TODO(#1390): the failures and group lots read here each make their own.
     const holds = readStageHolds(client)
     const eligibility = await startFreshEligibility(
       client,

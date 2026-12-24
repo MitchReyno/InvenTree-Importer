@@ -153,4 +153,38 @@ describe('transport-fifth', () => {
     await reader.readTaggedStock(binding, '812')
     assert.deepEqual(calls, ['GET /api/stock/812/?tags=true'])
   })
+  test('a changed parameter replaces one row’s value, and company parts go to their own lists', async () => {
+    for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
+      const { calls, transport } = recording(capability)
+      await transport.sendParameterChange(binding, '5501', '{"data":"1%"}')
+      await transport.sendSupported(binding, 'add_manufacturer_part', '{"part":"144"}')
+      await transport.sendSupported(binding, 'add_supplier_part', '{"part":"144"}')
+      assert.deepEqual(calls, [
+        'PATCH /api/parameter/5501/ {"data":"1%"}',
+        'POST /api/company/part/manufacturer/ {"part":"144"}',
+        'POST /api/company/part/ {"part":"144"}',
+      ])
+    }
+  })
+
+  test('a change before the fifth version, or to no row, is refused unsent', async () => {
+    for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
+      const { calls, transport } = recording(capability)
+      for (const send of [
+        transport.sendParameterChange(binding, '5501', '{}'),
+        transport.sendSupported(binding, 'add_manufacturer_part', '{}'),
+        transport.sendSupported(binding, 'add_supplier_part', '{}'),
+      ]) {
+        await expect(send).rejects.toThrow(/effects_capability_refused/)
+      }
+      assert.isEmpty(calls)
+    }
+    const { calls, transport } = recording('owned-fake-effects/5')
+    for (const pk of ['0', '', '5501/../1', '9223372036854775808']) {
+      await expect(transport.sendParameterChange(binding, pk, '{}')).rejects.toThrow(
+        /parameter_change_send_refused/,
+      )
+    }
+    assert.isEmpty(calls)
+  })
 })

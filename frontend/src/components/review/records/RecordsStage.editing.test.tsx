@@ -227,7 +227,7 @@ describe('RecordsStage', () => {
     expect(detail).toHaveTextContent(
       'Applies to 2 Parts (Carbon film resistor, Ceramic capacitor), used by 3 lots.',
     )
-    expect(detail).toHaveTextContent('Creating a company is not supported yet.')
+    expect(detail).toHaveTextContent('Read another existing company below to choose it.')
     await user.click(picker('Use another supplier', detail))
     expect(listedOptions()).not.toContain('Vishay')
     await user.keyboard('{Escape}')

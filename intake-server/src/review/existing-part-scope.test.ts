@@ -1,0 +1,260 @@
+import { testId } from '@invimport/contracts/testing'
+import { validate } from '@invimport/contracts'
+import { assert, describe, test } from 'vitest'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { DRAFTS, draftBindings } from '#test/support/catalogue-plan.ts'
+import type { ChangeFacts, CompanyChoice, LotPartChanges } from './existing-part-choices.ts'
+import {
+  existingPartScope,
+  parameterChoiceIssue,
+  parameterStateIssues,
+  type LotChanges,
+  type LotFill,
+} from './existing-part-scope.ts'
+
+const LOTS = [testId('a', 1), testId('a', 2)]
+const SUBJECTS = [testId('a', 11), testId('a', 12)]
+const LONG = 'W'.repeat(256)
+
+const value = (
+  template: string,
+  data: string,
+  old = '10 kΩ',
+): LotPartChanges['parameters'][number] => ({
+  template_pk: template,
+  value: data,
+  expected: { row_pk: `55${template}`, data: old },
+})
+const maker = (number = 'MPN-1', company: CompanyChoice['company'] = { pk: '71' }) =>
+  ({ role: 'manufacturer', company, name: 'Acme', number }) as const
+const supplier = (number = 'SKU-1', pk = '72') =>
+  ({ role: 'supplier', company: { pk }, name: 'Mouser', number }) as const
+
+type CompanyFact = Partial<ChangeFacts['companies'][number]>
+
+interface Lot {
+  parameters?: LotPartChanges['parameters']
+  companies?: CompanyChoice[]
+  /** Each parameter's state in order, `expected` unless given. */
+  states?: ChangeFacts['parameters'][number]['state'][]
+  /** Each company's fact in order, `absent` unless given. */
+  found?: CompanyFact[]
+}
+
+/** The lots' changes to Part 144, read as given. */
+function lots(...given: Lot[]): LotChanges[] {
+  return given.map(({ parameters = [], companies = [], states = [], found = [] }, index) => ({
+    lotId: LOTS[index]!,
+    partSubjectId: SUBJECTS[index]!,
+    changes: { part_pk: '144', parameters, companies },
+    facts: {
+      parameters: parameters.map(({ template_pk }, at) => ({
+        template: template_pk,
+        state: states[at] ?? 'expected',
+      })),
+      companies: companies.map(({ role }, at) => ({
+        role,
+        state: 'absent',
+        row: null,
+        number: null,
+        ...found[at],
+      })),
+    },
+  }))
+}
+
+function scope(changes: LotChanges[], fills: LotFill[] = [], priors = {}) {
+  const planned = existingPartScope(changes, fills, [...draftBindings({ priors }).values()])
+  for (const item of planned.issues) {
+    validate('ManualIssue', item)
+  }
+  return { ...planned, codes: planned.issues.map(({ code, lot_id }) => [code, lot_id]) }
+}
+
+describe('existing-part-scope', () => {
+  test('a lot’s value and company parts are planned with what they expect', () => {
+    const { changes, issues } = scope(
+      lots({ parameters: [value('12', '4.7 kΩ')], companies: [maker(), supplier()] }),
+    )
+    const target = { partSubjectId: SUBJECTS[0]!, part: '144' }
+    const added = {
+      ...target,
+      kind: 'add_manufacturer_part',
+      company: { pk: '71' },
+      mpn: 'MPN-1',
+      expected: { row: null },
+    } as const
+
+    assert.isEmpty(issues)
+    assert.deepEqual(changes, [
+      {
+        ...target,
+        kind: 'parameter_change',
+        template: '12',
+        value: '4.7 kΩ',
+        expected: { row: '5512', data: '10 kΩ' },
+      },
+      added,
+      {
+        ...target,
+        kind: 'add_supplier_part',
+        supplier: '72',
+        sku: 'SKU-1',
+        manufacturerPart: { operationKey: existingPartChangeKey(added) },
+        expected: { row: null },
+      },
+    ])
+  })
+
+  test('what InvenTree already holds plans nothing, and a supplier part names its row', () => {
+    const held = { state: 'held', row: '3001', number: 'MPN-1' } as const
+    const both = lots({
+      parameters: [value('12', '4.7 kΩ')],
+      states: ['held'],
+      companies: [maker(), supplier()],
+      found: [held, { ...held, number: 'SKU-1' }],
+    })
+    assert.deepEqual(scope(both), { changes: [], issues: [], codes: [] })
+
+    const { changes } = scope(lots({ companies: [maker(), supplier()], found: [held] }))
+    assert.deepEqual(
+      changes.map((change) => 'manufacturerPart' in change && change.manufacturerPart),
+      [{ pk: '3001' }],
+    )
+  })
+
+  test('a drafted maker is named by its draft, made already or not', () => {
+    const drafted = maker('MPN-1', { draft_id: DRAFTS.acme.draftId })
+    const prior = { runId: testId('b', 1), intentId: testId('b', 2), pk: '71' }
+    for (const priors of [{}, { acme: prior }]) {
+      const { changes } = scope(lots({ companies: [drafted] }), [], priors)
+      assert.deepEqual(
+        changes.map((change) => 'company' in change && change.company),
+        [{ draftId: DRAFTS.acme.draftId }],
+      )
+    }
+    // Once made, it is the company another lot chose from InvenTree.
+    const lotsOfOne = lots({ companies: [drafted] }, { companies: [maker()] })
+    assert.lengthOf(scope(lotsOfOne, [], { acme: prior }).changes, 1)
+    assert.lengthOf(scope(lotsOfOne).changes, 2)
+  })
+
+  test('each thing read otherwise blocks its lot by name', () => {
+    const states = [
+      'changed',
+      'locked',
+      'template_deleted',
+      'refused',
+      'unknown',
+      'changed',
+    ] as const
+    const parameters = states.map((_, index) => value(String(index + 1), 'new'))
+    const [lot] = LOTS
+    assert.deepEqual(scope(lots({ parameters, states: [...states] })).codes, [
+      ['existing_value_changed', lot],
+      ['part_locked', lot],
+      ['parameter_template_deleted', lot],
+      ['parameter_value_refused', lot],
+      ['inventory_read_unavailable', lot],
+    ])
+
+    const other = { state: 'other', row: '3001', number: LONG } as const
+    for (const [fact, code] of [
+      [other, 'company_part_present'],
+      [{ ...other, number: null }, 'company_part_present'],
+      [{ state: 'changed' }, 'target_choice_changed'],
+      [{ state: 'not_purchaseable' }, 'part_not_purchaseable'],
+      [{ state: 'unknown' }, 'absence_unproved'],
+    ] as const) {
+      for (const choice of [maker(), supplier()]) {
+        const companies = [{ ...choice, name: LONG }]
+        const blocked = scope(lots({ companies, found: [fact] }))
+        assert.deepEqual(blocked.codes, [[code, lot]])
+        assert.isEmpty(blocked.changes)
+      }
+    }
+    assert.include(
+      scope(lots({ companies: [supplier()], found: [{ ...other, number: 'SKU-9' }] })).issues[0]!
+        .message,
+      'supplier part from Mouser with the SKU “SKU-9”',
+    )
+  })
+
+  test('a lot whose reads were never retained is blocked, not planned', () => {
+    const [lot] = lots({ parameters: [value('1', 'new')], companies: [maker()] })
+
+    const { changes, codes } = scope([{ ...lot!, facts: undefined }])
+
+    assert.deepEqual(codes, [
+      ['inventory_read_unavailable', LOTS[0]],
+      ['absence_unproved', LOTS[0]],
+    ])
+    assert.isEmpty(changes.filter(({ kind }) => kind !== 'parameter_change'))
+    assert.isEmpty(changes)
+  })
+
+  test('two lots that agree are one change, and a maker one of them left out is used', () => {
+    const { changes, issues } = scope(
+      lots(
+        { parameters: [value('12', '5 V')], companies: [supplier()] },
+        { parameters: [value('12', '5 V')], companies: [maker(), supplier()] },
+      ),
+    )
+
+    assert.isEmpty(issues)
+    assert.deepEqual(
+      changes.map(({ kind }) => kind),
+      ['parameter_change', 'add_manufacturer_part', 'add_supplier_part'],
+    )
+    assert.isNotNull('manufacturerPart' in changes[2]! && changes[2]!.manufacturerPart)
+  })
+
+  test('two lots that differ are both blocked, whichever InvenTree already agrees with', () => {
+    const both = (code: string) => LOTS.map((lot) => [code, lot])
+    const cases: [Lot, Lot, string][] = [
+      [
+        { parameters: [value('12', '5 V')], states: ['held'] },
+        { parameters: [value('12', '6 V')] },
+        'parameter_choice_required',
+      ],
+      [{ companies: [maker()] }, { companies: [maker('MPN-2')] }, 'company_part_choice_required'],
+      [
+        { companies: [supplier()] },
+        { companies: [supplier('SKU-2')] },
+        'company_part_choice_required',
+      ],
+      [
+        { companies: [maker(), supplier()] },
+        { companies: [maker('MPN-1', { pk: '73' }), supplier()] },
+        'company_part_choice_required',
+      ],
+    ]
+    for (const [first, second, code] of cases) {
+      assert.deepEqual(scope(lots(first, second)).codes, both(code))
+    }
+    // Two suppliers of one Part are two supplier parts.
+    const two = scope(lots({ companies: [supplier()] }, { companies: [supplier('SKU-2', '74')] }))
+    assert.isEmpty(two.issues)
+    assert.lengthOf(two.changes, 2)
+  })
+
+  test('one lot filling the parameter another changes blocks both, even to the same value', () => {
+    const fill = { lotId: LOTS[1]!, part: '144', template: '12', value: '5 V' }
+    const changing = lots({ parameters: [value('12', '5 V'), value('13', '5 V')] })
+
+    const { changes, codes } = scope(changing, [fill])
+
+    assert.deepEqual(
+      codes,
+      LOTS.map((lot) => ['parameter_choice_required', lot]),
+    )
+    assert.lengthOf(changes, 1)
+    assert.isEmpty(scope(changing, [{ ...fill, part: '145' }]).issues)
+  })
+
+  test('an issue names the first parameter and counts the rest', () => {
+    const states = ['12', '13', '14'].map((template) => ({ template, state: 'changed' as const }))
+    assert.include(parameterStateIssues(LOTS[0]!, states)[0]!.message, 'parameter 12 and 2 more')
+    assert.include(parameterChoiceIssue(LOTS[0]!, ['12']).message, 'its parameter 12.')
+  })
+})

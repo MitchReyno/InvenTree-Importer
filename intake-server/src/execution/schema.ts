@@ -163,7 +163,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // never sent whose item is gone, and an unknown attachment whose record is gone.
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
 // upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
-// tags; 0099 a lost create the operator said made nothing, and a record they kept as it is.
+// tags. 0098 adds what stops a `/5` change to an existing Part; 0099 a lost create the operator
+// said made nothing, and a record they kept as it is.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -179,6 +180,13 @@ export type SupportedConflictReason =
   | 'part_missing'
   | 'own_record_missing'
   | 'tags_conflict'
+  | 'existing_value_changed'
+  | 'part_locked'
+  | 'parameter_value_refused'
+  | 'manufacturer_part_present'
+  | 'supplier_part_present'
+  | 'company_role_missing'
+  | 'part_not_purchaseable'
   | 'create_not_made'
   | 'record_kept_as_found'
 

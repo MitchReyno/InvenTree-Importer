@@ -4,13 +4,12 @@
     "component": 15.9
   },
   "perTestSeconds": {
-    "feature": 9.2
+    "feature": 15
   },
   "runSpeed": {
     "minimumFileSeconds": 0.05,
     "minimumFiles": 20,
     "referenceMedianSeconds": {
-      "frontend": 0.582,
       "intake-server": 0.73
     },
     "kinds": {

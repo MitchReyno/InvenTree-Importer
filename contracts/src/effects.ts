@@ -80,6 +80,9 @@ export const SupportedEffectKind = Type.Union(
       'part_image',
       'datasheet_fill',
       'parameter_fill',
+      'parameter_change',
+      'add_manufacturer_part',
+      'add_supplier_part',
       'link_stock_barcode',
       'stock_tags',
       'stock_attachment',
@@ -98,8 +101,11 @@ export const MAX_SUPPORTED_EFFECTS = 410
  * deleted, a `/5` stock item that held other tags than the ones planned, an attachment left unknown
  * that InvenTree has since deleted with its stock item or Part, a Part image or parameter fill left
  * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
- * whose own record it has since deleted. Or the operator's answer for an unknown effect: it made
- * nothing, or its record is kept as it is.
+ * whose own record it has since deleted. A `/5` change to an existing Part stops when the parameter
+ * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
+ * value, the Part already has a manufacturer or supplier part of that company, the company is no
+ * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
+ * answer for an unknown effect: it made nothing, or its record is kept as it is.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -118,11 +124,20 @@ export const SupportedEffectConflict = Type.Union(
       'part_missing',
       'own_record_missing',
       'tags_conflict',
+      'existing_value_changed',
+      'part_locked',
+      'parameter_value_refused',
+      'manufacturer_part_present',
+      'supplier_part_present',
+      'company_role_missing',
+      'part_not_purchaseable',
       'create_not_made',
       'record_kept_as_found',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
+/** InvenTree's limit for a parameter's value, which a change's preview and conflict both show. */
+export const PARAMETER_VALUE_MAX_CHARACTERS = 500
 /** A `/5` Part waits for its new category and manufacturer, and 32 new templates and their links. */
 const MAX_EFFECT_DEPENDENCIES = 66
 export const SupportedEffectPreview = object({
@@ -132,9 +147,11 @@ export const SupportedEffectPreview = object({
   kind: SupportedEffectKind,
   label: text,
   dependencies: Type.Array(Id, { maxItems: MAX_EFFECT_DEPENDENCIES, uniqueItems: true }),
-  inputs: Type.Record(Type.String({ maxLength: 64 }), Type.String({ maxLength: 256 }), {
-    maxProperties: 16,
-  }),
+  inputs: Type.Record(
+    Type.String({ maxLength: 64 }),
+    Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }),
+    { maxProperties: 16 },
+  ),
   /** The choices a `/5` template is created with, whose `inputs` hold only their count and digest. */
   choices: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { minItems: 1, maxItems: 48 }),
@@ -238,6 +255,16 @@ export const SupportedEffectResult = object({
   effect_answers: Type.Optional(EffectAnswers),
   /** The item a `/4` conflict names: the key's owner, or the created item another barcode keys. */
   key_owner: Type.Optional(PositivePk),
+  /**
+   * What a refused change to an existing Part found there: the parameter's value now, or the MPN or
+   * SKU of the company part it already has. Null when InvenTree holds no number.
+   */
+  existing_record: Type.Optional(
+    object({
+      pk: PositivePk,
+      value: Type.Union([Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }), Type.Null()]),
+    }),
+  ),
   /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
@@ -246,6 +273,10 @@ export const SupportedEffectResult = object({
   not_sent_because: Type.Optional(
     Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),
   ),
+  /**
+   * Never sent, and the manufacturer part it needs was refused as a conflict, so it never will be.
+   */
+  dependency_conflict: Type.Optional(Type.Literal(true)),
   /**
    * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
    * wrote may have gone too, or be left on no record.

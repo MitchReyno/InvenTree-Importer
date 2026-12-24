@@ -101,18 +101,18 @@ Someone can delete the record an unknown effect made, or the Part or stock item 
 - **Settled as a conflict**, when InvenTree says the effect's own record is deleted, or, for a Part image or tags, the Part or stock item they are on (`effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
 - **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect, and so does the operator's "Keep it as it is".
 
-`settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock and `/5`'s catalogue records) and a `/5` tags update.
-`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, and stock attachments from `/4`.
+`settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, and `/5`'s catalogue records and company parts added to an existing Part) and a `/5` tags update.
+`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters.
 A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
 The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
 The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part and tags of the stock item, so there that record's 404 is the proof.
-`settleDeletedParent` still reads the Part or stock item, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image or parameter fill `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
+`settleDeletedParent` still reads the Part or stock item, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
 A confirmed effect stays confirmed when its record is deleted later.
 An effect with no retained PK can't be verified. A create InvenTree refused because its Part went after the last check settles as a refusal; any other takes the operator's answer (both below).
 
 One deleted-record 404 for a Part, stock item, manufacturer Part, location, category, parameter template, category link or company, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`).
 A 404 whose body the journal didn't keep (over 64 KiB, as a file download can answer) proves nothing.
-By the rules in `effects/state-rules.ts`, `supportedStates` then marks three things:
+By the rules in `effects/state-rules.ts`, `supportedStates` then marks three things (a fourth, `dependencyConflict`, needs no deletion):
 
 - **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends.
 - **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, a stock line its location, and a new location its parent. A stock line is also marked when its new location is, since that location will never be made. Under `/5` an effect also names the catalogue records it needs (`effects/catalogue-records.ts`), and the mark follows every create that will never be made, through to the stock line. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
@@ -198,7 +198,7 @@ InvenTree has no conditional link, so a barcode applied to the item between the 
 ## Effects plan 5: stock details and tags
 
 `bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
-Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
+It also makes [changes to an existing Part](#effects-plan-5-changes-to-an-existing-part). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
 
 **Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, notes, and a price with its currency.
 `stock-line-details.ts` admits only values InvenTree stores as sent, so the create's reply can be compared with them. All are text in the plan; the status becomes a number only in the request.
@@ -232,3 +232,32 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers catalogue creates only.
 
 Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.
+
+## Effects plan 5: changes to an existing Part
+
+A `/5` plan's `existingPartChanges` holds what its lots change on Parts InvenTree already has (`effects/existing-part-changes.ts`). There are three kinds, all admitted as `existing_part_change`:
+
+- `parameter_change` gives a parameter that has a value a new one. It expects the row and the exact value the operator was shown.
+- `add_manufacturer_part` and `add_supplier_part` expect the Part to have none of that company. A manufacturer may be a draft, and a supplier part may name a manufacturer part the same run adds.
+
+Each change is planned once, however many lots ask for it, and needs a stock line on the Part. They run after the creates and gaps fills, and before stock.
+
+**The re-read.** Just before each write the executor checks what the change expects. Preparation uses the same functions (`effects/parameter-change.ts`, `effects/company-part-target.ts`, `effects/company-part-absence.service.ts`), so the two can't disagree.
+
+| Read                              | Conflict                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| The Part, before a parameter      | `part_locked`: InvenTree refuses a locked Part's parameters                   |
+| The template                      | `parameter_value_refused`: it would refuse the value, or store it differently |
+| The Part's parameters             | `existing_value_changed`, or `parameter_missing` once the row is gone         |
+| The company, before its part      | `company_role_missing`: it is no longer a manufacturer, or supplier           |
+| The Part, before a company part   | `part_not_purchaseable`: InvenTree refuses its company parts                  |
+| The Part's parts from the company | `manufacturer_part_present` or `supplier_part_present`, whatever its number   |
+
+A conflict is final and sends nothing; the run goes on. The result's `existing_record` names what InvenTree holds instead, unless that read was over the 64 KiB the journal keeps. A supplier part whose manufacturer part conflicted is never sent either, and says `dependency_conflict`.
+A lock doesn't stop company parts, which InvenTree lets a locked Part have. `/5` gaps fills make the lock and template checks too.
+
+A list is read up to 512 KiB, as in preparation (`performListRead`), so a Part that passed there can be read again. It proves something is there from any page, and that nothing is there only when it is complete. InvenTree answers 400, not an empty list, for a deleted Part, a company without the role or a Part that isn't purchaseable. The company and the Part are read first, so the last two are named. Any reply but a 200 stops the run and leaves the step to resume.
+
+**Settling.** A lost parameter reply is known by its row, so it can be verified. A lost or refused company part has no PK and stays unknown (#1244). A refused parameter change is offered the same check as a lost one, which finds the old value until someone enters the approved one in InvenTree (#1417).
+
+InvenTree has no conditional update, so an edit or addition made between the re-read and the write is overwritten, or added beside. The window is one request long.

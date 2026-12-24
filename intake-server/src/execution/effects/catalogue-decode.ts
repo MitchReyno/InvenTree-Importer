@@ -111,16 +111,18 @@ const DRAFT_KINDS = {
 } as const satisfies Record<string, CatalogueDraftKind>
 
 /**
- * Refuses a plan whose drafts aren't exactly the ones its Parts use, in creation order, or whose
+ * Refuses a plan whose drafts aren't exactly the ones its Parts and existing Parts' changes
+ * (`changeDrafts`) use, in creation order, or whose
  * references name another kind, or whose link pairs another category or template than the Part's.
  */
 export function checkCatalogueUse(
   parts: readonly Pick<PartBinding, 'spec' | 'prior'>[],
   catalogue: readonly CatalogueBinding[],
   companies: readonly CompanyBinding[],
+  changeDrafts: readonly string[] = [],
 ) {
   const drafts = new Map(catalogue.map((binding) => [binding.draftId, binding]))
-  const ordered = orderedCatalogue(parts, drafts).map((binding) => binding.draftId)
+  const ordered = orderedCatalogue(parts, drafts, changeDrafts).map((binding) => binding.draftId)
   if (canonical(ordered) !== canonical(catalogue.map((binding) => binding.draftId))) {
     throw new Error('catalogue_index_mismatch')
   }

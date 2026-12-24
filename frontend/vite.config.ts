@@ -227,6 +227,8 @@ export default defineConfig({
           include: ['src/**/*.test.ts'],
           exclude: [...configDefaults.exclude, 'src/**/*.dom.test.ts', 'src/**/*.policy.test.ts'],
           environment: 'node',
+          // Pure logic with no DOM: a fresh environment per file cost several times the tests' own time.
+          isolate: false,
           setupFiles: [PLACEMENT_GUARD],
           execArgv: GUARD_PRELOAD,
           runner: RUNNER,

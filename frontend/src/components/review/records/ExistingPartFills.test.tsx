@@ -1,0 +1,124 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { BatchRecordDto } from '@invimport/contracts'
+import { batch, entry, id, partA } from '#/test/records-stage'
+import { render } from '#/test/render'
+import type { Save } from './draft'
+import { ExistingPartFills } from './ExistingPartFills'
+
+type Props = Parameters<typeof ExistingPartFills>[0]
+type Fill = NonNullable<BatchRecordDto['fills']>[number]
+
+const image: Fill = {
+  kind: 'part_image',
+  label: 'Part image',
+  state: 'ready',
+  detail: 'One approval sets the confirmed image on RES-0144.',
+}
+const datasheet: Fill = {
+  kind: 'datasheet',
+  label: 'Datasheet',
+  state: 'needs_file',
+  detail: 'Research found only a web address; add the datasheet PDF in Capture and select it.',
+}
+
+const parameter = (lot: number, extra: Partial<Fill> = {}): Fill => ({
+  kind: 'parameter',
+  label: 'Composition',
+  state: 'needs_confirmation',
+  detail: 'Research proposes Carbon; confirm it, or enter the value.',
+  lot_id: id(lot),
+  part_pk: '144',
+  template_pk: '201',
+  proposed: { value: 'Carbon', proposal_id: id(710) },
+  ...extra,
+})
+
+function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill_gaps') {
+  const save = vi.fn<Save>(async () => true)
+  const reportFor = vi.fn<Props['reportFor']>(() => vi.fn())
+  const record = entry({
+    key: `part:${partA}`,
+    type: 'part',
+    label: 'RES-0144',
+    lot_ids: [id(101), id(102)],
+    ...(decision && { match_target: { decision, part_pk: '144', name: 'RES-0144' } }),
+    ...(fills && { fills }),
+  })
+  render(
+    <ExistingPartFills
+      batch={batch}
+      record={record}
+      save={save}
+      disabled={false}
+      reportFor={reportFor}
+    />,
+  )
+
+  return { save, reportFor }
+}
+
+const rows = () => screen.getAllByRole('listitem')
+
+test('a record with no Match decision shows nothing', () => {
+  show([image], null)
+  expect(screen.queryByRole('region', { name: 'Match decision' })).toBeNull()
+})
+
+test.each([
+  ['add_stock', 'Add stock to RES-0144, as decided in Match.'],
+  ['fill_gaps', 'Fill what’s missing on RES-0144, as decided in Match.'],
+] as const)('a %s decision with nothing to add only says so', (decision, words) => {
+  show(undefined, decision)
+  expect(screen.getByText(words)).toBeVisible()
+  expect(screen.queryByRole('heading')).toBeNull()
+})
+
+test('each addition says where it stands', () => {
+  show([
+    image,
+    { ...image, state: 'confirmed_unavailable', kind: 'datasheet', label: 'Confirmed datasheet' },
+    datasheet,
+    parameter(101),
+    parameter(101, { template_pk: '202', label: 'Resistor type', state: 'needs_recheck' }),
+  ])
+  expect(rows().map((row) => row.textContent)).toEqual([
+    expect.stringContaining('One approval applies it'),
+    expect.stringContaining('Confirmed; not applicable here yet'),
+    expect.stringContaining('Needs a file'),
+    expect.stringContaining('Waits for you'),
+    expect.stringContaining('Check parameter'),
+  ])
+  expect(rows()[2]).toHaveTextContent(datasheet.detail)
+})
+
+test('only a key parameter can be confirmed here, for its own lot', async () => {
+  const { save, reportFor } = show([image, parameter(101), parameter(102)])
+  expect(within(rows()[0]).queryByRole('button')).toBeNull()
+  expect(rows()[1]).toHaveTextContent('Composition · Lot 1')
+  expect(rows()[2]).toHaveTextContent('Composition · Lot 2')
+  expect(new Set(reportFor.mock.calls.flat())).toEqual(
+    new Set([`fill:${id(101)}:201`, `fill:${id(102)}:201`]),
+  )
+  await userEvent.click(within(rows()[2]).getByRole('button', { name: 'Use Research’s value' }))
+  await userEvent.click(within(rows()[2]).getByRole('button', { name: /^Confirm Composition/ }))
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'confirm_fill',
+        lot_id: id(102),
+        part_pk: '144',
+        template_pk: '201',
+        value: 'Carbon',
+        source: { kind: 'proposal', proposal_id: id(710) },
+        base: null,
+      },
+    ],
+  ])
+})
+
+test('one lot’s parameters aren’t named with it', () => {
+  show([parameter(101)])
+  expect(within(rows()[0]).getByText('Composition')).toBeVisible()
+})

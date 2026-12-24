@@ -13,12 +13,12 @@ export function holdItemWrite(t: TestHooks, text: string, held: () => void) {
   testCleanup(t).after(() => {
     AgentChild.prototype.send = original
   })
-  AgentChild.prototype.send = function (this: AgentChild, frame: unknown) {
+  AgentChild.prototype.send = function (this: AgentChild, frame, options) {
     if (!JSON.stringify(frame).includes(text)) {
-      return original.call(this, frame)
+      return original.call(this, frame, options)
     }
     ;(this as unknown as { child: ChildProcess }).child.stdin!.cork()
-    const sending = original.call(this, frame)
+    const sending = original.call(this, frame, options)
     held()
     return sending
   }

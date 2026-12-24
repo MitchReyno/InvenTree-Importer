@@ -17,7 +17,8 @@ import { currentImageSelections } from '#/media/image-selections/image-selection
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
-import { datasheetVersions, fillConfirmations } from './fills.service.ts'
+import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
+import { datasheetVersions, fillsOf, parameterConfirmations } from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
@@ -33,6 +34,8 @@ export interface RecordsReadOptions {
   stageEffects?: (client: PoolClient) => Promise<boolean>
   /** Whether the deployment can create catalogue drafts; absent means it can't. */
   catalogueCreation?: (client: PoolClient) => Promise<boolean>
+  /** Whether the deployment can change what an existing Part has; absent means it can't. */
+  existingPartChanges?: (client: PoolClient) => Promise<boolean>
   /** Whether the deployment adds stock with its details and tags. */
   stockDetails?: (client: PoolClient) => Promise<boolean>
   /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
@@ -80,18 +83,17 @@ export function recordsReader(
               batchMatchIn(client, processingConfig, snapshot),
             )
           : undefined
-      const fills = match
-        ? await fillConfirmations(
-            client,
-            batchId,
-            snapshot.lots.map((lot) => lot.id),
-          )
+      const lotIds = snapshot.lots.map((lot) => lot.id)
+      const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
+      const chosen = match
+        ? await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
         : []
       // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
       const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false
       const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
+      const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
       const stockDetails = (await options.stockDetails?.(client)) ?? false
       const records = projectRecords({
         capture: snapshot,
@@ -114,7 +116,17 @@ export function recordsReader(
             )
           : [],
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
-        fillConfirmations: fills,
+        fillConfirmations: fillsOf(confirmed),
+        changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>
+          expected ? [{ ...value, expected }] : [],
+        ),
+        companyParts: chosen.map(({ lotId, partPk, role, choice }) => ({
+          lot_id: lotId,
+          part_pk: partPk,
+          role,
+          choice,
+        })),
+        existingPartChanges,
         stageEffects,
         catalogueCreation,
         stockDetails,

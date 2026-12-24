@@ -43,10 +43,13 @@ const MODELS: Record<Effect['kind'], Model | null> = {
   parameter_fill: 'parameter',
   manufacturer: 'manufacturer_part',
   supplier: 'supplier_part',
+  add_manufacturer_part: 'manufacturer_part',
+  add_supplier_part: 'supplier_part',
   part_attachment: 'attachment',
   datasheet_fill: 'attachment',
   stock_attachment: 'attachment',
   // These change a record they name, so none is ever lost.
+  parameter_change: null,
   part_image: null,
   link_stock_barcode: null,
   stock_tags: null,

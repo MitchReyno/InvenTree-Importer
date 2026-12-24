@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
-import { recordReply } from './inventree-1.5.0-records.ts'
+import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
   missingPk,
@@ -55,12 +55,36 @@ function choicesOf(template: TemplateRow) {
     .filter((choice) => choice !== '')
 }
 
+/**
+ * The refusal of a value the template doesn't take, or null. Only a value outside a template's
+ * choices has a known reply, read from 1.5.0's source and not recorded: `Parameter.clean`
+ * (common/models.py), whose message `run_validation` (InvenTree/serializers.py) answers by field.
+ */
 async function valueRefusal(client: Client, template: string, data: unknown) {
   const row = await templateRow(client, template)
   if (!row) {
-    return 'parameter_template_unseeded'
+    return unmodelledAnswer('parameter_template_unseeded')
   }
-  return valueTaken(row, data) ? null : 'parameter_value'
+  if (valueTaken(row, data)) {
+    return null
+  }
+  return !row.checkbox && row.choices !== '' && plainName(data, MAX_DATA_LENGTH)
+    ? { status: 400, body: { data: ['Invalid choice for parameter value'] } }
+    : unmodelledAnswer('parameter_value')
+}
+
+/**
+ * The refusal of a write to a locked Part's parameters, or null. Read from 1.5.0's source, not
+ * recorded: `Parameter.save` asks the Part first (`check_save`, common/models.py), which refuses
+ * while `PART_ENABLE_LOCKING`, on by default, is on (`check_parameter_save`, part/models.py).
+ */
+async function lockRefusal(client: Client, part: string): Promise<Answer | null> {
+  return (await partLocked(client, part))
+    ? {
+        status: 400,
+        body: { non_field_errors: ['Cannot modify parameters of a locked part'] },
+      }
+    : null
 }
 
 const parameterReply = (client: Client, pk: string) => recordReply(client, '/api/parameter/', pk)
@@ -98,10 +122,14 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
     [model, template],
   )
   const refusal = twin.rowCount
-    ? 'parameter_repeated'
+    ? unmodelledAnswer('parameter_repeated')
     : await valueRefusal(client, template, body.data)
   if (refusal) {
-    return unmodelledAnswer(refusal)
+    return refusal
+  }
+  const locked = await lockRefusal(client, model)
+  if (locked) {
+    return locked
   }
   const made = await client.query(
     `INSERT INTO fake_supported (family, request_id, body)
@@ -132,9 +160,13 @@ export async function patchParameter({ client, pk, body, fault }: Turn): Promise
   }
   const refusal = hasFields(body, ['data'])
     ? await valueRefusal(client, String(held.template), body.data)
-    : 'parameter_update_fields'
+    : unmodelledAnswer('parameter_update_fields')
   if (refusal) {
-    return unmodelledAnswer(refusal)
+    return refusal
+  }
+  const locked = await lockRefusal(client, String(held.model_id))
+  if (locked) {
+    return locked
   }
   await storeValue(client, pk, body.data as string)
   const reply = onAnotherPart((await parameterReply(client, pk))!, fault)

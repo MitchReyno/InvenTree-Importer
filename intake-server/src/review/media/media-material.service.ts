@@ -23,7 +23,9 @@ import {
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
-import { fillConfirmations } from '#/records/fills.service.ts'
+import { fillsOf, parameterConfirmations } from '#/records/fills.service.ts'
+import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
+import { lotPartChanges } from '#/review/lot-part-changes.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
 import { createsCatalogueDrafts, type ManualConfig } from '#/review/authority.service.ts'
 
@@ -99,10 +101,16 @@ async function lotStageInputs(
   const batchId = snapshot.id
   const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
-  const allFills = await fillConfirmations(
+  const confirmed = await parameterConfirmations(
     client,
     batchId,
     snapshot.lots.map((lot) => lot.id),
+  )
+  const allFills = fillsOf(confirmed)
+  const companies = await companyPartChoices(
+    client,
+    batchId,
+    snapshotTargets(snapshot, selectedIds),
   )
   const fills = allFills.filter((fill) => selected.has(fill.lot_id))
   const { outcomes, parts, blocks } = await lotAgentOutcomes(
@@ -135,13 +143,15 @@ async function lotStageInputs(
           ? a.template_pk.localeCompare(b.template_pk)
           : a.part_pk.localeCompare(b.part_pk),
       )
+    const changes = lotPartChanges(snapshot, lotId, confirmed, companies)
     const agent = lotAgentUse(outcomes.get(lotId) ?? [])
     const sources = stockSources(outcomes.get(lotId) ?? [])
     const stock = agentStock(outcomes.get(lotId) ?? [])
-    if (images.length || lotFills.length || agent) {
+    if (images.length || lotFills.length || changes || agent) {
       inputs.set(lotId, {
         images,
         fills: lotFills,
+        ...(changes ? { changes } : {}),
         ...(agent ? { agent } : {}),
         ...(sources.length ? { sources } : {}),
         ...(stock ? { stock } : {}),

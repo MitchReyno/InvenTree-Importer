@@ -1,6 +1,7 @@
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
+  existingPartChangesAdmitted,
   stageEffectsAdmitted,
   stockDetailsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -69,6 +70,12 @@ export function stageEffectsDeployed(config: ManualConfig) {
 export function stockDetailsDeployed(config: ManualConfig) {
   return async (client: PoolClient) =>
     stockDetailsAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
+/** Whether this deployment can change what an existing Part has, as preparation decides. */
+export function existingPartChangesDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    existingPartChangesAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
 /** Whether this deployment can create catalogue drafts, as preparation decides. */

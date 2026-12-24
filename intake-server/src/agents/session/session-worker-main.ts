@@ -19,7 +19,6 @@ import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { dispatchVersion, nextObserver } from '#/agents/credentials/credential-holds.repository.ts'
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Pool, type PoolClient } from 'pg'
@@ -30,7 +29,6 @@ import {
   relax,
   restoreIdleExpiry,
 } from '#/db/database.ts'
-import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
@@ -43,7 +41,7 @@ import {
   hostAgentProfile,
   vmAgentProfile,
 } from '#/processing/sessions/session-policy.ts'
-import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
+import { privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
   applyPendingIdentityWork,
@@ -75,7 +73,8 @@ import {
   wakePendingSessions,
 } from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
-import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
+import { localDatabaseUrl, schedulerReachable } from './database-urls.ts'
+import { readSessionWorkerConfig } from './worker-config.ts'
 import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
 import {
   COMMAND_REQUEST_CHANNEL,
@@ -152,41 +151,11 @@ async function commandNotConfigured(command: CredentialCommand): Promise<WorkerC
   return { provider: command.provider, outcome: 'not_configured' }
 }
 
-/**
- * The paired VM bridge this worker starts, or undefined without one. Checked before any
- * effect, so a misconfigured worker refuses before it recovers or touches retained sessions.
- */
-function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
-  if (vmAgentProfile(profileId) !== !!env.INTAKE_VM_PAIR) {
-    throw new Error('session_agent_configuration_required')
-  }
-  if (!env.INTAKE_VM_PAIR) {
-    return undefined
-  }
-  const port = Number(env.INTAKE_VM_PORT)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('session_agent_configuration_required')
-  }
-  return {
-    pair: env.INTAKE_VM_PAIR,
-    port,
-    protectedHosts: bridgeProtectedHosts(env, profileId),
-  }
-}
-
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main() {
   rawOutputEvents.enable()
-  // Recover-only mode (`pnpm agents:reap`) only checks held capacity.
-  const recoverOnly = process.env.INTAKE_AGENT_RECOVER_ONLY === '1'
-  const config = processingConfig(devConfig(process.env), process.env)
-  if (!config.channelSecret) {
-    throw new Error('session_agent_configuration_required')
-  }
-  const vmBridge = vmBridgeConfiguration(process.env, config.profileId)
-  const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
-  const host = nativeAgentHost(process.env)
-  const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
+  const { recoverOnly, config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
+    readSessionWorkerConfig(process.env)
   // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
   // output's one connection, opened last, can't take a connection any of them needs later.
   const keepOpen = RAW_OUTPUT_RETENTION
@@ -284,7 +253,7 @@ async function main() {
       reader: profileCatalogReaders({
         profileId: config.profileId,
         host,
-        secret: config.channelSecret,
+        secret: channelSecret,
         guest: bridge,
       }),
       providers: async () => {

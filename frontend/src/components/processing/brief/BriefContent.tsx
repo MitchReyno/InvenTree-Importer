@@ -22,9 +22,9 @@ function evidenceText(entry: Evidence) {
 }
 
 /**
- * What an opened brief shows: the operator's guidance for the step, what Examine found, the
- * operator's facts with their corrections marked as theirs, the questions already asked and the
- * evidence the session may read.
+ * What an opened brief shows: the operator's guidance for the step, what Examine found with each
+ * correction to it, the operator's facts, the questions already asked and the evidence the session
+ * may read.
  */
 export function BriefContent({ item }: { item: SessionHistoryBriefDto }) {
   const { brief } = item

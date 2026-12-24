@@ -6,7 +6,9 @@ import type { EffectsPlan } from './effects-plan.ts'
 import { answerFacts } from './answer-facts.service.ts'
 import type { AnswerFacts } from './create-answers.ts'
 import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import { attributedCreatePks } from './catalogue-body.ts'
 import { deletedRecords } from './deleted-records.ts'
+import { existingRecord, type ExistingRecord } from './existing-record.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   selectSupportedAssessments,
@@ -24,6 +26,7 @@ import {
   createdRecord,
   fileExpectation,
   withDeletedTargets,
+  withDependencyConflicts,
   withUnconfirmedDependencies,
   withUnmadeNeeds,
   type RuledOutBy,
@@ -51,7 +54,8 @@ export interface SupportedState {
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
-   * or key another barcode holds. Under `/5`, tags whose item held others. Also an unknown Part
+   * or key another barcode holds. Under `/5`, tags whose item held others, or a change to an
+   * existing Part whose re-read found another state than the reviewed one. Also an unknown Part
    * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
    * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
    * tags update whose own record it said is deleted. Also an unknown effect the operator answered
@@ -62,6 +66,8 @@ export interface SupportedState {
   conflictAt: Date | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
   keyOwner: string | null
+  /** What a refused change to an existing Part found there, read from the conflict's own reply. */
+  existingRecord: ExistingRecord | null
   /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean
   /** A `/4` link's recovery facts; null for every other kind. */
@@ -82,6 +88,8 @@ export interface SupportedState {
   targetDeleted: boolean
   /** Never sent, and a create it needs made no record it may use. */
   ruledOutBy: RuledOutBy | null
+  /** A supplier part never sent, whose manufacturer part this run should have added conflicted. */
+  dependencyConflict: boolean
   /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
   parentDeleted: boolean
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
@@ -228,8 +236,10 @@ export async function supportedStates(
       tagsFacts: tags ? (tagsFacts.get(operation.operationKey) ?? null) : null,
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
+      existingRecord: null,
       targetDeleted: false,
       ruledOutBy: null,
+      dependencyConflict: false,
       parentDeleted: false,
       answerFacts: null,
     }
@@ -245,8 +255,18 @@ export async function supportedStates(
       })
     }
   }
-  const ruledOut = withUnmadeNeeds(plan, withDeletedTargets(plan, states, deleted))
-  return withUnconfirmedDependencies(plan, ruledOut)
+  const created = attributedCreatePks(states)
+  const named = states.map((state) => ({
+    ...state,
+    existingRecord: existingRecord(
+      plan,
+      state.operationKey,
+      conflicts.find((item) => item.operationKey === state.operationKey),
+      created,
+    ),
+  }))
+  const ruledOut = withUnmadeNeeds(plan, withDeletedTargets(plan, named, deleted))
+  return withUnconfirmedDependencies(plan, withDependencyConflicts(plan, ruledOut))
 }
 
 /** A link or tags step settles by its own reads (`stepRecovery`), never by an answer. */

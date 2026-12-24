@@ -158,8 +158,9 @@ It is held by an owned-disposable target like the earlier owned-fake capabilitie
 
 Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
+Migration `0098` admits the three changes to an existing Part and their conflicts.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
-Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates).
+Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags), [catalogue creates](effects.md#effects-plan-5-catalogue-creates) and [changes to an existing Part](effects.md#effects-plan-5-changes-to-an-existing-part).
 
 ## Qualification on a real server
 

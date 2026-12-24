@@ -6,6 +6,7 @@ const { COMPONENT_PREFIX, componentSchemas } = require('./schema-references.cjs'
 const {
   schemas,
   Id,
+  PositivePk,
   Revision,
   CursorSequence,
   MEDIA_SOURCE_MAX_BYTES,
@@ -662,6 +663,13 @@ async function main() {
           '200',
           CATALOGUE_SNAPSHOT_TIMEOUT_MS,
         ),
+      },
+      '/api/v1/batches/{id}/records/existing/parts/{part_pk}': {
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: Id },
+          { name: 'part_pk', in: 'path', required: true, schema: PositivePk },
+        ],
+        get: get('ExistingPartHoldings', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/issue-dispositions': {
         post: post('IssueDisposition', 'OperatorReview'),

@@ -6504,6 +6504,56 @@
         }
       ]
     },
+    "/api/v1/batches/{id}/records/existing/parts/{part_pk}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "part_pk",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 20000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "ExistingPartHoldings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExistingPartHoldings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/batches/{id}/issue-dispositions": {
       "post": {
         "x-intake-client": {
@@ -14047,6 +14097,210 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expected": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "row_pk",
+                      "data"
+                    ],
+                    "properties": {
+                      "row_pk": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "data": {
+                        "minLength": 1,
+                        "maxLength": 500,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
+                  "lot_id",
+                  "part_pk",
+                  "role",
+                  "choice"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "confirm_company_part",
+                    "type": "string"
+                  },
+                  "lot_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "part_pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  },
+                  "role": {
+                    "anyOf": [
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      },
+                      {
+                        "const": "supplier",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "choice": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "company",
+                          "number"
+                        ],
+                        "properties": {
+                          "company": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "observation_id",
+                                  "target_context_id",
+                                  "model",
+                                  "pk"
+                                ],
+                                "properties": {
+                                  "observation_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "target_context_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "const": "company",
+                                    "type": "string"
+                                  },
+                                  "pk": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "draft_id",
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "draft_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "manufacturer",
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "base": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "company",
+                          "number"
+                        ],
+                        "properties": {
+                          "company": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "observation_id",
+                                  "target_context_id",
+                                  "model",
+                                  "pk"
+                                ],
+                                "properties": {
+                                  "observation_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "target_context_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "const": "company",
+                                    "type": "string"
+                                  },
+                                  "pk": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "draft_id",
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "draft_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "manufacturer",
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               },
@@ -18843,6 +19097,300 @@
               }
             }
           },
+          "part_changes": {
+            "minItems": 1,
+            "maxItems": 300,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "kind",
+                "label",
+                "state",
+                "detail",
+                "lot_id",
+                "part_pk"
+              ],
+              "properties": {
+                "kind": {
+                  "anyOf": [
+                    {
+                      "const": "parameter",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_part",
+                      "type": "string"
+                    },
+                    {
+                      "const": "supplier_part",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "label": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "const": "ready",
+                      "type": "string"
+                    },
+                    {
+                      "const": "confirmed_unavailable",
+                      "type": "string"
+                    },
+                    {
+                      "const": "needs_confirmation",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "detail": {
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "lot_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "part_pk": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
+                "template_pk": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
+                "proposed": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "proposal_id"
+                  ],
+                  "properties": {
+                    "value": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "company": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                      "anyOf": [
+                        {
+                          "const": "high",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "source_kind": {
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                      "anyOf": [
+                        {
+                          "const": "label",
+                          "type": "string"
+                        },
+                        {
+                          "const": "packing_slip",
+                          "type": "string"
+                        },
+                        {
+                          "const": "handwriting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "sources": {
+                      "$ref": "#/components/schemas/RecordSources"
+                    },
+                    "stated_reason": {
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "type": "string"
+                    }
+                  }
+                },
+                "confirmed": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "source",
+                    "expected"
+                  ],
+                  "properties": {
+                    "value": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "proposal_id"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "proposal",
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "operator",
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "expected": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "row_pk",
+                        "data"
+                      ],
+                      "properties": {
+                        "row_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "data": {
+                          "minLength": 1,
+                          "maxLength": 500,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "chosen": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "company",
+                    "number"
+                  ],
+                  "properties": {
+                    "company": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "observation_id",
+                            "target_context_id",
+                            "model",
+                            "pk"
+                          ],
+                          "properties": {
+                            "observation_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "target_context_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "model": {
+                              "const": "company",
+                              "type": "string"
+                            },
+                            "pk": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "draft_id",
+                            "kind"
+                          ],
+                          "properties": {
+                            "draft_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "const": "manufacturer",
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "part_changes_unapplied": {
+            "const": true,
+            "type": "boolean"
+          },
           "location_proposal": {
             "additionalProperties": false,
             "type": "object",
@@ -19281,6 +19829,232 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "ExistingPartHoldings": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_context_id",
+          "part_pk",
+          "status",
+          "locked",
+          "parameters",
+          "manufacturer_parts",
+          "supplier_parts"
+        ],
+        "properties": {
+          "target_context_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "part_pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "found",
+                "type": "string"
+              },
+              {
+                "const": "not_found",
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "type": "string"
+              }
+            ]
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "rows",
+                  "complete"
+                ],
+                "properties": {
+                  "rows": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "row_pk",
+                        "template_pk",
+                        "name",
+                        "data"
+                      ],
+                      "properties": {
+                        "row_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "template_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "name": {
+                          "anyOf": [
+                            {
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "data": {
+                          "maxLength": 2048,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturer_parts": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "rows",
+                  "complete"
+                ],
+                "properties": {
+                  "rows": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "row_pk",
+                        "company_pk",
+                        "company",
+                        "number"
+                      ],
+                      "properties": {
+                        "row_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "company_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "company": {
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        "number": {
+                          "anyOf": [
+                            {
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supplier_parts": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "rows",
+                  "complete"
+                ],
+                "properties": {
+                  "rows": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "row_pk",
+                        "company_pk",
+                        "company",
+                        "number"
+                      ],
+                      "properties": {
+                        "row_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "company_pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "company": {
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        "number": {
+                          "anyOf": [
+                            {
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -21499,6 +22273,18 @@
             "type": "string"
           },
           {
+            "const": "parameter_change",
+            "type": "string"
+          },
+          {
+            "const": "add_manufacturer_part",
+            "type": "string"
+          },
+          {
+            "const": "add_supplier_part",
+            "type": "string"
+          },
+          {
             "const": "link_stock_barcode",
             "type": "string"
           },
@@ -21571,6 +22357,34 @@
             "type": "string"
           },
           {
+            "const": "existing_value_changed",
+            "type": "string"
+          },
+          {
+            "const": "part_locked",
+            "type": "string"
+          },
+          {
+            "const": "parameter_value_refused",
+            "type": "string"
+          },
+          {
+            "const": "manufacturer_part_present",
+            "type": "string"
+          },
+          {
+            "const": "supplier_part_present",
+            "type": "string"
+          },
+          {
+            "const": "company_role_missing",
+            "type": "string"
+          },
+          {
+            "const": "part_not_purchaseable",
+            "type": "string"
+          },
+          {
             "const": "create_not_made",
             "type": "string"
           },
@@ -21622,7 +22436,7 @@
             "type": "object",
             "patternProperties": {
               "^(.*)$": {
-                "maxLength": 256,
+                "maxLength": 500,
                 "type": "string"
               }
             }
@@ -21920,7 +22734,7 @@
             "type": "object",
             "patternProperties": {
               "^(.*)$": {
-                "maxLength": 256,
+                "maxLength": 500,
                 "type": "string"
               }
             }
@@ -22035,6 +22849,32 @@
             "format": "int64",
             "type": "string"
           },
+          "existing_record": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "pk",
+              "value"
+            ],
+            "properties": {
+              "pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
           "attribution_unreadable": {
             "const": true,
             "type": "boolean"
@@ -22054,6 +22894,10 @@
                 "type": "string"
               }
             ]
+          },
+          "dependency_conflict": {
+            "const": true,
+            "type": "boolean"
           },
           "parent_deleted": {
             "const": true,
@@ -24226,7 +25070,7 @@
             "$ref": "#/components/schemas/ManualStockDetails"
           },
           "changes": {
-            "maxItems": 50,
+            "maxItems": 60,
             "type": "array",
             "items": {
               "additionalProperties": false,
