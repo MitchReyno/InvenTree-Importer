@@ -23,6 +23,7 @@ import {
 } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
+import { LotFlags } from '#/components/operator/LotFlags'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
 import { FIELD_LABELS } from '#/records/field-rows'
 import { proposedStart, startCategory } from '#/records/start-category'
@@ -273,6 +274,9 @@ export function RecordDetail({
         disabled={disabled}
         reportFor={reportFor}
       />
+      {stockLot && (
+        <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
+      )}
       <RecordFields
         batch={batch}
         record={record}

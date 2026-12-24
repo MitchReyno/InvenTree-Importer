@@ -3,7 +3,11 @@ import type {
   ProcessingCancellationDto,
   ProcessingAnswerDto,
 } from './processing.ts'
-import type { SessionInboxSubmissionDto, SessionReplacementDto } from './sessions.ts'
+import type {
+  FlagResolutionDto,
+  SessionInboxSubmissionDto,
+  SessionReplacementDto,
+} from './sessions.ts'
 import type { MatchAnswerDto, MatchBatchAnswerDto, MatchCheckDto } from './match.ts'
 import { successfulData } from './client-policy.ts'
 import { typedClient, commandHeaders } from './client-runtime.ts'
@@ -52,6 +56,24 @@ export function processingClient(
       successfulData(
         client.GET('/api/v1/batches/{id}/field-questions', {
           params: { path: { id } },
+        }),
+      ),
+
+    /** The problems and suggestions agents flagged on the batch's live lots, still open. */
+    flags: (id: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/flags', {
+          params: { path: { id } },
+        }),
+      ),
+
+    /** Resolves a problem, with a reason, or dismisses a suggestion. */
+    resolveFlag: (id: string, flagId: string, input: FlagResolutionDto, key: string) =>
+      successfulData(
+        client.POST('/api/v1/batches/{id}/flags/{flagId}/resolution', {
+          params: { path: { id, flagId } },
+          body: input,
+          headers: commandHeaders(key),
         }),
       ),
 

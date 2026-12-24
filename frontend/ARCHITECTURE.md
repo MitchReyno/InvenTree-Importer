@@ -91,6 +91,8 @@ A conflict keeps local form input and requires explicit reload. Operator forms r
 Dirty drafts block internal lot/view navigation, editor closing and sibling commands that would remount them; explicit discard is available.
 A matching accepted operator projection keeps draft owners mounted if polling fails or discovers a different revision. New commands are fenced while it is unavailable, but pinned uncertain retries remain usable.
 Shared-Part comparison stays open after a resolved refusal and closes through the confirmed revision remount or explicit discard.
+What agents flagged on a lot has its own read under the batch's Processing key, so live updates reach it. [`LotFlags`](src/components/operator/LotFlags.tsx) shows it on the lot and on its stock item. Settling a flag sends no revision, so it waits for a read made after the last live hint, and moves no batch revision.
+A link with `settle` (`settleHash`) opens the lot and focuses what holds its approval once. Review follows a lot link while it is open, unless something is unsaved.
 Pending previews freeze their fields and discard late results after a form-generation change; later edits invalidate the preview.
 
 ## Changes

@@ -9,7 +9,7 @@ import type {
 import { display } from '#/capture/display'
 import {
   PROVENANCE_LABELS,
-  blockingIssues,
+  blockingLabel,
   lotLocationFact,
   lotProvenance,
   openWarnings,
@@ -33,7 +33,7 @@ export interface ReviewTableProps {
 
 /** One state per lot, most pressing first. */
 function LotState({ lot }: { lot: OperatorLotDto }) {
-  const blocking = blockingIssues(lot).length
+  const blocking = blockingLabel(lot)
   const warnings = openWarnings(lot).length
   if (lot.excluded) {
     return (
@@ -46,7 +46,7 @@ function LotState({ lot }: { lot: OperatorLotDto }) {
     return <Pill tone="ok">Approved</Pill>
   }
   if (blocking) {
-    return <Pill status="blocking">{blocking} blocking</Pill>
+    return <Pill status="blocking">{blocking}</Pill>
   }
   if (warnings) {
     return (

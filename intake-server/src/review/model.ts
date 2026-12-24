@@ -26,6 +26,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { PartAgentUse } from '#/processing/field-questions.service.ts'
+import { sessionBlockIssues, type SessionBlocks } from '#/processing/flags/session-blocks.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
@@ -373,6 +374,8 @@ export function materialize(
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
   /** What `/7` Parts take from their agent values (design D9); one with none has no entry. */
   partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
+  /** What sessions raised that blocks a lot. No review binds it: settling one changes no fact. */
+  sessionBlocks: ReadonlyMap<string, SessionBlocks> = new Map(),
   /** Whether the deployment can create catalogue drafts. */
   createsCatalogue = false,
 ): ManualMaterial {
@@ -494,7 +497,11 @@ export function materialize(
       )
     }
     const agentBlocks = agentIssues(agent)
-    issues.push(...agentBlocks.map(({ code, detail }) => issue(code, detail, lotId)))
+    issues.push(
+      ...[...agentBlocks, ...sessionBlockIssues(sessionBlocks.get(lotId))].map(({ code, detail }) =>
+        issue(code, detail, lotId),
+      ),
+    )
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),

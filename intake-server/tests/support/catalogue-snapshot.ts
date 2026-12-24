@@ -132,6 +132,7 @@ export function catalogueMaterial(snapshot: CaptureSnapshotDto, createsCatalogue
     null,
     new Map(),
     new Map(),
+    new Map(),
     createsCatalogue,
   )
 }

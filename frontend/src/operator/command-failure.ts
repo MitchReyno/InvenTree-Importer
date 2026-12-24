@@ -44,6 +44,9 @@ const REJECTION_MESSAGES: Record<string, string> = {
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',
   subject_not_found: 'A selected lot or Part proposal no longer exists in this batch.',
   group_not_found: 'That evidence group no longer exists in this batch.',
+  flag_closed:
+    'This was already settled, by the agent or in another window, so nothing was changed.',
+  flag_not_found: 'This is no longer flagged on the lot, so nothing was changed.',
   batch_archived: 'Resume this batch before changing it.',
   history_changed:
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
