@@ -717,6 +717,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/records/existing/parts/{part_pk}",
+    {
+      "timeoutMs": 20000,
+      "errorMode": "typed",
+      "responseSchema": "ExistingPartHoldings"
+    }
+  ],
+  [
     "POST /api/v1/batches/{id}/issue-dispositions",
     {
       "timeoutMs": 45000,

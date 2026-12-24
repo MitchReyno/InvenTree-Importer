@@ -1,0 +1,254 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, describe, test } from 'vitest'
+import type { MatchReader } from '#/inventory/match-reads.ts'
+import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
+
+useSystemClock()
+
+const { tolerance, grade, power, maker, supplier } = PART_144
+const DRAFT = '00000000-0000-4000-8000-00000000ac3e'
+
+describe('changes to an existing Part through review, preparation and apply', () => {
+  test('a /5 deployment prepares, approves and applies them, with the lot’s stock', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { fixture, accepted, valueChange, companyPart, company, prepared, plan, apply } = batch
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: DRAFT, kind: 'manufacturer', value: { name: 'Acme' } }],
+    })
+    await accepted(valueChange(tolerance, '1%'))
+    await accepted(valueChange(grade, 'Military'))
+    const acme = { draft_id: DRAFT, kind: 'manufacturer' as const }
+    await accepted(companyPart('manufacturer', { company: acme, number: 'MPN-1' }))
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+
+    const preview = await prepared()
+    assert.deepEqual(
+      (await plan(preview)).effects!.map(({ kind }) => kind),
+      [
+        'create_manufacturer',
+        'parameter_change',
+        'parameter_change',
+        'add_manufacturer_part',
+        'add_supplier_part',
+        'link_stock_barcode',
+        'stock_attachment',
+      ],
+    )
+    const change = preview.supported_effects!.find(({ kind }) => kind === 'parameter_change')!
+    assert.include(change.inputs, { part: '144', template: '211', data: '1%', expected: '5%' })
+
+    const { value: shown } = await fixture.http(`/preparations/${preview.id}/tree`)
+    assert.isTrue(shown.complete)
+    assert.include(
+      shown.nodes.map(({ label }: { label: string }) => label),
+      'SKU-1 · Mouser',
+    )
+
+    const { result } = await apply(preview)
+    assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+    const { rows: values } = await fixture.db.pool.query(
+      'SELECT data FROM fake_match_parameter ORDER BY pk',
+    )
+    assert.deepEqual(
+      values.map(({ data }) => data),
+      ['1%', 'Military'],
+    )
+    const { rows: links } = await fixture.db.pool.query(
+      `SELECT s.sku, m.mpn, m.manufacturer_name FROM fake_listed_supplier_part s
+       JOIN fake_listed_manufacturer_part m ON m.pk = s.manufacturer_part`,
+    )
+    assert.deepEqual(links, [{ sku: 'SKU-1', mpn: 'MPN-1', manufacturer_name: 'Acme' }])
+  })
+
+  test('what InvenTree now holds blocks a change, by what is wrong', async (t) => {
+    const batch = await existingPartBatch(t)
+    const {
+      fake,
+      a,
+      setValue,
+      accepted,
+      valueChange,
+      companyPart,
+      company,
+      codes,
+      prepared,
+      plan,
+    } = batch
+    await accepted(valueChange(tolerance, '1%'))
+    await accepted(valueChange(grade, 'Space'))
+    assert.deepEqual(await codes(), ['parameter_value_refused'])
+    await accepted(valueChange(grade, null, { base: 'Space' }))
+    await prepared()
+
+    await fake.lockPart('144')
+    assert.deepEqual(await codes(), ['part_locked'])
+    await fake.lockPart('144', false)
+    await setValue(tolerance, '2%')
+    assert.deepEqual(await codes(), ['existing_value_changed'])
+    // Someone already set it to the value wanted, so there is nothing to change.
+    await setValue(tolerance, '1%')
+    assert.notInclude(
+      (await plan(await prepared())).effects!.map(({ kind }) => kind),
+      'parameter_change',
+    )
+    await setValue(tolerance, '5%')
+
+    // The lot's Match evidence is its maker's; a second company part of Yageo's isn't added.
+    const yageo = await company(maker)
+    await accepted(companyPart('manufacturer', { company: yageo, number: 'MPN-1' }))
+    await prepared()
+    await fake.seedMatch({
+      manufacturerParts: [
+        { pk: 502, part: 144, mpn: 'MPN-9', manufacturer: maker.pk, manufacturer_name: maker.name },
+      ],
+    })
+    const [present] = await batch.issues()
+    assert.strictEqual(present!.code, 'company_part_present')
+    assert.include(present!.message, '“MPN-9”')
+    assert.strictEqual(present!.lot_id, a)
+
+    // InvenTree answers 400, not an empty list, once a company loses the role.
+    await fake.setCompanyRoles(String(maker.pk), { manufacturer: false, supplier: true })
+    assert.deepEqual(await codes(), ['target_choice_changed'])
+  })
+
+  test('a Part that isn’t purchaseable blocks its company parts, by name', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { fake, a, accepted, valueChange, companyPart, company, prepared } = batch
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: DRAFT, kind: 'manufacturer', value: { name: 'Acme' } }],
+    })
+    // A maker not made yet has no list to be refused, but its part would be.
+    const acme = { draft_id: DRAFT, kind: 'manufacturer' as const }
+    await accepted(companyPart('manufacturer', { company: acme, number: 'MPN-1' }))
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    await accepted(valueChange(tolerance, '1%'))
+    await prepared()
+    await fake.setPurchaseable('144', false)
+    // InvenTree refuses Match's own lists of the Part's company parts too, so the lot is blocked
+    // for that as well. The cause is still named, for each company part and nothing else.
+    const issues = await batch.issues()
+    const named = issues.filter(({ code }) => !/^(match_validation|part_image)_/.test(code))
+    assert.deepEqual(
+      named.map(({ code, lot_id }) => [code, lot_id]),
+      [
+        ['part_not_purchaseable', a],
+        ['part_not_purchaseable', a],
+      ],
+    )
+    assert.include(named[1]!.message, 'Mark the Part purchaseable')
+    await fake.setPurchaseable('144', true)
+    await prepared()
+  })
+
+  test('a list InvenTree doesn’t answer never reads as nothing there', async (t) => {
+    let refuse = false
+    const reader = (inner: MatchReader): MatchReader => ({
+      ...inner,
+      list: ((operation, timeoutMs) =>
+        refuse && operation.kind === 'list_supplier_parts'
+          ? Promise.resolve({ kind: 'unavailable', reason: 'http_400' })
+          : inner.list(operation, timeoutMs)) as MatchReader['list'],
+    })
+    const batch = await existingPartBatch(t, { reader })
+    const { accepted, companyPart, company, codes, prepared } = batch
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    await prepared()
+    refuse = true
+    assert.isNotEmpty(await codes())
+    refuse = false
+    await prepared()
+  })
+
+  test('two lots on one Part must agree, and then change it once', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { a, b, accepted, valueChange, companyPart, company, codes, prepared, plan } = batch
+    const mouser = await company(supplier)
+    const sku = (number: string) => ({ company: mouser, number })
+    await accepted(valueChange(tolerance, '1%'))
+    await accepted(valueChange(tolerance, '2%', { lot_id: b }))
+    assert.deepEqual([...new Set(await codes([a, b]))], ['parameter_choice_required'])
+    await prepared([a])
+    await accepted(valueChange(tolerance, '1%', { lot_id: b, base: '2%' }))
+    await accepted(companyPart('supplier', sku('SKU-1')))
+    await accepted(companyPart('supplier', sku('SKU-2'), { lot_id: b }))
+    assert.deepEqual([...new Set(await codes([a, b]))], ['company_part_choice_required'])
+    await accepted(companyPart('supplier', sku('SKU-1'), { lot_id: b, base: sku('SKU-2') }))
+
+    const kinds = (await plan(await prepared([a, b]))).effects!.map(({ kind }) => kind)
+    assert.deepEqual(
+      kinds.filter((kind) => !/stock/.test(kind)),
+      ['parameter_change', 'add_supplier_part'],
+    )
+  })
+
+  test('a choice edited after review needs the lot reviewed again', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { accepted, valueChange, prepared, approve } = batch
+    await accepted(valueChange(tolerance, '1%'))
+    const preview = await prepared()
+    await accepted(valueChange(tolerance, '2%', { base: '1%' }))
+    const stale = await approve(preview)
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+
+    const again = await prepared()
+    assert.notStrictEqual(again.review_fingerprint, preview.review_fingerprint)
+    await accepted(valueChange(tolerance, null, { base: '2%' }))
+    assert.isEmpty((await batch.plan(await prepared())).existingPartChanges)
+  })
+
+  test('a value changed after approval is left alone, and the stock is still added', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { fixture, setValue, accepted, valueChange, prepared, approve } = batch
+    await accepted(valueChange(tolerance, '1%'))
+    const preview = await prepared()
+    await setValue(tolerance, '2%')
+    const approved = await approve(preview)
+    // Approval works from what preparation read; the executor reads the value again.
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+    await applyInProcess(fixture, approved.value.run_id)
+    const run = await fixture.http(`/runs/${approved.value.run_id}`)
+    const effect = run.value.supported_effects.find(
+      ({ kind }: { kind: string }) => kind === 'parameter_change',
+    )
+    assert.include(effect, { certainty: 'none', conflict: 'existing_value_changed' })
+    assert.deepEqual(effect.existing_record, { pk: '3001', value: '2%' })
+    assert.isNull(effect.recovery_action)
+    const { rows } = await fixture.db.pool.query('SELECT count(*)::int AS made FROM fake_stock')
+    assert.strictEqual(rows[0].made, 1)
+  })
+
+  test('a fill and a change share one lot, and a locked Part refuses both', async (t) => {
+    const batch = await existingPartBatch(t, { option: 'fill_gaps_1' })
+    const { fake, accepted, valueChange, codes, prepared, plan } = batch
+    const fill = {
+      ...valueChange({ pk: 1, template: power, data: 'x' }, '0.1 W'),
+      expected: undefined,
+    }
+    await accepted(fill)
+    await accepted(valueChange(tolerance, '1%'))
+    assert.includeMembers(
+      (await plan(await prepared())).effects!.map(({ kind }) => kind),
+      ['parameter_fill', 'parameter_change'],
+    )
+    await fake.lockPart('144')
+    assert.deepEqual([...new Set(await codes())], ['part_locked'])
+  })
+
+  test('a /4 deployment names what it can’t plan, and plans without it', async (t) => {
+    const batch = await existingPartBatch(t, { version: 'fourth' })
+    const { accepted, valueChange, codes, prepared, plan } = batch
+    await accepted(valueChange(tolerance, '1%'))
+    assert.deepEqual(await codes(), ['existing_part_change_unavailable'])
+    await accepted(valueChange(tolerance, null, { base: '1%' }))
+    assert.strictEqual((await plan(await prepared())).version, 'bench-effects-plan/4')
+  })
+})

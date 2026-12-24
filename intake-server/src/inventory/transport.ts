@@ -998,6 +998,18 @@ export function inventoryTransport(
       }
       return request(inventoryPath('parameter', target.pk), 'PATCH', retainedRequestBytes)
     },
+    /** A changed parameter: a PATCH of one row's value and nothing else. */
+    async sendParameterChange(binding: TargetBinding, pk: string, retainedRequestBytes: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'existing_part_change')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (!isPk(pk)) {
+        throw new Error('parameter_change_send_refused')
+      }
+      return request(inventoryPath('parameter', pk), 'PATCH', retainedRequestBytes)
+    },
     async sendSupported(
       binding: TargetBinding,
       kind: SupportedMutationKind,
@@ -1159,6 +1171,7 @@ export type SupportedMutationKind =
   | 'create_location'
   | 'create_company'
   | CatalogueMutationKind
+  | ExistingPartMutationKind
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
@@ -1175,11 +1188,22 @@ const CATALOGUE_KINDS: readonly string[] = [
   'create_manufacturer',
 ] satisfies CatalogueMutationKind[]
 
+/** The changes to what an existing Part has, all admitted together as `existing_part_change`. */
+type ExistingPartMutationKind = 'parameter_change' | 'add_manufacturer_part' | 'add_supplier_part'
+const EXISTING_PART_KINDS: readonly string[] = [
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+] satisfies ExistingPartMutationKind[]
+
 /** The gate a supported create or its read is admitted under. */
 function gateOf(kind: SupportedMutationKind): CapabilityKind {
-  return CATALOGUE_KINDS.includes(kind)
-    ? 'catalogue_create'
-    : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind>)
+  if (CATALOGUE_KINDS.includes(kind)) {
+    return 'catalogue_create'
+  }
+  return EXISTING_PART_KINDS.includes(kind)
+    ? 'existing_part_change'
+    : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind | ExistingPartMutationKind>)
 }
 
 const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
@@ -1187,6 +1211,7 @@ const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',
   'parameter_fill',
+  'parameter_change',
 ]
 const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
@@ -1202,6 +1227,9 @@ function effectsAllowed(
 const SUPPORTED_PATHS = {
   part_image: 'part',
   parameter_fill: 'parameter',
+  parameter_change: 'parameter',
+  add_manufacturer_part: 'company/part/manufacturer',
+  add_supplier_part: 'company/part',
   create_location: 'stock/location',
   create_company: 'company',
   create_category: 'part/category',

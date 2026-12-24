@@ -42,6 +42,7 @@
         "capture_batch",
         "capture_catalogue_draft",
         "capture_catalogue_draft_identity",
+        "capture_company_part_confirmation",
         "capture_context",
         "capture_edit_publication",
         "capture_evidence_observation",

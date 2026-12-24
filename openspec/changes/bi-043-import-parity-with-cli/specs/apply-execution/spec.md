@@ -189,6 +189,12 @@ A change to an existing Part's parameter value, a new manufacturer part or suppl
 - **WHEN** the step applies
 - **THEN** no create is sent and the step settles as a conflict naming the existing supplier part.
 
+#### Scenario: Supplier part InvenTree would no longer take
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and since then Mouser is no longer a supplier in InvenTree, or the Part is no longer purchaseable
+- **WHEN** the step applies
+- **THEN** no create is sent, the step settles as a conflict naming which it was, and the lot's stock is still added.
+
 ### Requirement: Apply generated provenance attachments
 
 A provenance attachment SHALL be generated during the run from its sealed basis and the run's confirmed primary keys, as canonical JSON whose bytes depend on nothing else. Its digest SHALL be committed in the upload's intent before the upload is sent. It SHALL be confirmed as other attachments are, by downloaded bytes matching that digest. It SHALL be uploaded only after the record it describes is confirmed. A record whose create is unknown SHALL get no provenance attachment.

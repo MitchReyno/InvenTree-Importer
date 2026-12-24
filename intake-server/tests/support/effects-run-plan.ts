@@ -312,6 +312,8 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     dependencyUnconfirmed: false,
     recordDeleted: false,
     targetDeleted: false,
+    dependencyConflict: false,
+    existingRecord: null,
     parentDeleted: false,
     ...fields,
   }
