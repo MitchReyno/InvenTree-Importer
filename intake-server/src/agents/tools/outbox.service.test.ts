@@ -41,7 +41,10 @@ describe('a session’s outbox', () => {
     assert.isFalse(queries.some(({ text }) => text.startsWith('insert')))
   })
 
-  test('a session that said nothing has no status time', async () => {
+  test('a status line’s time is the database’s, and a silent session has none', async () => {
+    const said = fakePool([{ match: 'order by', reply: () => [['2026-11-06 09:00:00+00']] }])
+    const at = await lastStatusAt(await said.pool.connect(), SESSION)
+    assert.strictEqual(at?.toISOString(), '2026-11-06T09:00:00.000Z')
     const { pool } = outbox()
     assert.isUndefined(await lastStatusAt(await pool.connect(), SESSION))
   })

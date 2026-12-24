@@ -106,7 +106,7 @@ describe('reading a stage’s guide', () => {
       const error = await read(rows).catch((caught: Error) => caught)
       assert.propertyVal(error, 'message', 'stage_guide_invalid', change)
     }
-    const unsealed = await read(guide, {}, 'images').catch((caught: Error) => caught)
+    const unsealed = await read(guide, {}, 'inventory').catch((caught: Error) => caught)
     assert.propertyVal(unsealed, 'message', 'stage_guide_invalid')
   })
 })
@@ -137,8 +137,8 @@ describe('reading the vocabulary', () => {
   const labels = async (input: SessionReadVocabularyArgsDto) =>
     (await read(input)).entries.map(({ label }) => label)
 
-  /** Enough categories for two full pages and one more. */
-  const many = Array.from({ length: VOCABULARY_PAGE_SIZE * 2 + 1 }, (_, index) =>
+  /** Enough categories for a full page and one more. */
+  const many = Array.from({ length: VOCABULARY_PAGE_SIZE + 1 }, (_, index) =>
     observed(index + 1, `Category ${String(index).padStart(3, '0')}`),
   )
 
@@ -168,7 +168,7 @@ describe('reading the vocabulary', () => {
       sizes.push(page.entries.length)
       token = page.next_page_token
     } while (token)
-    assert.deepEqual(sizes, [VOCABULARY_PAGE_SIZE, VOCABULARY_PAGE_SIZE, 1])
+    assert.deepEqual(sizes, [VOCABULARY_PAGE_SIZE, 1])
     assert.deepEqual(
       seen,
       many.map(({ label }) => label),
@@ -208,7 +208,7 @@ describe('reading the vocabulary', () => {
       'bm90IGpzb24',
       forged({ offset: 1 }),
       forged({ offset: 0 }),
-      forged({ offset: VOCABULARY_PAGE_SIZE * 3 }),
+      forged({ offset: VOCABULARY_PAGE_SIZE * 2 }),
       forged({ extra: 1 }),
       forged({ list: 'x' }),
       Buffer.from(JSON.stringify(cursor, null, 1)).toString('base64url'),

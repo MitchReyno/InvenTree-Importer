@@ -14,6 +14,7 @@ const READ_AT = '2026-11-06T09:00:00.000Z'
 const NOW = Date.parse(READ_AT) + 1000
 const batch = testId('b', 1)
 
+/** A read of one import run in each state, each in a batch of its own, the first in `batch`. */
 const read = (...states: ImportRun['state'][]): HeaderWorkDto =>
   headerRead({
     actor_id: fixtureScope.actorId,
@@ -21,13 +22,46 @@ const read = (...states: ImportRun['state'][]): HeaderWorkDto =>
     target_context_id: fixtureScope.targetContextId,
     observed_at: READ_AT,
     work: states.map((state, index) =>
-      importRun({ id: testId('a', index + 1), batch_id: batch, state }),
+      importRun({ id: testId('a', index + 1), batch_id: testId('b', index + 1), state }),
     ),
     active_sessions: [],
     paused_batches: [],
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+  })
+
+type Steps = NonNullable<HeaderWorkDto['batch_steps']>[number]['steps']
+
+const noJobs = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+
+/** A read counting the open batch's jobs at each step. */
+const counted = (steps: Partial<Steps>): HeaderWorkDto =>
+  headerRead({
+    ...read(),
+    batch_steps: [
+      {
+        batch_id: batch,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: noJobs,
+          research: noJobs,
+          images: noJobs,
+          inventory: noJobs,
+          ...steps,
+        },
+      },
+    ],
   })
 
 function show(props: Partial<ComponentProps<typeof ActivityIndicator>> = {}) {
@@ -90,10 +124,17 @@ test('running work shows its steps, and describes the pill', () => {
   expect(screen.getByText('Application-wide')).toBeVisible()
 })
 
-test('a run needing a check keeps its word on a phone', () => {
-  const { short } = show({ data: read('recovery_required'), batchId: batch })
-  expect(short()).toBeTruthy()
-  expect(pill()).toHaveAccessibleDescription(new RegExp(short()!.split(' ')[0]))
+test('a failure keeps its word on a phone, beside the spinner of what still runs', () => {
+  const { container, short } = show({
+    batchId: batch,
+    data: counted({
+      research: { ...noJobs, jobs: 1, failed: 1 },
+      images: { ...noJobs, jobs: 1, running: 1 },
+    }),
+  })
+  expect(short()).toBe('Research · 1')
+  expect(pill()).toHaveAccessibleDescription(/^Research failed · 1/)
+  expect(container.querySelector('[data-worded]')).toHaveAttribute('data-worded', 'true')
 })
 
 test('other jobs are counted beside the one named', () => {
@@ -122,17 +163,23 @@ test('a lone job isn’t said to have others', () => {
   expect(pill()).not.toHaveAccessibleDescription(/more/)
 })
 
-test('a failure or wait shows its glyph, and running work a spinner', () => {
-  const waiting = show({ data: read('recovery_required'), batchId: batch })
-  const glyphs = Object.values(WORK_STATE).map(({ glyph }) => glyph)
+test.each<[string, HeaderWorkDto, keyof typeof WORK_STATE]>([
+  ['a failure', read('recovery_required'), 'failed'],
+  [
+    'a wait',
+    counted({ research: { ...noJobs, jobs: 1, waiting: 1, questions: 1 } }),
+    'waiting_for_you',
+  ],
+])('%s shows its own glyph, and no spinner', (_case, data, state) => {
+  const { container } = show({ data, batchId: batch })
+  const marks = [...container.querySelectorAll('button > [aria-hidden="true"]')]
+  expect(marks.map((mark) => mark.textContent)).toContain(WORK_STATE[state].glyph)
+  expect(container.querySelector('[data-worded]')).toBeNull()
+})
 
-  const shown = (container: HTMLElement) =>
-    [...container.querySelectorAll('button > [aria-hidden="true"]')].map((mark) => mark.textContent)
-
-  expect(shown(waiting.container).some((text) => glyphs.includes(text as never))).toBe(true)
-  expect(waiting.container.querySelector('[data-worded]')).toBeNull()
-  const running = show({ data: read('running') })
-  expect(running.container.querySelector('[data-worded]')).toBeInTheDocument()
+test('running work shows a spinner in its word’s place', () => {
+  const { container } = show({ data: read('running') })
+  expect(container.querySelector('[data-worded]')).toHaveAttribute('data-worded', 'false')
 })
 
 test('the phone’s pill always carries the agents mark', () => {

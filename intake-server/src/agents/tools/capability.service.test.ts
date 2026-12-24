@@ -56,10 +56,42 @@ describe('session capabilities', () => {
     }
   })
 
-  test('a capability nobody holds resolves to nothing', async () => {
-    const { pool, unknown } = fakePool([{ match: 'from "agent_session"', reply: () => [] }])
-    assert.isUndefined(await resolveSessionCapability(pool, 'a'.repeat(43)))
+  /** What a capability resolves to while `principal`'s session, changed so, holds it alone. */
+  async function resolved(change: { profileId?: string; lineageId?: string } = {}, holders = 1) {
+    const held = { ...sessionPrincipal(), ...change }
+    // In the order `selectCapabilitySession` selects them.
+    const row = [
+      held.attemptId,
+      held.lineageId,
+      held.jobId,
+      held.batchId,
+      held.subjectId,
+      held.stage,
+      held.profileId,
+      held.commandId,
+      held.inputId,
+      held.inputBytes,
+      held.inputDigest,
+    ]
+    const { pool, unknown } = fakePool([
+      { match: 'from "agent_session"', reply: () => Array(holders).fill(row) },
+      { match: 'processing_lot_group', reply: () => [] },
+    ])
+    const found = await resolveSessionCapability(pool, 'a'.repeat(43))
     assert.isEmpty(unknown)
+
+    return { found, held }
+  }
+
+  test('a capability names its one running session, with the input it was sealed', async () => {
+    const { found, held } = await resolved()
+    assert.deepEqual(found, held)
+  })
+
+  test('a capability nobody holds, or not a session’s own, resolves to nothing', async () => {
+    assert.isUndefined((await resolved({}, 0)).found)
+    assert.isUndefined((await resolved({ profileId: 'retired-profile/1' })).found)
+    assert.isUndefined((await resolved({ lineageId: ATTEMPT })).found)
   })
 
   test('a session of one lot acts as itself, whichever lot is named', () => {
@@ -85,10 +117,8 @@ describe('session capabilities', () => {
 
   test('a group can’t act as a lot it doesn’t hold', () => {
     const { group } = groupedLots()
-    for (const lot of [sessionPrincipal().subjectId, null, undefined]) {
-      if (group.lots!.every(({ lotId }) => lotId !== lot)) {
-        assert.isUndefined(principalForLot(group, lot))
-      }
+    for (const lot of ['40000000-0000-4000-8000-000000000002', null, undefined]) {
+      assert.isUndefined(principalForLot(group, lot))
     }
   })
 })

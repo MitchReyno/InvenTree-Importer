@@ -23,7 +23,7 @@ describe('releasing a photo view', () => {
   const inserts = (database: ReturnType<typeof outbox>) =>
     database.queries.filter(({ text }) => text.startsWith('insert into'))
 
-  test('a view handed over is recorded after the row that lets it be cited is locked', async () => {
+  test('a view handed over is recorded once the session is locked and the view checked', async () => {
     const database = outbox({ released: false })
     await recordPhotoRelease(database.pool, ATTEMPT, '3')
     assert.isEmpty(database.unknown)

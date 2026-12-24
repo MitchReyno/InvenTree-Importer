@@ -211,7 +211,7 @@ test.each([
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test.each([
+test.each<[MatchLotDto['state'], Partial<MatchLotDto>]>([
   [
     'decided',
     {
@@ -219,8 +219,8 @@ test.each([
       decided_at: at(3),
     },
   ],
-  ['held', {}],
-] as const)('a %s lot can be decided again', async (state, settled) => {
+  ['held', { waits: ['research', 'images'] }],
+])('a %s lot can be decided again', async (state, settled) => {
   const { client } = await show({ lots: [matchLot({ state, ...settled })] })
   await press('Change: Packet A')
   expect(client.reopenMatch).toHaveBeenCalledExactlyOnceWith(H.batch, LOT_A, expect.any(String))

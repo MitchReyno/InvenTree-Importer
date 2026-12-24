@@ -73,11 +73,14 @@ const output = (extra: Partial<PartOutputDto> = {}): PartOutputDto => ({
   ...extra,
 })
 
-/** One word for what a round's stock lines came to (`effectCertainty`, `runs.service.ts`). */
-function certaintyOf(operations: Operation[]): ManualRunDto['effect_certainty'] {
-  const [first, ...rest] = operations.map((operation) => operation.certainty)
+/** One word for what a round sent came to, as `runs.service.ts` works out `effectCertainty`. */
+function certaintyOf({
+  operations = [],
+  attachments = [],
+}: Partial<ManualRunDto>): ManualRunDto['effect_certainty'] {
+  const certainties = new Set([...operations, ...attachments].map(({ certainty }) => certainty))
 
-  return rest.some((certainty) => certainty !== first) ? 'mixed' : (first ?? 'none')
+  return certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
 }
 
 /** A finished round, changed as a case needs and checked against its contract. */
@@ -90,7 +93,7 @@ function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
     revision: '3',
     round_number: '1',
     state: 'settled_complete',
-    effect_certainty: certaintyOf(extra.operations ?? []),
+    effect_certainty: certaintyOf(extra),
     confirmed_stock_ids: [],
     attributed_stock_ids: [],
     cancellation_requested: false,
@@ -195,8 +198,9 @@ test.each<[string, Partial<ManualRunDto>, boolean]>([
   [
     'a step to check',
     {
+      state: 'recovery_required',
       supported_effects: [
-        effect({ certainty: 'confirmed', remote_pks: ['55'], recovery_action: 'verify_effect' }),
+        effect({ certainty: 'unknown', remote_pks: ['55'], recovery_action: 'verify_effect' }),
       ],
     },
     true,

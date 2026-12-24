@@ -1,23 +1,25 @@
 import type { SealedBriefDto } from '@invimport/contracts'
+import { checked } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { historyBriefRefs, type AttemptBrief } from './history-briefs.service.ts'
 
 describe('the briefs a history page shows', () => {
   const time = (minute: number) => `2026-11-06T09:0${minute}:00.000Z`
 
-  const brief = (human: number, evidence = 0): SealedBriefDto => ({
-    schema_version: 'bench-intake-brief/1',
-    stage: 'research',
-    lot_id: null,
-    revision: '1',
-    sections: [
-      { name: 'batch', count: 0 },
-      { name: 'human', count: human },
-      { name: 'evidence', count: evidence },
-    ],
-    sha256: 'a'.repeat(64),
-    pages: [],
-  })
+  const brief = (human: number, evidence = 0): SealedBriefDto =>
+    checked('SealedBrief', {
+      schema_version: 'bench-intake-brief/1',
+      stage: 'research',
+      lot_id: null,
+      revision: '1',
+      sections: [
+        { name: 'batch', count: 0 },
+        { name: 'human', count: human },
+        { name: 'evidence', count: evidence },
+      ],
+      sha256: 'a'.repeat(64),
+      pages: [{ index: 1, sha256: 'b'.repeat(64), entry_count: human + evidence }],
+    })
 
   const queued = (minute: number, more: Partial<AttemptBrief> = {}): AttemptBrief => ({
     attemptId: `attempt ${minute}`,

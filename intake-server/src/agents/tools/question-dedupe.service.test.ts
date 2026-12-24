@@ -69,7 +69,7 @@ describe('asking the operator only once', () => {
     stored.questions = [question(FIRST)]
     stored.answers = new Map()
     stored.covered = [{ id: FIRST, evidence: [SEEN], conflict: 'Label says 10' }]
-    stored.fields = { given: {}, fields: [], asked: [] }
+    stored.fields = { given: { identity: false, quantity: false }, fields: [], asked: [] }
   })
 
   describe('against the batch’s questions', () => {
@@ -126,13 +126,13 @@ describe('asking the operator only once', () => {
     const twice = (asked = ask(), rests = basis()) =>
       fieldAskedTwice(client, config, snapshot, asked, rests)
 
-    /** The lot's quantity asked about, showing one photo. */
-    const asking = (given: object = {}) => {
-      const shown = { field: 'quantity', question: { figures: [{ source: { version_id: SEEN } }] } }
+    /** One of the lot's fields asked about, showing one photo. */
+    const asking = (given: Partial<FieldState['given']> = {}, name = 'quantity') => {
+      const shown = { field: name, question: { figures: [{ source: { version_id: SEEN } }] } }
       stored.fields = {
-        given,
+        given: { identity: false, quantity: false, ...given },
         fields: [shown],
-        asked: [{ question: { field: 'quantity' } }],
+        asked: [{ question: { field: name } }],
       } as unknown as FieldState
     }
 
@@ -151,6 +151,14 @@ describe('asking the operator only once', () => {
       assert.match((await twice())!, /already asked/)
       assert.match((await twice(ask(), basis([SEEN])))!, /already asked/)
       assert.isNull(await twice(ask(), basis([UNSEEN])))
+    })
+
+    test('asking for the identity repeats a question about its part number or maker', async () => {
+      for (const name of ['mpn', 'manufacturer']) {
+        asking({}, name)
+        assert.match((await twice(ask({ fields: ['identity'] })))!, /already asked/)
+        assert.isNull(await twice())
+      }
     })
 
     test('an ask about the batch, or a field Review doesn’t ask, has nothing to repeat', async () => {
