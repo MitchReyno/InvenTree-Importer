@@ -66,9 +66,15 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
 
 /** What an unsent effect needed that was deleted, or each record it could be, by its kind. */
 const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>> = {
-  supplier: 'the Part, or a company or manufacturer part it names,',
+  supplier: 'the Part, or the manufacturer part it names,',
   create_stock: 'its Part, or a location it needs,',
   create_location: 'the location it was to go in',
+}
+
+/** The same in a round that creates catalogue records, any of which can go before it is used. */
+const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
+  ...DELETED_TARGETS,
+  supplier: 'the Part, or a company or manufacturer part it names,',
   parameter: 'the Part, or the parameter template it names,',
   manufacturer: 'the Part, or the company it names,',
   create_part: 'its category, or another record it needs,',
@@ -76,13 +82,17 @@ const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>>
   create_category_link: 'the category or parameter template it joins, or a category above it,',
 }
 
-function deletedTarget(effect: SupportedEffectResultDto, partNeverMade: boolean) {
+function deletedTarget(
+  effect: SupportedEffectResultDto,
+  { partNeverMade, createsCatalogue }: { partNeverMade: boolean; createsCatalogue: boolean },
+) {
   if (partNeverMade) {
     return effect.kind === 'create_stock'
       ? 'its Part, a location it needs, or a record its Part needs,'
       : 'a record its Part needs'
   }
-  return DELETED_TARGETS[effect.kind] ?? inspectionTarget(effect)
+  const targets = createsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
+  return targets[effect.kind] ?? inspectionTarget(effect)
 }
 
 /** The new record kind a create names, if it creates one the operator chose to add. */
@@ -133,8 +143,8 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
 }
 
 /** What an unsettled create of a new record says: with no PK, only InvenTree can show it. */
-function uncertainRecord(effect: SupportedEffectResultDto, record: string) {
-  const look = catalogueNoun(effect) && effect.remote_pks.length === 0
+function uncertainRecord(effect: SupportedEffectResultDto, record: string, sending: boolean) {
+  const look = !sending && catalogueNoun(effect) && effect.remote_pks.length === 0
   return `The new ${record} may have been created; it is never created again for this draft${look ? '. Look for it in InvenTree.' : ''}`
 }
 
@@ -148,6 +158,12 @@ interface Props {
   waitingFor?: readonly string[]
   /** Its Part's create was ruled out, so what is written to that Part never is. */
   partNeverMade?: boolean
+  /** It is a step on a stock line that was ruled out, so it is never sent either. */
+  stockNeverAdded?: boolean
+  /** Its round creates catalogue records, so one of those can be what was deleted. */
+  createsCatalogue?: boolean
+  /** The runner is at work, so a create without a result may just be the one being sent. */
+  sending?: boolean
   busy: boolean
   recover: () => void
   unstarted?: boolean
@@ -161,6 +177,9 @@ export function EffectOutcome({
   heldBack = [],
   waitingFor = [],
   partNeverMade = false,
+  stockNeverAdded = false,
+  createsCatalogue = false,
+  sending = false,
   busy,
   recover,
   unstarted = false,
@@ -185,7 +204,9 @@ export function EffectOutcome({
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict)
   } else if (effect.target_deleted) {
-    status = `Not sent, and never will be: ${deletedTarget(effect, partNeverMade)} was deleted in InvenTree.`
+    status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, createsCatalogue })} was deleted in InvenTree.`
+  } else if (stockNeverAdded) {
+    status = 'Not sent, and never will be: its stock item can’t be added.'
   } else if (waitingFor.length > 0) {
     status = waitingText(waitingFor, 'Not sent')
   } else if (effect.attribution_unreadable) {
@@ -200,14 +221,16 @@ export function EffectOutcome({
       'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
   } else if (effect.certainty === 'unknown') {
     status = record
-      ? uncertainRecord(effect, record)
+      ? uncertainRecord(effect, record, sending)
       : 'Effect is unknown; no create retry is allowed'
   }
   return (
     <EffectRow>
       <strong>{title}</strong>
       <Paragraph>{status}</Paragraph>
-      {heldBack.length > 0 && <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>}
+      {!sending && heldBack.length > 0 && (
+        <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>
+      )}
       {effect.remote_pks.length > 0 && (
         <Small>Attributed IDs: {effect.remote_pks.join(', ')}</Small>
       )}

@@ -21,6 +21,7 @@ import {
   heldBack,
   isCatalogueCreate,
   partNeverMade,
+  stockNeverAdded,
 } from '#/changes/catalogue-results'
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
@@ -275,7 +276,12 @@ function TargetLink({
 const neverStarted = (run: ManualRunDto) =>
   run.state === 'queued' && run.dispatch_state === 'not_requested'
 
-function partStatus(run: ManualRunDto, output: PartOutputDto, base: string | null) {
+function partStatus(
+  run: ManualRunDto,
+  output: PartOutputDto,
+  base: string | null,
+  held: readonly string[] | undefined,
+) {
   if (refused(run).some((effect) => effect.operation_key === output.operation_key)) {
     return 'InvenTree refused this Part, so it was not created.'
   }
@@ -294,6 +300,9 @@ function partStatus(run: ManualRunDto, output: PartOutputDto, base: string | nul
   }
   if (partsRuledOut(run).includes(output.operation_key)) {
     return 'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.'
+  }
+  if (output.certainty === 'none' && held) {
+    return waitingText(held, 'Not created')
   }
   if (output.certainty === 'none') {
     return neverStarted(run) ? 'Will be created once this round is queued' : 'Not created yet'
@@ -348,9 +357,9 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
     (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
   const unstarted = neverStarted(run)
   const effects = run.supported_effects ?? []
-  const held = heldRecords(run, batch)
   const others = runs.filter(({ run_id: id }) => id !== run.run_id)
   const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
+  const held = heldRecords(run, batch, named)
 
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
@@ -379,7 +388,9 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>
           <strong>{output.label}</strong>
-          <Paragraph>{partStatus(run, output, targetUrl)}</Paragraph>
+          <Paragraph>
+            {partStatus(run, output, targetUrl, held.get(output.operation_key))}
+          </Paragraph>
           {!output.usable && !output.deleted && output.remote_pks.length > 0 && (
             <Small>Matched records: {output.remote_pks.join(', ')}</Small>
           )}
@@ -391,9 +402,12 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
           key={effect.operation_key}
           effect={effect}
           title={effectTitle(effect, named, batch)}
-          heldBack={heldBack(effect, effects, batch)}
+          heldBack={heldBack(effect, effects, batch, named)}
           waitingFor={held.get(effect.operation_key)}
           partNeverMade={partNeverMade(effect, effects)}
+          stockNeverAdded={stockNeverAdded(effect, effects)}
+          createsCatalogue={effects.some(isCatalogueCreate)}
+          sending={run.dispatch_state === 'running'}
           busy={busy}
           unstarted={unstarted}
           fix={fixPlace(batch, effect)}

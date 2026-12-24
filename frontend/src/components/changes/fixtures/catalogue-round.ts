@@ -452,13 +452,13 @@ export function madeBefore(key: string): Record<string, Result> {
   return Object.fromEntries(sent.map((effect, index) => [effect.operation_key, created(601 + index)]))
 }
 
-/** A round whose new category EPROM is deleted once its first template link is made. */
+/** A round whose new category EPROM was inspected, and found deleted, after its first link. */
 export function categoryDeleted(): Record<string, Result> {
   const lost = [KEYS.gradeLink, KEYS.windowedLink, KEYS.supplyLink, PART_KEY, LOT]
   const onPart = effects.filter((effect) => effect.dependencies.includes(PART_KEY))
   const ruledOut = [...lost, ...onPart.map((effect) => effect.operation_key)]
   return {
-    ...madeBefore(PART_KEY),
+    ...changedBefore(PART_KEY, 'eprom'),
     ...Object.fromEntries(ruledOut.map((key) => [key, RULED_OUT])),
   }
 }
@@ -545,7 +545,8 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
     capability: 'owned-fake-effects/5',
     revision: '3',
     state: unknown ? 'recovery_required' : 'settled_incomplete',
-    effect_certainty: unknown ? 'unknown' : 'confirmed',
+    // It covers stock and attachments only, and the one line is never sent.
+    effect_certainty: 'none',
     confirmed_stock_ids: [],
     attributed_stock_ids: [],
     cancellation_requested: false,

@@ -48,7 +48,8 @@ function inputName(
   }
   const pk = effect.inputs[input]
   const { model, creates } = RECORDS[input]
-  const observed = batch.observations.find((item) => item.model === model && item.pk === pk)
+  // The latest read, since a record can be renamed in InvenTree and read again.
+  const observed = batch.observations.findLast((item) => item.model === model && item.pk === pk)
   const made = effects.find(
     ({ kind, certainty, remote_pks: pks }) =>
       creates.some((create) => create === kind) && certainty === 'confirmed' && pks[0] === pk,
@@ -90,6 +91,9 @@ function written(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
     const company = inputName(kind, effect, effects, batch)
     return company && `${kind === 'supplier' ? inputs.SKU : inputs.MPN} · ${company}`
   }
+  if (kind === 'create_part') {
+    return inputs.name
+  }
   return isCatalogueCreate(effect) ? recordName(effect, effects, batch) : undefined
 }
 
@@ -122,15 +126,20 @@ function dependantsOf(effect: Effect, effects: Effects) {
 export const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
   `${catalogueNoun(effect)} “${recordName(effect, effects, batch)}”`
 
-/** The records an unknown catalogue create holds back, by name. */
-export function heldBack(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+/** The records an unknown catalogue create holds back, by name; `named` is as in `effectTitle`. */
+export function heldBack(
+  effect: Effect,
+  effects: Effects,
+  batch: CaptureSnapshotDto,
+  named: Effects = effects,
+) {
   if (!isCatalogueCreate(effect) || effect.certainty !== 'unknown') {
     return []
   }
   return dependantsOf(effect, effects).map((item) =>
     item.kind === 'create_part'
       ? `Part “${item.inputs.name}” with its records and stock`
-      : quoted(item, effects, batch),
+      : quoted(item, named, batch),
   )
 }
 
@@ -163,5 +172,18 @@ export function partNeverMade(effect: Effect, effects: Effects) {
       item.target_deleted === true &&
       item.operation_key !== effect.operation_key &&
       (effect.kind === 'create_stock' || item.part_subject_id === effect.part_subject_id),
+  )
+}
+
+/** Whether an unsent effect is a step on a stock line this round will never add. */
+export function stockNeverAdded(effect: Effect, effects: Effects) {
+  return (
+    effect.certainty === 'none' &&
+    effects.some(
+      (item) =>
+        item.kind === 'create_stock' &&
+        item.target_deleted === true &&
+        effect.dependencies.includes(item.operation_key),
+    )
   )
 }

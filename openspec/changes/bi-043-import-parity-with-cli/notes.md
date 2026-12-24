@@ -974,3 +974,19 @@ Searched `frontend/src` with `git grep` for the four agent codes and every `cata
 ### Coordinator's pass before review
 
 Read every product line of the change and each screen of the proof page. Two gaps were found and fixed: a step further down a held chain said only "No effect confirmed", and a Part's parameter rows all had one name. The merge of main after the server half (#1379) brought only main's files; the one conflict, in this file, was the squash repeating this branch's text.
+
+### Review round 1 (2026-12-24, `c1486b90`)
+
+One blocking finding, five minor and a nitpick, all fixed.
+
+1. **Blocking.** After a deleted category ruled out a Part and its stock line, the line's barcode, tags and photo steps said they waited for that category. The server doesn't mark those steps (`neverMade`), and `heldRecords` walked through the ruled-out line. A step ruled out now holds nothing, and a step on such a line says it never will be sent, in any version's round.
+2. A held Part's reason was only on its step, headed "Create one shared Part". The Part's own row now gives it, and the step names the Part.
+3. The lists of what waits, or is held back, name a link's records as `effectTitle` does, from every round.
+4. A record read more than once is named by its latest read.
+5. While the runner works, a create without a result no longer says to look for it in InvenTree, or lists what it holds back.
+6. In a round that creates no catalogue record, a value or part number never sent again blames only the Part, or the manufacturer part, as before. A new supplier's row in the category tree stays for every version.
+7. The fixture's `effect_certainty` is `none`, as the server works it out.
+
+**Impact check.** `git grep "target_deleted"` over `frontend/src`: `heldRecords`, `dependantsOf`, `partNeverMade`, `stockNeverAdded`, `EffectOutcome` and `RoundOutcome`. Only `heldRecords` followed needs without stopping at it. `git grep "observations.find("`: the other uses look a read up by its ID, so only `inputName` needed the latest.
+
+**Adversarial pass.** Tried a deleted category beside a changed manufacturer, a barcode step whose line is only waiting, a `/4` line ruled out by its location, a running round after a create was lost, and a Part result without a name.

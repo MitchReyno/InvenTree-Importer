@@ -7,11 +7,11 @@ import {
   MANUFACTURER_PART_KEY,
   PARAMETER_KEY,
   PART_KEY,
-  RULED_OUT,
   SUPPLIER_PART_KEY,
   SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
+  categoryDeleted,
   changedBefore,
   madeBefore,
 } from '#/components/changes/fixtures/catalogue-round'
@@ -65,8 +65,12 @@ describe('what holds an unsent effect', () => {
   })
 
   it('is left out for what never will be sent', () => {
-    const results = { ...changedBefore(PART_KEY, 'eprom'), [PART_KEY]: RULED_OUT }
-    expect(heldIn(results).has(PART_KEY)).toBe(false)
+    expect(heldIn(categoryDeleted()).size).toBe(0)
+    // Another changed record holds nothing either: the barcode step isn't marked as its line is.
+    const [maker] = Object.entries(changedBefore(PART_KEY, 'maker')).filter(
+      ([key]) => key === KEYS.maker,
+    )
+    expect(heldIn({ ...categoryDeleted(), ...Object.fromEntries([maker]) }).size).toBe(0)
   })
 
   it('isn’t claimed for a stock line whose lot has moved to another Part since', () => {

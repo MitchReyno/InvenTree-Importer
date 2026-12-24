@@ -1263,11 +1263,15 @@ describe('Added', () => {
 })
 
 describe('Added for a round that creates catalogue records', () => {
-  function show(results: Parameters<typeof catalogueRun>[0], shown = catalogueBatch) {
+  function show(
+    results: Parameters<typeof catalogueRun>[0],
+    shown = catalogueBatch,
+    changes: Partial<ManualRunDto> = {},
+  ) {
     render(
       <Added
         batch={shown}
-        workspace={workspace([catalogueRun(results)])}
+        workspace={workspace([{ ...catalogueRun(results), ...changes }])}
         busy={false}
         command={vi.fn()}
         targetUrl={null}
@@ -1303,6 +1307,16 @@ describe('Added for a round that creates catalogue records', () => {
       'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
     )
     expect(within(maker).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('doesn’t send the operator looking for a create the runner may still be sending', () => {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST }, catalogueBatch, {
+      state: 'running',
+      dispatch_state: 'running',
+    })
+    const maker = row(round, 'Create new manufacturer company: SEEQ')
+    expect(maker).toHaveTextContent('may have been created')
+    expect(maker).not.toHaveTextContent(/Look for it|because they need it/)
   })
 
   it('says which field InvenTree refused, and links to the draft in Review', () => {
@@ -1384,9 +1398,13 @@ describe('Added for a round that creates catalogue records', () => {
     expect(row(later, 'Create mapped parameter: Access time: 150 ns')).toBeVisible()
   })
 
-  it('a held Part’s stock says what it waits for, on its step and in the lot list', () => {
+  it('a held Part and its stock say what they wait for, on their steps and in their lists', () => {
     const round = show(changedBefore(PART_KEY, 'eprom'))
     const reason = 'it waits for the new category “EPROM”. The latest inspection found it changed'
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(`Not created: ${reason}`)
+    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
+      `Not sent: ${reason}`,
+    )
     expect(row(round, '27C256 EPROMs (tube)')).toHaveTextContent(`Not sent: ${reason}`)
     expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(`Not added: ${reason}`)
     expect(round.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument()
@@ -1408,6 +1426,9 @@ describe('Added for a round that creates catalogue records', () => {
         'Not sent, and never will be: a record its Part needs was deleted in InvenTree.',
       ),
     ).toHaveLength(6)
-    expect(round.queryByText('Not created yet')).not.toBeInTheDocument()
+    expect(row(round, 'Link the stock item to its intake barcode')).toHaveTextContent(
+      'Not sent, and never will be: its stock item can’t be added.',
+    )
+    expect(round.queryByText(/it waits for|Not created yet|No effect/)).not.toBeInTheDocument()
   })
 })

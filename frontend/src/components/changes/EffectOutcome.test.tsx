@@ -316,6 +316,27 @@ test('an unsent effect names the record it needed, or both when either could hav
     const view = render(
       <EffectOutcome
         effect={fill({ kind, inputs: {}, target_deleted: true })}
+        createsCatalogue
+        busy={false}
+        recover={() => {}}
+      />,
+    )
+    expect(
+      screen.getByText(`Not sent, and never will be: ${needed} was deleted in InvenTree.`),
+    ).toBeVisible()
+    view.unmount()
+  }
+})
+
+test('a round that creates no catalogue record doesn’t blame one', () => {
+  for (const [kind, needed] of [
+    ['supplier', 'the Part, or the manufacturer part it names,'],
+    ['manufacturer', 'Part 144'],
+    ['parameter', 'Part 144'],
+  ] as const) {
+    const view = render(
+      <EffectOutcome
+        effect={fill({ kind, target_deleted: true })}
         busy={false}
         recover={() => {}}
       />,

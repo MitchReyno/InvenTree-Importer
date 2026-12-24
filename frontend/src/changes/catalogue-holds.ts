@@ -31,9 +31,14 @@ function partCreateOf(run: ManualRunDto, stock: Effect, batch: CaptureSnapshotDt
 /**
  * The changed records of this round that hold each effect the server doesn't offer, by operation
  * key. As in `withUnconfirmedDependencies`, a hold passes on only through steps never sent, and
- * each is traced back to the record that was changed.
+ * each is traced back to the record that was changed. A step ruled out holds nothing, since what
+ * follows it will never be sent either. `named` is as in `effectTitle`.
  */
-export function heldRecords(run: ManualRunDto, batch: CaptureSnapshotDto) {
+export function heldRecords(
+  run: ManualRunDto,
+  batch: CaptureSnapshotDto,
+  named: readonly Effect[] = run.supported_effects ?? [],
+) {
   const effects = run.supported_effects ?? []
   const byKey = new Map(effects.map((effect) => [effect.operation_key, effect]))
   const found = new Map<string, ReadonlySet<Effect>>()
@@ -45,7 +50,7 @@ export function heldRecords(run: ManualRunDto, batch: CaptureSnapshotDto) {
     }
     const changed = new Set<Effect>()
     found.set(effect.operation_key, changed)
-    if (effect.certainty !== 'none' || effect.conflict) {
+    if (effect.certainty !== 'none' || effect.conflict || effect.target_deleted) {
       return changed
     }
     const part = effect.kind === 'create_stock' ? partCreateOf(run, effect, batch) : undefined
@@ -65,7 +70,7 @@ export function heldRecords(run: ManualRunDto, batch: CaptureSnapshotDto) {
         const records = effects.filter((item) => changed.has(item))
         return [
           effect.operation_key,
-          records.map((item) => `the new ${quoted(item, effects, batch)}`),
+          records.map((item) => `the new ${quoted(item, named, batch)}`),
         ] as const
       })
       .filter(([, records]) => records.length > 0),
@@ -81,7 +86,10 @@ export function namedList(records: readonly string[]) {
 }
 
 /** Why a step waits for changed records, and what lets it go on. */
-export function waitingText(records: readonly string[], step: 'Not sent' | 'Not added') {
+export function waitingText(
+  records: readonly string[],
+  step: 'Not sent' | 'Not added' | 'Not created',
+) {
   const [each, them] = records.length === 1 ? ['it', 'it'] : ['each', 'them']
   return `${step}: it waits for ${namedList(records)}. The latest inspection found ${each} changed in InvenTree, or couldn’t read it. Nothing that needs ${them} is sent until an inspection finds ${each} as it was created.`
 }

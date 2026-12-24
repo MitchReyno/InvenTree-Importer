@@ -240,7 +240,9 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
   }
   rerender(<Results runs={[incomplete]} busy={false} command={command} />)
   await user.click(
-    screen.getByRole('button', { name: 'Resume selected original effect: Create shared Part' }),
+    screen.getByRole('button', {
+      name: 'Resume selected original effect: Create shared Part: Shared resistor',
+    }),
   )
   expect(command).toHaveBeenLastCalledWith(incomplete, 'recover', {
     kind: 'effect',
@@ -268,7 +270,9 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
   ).not.toBeInTheDocument()
   await user.click(
-    screen.getByRole('button', { name: 'Inspect known original effect: Create shared Part' }),
+    screen.getByRole('button', {
+      name: 'Inspect known original effect: Create shared Part: Shared resistor',
+    }),
   )
   expect(command).toHaveBeenLastCalledWith(uncertain, 'recover', {
     kind: 'assessment',

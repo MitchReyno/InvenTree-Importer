@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ManualRunDto } from '@invimport/contracts'
 import {
+  BARCODE_KEY,
   DRAFTS,
   KEYS,
   LOST,
@@ -17,7 +18,13 @@ import {
   madeBefore,
   refusal,
 } from '#/components/changes/fixtures/catalogue-round'
-import { effectTitle, heldBack, partNeverMade, refusalText } from './catalogue-results'
+import {
+  effectTitle,
+  heldBack,
+  partNeverMade,
+  refusalText,
+  stockNeverAdded,
+} from './catalogue-results'
 
 type Results = Parameters<typeof catalogueRun>[0]
 
@@ -47,7 +54,7 @@ describe('a catalogue create’s heading', () => {
     expect(titleOf(KEYS.supplyLink)).toBe(
       'Add the parameter to the category: Supply voltage in EPROM',
     )
-    expect(titleOf(PART_KEY)).toBe('Create one shared Part')
+    expect(titleOf(PART_KEY)).toBe('Create one shared Part: 27C256 EPROM')
   })
 
   it('names what was sent after the draft is renamed', () => {
@@ -96,6 +103,21 @@ describe('what an unknown catalogue create holds back', () => {
     expect(heldBy(KEYS.maker, { ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })).toEqual([
       'Part “27C256 EPROM” with its records and stock',
     ])
+  })
+
+  it('names a link’s record as another round made it, not as its draft is now', () => {
+    const lost = catalogueRun({ [KEYS.eprom]: LOST })
+    const effects = effectsOf(lost).map((effect) =>
+      effect.operation_key === KEYS.gradeLink
+        ? { ...effect, inputs: { category_operation_key: KEYS.eprom, template: '640' } }
+        : effect,
+    )
+    const grade = { ...resultOf(KEYS.grade).effect, certainty: 'confirmed', remote_pks: ['640'] }
+    const eprom = effects.find((effect) => effect.operation_key === KEYS.eprom)!
+    const named = [...effects, { ...grade, inputs: { name: 'Grade as sent' } }] as typeof effects
+    expect(heldBack(eprom, effects, catalogueBatch, named)).toContain(
+      'template link “Grade as sent in EPROM”',
+    )
   })
 
   it('leaves out what never will be sent, and nothing waits on a create that isn’t unknown', () => {
@@ -150,6 +172,19 @@ it('a Part’s records and its stock know when that Part will never be made', ()
   expect(partNeverMade(effect, effects)).toBe(false)
 })
 
+it('only the steps on a stock line never added are never sent for it', () => {
+  const ruledOut = (key: string, results: Results) => {
+    const { effect, effects } = resultOf(key, results)
+    return stockNeverAdded(effect, effects)
+  }
+
+  expect(ruledOut(BARCODE_KEY, categoryDeleted())).toBe(true)
+  expect(ruledOut(PARAMETER_KEY, categoryDeleted())).toBe(false)
+  // Its location was deleted, which any version's round can meet.
+  expect(ruledOut(BARCODE_KEY, { [LOT]: RULED_OUT })).toBe(true)
+  expect(ruledOut(BARCODE_KEY, madeBefore(PART_KEY))).toBe(false)
+})
+
 describe('the heading of what is written to a Part', () => {
   /** The heading in a later round, whose effect names what an earlier one made by its number. */
   function laterTitle(key: string, inputs: Record<string, string>, earlier: Results) {
@@ -178,6 +213,13 @@ describe('the heading of what is written to a Part', () => {
     expect(
       laterTitle(MANUFACTURER_PART_KEY, { manufacturer: pkOf(KEYS.maker), MPN: 'X1' }, made),
     ).toBe('Create manufacturer relationship: X1 · SEEQ')
+  })
+
+  it('names a record as it was last read', () => {
+    const [first] = catalogueBatch.observations.filter((item) => item.label === 'Supply voltage')
+    const reread = { ...first, id: '99900000-0000-4000-8000-000000000000', label: 'Supply (rated)' }
+    const batch = { ...catalogueBatch, observations: [...catalogueBatch.observations, reread] }
+    expect(titleOf(SUPPLY_VALUE_KEY, batch)).toBe('Create mapped parameter: Supply (rated): 5 V')
   })
 
   it('stays as it is when nothing names the record', () => {
