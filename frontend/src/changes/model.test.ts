@@ -266,3 +266,10 @@ it('opens a lot an agent’s question or problem holds under Blocking', () => {
   expect(issueFilter('question_unanswered')).toBe('blocking')
   expect(issueFilter('agent_problem_open')).toBe('blocking')
 })
+
+it('opens a lot under Blocking for a draft problem Review lists, and under All for one it can’t', () => {
+  expect(issueFilter('catalogue_draft_refused')).toBe('blocking')
+  expect(issueFilter('catalogue_draft_unplanned')).toBe('blocking')
+  // Preparation finds this one, so Review has no problem to list.
+  expect(issueFilter('catalogue_record_exists')).toBe('all')
+})
