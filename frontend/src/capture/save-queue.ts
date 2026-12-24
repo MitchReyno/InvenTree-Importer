@@ -1,7 +1,8 @@
-import { classifyFailure, type CommandFailure } from '#/operator/command-failure'
+import { classifyFailure, refusedForAccess, type CommandFailure } from '#/operator/command-failure'
 
 export type LaneStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'rejected'
-export type QueueBlock = 'conflict' | 'unconfirmed'
+/** `no_access`: nothing was applied, as the operator had no access; they choose when to try again. */
+export type QueueBlock = 'conflict' | 'unconfirmed' | 'no_access'
 
 export interface LaneSpec<P, R> {
   send: (payload: P, expectedRevision: string, key: string) => Promise<R>
@@ -47,6 +48,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * payload, expected revision and key; later edits wait for that acknowledgement and are sent
  * against the revision it produced. Uncertain outcomes block new commands until the exact
  * request is retried or the queue is explicitly reset; conflicts wait for an explicit rebase.
+ * Lost access holds every draft until the operator tries again, so none is sent by itself.
  */
 export class SaveQueue {
   private revision: string
@@ -152,7 +154,8 @@ export class SaveQueue {
 
   /** Unsent drafts can be discarded locally; anything sent or unconfirmed needs its own recovery. */
   canDiscardLocally() {
-    return this.inflight === null && this.blocked === null && this.uncertain === null
+    const nothingSent = this.blocked === null || this.blocked === 'no_access'
+    return this.inflight === null && nothingSent && this.uncertain === null
   }
 
   /** Drops every unsent draft, keeping saved values and the revision; needs no server read. */
@@ -168,6 +171,8 @@ export class SaveQueue {
       lane.ready = false
       lane.rejected = null
     }
+    this.blocked = null
+    this.failure = null
     this.changed()
     return true
   }
@@ -193,6 +198,30 @@ export class SaveQueue {
       lane.ready = true
       this.pump()
     }
+  }
+
+  /** Access was lost: what isn't sent yet waits for `tryAgain`. */
+  hold() {
+    const drafted = [...this.lanes.values()].some((lane) => lane.draft !== null)
+    if (drafted && this.blocked === null && this.inflight === null) {
+      this.blocked = 'no_access'
+      this.changed()
+    }
+  }
+
+  /** The operator chose to save what lost access held back. */
+  tryAgain() {
+    if (this.blocked !== 'no_access' || !this.connected) {
+      return
+    }
+    this.blocked = null
+    this.failure = null
+    for (const lane of this.lanes.values()) {
+      clearTimeout(lane.timer)
+      lane.ready = lane.draft !== null && !lane.invalid
+    }
+    this.changed()
+    this.pump()
   }
 
   /** Resends the exact uncertain request: same payload, revision and key. */
@@ -398,6 +427,10 @@ export class SaveQueue {
         if (failure.kind === 'uncertain') {
           this.uncertain = request
           this.blocked = 'unconfirmed'
+        } else if (refusedForAccess(error)) {
+          // A retry's first attempt may still have applied, so only that exact request may follow.
+          this.blocked = this.uncertain ? 'unconfirmed' : 'no_access'
+          lane.draft ??= { payload: request.payload }
         } else if (failure.kind === 'conflict') {
           this.blocked = 'conflict'
           lane.draft ??= { payload: request.payload }

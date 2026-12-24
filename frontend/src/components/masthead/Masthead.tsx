@@ -18,10 +18,14 @@ type MastheadProps = {
   breadcrumb?: BreadcrumbItem[]
   /** Workflow activity, the connection's server menu and the Settings button. */
   status?: ReactNode
+  /** The Dev mode button, which only a development-key server has. */
+  devMode?: boolean
+  /** Only the name, for a page that shows no work and leads nowhere. */
+  nameOnly?: boolean
 }
 
 /** One bar with the electronics current: wordmark, Dev mode button, breadcrumb, then the status group. */
-export function Masthead({ breadcrumb, status }: MastheadProps) {
+export function Masthead({ breadcrumb, status, devMode = true, nameOnly = false }: MastheadProps) {
   const { style } = useMastheadStyle()
   const header = useRef<HTMLElement>(null)
   const lead = useRef<HTMLDivElement>(null)
@@ -45,11 +49,17 @@ export function Masthead({ breadcrumb, status }: MastheadProps) {
       {style === 'bar' && <ElectronicsCurrent />}
       <Row>
         <Lead ref={lead}>
-          <Wordmark href="#" aria-label="Bench Intake, Batches">
-            Bench <span>Intake</span>
-          </Wordmark>
-          <DevModeButton />
-          {breadcrumb && breadcrumb.length > 0 && (
+          {nameOnly ? (
+            <Wordmark as="span">
+              Bench <span>Intake</span>
+            </Wordmark>
+          ) : (
+            <Wordmark href="#" aria-label="Bench Intake, Batches">
+              Bench <span>Intake</span>
+            </Wordmark>
+          )}
+          {devMode && !nameOnly && <DevModeButton />}
+          {!nameOnly && breadcrumb && breadcrumb.length > 0 && (
             <Crumbs data-compact="hidden">
               <span aria-hidden="true">/</span>
               <Breadcrumb items={breadcrumb} />
@@ -57,7 +67,9 @@ export function Masthead({ breadcrumb, status }: MastheadProps) {
           )}
         </Lead>
         <Spacer />
-        <End ref={end}>{status ?? <WorkflowLabel>Manual workflow</WorkflowLabel>}</End>
+        <End ref={end}>
+          {nameOnly ? null : (status ?? <WorkflowLabel>Manual workflow</WorkflowLabel>)}
+        </End>
       </Row>
     </Header>
   )
@@ -77,6 +89,10 @@ type MastheadElements = { header: HTMLElement; lead: HTMLElement; end: HTMLEleme
  */
 function fitCurrentToText({ header, lead, end }: MastheadElements) {
   const bar = header.getBoundingClientRect()
+  // Hidden behind an access page, whose own bar sets these.
+  if (bar.width === 0) {
+    return
+  }
   const clearStart = lead.getBoundingClientRect().right - bar.left + TEXT_CLEARANCE_PX
   const clearEnd = end.getBoundingClientRect().left - bar.left - TEXT_CLEARANCE_PX
   const gap = Math.max(0, clearEnd - clearStart)

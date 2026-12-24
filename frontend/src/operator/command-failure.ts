@@ -14,6 +14,20 @@ export interface CommandFailure {
   code: string | null
 }
 
+const ACCESS_REFUSALS = new Set([
+  'sign_in_required',
+  'access_unverified',
+  'access_denied',
+  'setup_required',
+])
+
+/** Whether a command was refused before any record was read or written, for want of access. */
+export function refusedForAccess(error: unknown) {
+  return error instanceof WritesBlocked
+    ? error.reason === 'no_access'
+    : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
+}
+
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged && error.dispatched) {
@@ -52,6 +66,12 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
+  no_access: 'Bench Intake can’t confirm your access, so this wasn’t sent. Your input is kept.',
+  sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
+  access_unverified:
+    'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',
+  access_denied:
+    'This page’s access was out of date, so this wasn’t saved. Your input is kept; try again.',
   no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
   nsn_invalid: 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.',
   packaging_too_long: 'Packaging and its seal fit InvenTree’s 50 characters.',

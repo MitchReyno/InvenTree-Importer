@@ -335,3 +335,54 @@ test('onRejected is not called for an uncertain outcome', async () => {
   expect(q.state().blocked).toBe('unconfirmed')
   expect(onRejected).not.toHaveBeenCalled()
 })
+
+test.each(['sign_in_required', 'access_unverified', 'access_denied', 'setup_required'])(
+  'a save refused with %s waits for the operator, then goes with their latest edit',
+  async (code) => {
+    const value = queue()
+    value.update('settings', 'b', { immediate: true })
+    replies[0].reject(new IntakeRequestError(401, code))
+    await settle()
+    expect(value.state()).toMatchObject({ blocked: 'no_access', lanes: { settings: 'pending' } })
+
+    value.setConnected(false)
+    value.setConnected(true)
+    value.update('settings', 'c')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent).toHaveLength(1)
+
+    value.tryAgain()
+    expect(sent.map(({ payload }) => payload)).toEqual(['b', 'c'])
+    replies[1].resolve({ revision: '2' })
+    await settle()
+    expect(value.state()).toMatchObject({ blocked: null, dirty: false })
+  },
+)
+
+test('losing access holds a draft not yet sent, which can still be discarded', async () => {
+  const value = queue()
+  value.hold()
+  expect(value.state().blocked).toBeNull()
+  value.update('settings', 'b')
+  value.hold()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sent).toHaveLength(0)
+  expect(value.canDiscardLocally()).toBe(true)
+  expect(value.discardDrafts()).toBe(true)
+  expect(value.state()).toMatchObject({ blocked: null, dirty: false })
+})
+
+test('an unconfirmed save whose retry is refused for access is still only retried exactly', async () => {
+  const value = queue()
+  value.update('settings', 'b', { immediate: true })
+  replies[0].reject(new TypeError('offline'))
+  await settle()
+  value.retry()
+  replies[1].reject(new IntakeRequestError(401, 'sign_in_required'))
+  await settle()
+  expect(value.state().blocked).toBe('unconfirmed')
+  value.tryAgain()
+  expect(sent).toHaveLength(2)
+  value.retry()
+  expect(sent[2]).toEqual(sent[0])
+})

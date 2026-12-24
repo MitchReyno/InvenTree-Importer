@@ -24,7 +24,7 @@ const listeners = new Set<() => void>()
 
 const changed = () => listeners.forEach((listener) => listener())
 
-const subscribe = (listener: () => void) => {
+export const subscribeSentAnswers = (listener: () => void) => {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -55,13 +55,17 @@ export function forgetSent(prefix: string) {
   }
 }
 
-export const useSentAnswer = (key: string) => useSyncExternalStore(subscribe, () => sent.get(key))
+/** Whether any answer is still being sent, or was refused and not yet discarded. */
+export const hasSentAnswers = () => sent.size > 0
+
+export const useSentAnswer = (key: string) =>
+  useSyncExternalStore(subscribeSentAnswers, () => sent.get(key))
 
 /** The batch's lots with a sent answer, which stay on screen until it is saved or discarded. */
 export function useSentLots(batchId: string): ReadonlySet<string> {
   const prefix = sentKey(batchId, '')
   // Joined, so the snapshot is equal until the lots change.
-  const lots = useSyncExternalStore(subscribe, () =>
+  const lots = useSyncExternalStore(subscribeSentAnswers, () =>
     [...sent.keys()]
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length))

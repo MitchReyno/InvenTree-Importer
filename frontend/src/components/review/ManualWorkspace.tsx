@@ -20,6 +20,7 @@ import {
   type ManualStage,
   type RunRecoverySelection,
 } from '#/manual/types'
+import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
@@ -61,6 +62,10 @@ interface Props {
 }
 
 function commandMessage(error: unknown) {
+  // Refused before anything was recorded, here or by the server.
+  if (refusedForAccess(error)) {
+    return failureMessage(classifyFailure(error))
+  }
   if (error instanceof IntakeRequestError) {
     const messages: Record<string, string> = {
       stale_preparation:
@@ -76,6 +81,8 @@ function commandMessage(error: unknown) {
         'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
       prior_record_unconfirmed:
         'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
+      run_writes_unavailable:
+        'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
     }
     return (
       messages[error.code] ??

@@ -45,6 +45,9 @@ export function ServerStateProvider({ children, scope, client }: Props) {
         snapshots.clear()
         registry.revokeAllVerification()
       }
+      if (gate.blocked() === 'no_access') {
+        registry.revokeAllVerification()
+      }
     }
 
     keep()

@@ -2,7 +2,9 @@ import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, icon, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import type { TargetStatus } from '#/header/observations'
+import { useAccessControl } from '#/context'
 import { hoverTransition, MenuIcon, Popover, VisuallyHidden } from '#/components/ui'
+import { AccountDetails } from './AccountDetails'
 import { ConnectionDot } from './ConnectionDot'
 import { ThemeChoice } from '#/components/settings/ThemeChoice'
 
@@ -17,8 +19,10 @@ type PhoneMenuProps = {
   onOpenChange: (open: boolean) => void
 }
 
-/** The phone bar's menu: Agents, Settings, the server and the theme, behind one button. */
+/** The phone bar's menu: Agents, Settings, the server, the theme and the account, behind one button. */
 export function PhoneMenu({ status, server, announce, open, onOpenChange }: PhoneMenuProps) {
+  const access = useAccessControl()
+
   return (
     <>
       {announce && (
@@ -55,6 +59,11 @@ export function PhoneMenu({ status, server, announce, open, onOpenChange }: Phon
         <Section>
           <ThemeChoice />
         </Section>
+        {access && (
+          <Section>
+            <AccountDetails onDone={() => onOpenChange(false)} />
+          </Section>
+        )}
       </Popover>
     </>
   )

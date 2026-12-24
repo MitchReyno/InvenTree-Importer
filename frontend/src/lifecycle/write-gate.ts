@@ -3,9 +3,10 @@ import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 /**
  * Why this page may no longer write: the server speaks a newer live protocol, so this build's
  * requests may no longer mean what the server expects; or it runs without a database. Until the
- * page adopts a restored history, `history_changed` stops every request, reads included.
+ * page adopts a restored history, `history_changed` stops every request, reads included. While the
+ * operator has no session or lacks access, `no_access` refuses writes and holds reads until it returns.
  */
-export type WriteBlock = 'update_required' | 'no_database' | 'history_changed'
+export type WriteBlock = 'update_required' | 'no_database' | 'history_changed' | 'no_access'
 
 /** Whether a block stops dismissal without explicit discard because writes can no longer reach the current view. */
 export function isBoundaryBlock(reason: WriteBlock | null) {
@@ -89,6 +90,25 @@ function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
   return { method: init?.method ?? 'GET', url: new URL(String(input), location.origin) }
 }
 
+/** Whether a request's own deadline ended it, rather than its caller. */
+function expired(signal: AbortSignal | null | undefined) {
+  return signal?.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
+}
+
+/** How long a read that waited for access may take once sent, when its own deadline has passed. */
+const LATER_READ_MS = 10_000
+
+/** A read to send after waiting, with a new deadline if its own passed meanwhile. */
+function laterRead(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): [RequestInfo | URL, RequestInit | undefined] {
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+  return expired(signal)
+    ? [input, { ...init, signal: AbortSignal.timeout(LATER_READ_MS) }]
+    : [input, init]
+}
+
 /** Thrown, before sending, for a request whose target is not this page's intake API. */
 export class ForeignTarget extends Error {
   constructor() {
@@ -133,8 +153,11 @@ type ObservedHistory = { kind: 'unobserved' } | { kind: 'none' } | { kind: 'hist
 export function createWriteGate(
   transport: typeof fetch = sendToIntake,
   onUnqualified?: () => void,
+  /** The server refused a request for access; settles once bootstrap has said what access there is. */
+  onRefused?: () => Promise<unknown> | undefined,
 ) {
   let blocked: WriteBlock | null = null
+  let access = true
 
   const isUpdateRequired = () => blocked === 'update_required'
 
@@ -225,6 +248,20 @@ export function createWriteGate(
     notify()
   }
 
+  /** Stops every request while the operator has no access, and lets them go again afterwards. */
+  const setAccess = (allowed: boolean) => {
+    if (access !== allowed) {
+      access = allowed
+      notify()
+    }
+  }
+
+  /** The page dropped its workspace: nothing left from it may send, even once access returns. */
+  const startAgain = () => {
+    epoch += 1
+    notify()
+  }
+
   /** Latches writes off; update-required replaces no-database, invalidates in-flight responses, and stays latched. */
   const latch = (reason: WriteBlock) => {
     if (blocked === reason || blocked === 'update_required') {
@@ -236,6 +273,40 @@ export function createWriteGate(
     }
     notify()
   }
+
+  /**
+   * Waits out lost access, so what a read refreshes stays as last seen instead of failing. It also
+   * ends when nothing should be read for its owner any more, which the next send finds.
+   */
+  const untilAccess = (signal: AbortSignal | undefined, owner?: number) =>
+    new Promise<void>((resolve, reject) => {
+      const stop = () => {
+        listeners.delete(settle)
+        signal?.removeEventListener('abort', cancel)
+      }
+
+      const settle = () => {
+        if (access || boundary || (owner !== undefined && owner !== epoch)) {
+          stop()
+          resolve()
+        }
+      }
+
+      const cancel = () => {
+        // The request's own deadline passing isn't the caller giving up: it hasn't been sent.
+        if (!expired(signal)) {
+          stop()
+          reject(signal!.reason as Error)
+        }
+      }
+
+      listeners.add(settle)
+      signal?.addEventListener('abort', cancel)
+      settle()
+      if (signal?.aborted) {
+        cancel()
+      }
+    })
 
   const fenceResponse = (
     target: Response,
@@ -309,6 +380,15 @@ export function createWriteGate(
     if (boundary) {
       throw new HistoryChanged()
     }
+    const read = READ_METHODS.has(request.method.toUpperCase())
+    if (!access && !read) {
+      throw new WritesBlocked('no_access')
+    }
+    if (!access) {
+      const { signal } = input instanceof Request ? input : { signal: init?.signal ?? undefined }
+      await untilAccess(signal, owner)
+      return sendGated(...laterRead(input, init), owner)
+    }
 
     const dispatched = generation
     const currentHistory = observed.kind === 'history' ? observed.id : undefined
@@ -364,6 +444,16 @@ export function createWriteGate(
       }
       throw new UnqualifiedHistory(response.status)
     }
+    if (response.status === 401 || response.status === 403) {
+      const explained = onRefused?.()
+      if (read) {
+        // Sent again only once access was lost and returned, so a refusal can't repeat by itself.
+        await explained?.catch(() => undefined)
+        if (!access) {
+          return sendGated(...laterRead(input, init), owner)
+        }
+      }
+    }
     // The body is read here, and decoding is fenced, so nothing decoded after a boundary returns.
     let body: ArrayBuffer | null = null
     if (!NULL_BODY_STATUS.has(response.status)) {
@@ -403,9 +493,18 @@ export function createWriteGate(
   }
 
   return {
-    blocked: () =>
-      blocked === 'update_required' ? 'update_required' : boundary ? 'history_changed' : blocked,
+    blocked: (): WriteBlock | null => {
+      if (blocked === 'update_required') {
+        return blocked
+      }
+      if (boundary) {
+        return 'history_changed'
+      }
+      return access ? blocked : 'no_access'
+    },
     latch,
+    setAccess,
+    startAgain,
     history: () => (observed.kind === 'history' ? observed.id : undefined),
     hasObserved: () => observed.kind !== 'unobserved',
     boundary: () => boundary,

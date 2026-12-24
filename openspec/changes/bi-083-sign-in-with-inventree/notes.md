@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 is delivered in PR-A. Task 2 is in progress.
+Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 ## Changes to the plan
 
@@ -25,6 +25,8 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 - **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
 
 ## Unexpected challenges
+
+- **2026-12-24, task 5 (PR-E):** Hiding a covered page with the app's global stylesheet failed once the app had been mounted before in the same document, and moving focus to the cover closed an open menu, losing its edit. The cover now carries its own rule and attaches its guards before taking focus.
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
 
@@ -82,7 +84,21 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
 
+- **2026-12-24, PR-E impact check before review:** The write gate, the save queue and retained commands behave as before in development-key mode, because only sign-in mode takes access away. The queue has one user, the batch settings form. `hasUnsavedStores` also counts answers still being sent, so a restore now waits for those too.
+  - Tried: an old allowed answer after a sign-out, a sign-out during the first read, an open dialog and an open menu under the cover, typing as access is lost, a restore that ends the session, another operator, and a stale CSRF token.
+  - Found and fixed: a failed sign-out message stayed after access changed. The sequence test missed two of four planted faults until its generator strung refusals together.
+
 ## Decisions made during implementation
+
+- **2026-12-24, task 5 (PR-E):** Mitch approved the page designs, and asked for a spinner while the page waits for InvenTree.
+
+- **2026-12-24, task 5 (PR-E):** While access is lost, the write gate holds reads until it returns instead of failing them. Failed reads put up to four notices on a paused page, where the approved design has one.
+
+- **2026-12-24, task 5 (PR-E):** An autosaved edit held back by lost access waits for **Try again**. Before this, the settings form said the server refused the values and gave no way to retry.
+
+- **2026-12-24, task 5 (PR-E):** An unconfirmed command keeps its key when its retry is refused for access. The refusal comes before any record is read, so it says nothing about the first attempt.
+
+- **2026-12-24, task 5 (PR-E):** The Dev mode button is hidden in sign-in mode, as the approved design shows. Settings › Developer still has the same tools.
 
 - **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
 

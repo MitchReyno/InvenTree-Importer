@@ -691,3 +691,116 @@ test('the intake sender refuses a foreign target before calling fetch, and never
     vi.unstubAllGlobals()
   }
 })
+
+test('without access a write is refused, and a read waits for it to return', async () => {
+  const transport = vi.fn(async () => new Response('{"read":true}'))
+  const gate = createWriteGate(transport)
+  const heard = vi.fn()
+  gate.subscribe(heard)
+  gate.setAccess(false)
+  gate.setAccess(false)
+  expect(heard).toHaveBeenCalledOnce()
+  expect(gate.blocked()).toBe('no_access')
+  await expect(gate.fetch('/api/v1/batches', { method: 'POST' })).rejects.toEqual(
+    new WritesBlocked('no_access'),
+  )
+  expect(classifyFailure(new WritesBlocked('no_access'))).toEqual({
+    kind: 'rejected',
+    code: 'no_access',
+  })
+
+  const read = gate.fetch('/api/v1/header-work')
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(transport).not.toHaveBeenCalled()
+  gate.setAccess(true)
+  expect(gate.blocked()).toBeNull()
+  expect(await (await read).json()).toEqual({ read: true })
+  expect(transport).toHaveBeenCalledOnce()
+})
+
+test('a waiting read ends with its caller or its workspace, but outlives its own deadline', async () => {
+  const signals: (AbortSignal | null | undefined)[] = []
+  const gate = createWriteGate(async (_input, init) => {
+    signals.push(init?.signal)
+    return new Response('{}')
+  })
+  gate.setAccess(false)
+  const caller = new AbortController()
+  const cancelled = gate.fetch('/api/v1/header-work', { signal: caller.signal })
+  const left = gate.bound()('/api/v1/header-work')
+  const overdue = gate.fetch('/api/v1/header-work', {
+    signal: AbortSignal.abort(new DOMException('late', 'TimeoutError')),
+  })
+  caller.abort(new Error('unmounted'))
+  await expect(cancelled).rejects.toThrow('unmounted')
+  gate.startAgain()
+  await expect(left).rejects.toBeInstanceOf(HistoryChanged)
+  gate.setAccess(true)
+  await overdue
+  expect(signals.map((signal) => signal?.aborted)).toEqual([false])
+})
+
+test('a read refused for access is sent again only after access was lost and returned', async () => {
+  let status = 401
+  const transport = vi.fn(async () => new Response('{}', { status }))
+  let lost = false
+  const gate = createWriteGate(transport, undefined, async () => gate.setAccess(!lost))
+  // Bootstrap still allows access, so the refusal stands.
+  expect((await gate.fetch('/api/v1/header-work')).status).toBe(401)
+  expect(transport).toHaveBeenCalledOnce()
+
+  lost = true
+  const read = gate.fetch('/api/v1/header-work')
+  await vi.waitFor(() => expect(gate.blocked()).toBe('no_access'))
+  expect(transport).toHaveBeenCalledTimes(2)
+  status = 200
+  gate.setAccess(true)
+  expect((await read).status).toBe(200)
+  expect(transport).toHaveBeenCalledTimes(3)
+})
+
+test('losing access is said after an update or a restore, and before a missing database', () => {
+  const gate = createWriteGate()
+  gate.latch('no_database')
+  gate.setAccess(false)
+  expect(gate.blocked()).toBe('no_access')
+  gate.markBoundary()
+  expect(gate.blocked()).toBe('history_changed')
+  gate.latch('update_required')
+  expect(gate.blocked()).toBe('update_required')
+})
+
+test('an answer to a request sent before access was lost is still used', async () => {
+  let answer!: (response: Response) => void
+  const gate = createWriteGate(() => new Promise((resolve) => (answer = resolve)))
+  const save = gate.fetch('/api/v1/batches', { method: 'POST' })
+  gate.setAccess(false)
+  answer(new Response('{"saved":true}'))
+  expect(await (await save).json()).toEqual({ saved: true })
+})
+
+test('what a dropped workspace left behind can never send, even once access returns', async () => {
+  const transport = vi.fn(async () => new Response('{}'))
+  const gate = createWriteGate(transport)
+  const left = gate.bound()
+  gate.setAccess(false)
+  gate.startAgain()
+  gate.setAccess(true)
+  await expect(left('/api/v1/batches', { method: 'POST' })).rejects.toBeInstanceOf(HistoryChanged)
+  await gate.bound()('/api/v1/batches', { method: 'POST' })
+  expect(transport).toHaveBeenCalledOnce()
+})
+
+test('only a refusal for access asks what access there is', async () => {
+  const refused = vi.fn(async () => undefined)
+  let status = 401
+  const gate = createWriteGate(async () => new Response('{}', { status }), undefined, refused)
+  await gate.fetch('/api/v1/header-work')
+  status = 403
+  await gate.fetch('/api/v1/header-work')
+  expect(refused).toHaveBeenCalledTimes(2)
+  for (status of [200, 404, 409, 503]) {
+    await gate.fetch('/api/v1/header-work')
+  }
+  expect(refused).toHaveBeenCalledTimes(2)
+})

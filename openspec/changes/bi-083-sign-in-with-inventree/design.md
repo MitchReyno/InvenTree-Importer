@@ -213,7 +213,11 @@ The page ignores an answer to a request that started before the request whose an
 
 The page asks for bootstrap again when another tab signs in, when it returns to the foreground without access, and after ignoring an answer. It never joins a request that started before a sign-out.
 
-Only a bootstrap answer or a sign-out changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
+Only a bootstrap answer or a sign-out changes the page this way.
+
+While access is lost, background reads wait rather than fail, so a paused page keeps showing what it last read under one notice. An edit the app was about to save by itself also waits: the operator chooses when to try again.
+
+A refused command never changes the page: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
 Tabs learn of a sign-in or a sign-out through a `BroadcastChannel` message. A sign-out is announced only after the server confirms that the session has ended. The tab signing out warns first if it has unsaved edits. "Unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
 

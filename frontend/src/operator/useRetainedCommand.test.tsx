@@ -41,6 +41,31 @@ describe('useRetainedCommand', () => {
     expect(result.current.failure).toBeNull()
   })
 
+  it.each(['sign_in_required', 'access_unverified', 'access_denied', 'setup_required'])(
+    'an unconfirmed attempt keeps its key when its retry is refused with %s',
+    async (code) => {
+      const send = vi
+        .fn<(input: string, key: string) => Promise<string>>()
+        .mockRejectedValueOnce(new TypeError('network_failed'))
+        .mockRejectedValueOnce(new IntakeRequestError(401, code))
+        .mockResolvedValueOnce('started')
+      const { result } = renderHook(() => useRetainedCommand(send))
+      await act(async () => void (await result.current.submit('start')))
+      await act(async () => void (await result.current.retry()))
+      expect(result.current.pending).toBe(true)
+      await act(async () => expect(await result.current.retry()).toBe('started'))
+      expect(new Set(send.mock.calls.map(([, key]) => key)).size).toBe(1)
+    },
+  )
+
+  it('a first attempt refused for access is over, as nothing was recorded', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+    const { result } = renderHook(() => useRetainedCommand(send))
+    await act(async () => void (await result.current.submit('start')))
+    expect(result.current.pending).toBe(false)
+    expect(result.current.message).toMatch(/session has ended/)
+  })
+
   it('clears a first-attempt pre-dispatch refusal, while preserving an earlier dispatched intent on blocked retry', async () => {
     const send = vi
       .fn<(input: string, key: string) => Promise<string>>()

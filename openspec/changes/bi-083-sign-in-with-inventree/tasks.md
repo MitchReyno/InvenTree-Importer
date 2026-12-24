@@ -170,22 +170,22 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a query cache kept after sign-out would show data to the next person, so clear memory and session storage together. Enabling the flag on a real InvenTree is the operator's action and isn't part of this task.
 
-- [ ] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
+- [x] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
 
-- [ ] 5.2 RED: every row and state of the design's open-page table, overlapping bootstrap answers in either order, an allowed answer that arrives after a sign-out, and what makes the page ask again. An unsaved edit also survives each of these with no save attempted.
-  - [ ] 5.2.1 The session expires and the live connection closes.
-  - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
-  - [ ] 5.2.3 Access is denied, then refused for each other reason, then restored. The workspace stays covered until it is restored.
-  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message, then each refusal follows. The workspace stays covered.
-  - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
+- [x] 5.2 RED: every row and state of the design's open-page table, overlapping bootstrap answers in either order, an allowed answer that arrives after a sign-out, and what makes the page ask again. An unsaved edit also survives each of these with no save attempted.
+  - [x] 5.2.1 The session expires and the live connection closes.
+  - [x] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
+  - [x] 5.2.3 Access is denied, then refused for each other reason, then restored. The workspace stays covered until it is restored.
+  - [x] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message, then each refusal follows. The workspace stays covered.
+  - [x] 5.2.5 The server restarts with incomplete sign-in settings.
 
-- [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
+- [x] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
 
-- [ ] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
+- [x] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
 
-- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping a started run by revoking the writer token, going back to development-key mode and the loopback cookie note.
+- [x] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping a started run by revoking the writer token, going back to development-key mode and the loopback cookie note.
 
-- [ ] 5.6 Allow the mode at startup, and add the `access-sign-in` flow to the register with its server and UI evidence.
+- [x] 5.6 Allow the mode at startup, and add the `access-sign-in` flow to the register with its server and UI evidence.
 
 - [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token with one run writing and another queued, and record what happens to each.
 

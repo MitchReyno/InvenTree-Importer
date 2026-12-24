@@ -1,3 +1,5 @@
+import { AccessNotice } from '#/components/access/AccessNotice'
+import { useAccessControl } from '#/context/AccessContext'
 import { useBoundaryHandoff, useWritesBlocked } from '#/context/WriteGateContext'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { useHeldPendingMessages } from '#/processing/pending-messages'
@@ -14,8 +16,17 @@ export function WritesBlockedNotice() {
   const handoff = useBoundaryHandoff()
   const heldMessages = useHeldPendingMessages()
   const heldSends = useHeldPendingSends()
+  const access = useAccessControl()
   if (blocked === null) {
     return null
+  }
+  if (blocked === 'no_access') {
+    // An access page or cover says it instead, where the workspace isn't shown.
+    return access?.page.view === 'paused' ? (
+      <div role="alert">
+        <AccessNotice access={access} />
+      </div>
+    ) : null
   }
 
   return (
