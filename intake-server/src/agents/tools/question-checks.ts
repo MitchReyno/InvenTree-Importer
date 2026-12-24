@@ -145,6 +145,24 @@ export function subjectRefusal(ask: SessionAskArgsV2Dto): StepRefusal {
   }
 }
 
+/** Only a question about a live lot can block, since only a lot is approved. */
+export function blockingRefusal(
+  ask: SessionAskArgsV2Dto,
+  liveLots: ReadonlySet<string>,
+): StepRefusal | null {
+  if (ask.subject_id !== null && liveLots.has(ask.subject_id)) {
+    return null
+  }
+  return {
+    message: 'A question that blocks approval must be about one live lot.',
+    issue: {
+      path: '/blocks_approval',
+      rule: 'schema',
+      reason: 'Name a live lot in subject_id, or leave blocks_approval out.',
+    },
+  }
+}
+
 /** The checks a schema can't make: storable text, unique IDs and the number step's subject. */
 export function stepRefusal(
   ask: SessionAskArgsV2Dto,

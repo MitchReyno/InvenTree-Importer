@@ -161,6 +161,7 @@ describe('header-stage-counts', () => {
     const jobs = processingService(fixture.api.pool, config, lockCaptureForEdit)
     return attentionReader(fixture.api.pool, config, async (batchId) => ({
       fieldQuestions: (await jobs.fieldQuestions(batchId)).questions,
+      flags: [],
       match: undefined,
       matchWork: undefined,
       stageWork: undefined,

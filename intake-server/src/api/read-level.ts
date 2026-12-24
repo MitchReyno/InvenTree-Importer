@@ -11,7 +11,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * versions to the media snapshot; level 7 added whether a counted batch is archived to the header
  * and attention reads, and whether more batches wait than the header counts; level 8 added the value
  * a proposed name or description would replace to the records read; level 9 added what became of a
- * message sent to one session, and each lot's brief in a group's, to the session history.
+ * message sent to one session, and each lot's brief in a group's, to the session history; level 10
+ * added whether a question blocks approval to the Processing read, and flagged problems to the
+ * attention read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -35,6 +37,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   moved_from: 9,
   moved_to: 9,
   lot_briefs: 9,
+  blocks_approval: 10,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -50,6 +53,14 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
 }
 
 /**
+ * The read level that added each later value of a field an item can't go without. An older build
+ * refuses the whole list for one, so the item is taken out of it.
+ */
+const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  group: { problem: 10 },
+}
+
+/**
  * The read level that added a record edit's `base`, by operation. The field's name is older on other
  * edits, one of which requires it, so its level goes by the operation holding it.
  */
@@ -58,7 +69,9 @@ const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_descript
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
-  ...Object.values(VALUE_LEVEL).flatMap((values) => Object.values(values)),
+  ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
+    Object.values(fields).flatMap((values) => Object.values(values)),
+  ),
 )
 
 /** The level a build needs to read a field of `holder` with this value. */
@@ -97,9 +110,22 @@ function isPlain(value: object) {
   return prototype === Object.prototype || prototype === null
 }
 
+/** Whether a build of this level reads a list's item at all. */
+function readsItem(item: unknown, level: number) {
+  if (item === null || typeof item !== 'object') {
+    return true
+  }
+  return Object.entries(ITEM_LEVEL).every(([key, values]) => {
+    const value = (item as Record<string, unknown>)[key]
+    return typeof value !== 'string' || !Object.hasOwn(values, value) || values[value] <= level
+  })
+}
+
 function within<T>(value: T, level: number): T {
   if (Array.isArray(value)) {
-    return value.map((item: unknown) => within(item, level)) as T
+    return value
+      .filter((item) => readsItem(item, level))
+      .map((item: unknown) => within(item, level)) as T
   }
   // A date or another class serialises itself; rebuilding it from its entries would empty it.
   if (value === null || typeof value !== 'object' || !isPlain(value)) {

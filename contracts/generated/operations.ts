@@ -419,6 +419,23 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/flags",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "LotFlags"
+    }
+  ],
+  [
+    "POST /api/v1/batches/{id}/flags/{flagId}/resolution",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "FlagResolutionReceipt",
+      "requestSchema": "FlagResolution"
+    }
+  ],
+  [
     "GET /api/v1/batches/{id}/processing/images",
     {
       "timeoutMs": 10000,

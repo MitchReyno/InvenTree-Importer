@@ -129,6 +129,7 @@ describe('image-tools', () => {
     const common = [
       'ask',
       'fetch_evidence',
+      'flag',
       'propose',
       'read_guide',
       'read_inbox',
@@ -145,6 +146,7 @@ describe('image-tools', () => {
     )
     const lead = await names(batch.leadAttempt)
     assert.ok(lead.includes('inspect_region') && lead.includes('match_logo'))
+    assert.include(lead, 'flag')
     assert.ok(!lead.includes('preview_images') && !lead.includes('propose_images'))
   })
 

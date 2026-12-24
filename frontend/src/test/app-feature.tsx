@@ -520,6 +520,7 @@ export function appServer(
     questions: [],
   }))
   on('GET /api/v1/batches/{id}/processing/activity', () => ({ entries: [] }))
+  on('GET /api/v1/batches/{id}/flags', () => ({ batch_id: batchId, flags: [] }))
   on('POST /api/v1/batches/{id}/edits', async (request) => {
     if (!namesHistory(request)) {
       return updateRequired()

@@ -41,6 +41,29 @@ describe('ApprovalCheck', () => {
     expect(batch.queryByRole('link')).toBeNull()
   })
 
+  it('takes an agent’s question or problem to its line on the lot', () => {
+    show(
+      issue('question_unanswered', 'Answer every agent question that holds this lot’s approval.'),
+      issue('agent_problem_open', 'Resolve every problem agents flagged on this lot.'),
+    )
+    const lot = within(screen.getByRole('region', { name: 'LED 0603 red' }))
+    expect(
+      lot.getByText('Answer every agent question that holds this lot’s approval.'),
+    ).toBeVisible()
+    expect(lot.getByText('Resolve every problem agents flagged on this lot.')).toBeVisible()
+    // Each line may stand for several, so they aren't counted.
+    expect(lot.getByText('To settle')).toBeVisible()
+    const line = `/review/lots/${IDENTITY_IDS.lot}?settle=`
+    expect(lot.getByRole('link', { name: 'Answer' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`${line}question`),
+    )
+    expect(lot.getByRole('link', { name: 'Resolve' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`${line}problem`),
+    )
+  })
+
   it('counts lots, not issues, and speaks of the batch when no lot is named', () => {
     const { unmount } = show(issue('a', 'One.'), issue('b', 'Two.', IDENTITY_IDS.part))
     expect(screen.getByRole('heading')).toHaveTextContent('2 lots can’t be approved yet')

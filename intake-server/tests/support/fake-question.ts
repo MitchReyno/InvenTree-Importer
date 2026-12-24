@@ -149,6 +149,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           input_id: INPUT,
           revision: '1',
           state: 'open',
+          blocks_approval: false,
           spec_bytes: spec.bytes,
           spec_digest: spec.digest,
           asked_at: AT,

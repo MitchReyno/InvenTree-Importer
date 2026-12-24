@@ -36,6 +36,7 @@ import {
 import {
   selectAnyRetirement,
   selectLotRetirement,
+  selectRetiredLotIds,
   selectReexamineReasons,
 } from './lot-history.repository.ts'
 import {
@@ -176,6 +177,10 @@ export function lotParts(client: PoolClient, batchId: string, lotIds: string[]) 
 
 export function anyLotRetired(client: PoolClient, lotIds: string[]) {
   return selectAnyRetirement(client, lotIds)
+}
+
+export function retiredLots(client: PoolClient, batchId: string) {
+  return selectRetiredLotIds(client, batchId)
 }
 
 export function lotRetirement(client: PoolClient, lotId: string) {

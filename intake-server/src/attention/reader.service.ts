@@ -22,13 +22,14 @@ export function attentionReader(
     const [
       operatorReview,
       workspace,
-      { records, processing, fieldQuestions, match, matchWork, stageWork },
+      { records, processing, fieldQuestions, flags, match, matchWork, stageWork },
     ] = await Promise.all([review.read(batchId), manual.workspace(batchId), readRecords(batchId)])
 
     return projectAttention({
       batchId,
       processing,
       fieldQuestions,
+      flags,
       review: operatorReview,
       manual: workspace,
       records,

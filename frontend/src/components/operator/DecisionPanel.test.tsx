@@ -1,7 +1,11 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { screen, within } from '@testing-library/react'
+import { useCallback, useState } from 'react'
+import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
+import { openQuestionsByLot } from '#/operator/review-model'
+import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { render } from '#/test/render'
 import { DecisionPanel, recordLinks } from './DecisionPanel'
 import { batchCommands } from '#/test/batch-commands'
@@ -56,7 +60,14 @@ describe('the inline answer', () => {
       },
     ],
   }
-  const open = { id: question.id, step: 'examine', question, captureRevision: '4' } as never
+
+  const reading = (questions: object[]) =>
+    ({
+      batch_id: 'b',
+      capture_revision: '4',
+      jobs: [{ stage: 'examine', questions }],
+    }) as unknown as ProcessingSnapshotDto
+
   const panelBatch = {
     id: 'b',
     revision: '4',
@@ -76,7 +87,22 @@ describe('the inline answer', () => {
     notes: [],
   } as unknown as CaptureSnapshotDto
 
-  const panel = (openQuestion: never | null) => (
+  /** A question that arrives while the first is answered, which the lot's approval waits for. */
+  const blocking = {
+    ...question,
+    id: 'c0000000-0000-4000-8000-0000000000c1',
+    blocks_approval: true,
+    steps: [{ ...question.steps[0], prompt: 'Is it sealed?', answer: { kind: 'text' } }],
+  }
+
+  /** The panel as Review shows it on a Processing read of these questions. */
+  const panel = (
+    questions: object[],
+    {
+      answerQuestion = async () => {},
+      onDirtyChange,
+    }: { answerQuestion?: () => Promise<void>; onDirtyChange?: DirtyReport } = {},
+  ) => (
     <BatchCommandsProvider
       value={batchCommands({ edit: async () => true, reload: async () => {} })}
     >
@@ -88,15 +114,17 @@ describe('the inline answer', () => {
         activeLotIds={['l']}
         disabled={false}
         inspect={() => {}}
-        openQuestion={openQuestion}
-        answerQuestion={async () => {}}
+        processing={reading(questions)}
+        openQuestion={openQuestionsByLot(reading(questions), panelBatch).get('l') ?? null}
+        answerQuestion={answerQuestion}
+        onDirtyChange={onDirtyChange}
       />
     </BatchCommandsProvider>
   )
 
   it('waits for the lot editor, and the lot editor waits for it', async () => {
     const user = userEvent.setup()
-    render(panel(open))
+    render(panel([question]))
     await user.click(screen.getByRole('button', { name: 'Edit lot values' }))
     await user.click(screen.getByRole('button', { name: 'Answer here' }))
     const lotForm = screen.getByRole('form', { name: 'Edit Packet B' })
@@ -114,7 +142,7 @@ describe('the inline answer', () => {
 
   it('names each value’s source with a short chip whose details say why', async () => {
     const user = userEvent.setup()
-    render(panel(null))
+    render(panel([]))
     const unset = screen.getAllByRole('button', {
       name: 'Source: Not set, Needs a value. Show details.',
     })
@@ -128,12 +156,91 @@ describe('the inline answer', () => {
 
   it('keeps its draft when a later read no longer lists the question', async () => {
     const user = userEvent.setup()
-    const view = render(panel(open))
+    const view = render(panel([question]))
     await user.click(screen.getByRole('button', { name: 'Answer here' }))
     await user.type(screen.getByLabelText('Quantity'), '9')
-    view.rerender(panel(null))
+    view.rerender(panel([]))
     expect(screen.getByLabelText('Quantity')).toHaveValue('9')
     expect(screen.getByText(/superseded or its saved context changed/)).toBeVisible()
+  })
+
+  it('sends the answer being typed when a question that holds approval arrives, then offers that one', async () => {
+    const user = userEvent.setup()
+    const answerQuestion = vi.fn(async () => {})
+    const view = render(panel([question], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+
+    view.rerender(panel([question, blocking], { answerQuestion }))
+    expect(screen.queryByText(/superseded/)).toBeNull()
+    expect(screen.getByText(/Another question/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Answer here' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send answer' }))
+    expect(answerQuestion).toHaveBeenCalledExactlyOnceWith(
+      question.id,
+      expect.objectContaining({ steps: [expect.objectContaining({ step_id: 'count' })] }),
+      expect.any(String),
+    )
+
+    view.rerender(panel([{ ...question, state: 'answered' }, blocking], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    expect(screen.getByRole('form', { name: 'Pinned application question' })).toHaveTextContent(
+      'Is it sealed?',
+    )
+  })
+
+  it('offers the question that holds approval once the other answer is discarded', async () => {
+    const user = userEvent.setup()
+    const view = render(panel([question]))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+    view.rerender(panel([question, blocking]))
+    await user.clear(screen.getByLabelText('Quantity'))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    expect(screen.getByRole('form', { name: 'Pinned application question' })).toHaveTextContent(
+      'Is it sealed?',
+    )
+  })
+
+  it('still refuses an answer whose question was superseded as another arrived', async () => {
+    const user = userEvent.setup()
+    const answerQuestion = vi.fn(async () => {})
+    const view = render(panel([question], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+    view.rerender(panel([{ ...question, state: 'superseded' }, blocking], { answerQuestion }))
+    expect(screen.getByText(/superseded or its saved context changed/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+    expect(answerQuestion).not.toHaveBeenCalled()
+  })
+
+  it('settles after a value is changed on a lot with a flag', async () => {
+    const user = userEvent.setup()
+    const renders = { count: 0 }
+    let named: readonly UnsavedChange[] = []
+
+    /** Keeps the named changes as `Batch` does, so each new list renders the panel again. */
+    function Parent() {
+      renders.count += 1
+      if (renders.count > 200) {
+        throw new Error('The panel never stops rendering')
+      }
+      const [changes, setChanges] = useState<readonly UnsavedChange[]>([])
+      named = changes
+      const report = useCallback<DirtyReport>((dirty, next = []) => {
+        setChanges(dirty ? next : [])
+      }, [])
+      return panel([], { onDirtyChange: report })
+    }
+
+    render(<Parent />, { clients: { processing: flagsClient('b', [problemFlag('l')]).processing } })
+    await screen.findByRole('group', { name: 'Problem' })
+    await user.click(screen.getByRole('button', { name: 'Edit lot values' }))
+    await user.type(screen.getByLabelText('Exact pieces'), '1')
+    const settled = renders.count
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(renders.count).toBe(settled)
+    expect(named.map((change) => change.label)).toEqual(['Packet B · quantity'])
   })
 })
 
@@ -213,6 +320,33 @@ describe('excluding a lot', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Why leave Packet B out?')).toBeNull()
     expect(screen.getByRole('button', { name: 'Exclude…' })).toBeEnabled()
+  })
+
+  it.each([
+    ['agent_problem_open', 'What blocks this lot', 'Fix what blocks this lot first'],
+    ['quantity_required', '1 blocking problem', 'Fix 1 blocking problem first'],
+  ])('counts what blocks a lot only when each is one thing: %s', (code, title, reason) => {
+    const batch = batchWith()
+    const issues = [{ code, message: 'Settle it.', severity: 'blocking', subject_id: null }]
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), issues } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(screen.getByRole('region', { name: `Blocking: ${title}` })).toBeVisible()
+    expect(screen.getByText(reason)).toBeVisible()
   })
 
   it('offers no Exclude for a lot an approval already includes', () => {
