@@ -506,8 +506,15 @@ export function createWriteGate(
     },
     latch,
     setAccess,
-    /** Changes when access is lost, so a command can tell that a read it made first waited for it. */
-    accessLosses: () => accessLosses,
+    /**
+     * For a command that reads before it writes, called as the operator asks for it. The answer
+     * says whether access has held since: if not, the read waited for it, and nothing is sent by
+     * itself when it returns.
+     */
+    watchAccess: () => {
+      const [had, losses] = [access, accessLosses]
+      return () => had && accessLosses === losses
+    },
     startAgain,
     history: () => (observed.kind === 'history' ? observed.id : undefined),
     hasObserved: () => observed.kind !== 'unobserved',

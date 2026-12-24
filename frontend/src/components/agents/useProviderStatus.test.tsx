@@ -794,13 +794,18 @@ test('Check again checks the version the card shows, then reads the status and t
   await waitFor(() => expect(latest.current.checking.claude).toBe(false))
 })
 
-test('Check again sends no check if access was lost while it read the status', async () => {
+test.each([
+  ['during its read', false],
+  ['before it was pressed', true],
+])('Check again sends no check if access was lost %s', async (_when, before) => {
   const gate = createWriteGate()
   const check = vi.fn<CheckProvider>()
   let losing = false
   const providerStatus = vi.fn(async () => {
     if (losing) {
-      gate.setAccess(false)
+      if (!before) {
+        gate.setAccess(false)
+      }
       gate.setAccess(true)
       losing = false
     }
@@ -808,6 +813,7 @@ test('Check again sends no check if access was lost while it read the status', a
   })
   const { latest } = await uncheckedKey(providerStatus, check, gate)
   losing = true
+  act(() => gate.setAccess(!before))
   await act(async () => latest.current.checkAgain('claude', 'api_key'))
   expect(losing).toBe(false)
   expect(check).not.toHaveBeenCalled()

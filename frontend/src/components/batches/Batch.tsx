@@ -414,6 +414,7 @@ export function Batch({
       return false
     }
     let reread = false
+    const accessHeld = gate?.watchAccess()
     // An earlier send of this intent got no answer, so it may have applied.
     let unanswered = editIntent.current !== null
     editIntent.current ??= { command, asked: first, request, key: crypto.randomUUID() }
@@ -436,10 +437,8 @@ export function Batch({
           // A conflict applied nothing, so the next send is a new command.
           editIntent.current = null
           unanswered = false
-          const losses = gate?.accessLosses()
           const next = rebased < REBASES ? rebase(await client.read(id)) : undefined
-          if (gate?.accessLosses() !== losses) {
-            // The read waited for access, and nothing is sent by itself when that returns.
+          if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
           if (!next) {

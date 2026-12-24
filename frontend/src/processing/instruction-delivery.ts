@@ -56,7 +56,7 @@ export function useInstructionDelivery(
       setState({ batchId, delivery: { status: 'failed' } })
       return
     }
-    const losses = writes?.accessLosses()
+    const accessHeld = writes?.watchAccess()
     const current: Wait = { controller: new AbortController(), sending: false }
     waiting.current = current
     setState({ batchId, delivery: { status: 'pending' } })
@@ -69,8 +69,7 @@ export function useInstructionDelivery(
         if (current.controller.signal.aborted) {
           return
         }
-        if (writes?.accessLosses() !== losses) {
-          // The read waited for access, and nothing is sent by itself when that returns.
+        if (accessHeld?.() === false) {
           throw new WritesBlocked('no_access')
         }
       }

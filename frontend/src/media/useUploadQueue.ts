@@ -249,11 +249,10 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
 
   async function freshRequest(): Promise<RevisionRead> {
     const dispatchedGen = gate?.generation()
-    const losses = gate?.accessLosses()
+    const accessHeld = gate?.watchAccess()
     try {
       const revision = await latest.current.currentRevision()
-      if (gate?.accessLosses() !== losses) {
-        // The read waited for access, and nothing is sent by itself when that returns.
+      if (accessHeld?.() === false) {
         return { kind: 'boundary' }
       }
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }

@@ -804,3 +804,15 @@ test('only a refusal for access asks what access there is', async () => {
   }
   expect(refused).toHaveBeenCalledTimes(2)
 })
+
+test('a watch on access fails if it was missing at the start or lost at any time since', () => {
+  const gate = createWriteGate()
+  const kept = gate.watchAccess()
+  expect(kept()).toBe(true)
+  gate.setAccess(false)
+  const without = gate.watchAccess()
+  gate.setAccess(true)
+  expect(kept()).toBe(false)
+  expect(without()).toBe(false)
+  expect(gate.watchAccess()()).toBe(true)
+})

@@ -197,6 +197,7 @@ function newer(one: string, other: string) {
  */
 export function useProviderStatus(client: StatusSource, settingsRevision?: string) {
   const scope = useServerScope()
+  const gate = useWriteGate()
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'provider-status')
   const settleKey = serverQueryKey(scope, 'provider-status', 'settling')
@@ -469,8 +470,6 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    *
    * Answers why the check was refused, to every press that joined it, or null.
    */
-  const gate = useWriteGate()
-
   async function checkThenRead(provider: AgentProviderId, check: ProviderCheckDto) {
     const send = client.checkProvider
     if (!send) {
@@ -483,12 +482,11 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       queryKey: [...checkKey, provider, check.authentication, check.version_id],
       // TODO(#1029): runs on after the scope resets.
       queryFn: async () => {
-        const losses = gate?.accessLosses()
+        const accessHeld = gate?.watchAccess()
         await readAfresh(nextFresh())
         let refused: string | null = null
         try {
-          if (gate?.accessLosses() !== losses) {
-            // The read waited for access, and nothing is sent by itself when that returns.
+          if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
           // TODO(#1320): a check that ran but answered `unavailable` is not said.
