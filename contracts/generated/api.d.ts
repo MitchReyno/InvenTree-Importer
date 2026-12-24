@@ -9139,6 +9139,7 @@ export interface components {
                 /** Format: int64 */
                 part_pk: string;
                 name: string;
+                lot_ids: string[];
             };
             fills?: {
                 kind: "part_image" | "datasheet" | "parameter";
@@ -9311,6 +9312,7 @@ export interface components {
             part_pk: string;
             status: "found" | "not_found" | "unavailable";
             locked: boolean;
+            purchaseable: boolean | null;
             parameters: {
                 rows: {
                     /** Format: int64 */

@@ -42,7 +42,6 @@ export const KEYS = Object.fromEntries(
   Object.keys(DRAFTS).map((name, index) => [name, id(901 + index)]),
 ) as Record<DraftName, string>
 export const PART_KEY = id(950)
-const CREATE_KEYS: ReadonlySet<string> = new Set(Object.values(KEYS))
 
 const observation = (n: number, model: string, pk: string, label: string, mapping = {}) => ({
   id: id(n),
@@ -544,6 +543,25 @@ export function changedBefore(key: string, ...names: DraftName[]): Record<string
   return { ...made, ...Object.fromEntries(changed) }
 }
 
+type Kinds = ReadonlySet<SupportedEffectResultDto['kind']>
+
+/** The records whose own results hold the steps that need them (`withUnconfirmedDependencies`). */
+const HOLDS: Kinds = new Set([
+  'create_category',
+  'create_template',
+  'create_category_link',
+  'create_manufacturer',
+  'add_manufacturer_part',
+  'create_stock',
+])
+/** Steps that only change a record, so a conflict on one leaves nothing unmade (`makesRecord`). */
+const CHANGES_ONLY: Kinds = new Set([
+  'parameter_change',
+  'part_image',
+  'link_stock_barcode',
+  'stock_tags',
+])
+
 const isUsable = ({ certainty, verification }: SupportedEffectResultDto) =>
   certainty === 'confirmed' && (verification === null || verification === 'matches')
 
@@ -559,7 +577,7 @@ function isHeld(
     .filter((item) => needs.includes(item.operation_key))
     .some(
       (need) =>
-        ((CREATE_KEYS.has(need.operation_key) || need.operation_key === LOT) && !isUsable(need)) ||
+        (HOLDS.has(need.kind) && !isUsable(need)) ||
         (need.certainty === 'none' && isHeld(need, all)),
     )
 }
@@ -599,13 +617,28 @@ function ruledOutBy(
     if (need.conflict === 'record_kept_as_found') {
       return 'kept_as_found'
     }
-    const because =
-      need.rejected || need.conflict === 'create_not_made' ? 'not_made' : ruledOutBy(need, all)
+    const madeNothing =
+      need.conflict && need.remote_pks.length === 0 && !CHANGES_ONLY.has(need.kind)
+    const because = need.rejected || madeNothing ? 'not_made' : ruledOutBy(need, all)
     if (because) {
       return because
     }
   }
   return undefined
+}
+
+/** Each effect with what its round's results rule out and offer, as an inactive round sends it. */
+export function settled(states: readonly SupportedEffectResultDto[]): SupportedEffectResultDto[] {
+  const impossible = states.find((effect) => effect.rejected && effect.certainty !== 'none')
+  if (impossible) {
+    throw new Error(`${impossible.kind}: a refusal is never unknown (effects-state.service.ts)`)
+  }
+  return states
+    .map((effect) => {
+      const because = ruledOutBy(effect, states)
+      return { ...effect, ...(because ? { not_sent_because: because } : {}) }
+    })
+    .map((effect, _, all) => ({ ...effect, recovery_action: offered(effect, all) }))
 }
 
 /** A round that stopped to be checked, with what became of each effect its results name. */
@@ -626,12 +659,7 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
     ...UNSENT,
     ...results[effect.operation_key],
   }))
-  const supported = states
-    .map((effect) => {
-      const because = ruledOutBy(effect, states)
-      return { ...effect, ...(because ? { not_sent_because: because } : {}) }
-    })
-    .map((effect, _, all) => ({ ...effect, recovery_action: offered(effect, all) }))
+  const supported = settled(states)
   const part = supported.find((effect) => effect.operation_key === PART_KEY)!
   const stock = supported.find((effect) => effect.operation_key === LOT)!
   const unknown = supported.some((effect) => effect.certainty === 'unknown')

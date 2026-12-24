@@ -17,7 +17,13 @@ type Props = {
   fill: Fill & { lot_id: string; part_pk: string; template_pk: string }
   save: Save
   disabled: boolean
+  /** Records no longer lists the fill, so its draft can only be discarded. */
+  gone?: boolean
+  /** A confirmed change to this parameter is to be cleared first. */
+  waits?: boolean
   report: (dirty: boolean) => void
+  /** The press removes its own button, and perhaps this editor. */
+  onGone: (pressed: HTMLElement) => void
 }
 
 const trimmed = (value: string) => value.trim()
@@ -27,8 +33,18 @@ const trimmed = (value: string) => value.trim()
  * type, or clears a confirmed one. Each is the operator's capture edit; a refused save keeps the
  * draft and offers to load current values.
  */
-export function ParameterFillEditor({ batch, fill, save, disabled, report }: Props) {
+export function ParameterFillEditor({
+  batch,
+  fill,
+  save,
+  disabled: held,
+  gone = false,
+  waits = false,
+  report,
+  onGone,
+}: Props) {
   const inputId = useId()
+  const disabled = held || gone || waits
   const saved = fill.confirmed?.value ?? ''
   const draft = useFieldDraft(saved, report, { normalize: trimmed })
   const { value, setValue, dirty, changed, reset } = draft
@@ -53,7 +69,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
       }),
     )
 
-  async function clear() {
+  async function clear(pressed: HTMLElement) {
     const accepted = await send({
       kind: 'confirm_fill',
       lot_id: fill.lot_id,
@@ -65,7 +81,13 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
     })
     if (accepted) {
       reset()
+      onGone(pressed)
     }
+  }
+
+  function discard(pressed: HTMLElement) {
+    reset()
+    onGone(pressed)
   }
 
   return (
@@ -129,10 +151,21 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
           <Button
             size="sm"
             variant="ghost"
+            // TODO(#1424): stays enabled while another save on the record runs.
             disabled={disabled || busy}
-            onClick={() => void clear()}
+            onClick={(event) => void clear(event.currentTarget)}
           >
             Clear
+          </Button>
+        )}
+        {dirty && (gone || waits || !canConfirm) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={(event) => discard(event.currentTarget)}
+          >
+            Discard {fill.label}
           </Button>
         )}
       </SaveRow>

@@ -20,6 +20,14 @@ import {
   catalogueNodes,
   cataloguePreview,
 } from './fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  LOT as PART_LOT,
+  PART,
+  partBatch,
+  partNodes,
+  partPreview,
+} from './fixtures/existing-part-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -804,5 +812,48 @@ describe('ReadyToAdd for new catalogue records', () => {
     ]) {
       expect(within(tree).getByRole('treeitem', { name })).toHaveAttribute('aria-level', '1')
     }
+  })
+})
+
+describe('ReadyToAdd for changes to an existing Part', () => {
+  it('lists each new value beside the old, and each company part, linked to the Part', async () => {
+    render(
+      <ReadyToAdd
+        batch={partBatch}
+        workspace={
+          {
+            lots: [{ lot_id: PART_LOT, reviewed: true, issues: [] }],
+            preparations: [partPreview],
+          } as unknown as ManualWorkspaceDto
+        }
+        preview={partPreview}
+        busy={false}
+        choose={vi.fn()}
+        prepareLots={vi.fn()}
+        approve={vi.fn()}
+        readTree={async () => ({
+          preparation_id: partPreview.id,
+          plan_version: 'bench-effects-plan/5',
+          nodes: partNodes,
+          complete: true,
+        })}
+        writesTo={OWNED}
+      />,
+    )
+    const updates = await screen.findByRole('region', { name: 'Changes to existing records, 3' })
+    expect(updates).toHaveTextContent('Tolerance · 5% → 1%')
+    expect(updates).toHaveTextContent('Parameter 212 · Commercial → Military')
+    expect(updates).toHaveTextContent('Manufacturer part · none → RC0603 · Yageo')
+    const makers = screen.getByRole('region', { name: 'Manufacturer parts, 1' })
+    const suppliers = screen.getByRole('region', { name: 'Supplier parts, 1' })
+    const links = [
+      within(updates).getByRole('link', { name: 'Tolerance: 1%' }),
+      within(makers).getByRole('link', { name: 'RC0603 · Yageo' }),
+      within(suppliers).getByRole('link', { name: '603-RC0603 · Mouser' }),
+    ]
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', `#${PART_BATCH}/review/records/part/${PART}`)
+    }
+    expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
   })
 })

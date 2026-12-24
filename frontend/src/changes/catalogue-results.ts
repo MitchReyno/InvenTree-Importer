@@ -5,6 +5,7 @@ import {
   type SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { DRAFT_KIND_LABELS, draftOf } from '#/records/catalogue-drafts'
+import { addedCompanyPart, isPartChange } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
 type Effects = readonly Effect[]
@@ -80,8 +81,21 @@ function recordName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto)
     : effect.inputs.name
 }
 
+/** A change to an existing Part, whose template or company may have only its number. */
+function changeName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+  const { inputs, kind } = effect
+  if (kind === 'parameter_change') {
+    const template = inputName('template', effect, effects, batch) ?? `Parameter ${inputs.template}`
+    return `${template}: ${inputs.expected} → ${inputs.data}`
+  }
+  const role = kind === 'add_supplier_part' ? 'supplier' : 'manufacturer'
+  const unnamed = inputs[role] ? `company #${inputs[role]}` : `a new ${role}`
+  const company = inputName(role, effect, effects, batch) ?? unnamed
+  return `${inputs.MPN ?? inputs.SKU} · ${company}`
+}
+
 /** What an effect writes, worded as its row in the preparation; undefined when nothing names it. */
-function written(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+export function written(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
   const { inputs, kind } = effect
   if (kind === 'parameter') {
     const template = inputName('template', effect, effects, batch)
@@ -93,6 +107,9 @@ function written(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
   }
   if (kind === 'create_part') {
     return inputs.name
+  }
+  if (isPartChange(effect)) {
+    return changeName(effect, effects, batch)
   }
   return isCatalogueCreate(effect) ? recordName(effect, effects, batch) : undefined
 }
@@ -106,7 +123,11 @@ export function effectTitle(effect: Effect, effects: Effects, batch: CaptureSnap
   return name ? `${effect.label}: ${name}` : effect.label
 }
 
-/** The unsent creates that need this one, directly or through another. */
+/** Whether later effects can need the record this one makes: a new catalogue record or manufacturer part. */
+export const madeForOthers = (effect: Pick<Effect, 'kind'>) =>
+  isCatalogueCreate(effect) || effect.kind === 'add_manufacturer_part'
+
+/** The unsent creates that need this one, directly or through another, and can still be sent. */
 function dependantsOf(effect: Effect, effects: Effects) {
   const needed = new Set([effect.operation_key])
   // Effects come after the ones they need, so one pass follows a whole chain.
@@ -118,22 +139,22 @@ function dependantsOf(effect: Effect, effects: Effects) {
     if (waits) {
       needed.add(item.operation_key)
     }
-    return waits && (isCatalogueCreate(item) || item.kind === 'create_part')
+    return waits && (isCatalogueCreate(item) || isPartChange(item) || item.kind === 'create_part')
   })
 }
 
-/** A catalogue create's record by kind and name, such as `category “Memory”`. */
+/** A new record that others need, by kind and name, such as `category “Memory”`. */
 export const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
-  `${catalogueNoun(effect)} “${recordName(effect, effects, batch)}”`
+  `${catalogueNoun(effect) ?? addedCompanyPart(effect)} “${written(effect, effects, batch)}”`
 
-/** The records an unknown catalogue create holds back, by name; `named` is as in `effectTitle`. */
+/** The records an unknown create holds back, by name; `named` is as in `effectTitle`. */
 export function heldBack(
   effect: Effect,
   effects: Effects,
   batch: CaptureSnapshotDto,
   named: Effects = effects,
 ) {
-  if (!isCatalogueCreate(effect) || effect.certainty !== 'unknown') {
+  if (!madeForOthers(effect) || effect.certainty !== 'unknown') {
     return []
   }
   return dependantsOf(effect, effects).map((item) =>
@@ -141,6 +162,19 @@ export function heldBack(
       ? `Part “${item.inputs.name}” with its records and stock`
       : quoted(item, named, batch),
   )
+}
+
+/** The new record a change to an existing Part waits for while that record's result isn't known. */
+export function awaitedRecord(
+  effect: Effect,
+  effects: Effects,
+  batch: CaptureSnapshotDto,
+  named: Effects = effects,
+) {
+  const unknown = effects.find(
+    (item) => item.certainty === 'unknown' && dependantsOf(item, effects).includes(effect),
+  )
+  return isPartChange(effect) && unknown ? quoted(unknown, named, batch) : undefined
 }
 
 const FIELDS: Record<string, string> = {
@@ -156,6 +190,7 @@ const listed = new Intl.ListFormat('en')
  */
 const WAY_ON = {
   part: 'Add it to the Part in InvenTree instead.',
+  change: 'Change it on the Part in InvenTree instead.',
   item: 'Set it on the stock item in InvenTree instead.',
   draft: 'To send a corrected one, make a new draft for a new lot.',
   lot: 'To send a corrected value, add a new lot.',
@@ -175,7 +210,7 @@ const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
   parameter_fill: 'part',
   manufacturer: 'part',
   supplier: 'part',
-  parameter_change: 'part',
+  parameter_change: 'change',
   add_manufacturer_part: 'part',
   add_supplier_part: 'part',
   part_attachment: null,
@@ -213,10 +248,11 @@ export function refusalText(effect: Effect) {
     return updateRefusal(effect)
   }
   const noun = catalogueNoun(effect)
+  const added = addedCompanyPart(effect) ?? 'value'
   const by = CORRECTED_BY[effect.kind]
   const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
   if (!noun) {
-    return `InvenTree refused this value, ${after}`
+    return `InvenTree refused this ${added}, ${after}`
   }
   const fields = fieldList(effect)
   return fields
@@ -234,27 +270,35 @@ const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
   kept_as_found: 'a record it needs was kept as it is, not as this round planned it.',
 }
 
-/** The same for a company part added to an existing Part, which needs only what it is a part of. */
-const COMPANY_PART_NEVER_SENT: Partial<Record<Effect['kind'], typeof NEVER_SENT>> = {
-  add_manufacturer_part: {
-    not_made: 'its manufacturer was never added.',
-    kept_as_found: 'its manufacturer was kept as it is, not as this round planned it.',
-  },
-  add_supplier_part: {
-    not_made: 'its manufacturer part was never added.',
-    kept_as_found:
-      'its manufacturer part, or that part’s manufacturer, was kept as it is, not as this round planned it.',
-  },
+/** The same for a manufacturer part added to an existing Part, which needs only its manufacturer. */
+const MANUFACTURER_PART_NEVER_SENT: typeof NEVER_SENT = {
+  not_made: 'its manufacturer was never added.',
+  kept_as_found: 'its manufacturer was kept as it is, not as this round planned it.',
+}
+
+/** The manufacturer part of its own round that a supplier part is of. */
+export interface NeededPart {
+  name: string
+  /** The operator kept the record found for it, which isn't what was sent. */
+  kept: boolean
 }
 
 /** `NEVER_SENT` for one step; a line's own steps can also be ruled out by its refused barcode link. */
-export function neverSentBecause({ kind, not_sent_because: because, stock_item: item }: Effect) {
+export function neverSentBecause(
+  { kind, not_sent_because: because, stock_item: item }: Effect,
+  needed?: NeededPart,
+) {
   if (!because) {
     return null
   }
-  const companyPart = COMPANY_PART_NEVER_SENT[kind]
-  if (companyPart) {
-    return companyPart[because]
+  if (needed) {
+    const part = `the manufacturer part “${needed.name}” it is of`
+    return needed.kept
+      ? `${part} was kept as it is, not as this round planned it.`
+      : `${part} was never added.`
+  }
+  if (kind === 'add_manufacturer_part') {
+    return MANUFACTURER_PART_NEVER_SENT[because]
   }
   return because === 'not_made' && item
     ? `stock item #${item} was never linked to this line’s intake barcode.`

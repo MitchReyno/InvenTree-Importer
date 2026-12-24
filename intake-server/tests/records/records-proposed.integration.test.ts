@@ -1035,6 +1035,7 @@ describe('records-proposed', () => {
       decision: 'add_stock',
       part_pk: '3104',
       name: '1N4148WS-7-F',
+      lot_ids: [reel.id],
     })
     // The corrected lot is prepared again through the real routes, with the photos it needs.
     await readyToPrepare(fixture, manual, batchId, reel.id)

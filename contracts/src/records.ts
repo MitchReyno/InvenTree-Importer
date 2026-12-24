@@ -716,7 +716,13 @@ export const BatchRecord = object({
   stock_details_unapplied: Type.Optional(Type.Literal(true)),
   /** The Match decision of the lots taking an existing Part. */
   match_target: Type.Optional(
-    object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),
+    object({
+      decision: choice(['add_stock', 'fill_gaps']),
+      part_pk: PositivePk,
+      name: text,
+      /** The lots decided so. Only these can change the Part; the record's others say nothing yet. */
+      lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
+    }),
   ),
   /** What one approval can add to that existing Part. */
   fills: Type.Optional(Type.Array(RecordFill, { minItems: 1, maxItems: 40 })),
@@ -837,6 +843,8 @@ export const ExistingPartHoldings = object({
   status: choice(['found', 'not_found', 'unavailable']),
   /** InvenTree refuses a change to a locked Part's parameters. */
   locked: Type.Boolean(),
+  /** InvenTree refuses company parts, and their lists, unless true. Null when it wasn't read. */
+  purchaseable: Type.Union([Type.Boolean(), Type.Null()]),
   parameters: heldRows(
     object({
       row_pk: PositivePk,

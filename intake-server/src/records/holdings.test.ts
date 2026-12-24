@@ -54,6 +54,7 @@ describe('partHoldingsReader', () => {
       list_manufacturer_parts: () => page([MAKER_PART], 2),
     })
     assert.isTrue(found.locked)
+    assert.isTrue(found.purchaseable)
     assert.deepEqual(found.parameters, {
       rows: [{ row_pk: '5501', template_pk: '11', name: 'Tolerance', data: '5%' }],
       complete: true,
@@ -63,6 +64,22 @@ describe('partHoldingsReader', () => {
       complete: false,
     })
     assert.deepEqual(found.supplier_parts, { rows: [], complete: true })
+  })
+
+  test('a Part that isn’t purchaseable says so, since InvenTree refuses its company parts', async () => {
+    const refused = () => json({ part: ['Select a valid choice.'] }, 400)
+    const found = await holdings(
+      {
+        list_part_parameters: () => page([PARAMETER]),
+        list_manufacturer_parts: refused,
+        list_supplier_parts: refused,
+      },
+      json({ pk: 144, locked: false, purchaseable: false }),
+    )
+    assert.isFalse(found.purchaseable)
+    assert.isNull(found.manufacturer_parts)
+    assert.isNull(found.supplier_parts)
+    assert.isTrue(found.parameters?.complete, 'its parameters can still change')
   })
 
   test('a refused list is never shown as an empty one', async () => {
@@ -82,6 +99,7 @@ describe('partHoldingsReader', () => {
       const lists = { list_part_parameters: () => assert.fail('nothing else is read') }
       const found = await holdings(lists, json({}, code))
       assert.include(found, { status, parameters: null, manufacturer_parts: null })
+      assert.isNull(found.purchaseable, 'not known, so never shown as not purchaseable')
     }
   })
 })

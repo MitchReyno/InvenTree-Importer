@@ -4,6 +4,7 @@ import type {
   EffectAnswersDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
+import { isPartChange } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
 import { space } from '#/theme/generated/tokens'
 import { LostRecordAnswers } from './LostRecordAnswers'
@@ -22,12 +23,14 @@ interface Props {
 
 /** What the operator can say about an effect whose result nothing else can settle. */
 export function EffectAnswers({ title, answers, busy, answer, ...record }: Props) {
+  // A changed value is the only record here with nothing to look for: its parameter is known.
+  const known = isPartChange(record) ? 'parameter' : 'record'
   return (
     <Answers role="group" aria-label={`What became of ${title}`}>
       {answers.check && (
         <RecordCheck
           check={answers.check}
-          noun={record.lost?.noun ?? 'record'}
+          noun={record.lost?.noun ?? known}
           busy={busy}
           answer={answer}
         />

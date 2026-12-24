@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import styled from 'styled-components'
 import {
   RECORD_TYPES,
@@ -110,6 +111,8 @@ export function RecordsStage({
   const [filter, setFilter] = useState<RecordFilter>('all')
   const [blocked, setBlocked] = useState(false)
   const [discards, setDiscards] = useState(0)
+  const title = useRef<HTMLHeadingElement>(null)
+  const list = useRef<HTMLElement>(null)
   const [saving, setSaving] = useState(false)
   const [seenDiscard, setSeenDiscard] = useState(discarded)
   if (seenDiscard !== discarded) {
@@ -144,7 +147,14 @@ export function RecordsStage({
     'part'
   const ofType = records ? records.records.filter((record) => record.type === type) : []
   const shown = ofType.filter((record) => matchesFilter(record, filter))
-  const selected = recordForKey(ofType, type, chosenKey)
+  const found = recordForKey(ofType, type, chosenKey)
+  // A record a later read drops stays open while anything in it is unsaved.
+  const [lastOpen, setLastOpen] = useState({ key: chosenKey, record: found })
+  if (found && (found !== lastOpen.record || chosenKey !== lastOpen.key)) {
+    setLastOpen({ key: chosenKey, record: found })
+  }
+  const dropped = !found && chosenKey === lastOpen.key && drafts.dirty ? lastOpen.record : null
+  const selected = found ?? dropped
   // The target is read only for the mapped keys required by the selected detail or shown Locations.
   const existingKeys = records ? deriveExistingKeys(batch, type, shown, selected) : []
   const existing = useExistingValues(
@@ -287,6 +297,26 @@ export function RecordsStage({
     )
   }
 
+  function discardChanges() {
+    if (selected) {
+      clearPending(`${batch.id}:ask:${selected.key}:`)
+      selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
+    }
+    // The matrix's conflict questions are drafts of this page too.
+    for (const record of records?.records ?? []) {
+      if (record.type === 'parameter') {
+        clearPending(`${batch.id}:ask:${record.key}:conflict`)
+      }
+    }
+    // The detail mounts again before the focus moves to it.
+    flushSync(() => {
+      setDiscards((value) => value + 1)
+      setBlocked(false)
+    })
+    const next = dropped ? null : title.current
+    ;(next ?? list.current)?.focus()
+  }
+
   return (
     <ReloadContext.Provider value={reload}>
       <AskReasonContext.Provider value={askReason}>
@@ -330,7 +360,7 @@ export function RecordsStage({
                 </TypeButton>
               ))}
             </Rail>
-            <List aria-label={TYPE_LABELS[type]}>
+            <List ref={list} tabIndex={-1} aria-label={TYPE_LABELS[type]}>
               {ofType.length === 0 && (
                 <Small>No {TYPE_LABELS[type].toLowerCase()} in this batch.</Small>
               )}
@@ -385,33 +415,33 @@ export function RecordsStage({
                     </Button>
                   }
                 >
-                  Records may be out of date, so editing waits for current values. Unsaved record
-                  changes stay.
+                  Records may be out of date, so editing waits for current values.
+                  {!dropped && ' Unsaved record changes stay.'}
                 </Banner>
               )}
-              {blocked && (
+              {dropped && (
                 <div role="alert">
                   <Banner
                     tone="warn"
                     action={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          if (selected) {
-                            clearPending(`${batch.id}:ask:${selected.key}:`)
-                            selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
-                          }
-                          // The matrix's conflict questions are drafts of this page too.
-                          for (const record of records.records) {
-                            if (record.type === 'parameter') {
-                              clearPending(`${batch.id}:ask:${record.key}:conflict`)
-                            }
-                          }
-                          setDiscards((value) => value + 1)
-                          setBlocked(false)
-                        }}
-                      >
+                      <Button size="sm" variant="ghost" onClick={discardChanges}>
+                        Discard changes
+                      </Button>
+                    }
+                  >
+                    {dropped.label} isn’t one of this batch’s records any more. It is shown as it
+                    was last read, and nothing in it can be saved. Copy any unsaved change you still
+                    need, since loading current values may drop it.
+                    {blocked && ' Discard its changes before opening another record.'}
+                  </Banner>
+                </div>
+              )}
+              {blocked && !dropped && (
+                <div role="alert">
+                  <Banner
+                    tone="warn"
+                    action={
+                      <Button size="sm" variant="ghost" onClick={discardChanges}>
                         Discard changes
                       </Button>
                     }
@@ -479,11 +509,16 @@ export function RecordsStage({
                   record={selected}
                   records={records.records}
                   save={save}
-                  disabled={disabled}
+                  disabled={disabled || dropped !== null}
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
                   questions={fieldQuestions}
+                  // The server refuses to read a Part the batch no longer uses.
+                  readPart={
+                    displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
+                  }
+                  titleRef={title}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup

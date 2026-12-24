@@ -9,7 +9,7 @@ const listed = new Intl.ListFormat('en')
 function found({ remote_pk: pk, found: result, fields }: Check, noun: string) {
   switch (result) {
     case 'differs': {
-      const names = fields.map((field) => field.replaceAll('_', ' '))
+      const names = fields.map((field) => (field === 'data' ? 'value' : field.replaceAll('_', ' ')))
       const where = names.length ? ` in its ${listed.format(names)}` : ''
       return `The ${noun} #${pk} differs from what was sent${where}.`
     }

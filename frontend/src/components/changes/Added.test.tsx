@@ -35,6 +35,15 @@ import {
   madeBefore,
   refusal,
 } from './fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  DIFFERS,
+  MADE,
+  PART,
+  partBatch,
+  partRun,
+  type Results,
+} from './fixtures/existing-part-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -1555,5 +1564,195 @@ describe('Added for a round that creates catalogue records', () => {
     expect(row(keeping, '27C256 EPROMs (tube) · 12')).toHaveTextContent(
       'Not created, and never will be: a record it needs was kept as it is, not as this round planned it.',
     )
+  })
+})
+
+describe('Added for a round that changes an existing Part', () => {
+  function show(results: Results, drafted = false) {
+    render(
+      <Added
+        batch={partBatch}
+        workspace={workspace([partRun(results, { drafted })])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl="https://inventree.example.test/"
+        writesTo={OWNED}
+      />,
+    )
+    const round = within(screen.getByRole('region', { name: 'Round 1' }))
+
+    return (title: string) => within(round.getByText(title, { selector: 'strong' }).parentElement!)
+  }
+
+  const VALUE = 'Change a parameter’s value: Tolerance: 5% → 1%'
+  const MAKER = 'Add a manufacturer part to the Part: RC0603 · Yageo'
+  const SUPPLIER = 'Add a supplier part to the Part: 603-RC0603 · Mouser'
+  const records = `#${PART_BATCH}/review/records/part/${PART}`
+
+  it('links each change to the Part in InvenTree', () => {
+    const row = show(MADE)
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: 'RES-0144' })).toHaveAttribute(
+        'href',
+        'https://inventree.example.test/web/part/144/',
+      )
+    }
+  })
+
+  const reason = (row: ReturnType<ReturnType<typeof show>>) =>
+    row.getAllByText(/./, { selector: 'p' })[0].textContent
+
+  const lost = 'It is never sent again.'
+  const check = { found: 'differs' as const, keepable: true }
+
+  it.each<[string, Results, string, string]>([
+    ['a value made', MADE, VALUE, 'Changed from “5%” to “1%”'],
+    [
+      'a value refused by its 400',
+      { tolerance: { ...refusal('data'), remote_pks: ['3001'] } },
+      VALUE,
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
+    ],
+    [
+      'a value stopped before it was sent',
+      { tolerance: { conflict: 'part_locked' } },
+      VALUE,
+      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed, and it isn’t sent again.',
+    ],
+    [
+      'a value whose reply was lost',
+      { tolerance: { certainty: 'unknown', remote_pks: ['3001'] } },
+      VALUE,
+      `It isn’t known whether the value changed from “5%” to “1%”. An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. ${lost}`,
+    ],
+    [
+      'a value kept as it is',
+      { tolerance: kept('3001') },
+      VALUE,
+      'You kept #3001 as it is. This round writes nothing more to it.',
+    ],
+    ['a manufacturer part made', MADE, MAKER, 'Added to the Part as manufacturer part #8101'],
+    [
+      'a manufacturer part refused by its 400',
+      { manufacturerPart: refusal() },
+      MAKER,
+      'InvenTree refused this manufacturer part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      'a manufacturer part whose reply was lost',
+      { manufacturerPart: LOST },
+      MAKER,
+      `It isn’t known whether InvenTree kept this. Look there for the manufacturer part “RC0603” of Part #144. ${lost}`,
+    ],
+    [
+      'a manufacturer part found to differ',
+      {
+        manufacturerPart: {
+          certainty: 'unknown',
+          remote_pks: ['8101'],
+          effect_answers: { lost: null, check: { ...check, remote_pk: '8101', fields: ['MPN'] } },
+        },
+      },
+      MAKER,
+      `This manufacturer part may have been added to the Part. ${lost}`,
+    ],
+    [
+      'a manufacturer part said never to have been made',
+      { manufacturerPart: NOT_MADE },
+      MAKER,
+      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.',
+    ],
+    ['a supplier part made', MADE, SUPPLIER, 'Added to the Part as supplier part #8201'],
+    [
+      'a supplier part refused by its 400',
+      { ...MADE, supplierPart: refusal() },
+      SUPPLIER,
+      'InvenTree refused this supplier part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      'a supplier part whose reply was lost',
+      { ...MADE, supplierPart: LOST },
+      SUPPLIER,
+      `It isn’t known whether InvenTree kept this. Look there for the supplier part “603-RC0603” of Part #144. ${lost}`,
+    ],
+    [
+      'a supplier part whose manufacturer part is lost',
+      { manufacturerPart: LOST },
+      SUPPLIER,
+      'Not sent: it waits until it is known whether the manufacturer part “RC0603 · Yageo” was added.',
+    ],
+    ...[
+      ['refused', refusal()] as const,
+      ['stopped', { conflict: 'part_not_purchaseable' as const }] as const,
+      ['never made', NOT_MADE] as const,
+    ].map(([how, manufacturerPart]): [string, Results, string, string] => [
+      `a supplier part whose manufacturer part was ${how}`,
+      { manufacturerPart },
+      SUPPLIER,
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added.',
+    ]),
+    [
+      'a supplier part whose manufacturer part was kept as it is',
+      { manufacturerPart: kept('8101') },
+      SUPPLIER,
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
+    ],
+  ])('%s says so', (_case, results, title, words) => {
+    expect(reason(show(results)(title))).toBe(words)
+  })
+
+  it('both company parts say their drafted manufacturer was never added, or is awaited', () => {
+    const [maker, supplier] = [`${MAKER.split(' · ')[0]} · SEEQ`, SUPPLIER]
+    const refused = show({ maker: refusal('name') }, true)
+    expect(reason(refused(maker))).toMatch(/never will be: its manufacturer was never added\.$/)
+    expect(reason(refused(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    cleanup()
+
+    const keeping = show({ maker: kept('7101') }, true)
+    expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
+    // Its manufacturer part was never sent, so that is what to blame.
+    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    cleanup()
+
+    const waiting = show({ maker: LOST }, true)
+    for (const title of [maker, supplier]) {
+      expect(reason(waiting(title))).toMatch(/known whether the manufacturer “SEEQ” was added\.$/)
+    }
+  })
+
+  it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {
+    const stopped = { conflict: 'manufacturer_part_present' as const }
+    const row = show({
+      tolerance: { ...refusal('data'), remote_pks: ['3001'] },
+      manufacturerPart: { ...stopped, existing_record: { pk: '8001', value: 'RC-OTHER' } },
+    })
+    expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
+        'href',
+        records,
+      )
+    }
+    cleanup()
+    const waiting = show({ manufacturerPart: LOST })
+    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in Review/ })).toBeNull()
+  })
+
+  it('a value found to differ names the parameter, and can be kept', () => {
+    const row = show({ grade: DIFFERS })(
+      'Change a parameter’s value: Parameter 212: Commercial → Military',
+    )
+    expect(
+      row.getByText('The parameter #3002 differs from what was sent in its value.'),
+    ).toBeVisible()
+    expect(row.getByRole('button', { name: 'Keep #3002 as it is' })).toBeEnabled()
+  })
+
+  it('a lost manufacturer part takes the operator’s answers, and says what it holds back', () => {
+    const row = show({ manufacturerPart: LOST })(MAKER)
+    expect(row.getByRole('button', { name: 'Nothing was made' })).toBeEnabled()
+    expect(
+      row.getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
+    ).toBeVisible()
   })
 })
