@@ -122,7 +122,35 @@ function importedNames(statements) {
   return { functions, namespaces }
 }
 
-/** Whether a function only calls an imported one, with its own parameters and literals. */
+/** Whether a constant is a React context the file makes, whatever its default. */
+function isContext({ name, initializer }, imported) {
+  const call = unwrapped(initializer)
+  return (
+    ts.isIdentifier(name) &&
+    call !== undefined &&
+    ts.isCallExpression(call) &&
+    ts.isIdentifier(call.expression) &&
+    call.expression.text === 'createContext' &&
+    imported.functions.has('createContext')
+  )
+}
+
+/** The names of the React contexts a file makes with top-level constants. */
+function contextNames(statements, imported) {
+  return new Set(
+    statements
+      .filter(ts.isVariableStatement)
+      .filter(({ declarationList }) => (declarationList.flags & ts.NodeFlags.Const) !== 0)
+      .flatMap(({ declarationList }) => [...declarationList.declarations])
+      .filter((declaration) => isContext(declaration, imported))
+      .map(({ name }) => name.text),
+  )
+}
+
+/**
+ * Whether a function only calls an imported one, with its own parameters and literals, or only
+ * reads one of the file's own React contexts.
+ */
 function forwards(definition, imported) {
   const { body, parameters } = definition
   if (!body || parameters.some(({ name, initializer }) => !ts.isIdentifier(name) || initializer)) {
@@ -143,13 +171,18 @@ function forwards(definition, imported) {
   const [target, names] = ts.isPropertyAccessExpression(callee)
     ? [callee.expression, imported.namespaces]
     : [callee, imported.functions]
+  const readsContext = target === callee && target.text === 'useContext'
   return (
     ts.isIdentifier(target) &&
     names.has(target.text) &&
     !hidden.has(target.text) &&
     call.arguments.every((argument) => {
       const value = ts.isSpreadElement(argument) ? argument.expression : argument
-      return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
+      return (
+        LITERALS.has(value.kind) ||
+        (ts.isIdentifier(value) &&
+          (own.has(value.text) || (readsContext && imported.contexts.has(value.text))))
+      )
     })
   )
 }
@@ -185,7 +218,9 @@ function onlyForwards(statement, imported) {
         ({ name, initializer }) =>
           ts.isIdentifier(name) &&
           initializer &&
-          (LITERALS.has(unwrapped(initializer).kind) || isForwarder(initializer)),
+          (LITERALS.has(unwrapped(initializer).kind) ||
+            isForwarder(initializer) ||
+            imported.contexts.has(name.text)),
       )
     )
   }
@@ -198,15 +233,17 @@ function onlyForwards(statement, imported) {
  * whatever the call does: the rule is about syntax.
  *
  * `forwarding` is a file with functions that each make one call to an import, with their own
- * parameters and literals, and besides them only imports, types and literal constants. Anything
- * else, such as state the file keeps, leaves it logic.
+ * parameters and literals, and besides them only imports, types and literal constants. A React
+ * context the file makes, and a hook that only reads it, count too. Anything else, such as state
+ * the file keeps, leaves it logic.
  */
 function classOf(text, fileName) {
   const { statements } = parse(text, fileName)
   if (!statements.some(isLogic)) {
     return 'declarations'
   }
-  const imported = importedNames(statements)
+  const names = importedNames(statements)
+  const imported = { ...names, contexts: contextNames(statements, names) }
   return statements.every((statement) => onlyForwards(statement, imported)) ? 'forwarding' : 'logic'
 }
 
