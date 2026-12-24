@@ -11,7 +11,7 @@ import {
   interruptRunningSessions,
   runSessionTurn,
 } from '#/agents/session/session-runner.service.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
+import { recheckSettledCapacity, recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { requireTurnOwned, SlotLockBusy } from '#/agents/session/slots.service.ts'
 import {
   acquireAgentSupervisor,
@@ -599,5 +599,90 @@ describe('held-capacity', () => {
       client.release()
       holder.release()
     }
+  })
+
+  test('a running worker keeps a slot when the guest has no removal receipt', async (t) => {
+    const fixture = await processingFixture()
+    testCleanup(t).after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const session = await lotSession(fixture, capture, capture.packetA)
+    await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"no-receipt"}')
+    const captureLogs = startLogCapture({ role: 'agent' })
+    let outcomes: Awaited<ReturnType<typeof recheckSettledCapacity>>
+    try {
+      outcomes = await asSupervisor(fixture, (owner) =>
+        recheckSettledCapacity(
+          owner,
+          fixture.config,
+          { confirmVmReaped: async () => false },
+          new Set(),
+        ),
+      )
+    } finally {
+      captureLogs.stop()
+    }
+    assert.deepEqual(outcomes, [
+      {
+        holds: 'slot',
+        attemptId: session.attempt,
+        released: false,
+        reason: 'vm_reap_unconfirmed',
+      },
+    ])
+    const rows = (
+      await fixture.db.pool.query(
+        'SELECT attempt_id FROM agent_slot WHERE actor_id=$1 AND attempt_id IS NOT NULL',
+        [fixture.config.actorId],
+      )
+    ).rows
+    assert.deepEqual(rows, [{ attempt_id: session.attempt }])
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
+    assert.deepEqual(
+      captureLogs.records.filter((record) => record.event === 'held_capacity_released'),
+      [],
+    )
+  })
+
+  test('a running worker does not ask a turn it is still driving for a removal receipt', async (t) => {
+    const fixture = await processingFixture()
+    testCleanup(t).after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const driving = await lotSession(fixture, capture, capture.packetA)
+    const witness = await lotSession(fixture, capture, capture.packetB)
+    const drivingCommand = '{"command":"driving"}'
+    const witnessCommand = '{"command":"witness"}'
+    await heldSlot(fixture, 0, driving.attempt, 'vm', drivingCommand)
+    await heldSlot(fixture, 1, witness.attempt, 'vm', witnessCommand)
+    const asked: string[] = []
+    const outcomes = await asSupervisor(fixture, (owner) =>
+      recheckSettledCapacity(
+        owner,
+        fixture.config,
+        {
+          confirmVmReaped: async (command) => {
+            asked.push(command)
+            return true
+          },
+        },
+        new Set([driving.attempt]),
+      ),
+    )
+    assert.deepEqual(asked, [witnessCommand])
+    assert.deepEqual(outcomes, [
+      {
+        holds: 'slot',
+        attemptId: witness.attempt,
+        released: true,
+        reason: 'vm_worker_removed',
+      },
+    ])
+    const rows = (
+      await fixture.db.pool.query(
+        'SELECT attempt_id FROM agent_slot WHERE actor_id=$1 AND attempt_id IS NOT NULL',
+        [fixture.config.actorId],
+      )
+    ).rows
+    assert.deepEqual(rows, [{ attempt_id: driving.attempt }])
+    assert.strictEqual(await sessionState(fixture, driving.attempt), 'running')
   })
 })

@@ -442,7 +442,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/session/examine-lead.integration.test.ts",
-        "intake-server/src/agents/session/session-worker-main.media-removal.functional.test.ts",
+        "intake-server/src/agents/session/session-worker-main.media-removal.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
