@@ -4,6 +4,7 @@ import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/
 import type { BatchRecordsDto } from '@invimport/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from '#/test/render'
+import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
@@ -727,6 +728,41 @@ describe('RecordsStage', () => {
       dispatchEvent(new HashChangeEvent('hashchange'))
     })
     expect(await screen.findByRole('region', { name: 'Composition' })).toBeInTheDocument()
+  })
+
+  it('opens a template link’s draft from its address, and again after the page reloads', async () => {
+    const user = userEvent.setup()
+    // Records lists a link with the templates, but keys it by its own kind.
+    const link = entry({
+      key: `category_parameter:draft:${id(71)}`,
+      type: 'parameter_template',
+      label: 'Grade in Resistors (new link)',
+      state: 'new',
+      catalogue_draft: { draft_id: id(71), kind: 'category_parameter' },
+    })
+
+    const stage = (recordId?: string) => (
+      <BatchCommandsProvider
+        value={batchCommands({ edit: vi.fn(async () => true), observe: vi.fn(async () => null) })}
+      >
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({ ...records, records: [...records.records, link] })),
+          }}
+          onDirtyChange={vi.fn()}
+          initialType="parameter_template"
+          initialRecord={recordId}
+        />
+      </BatchCommandsProvider>
+    )
+
+    const first = render(stage())
+    await user.click(await screen.findByRole('button', { name: link.label }))
+    const parsed = parseBatchRoute(location.hash.slice(1))
+    first.unmount()
+    render(stage((parsed as { route: { recordId?: string } }).route.recordId))
+    expect(await screen.findByRole('region', { name: link.label })).toBeInTheDocument()
   })
 
   it('sends a lot with no Part to its lot, with the reason', async () => {

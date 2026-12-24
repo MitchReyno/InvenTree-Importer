@@ -34,7 +34,7 @@ describe('shared-vm-admission', () => {
    * delays its `initialize` reply past the 45 s admission bound (`claude-session-admission.ts`).
    */
   const SLOW = { subtype: 'initialize', ms: 60_000 } as const
-  /** `MAX_STARTUP_RETRIES` in `session-runner.ts`. */
+  /** `MAX_STARTUP_RETRIES` in `turn-settlement.service.ts`. */
   const MAX_STARTUP_RETRIES = 2
   const skip = smokeMode !== 'admission'
   /** How long the second turn is watched for a guest while the first is held at each point. */

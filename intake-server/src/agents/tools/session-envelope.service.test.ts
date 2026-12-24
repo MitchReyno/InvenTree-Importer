@@ -38,6 +38,19 @@ describe('session envelope', () => {
     })
   })
 
+  describe('what a session cannot use', () => {
+    test('is not offered to it, and is to every other session', () => {
+      const cited = { proposal: { schema_version: 'research/1', sources: [{ note_id: 'x' }] } }
+      const kinds = (unavailable?: string[]) =>
+        refusal(() => validated('SessionStageProposeArgs', cited, unavailable)).issues?.find(
+          (issue) => issue.path === '/proposal/sources/0/kind',
+        )?.reason
+      assert.match(kinds()!, /Use one of: .*note.*web_page/)
+      assert.match(kinds(['web_page'])!, /Use one of: .*note/)
+      assert.notInclude(kinds(['web_page'])!, 'web_page')
+    })
+  })
+
   describe("a publication's lot", () => {
     const { group, lot, peer } = groupedLots()
     const issue = (path: string, rule: string) => ({

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { Button, HoldIcon, Paragraph, Pill, media, onField, raisedOnField } from '#/components/ui'
+import { draftIssueLinks, issueText, type IssueLink } from '#/changes/catalogue-issues'
 import { issueFilter } from '#/changes/model'
 import { batchHref } from '#/navigation/batch-route'
 import { countsEach, reviewHash, settleHash } from '#/operator/review-model'
@@ -13,17 +14,21 @@ type Props = {
   refused?: boolean
 }
 
-type IssueAction = { label: string; href: string }
-
 /**
- * Where an issue is settled: an agent's values on the lot's record, its question or problem at
- * that line on the lot, and anything else on the lot.
+ * Where an issue is settled: a catalogue draft on its record, and on the Part it doesn't fit; an
+ * agent's values on the lot's record, and its question or problem at that line on the lot; and
+ * anything else on the lot.
  */
-function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): IssueAction | null {
-  if (!lotId) {
-    return null
+function actionsFor(batch: CaptureSnapshotDto, issue: ManualIssueDto): IssueLink[] {
+  const onDraft = draftIssueLinks(batch, issue)
+  if (onDraft.length) {
+    return onDraft
   }
-  const record = batchHref(batchId, {
+  const { code, lot_id: lotId } = issue
+  if (!lotId) {
+    return []
+  }
+  const record = batchHref(batch.id, {
     tab: 'review',
     view: 'records',
     recordType: 'stock_item',
@@ -31,18 +36,20 @@ function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): Is
   })
   switch (code) {
     case 'field_unanswered':
-      return { label: 'Answer', href: record }
+      return [{ label: 'Answer', href: record }]
     case 'value_unconfirmed':
-      return { label: 'Review values', href: record }
+      return [{ label: 'Review values', href: record }]
     case 'question_unanswered':
-      return { label: 'Answer', href: settleHash(batchId, lotId, 'question') }
+      return [{ label: 'Answer', href: settleHash(batch.id, lotId, 'question') }]
     case 'agent_problem_open':
-      return { label: 'Resolve', href: settleHash(batchId, lotId, 'problem') }
+      return [{ label: 'Resolve', href: settleHash(batch.id, lotId, 'problem') }]
     default:
-      return {
-        label: 'Open lot',
-        href: reviewHash(batchId, { lotId, view: 'evidence', filter: issueFilter(code) }),
-      }
+      return [
+        {
+          label: 'Open lot',
+          href: reviewHash(batch.id, { lotId, view: 'evidence', filter: issueFilter(code) }),
+        },
+      ]
   }
 }
 
@@ -85,15 +92,19 @@ export function ApprovalCheck({ batch, issues, refused = false }: Props) {
               </LotHead>
               <List>
                 {found.map((issue, index) => {
-                  const action = actionFor(batch.id, issue)
+                  const actions = actionsFor(batch, issue)
                   return (
                     <li key={index}>
                       <IssueMark code={issue.code} />
-                      <Message>{issue.message}</Message>
-                      {action && (
-                        <Button as="a" size="sm" href={action.href}>
-                          {action.label}
-                        </Button>
+                      <Message>{issueText(batch, issue)}</Message>
+                      {actions.length > 0 && (
+                        <Actions>
+                          {actions.map(({ label, href }) => (
+                            <Button key={label} as="a" size="sm" href={href}>
+                              {label}
+                            </Button>
+                          ))}
+                        </Actions>
                       )}
                     </li>
                   )
@@ -185,6 +196,12 @@ const List = styled.ul`
       }
     }
   }
+`
+
+const Actions = styled.span`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space[3]};
 `
 
 const Message = styled.span`

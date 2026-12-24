@@ -1,9 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   OVERLONG_MARKING,
@@ -71,7 +71,14 @@ describe('synthetic-lead.resume', () => {
       saves += 1
       around.before?.(save)
       // TODO(#1176): this can fail with ENOENT, the file just written gone.
-      await rename(from, to)
+      try {
+        await rename(from, to)
+      } catch (error) {
+        const left = await readdir(dirname(to)).catch((gone: Error) => gone.message)
+        throw new Error(`save ${save} was not renamed; its directory: ${JSON.stringify(left)}`, {
+          cause: error,
+        })
+      }
       await around.after?.(save, to)
     }
     syncBuiltinESMExports()

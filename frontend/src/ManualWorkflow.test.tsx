@@ -5,7 +5,7 @@ import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureScope } from './test/render'
 import { render } from './test/render'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { listedOptions, pickOption, picker } from '#/test/picker'
@@ -22,6 +22,7 @@ import {
 import type { ManualClient } from './manual/types'
 import { previewNodes } from './changes/model'
 import { PreparationIssues } from './components/review/PreparationIssues'
+import { catalogueBatch, catalogueIssues } from './components/changes/fixtures/catalogue-round'
 import { ManualWorkspace } from './components/review/ManualWorkspace'
 import { Added } from './components/changes/Added'
 import { batchCommands } from './test/batch-commands'
@@ -239,7 +240,9 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
   }
   rerender(<Results runs={[incomplete]} busy={false} command={command} />)
   await user.click(
-    screen.getByRole('button', { name: 'Resume selected original effect: Create shared Part' }),
+    screen.getByRole('button', {
+      name: 'Resume selected original effect: Create shared Part: Shared resistor',
+    }),
   )
   expect(command).toHaveBeenLastCalledWith(incomplete, 'recover', {
     kind: 'effect',
@@ -267,7 +270,9 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
   ).not.toBeInTheDocument()
   await user.click(
-    screen.getByRole('button', { name: 'Inspect known original effect: Create shared Part' }),
+    screen.getByRole('button', {
+      name: 'Inspect known original effect: Create shared Part: Shared resistor',
+    }),
   )
   expect(command).toHaveBeenLastCalledWith(uncertain, 'recover', {
     kind: 'assessment',
@@ -1031,9 +1036,19 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
       'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
   },
   {
+    code: 'prior_part_spec_changed',
+    message:
+      'An earlier round used a new Part these lots need, and that Part has been edited since. Changes › Added shows what was sent for it; to go on, change it back in Review › Records, or choose another Part for its lots in Review › Lots.',
+  },
+  {
     code: 'prior_record_unconfirmed',
     message:
-      'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
+      'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+  },
+  {
+    code: 'prior_record_spec_changed',
+    message:
+      'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
 ]
 for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
@@ -1056,6 +1071,21 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
     expect(navigate).not.toHaveBeenCalled()
   })
 }
+
+test('a paged issue about a draft opens that draft', async () => {
+  const read = vi.fn(async (): Promise<PreparationIssuePageDto> => ({
+    kind: 'details',
+    issues: catalogueIssues,
+    next: null,
+  }))
+  render(<PreparationIssues pageId="page" batch={catalogueBatch} read={read} />)
+  const [memory, link] = await screen.findAllByRole('listitem')
+  expect(within(memory).getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+    'href',
+    expect.stringContaining(`/review/records/category/draft`),
+  )
+  expect(link).toHaveTextContent('The link is Supply voltage in EPROM. Open draft')
+})
 
 test('a selected lot that becomes approved is neither counted nor sent', async () => {
   const client = fakeClient()

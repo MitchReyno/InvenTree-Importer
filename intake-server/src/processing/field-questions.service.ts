@@ -238,8 +238,8 @@ export type StageHolds = (lotId: string) => Promise<boolean>
 
 /**
  * The holds for one read, which asks about many lots and more than once each: a batch is read the
- * first time one of its lots needs it, and each lot's answer is kept. Only for a transaction that writes nothing, since a later
- * answer comes from the first read.
+ * first time one of its lots needs it, and each lot's answer is kept. Only for a transaction that
+ * writes nothing, since a later answer comes from the first read.
  */
 export function readStageHolds(client: PoolClient): StageHolds {
   const batches = new Map<string, ReturnType<typeof batchFields>>()

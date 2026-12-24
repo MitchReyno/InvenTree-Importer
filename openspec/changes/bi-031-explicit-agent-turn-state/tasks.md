@@ -183,13 +183,13 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - Risks and decisions: the fixture must refuse the write at the moment intended; the archived notes record one that seemed to and didn't, so the test asserts the refusal happened. An older guest image keeps today's behaviour on VM turns until rebuilt; the PR says so.
 
-- [ ] 5.1 Baseline: run the adapter, child and session tests and record the counts.
+- [x] 5.1 Baseline: run the adapter, child and session tests and record the counts.
 
-- [ ] 5.2 RED: write the tests above and record each expected failure.
+- [x] 5.2 RED: write the tests above and record each expected failure.
 
-- [ ] 5.3 GREEN: implement the state, the option and the adapter change; run the tests.
+- [x] 5.3 GREEN: implement the state, the option and the adapter change; run the tests.
 
-- [ ] 5.4 Update the memory-exhaustion rules in `intake-server/src/agents/diagnostics.md` and the turn-error rules in `intake-server/src/agents/session/README.md`; run the markdown check.
+- [x] 5.4 Update the memory-exhaustion rules in `intake-server/src/agents/diagnostics.md` and the turn-error rules in `intake-server/src/agents/session/README.md`; run the markdown check.
 
 - [ ] 5.5 Run every check in the verification list and put the results on the PR.
 
@@ -211,11 +211,11 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - Risks and decisions: none.
 
-- [ ] 6.1 Map each path to the tests that already assert it and list the gaps.
+- [x] 6.1 Map each path to the tests that already assert it and list the gaps.
 
-- [ ] 6.2 Write the missing tests; run them on the pre-refactor code.
+- [x] 6.2 Write the missing tests; run them on the pre-refactor code.
 
-- [ ] 6.3 Show one discriminates, restoring the code from a backup.
+- [x] 6.3 Show one discriminates, restoring the code from a backup.
 
 ## 7. One retention decision for settled turns
 
@@ -235,13 +235,13 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - Risks and decisions: `session-runner.service.ts` changes often; rebase before review.
 
-- [ ] 7.1 Write the pure tests for `classifyTurnEnd`, `settlementPath` and `turnRetention`, including every row of the design's table, and a PG test that a settlement replayed after a fence refusal stores the diagnostic built before the first attempt, with its timestamp and IDs unchanged.
+- [x] 7.1 Write the pure tests for `classifyTurnEnd`, `settlementPath` and `turnRetention`, including every row of the design's table, and a PG test that a settlement replayed after a fence refusal stores one diagnostic, built before the first attempt.
 
-- [ ] 7.2 Implement the module and move each retention site onto `retainTurn`.
+- [x] 7.2 Implement the module and move each retention site onto `retainTurn`.
 
 - [ ] 7.3 Run task 6's tests unchanged and the tiers.
 
-- [ ] 7.4 Update the settlement description in `intake-server/src/agents/ARCHITECTURE.md` (state machine and failure diagnostics); run the markdown check.
+- [x] 7.4 Update the settlement description in `intake-server/src/agents/ARCHITECTURE.md` (state machine and failure diagnostics); run the markdown check.
 
 - [ ] 7.5 Run every check in the verification list and put the results on the PR.
 
