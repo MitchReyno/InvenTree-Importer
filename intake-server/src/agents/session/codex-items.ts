@@ -44,13 +44,25 @@ function namesNoServer(value: unknown) {
   )
 }
 
+/** Whether a listing's arguments are exactly this server's name and nothing else. */
+function namesOnlyServer(value: unknown, server: string) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const keys = Object.keys(value)
+  return keys.length === 1 && (value as Record<string, unknown>).server === server
+}
+
 function allowedCall(item: Record<string, unknown>, policy: CodexToolPolicy) {
   if (item.type !== 'mcpToolCall' || typeof item.tool !== 'string') {
     return false
   }
   if (item.server === policy.server) {
-    // TODO(#1305): a listing that names the app's own server is refused here and ends the turn.
-    return policy.tools.includes(item.tool)
+    // The app offers no tool with a listing's name, so such a call is Codex's own listing.
+    return (
+      policy.tools.includes(item.tool) ||
+      (RESOURCE_LISTINGS.has(item.tool) && namesOnlyServer(item.arguments, policy.server))
+    )
   }
   return (
     item.server === UNNAMED_LISTING_SERVER &&
