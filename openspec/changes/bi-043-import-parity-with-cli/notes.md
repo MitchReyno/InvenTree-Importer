@@ -1277,7 +1277,7 @@ Task 13, the pages for changes to existing Parts. The server half is task 11 (PR
 - A batch holds a bounded number of observations. At that bound a template it hasn't read can't be, so its change can't be confirmed.
 - Refused and lost writes keep their present texts (#1244, #1417).
 
-**Open item, pre-existing.** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.
+**Open item, pre-existing (#1424).** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.
 
 ### Coordinator's pass before review (2026-12-24)
 

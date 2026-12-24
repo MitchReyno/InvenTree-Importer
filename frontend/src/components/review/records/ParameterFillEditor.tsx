@@ -129,6 +129,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
           <Button
             size="sm"
             variant="ghost"
+            // TODO(#1424): stays enabled while another save on the record runs.
             disabled={disabled || busy}
             onClick={() => void clear()}
           >
