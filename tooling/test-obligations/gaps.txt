@@ -393,14 +393,11 @@ intake-server/src/agents/locks.repository.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts integration-test
 intake-server/src/agents/model-catalog/vm-catalog.repository.ts integration-test
 intake-server/src/agents/model-catalog/vm-catalog.service.ts integration-test
-intake-server/src/agents/model-catalog/worker.service.ts unit-test
 intake-server/src/agents/pause.service.ts integration-test
 intake-server/src/agents/pauses.repository.ts integration-test
-intake-server/src/agents/raw-output/frames.ts unit-test
 intake-server/src/agents/raw-output/raw-output.repository.ts integration-test
 intake-server/src/agents/routes.ts integration-test
 intake-server/src/agents/session/group/group-lanes.repository.ts integration-test
-intake-server/src/agents/session/lot-delivery.service.ts unit-test
 intake-server/src/agents/session/resumes.repository.ts integration-test
 intake-server/src/agents/session/session-adapters.ts unit-test
 intake-server/src/agents/session/session-admission.ts functional-test
@@ -410,7 +407,6 @@ intake-server/src/agents/session/session-runner.service.ts unit-test
 intake-server/src/agents/session/sessions.repository.ts integration-test
 intake-server/src/agents/session/sessions.service.ts integration-test
 intake-server/src/agents/session/slots.repository.ts integration-test
-intake-server/src/agents/session/synthetic-turn.ts unit-test
 intake-server/src/agents/session/turn/turn-runtime.ts unit-test
 intake-server/src/agents/settings.repository.ts integration-test
 intake-server/src/agents/shared-vm/catalog-main.ts unit-test
@@ -418,11 +414,9 @@ intake-server/src/agents/shared-vm/coordinator.ts unit-test
 intake-server/src/agents/shared-vm/credential-main.ts unit-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts functional-test
 intake-server/src/agents/shared-vm/credentials/api-key.ts unit-test
-intake-server/src/agents/shared-vm/raw-output-trailer.ts unit-test
 intake-server/src/agents/shared-vm/rollback-main.ts unit-test
 intake-server/src/agents/shared-vm/tool-worker.ts unit-test
 intake-server/src/agents/shared-vm/turns/native-turn.ts unit-test
-intake-server/src/agents/shared-vm/turns/worker-turn.ts unit-test
 intake-server/src/agents/tools/activity.service.ts unit-test
 intake-server/src/agents/tools/capability.service.ts unit-test
 intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
