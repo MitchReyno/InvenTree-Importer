@@ -43,25 +43,25 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Impact      | What goes wrong, and how likely it is in normal use. For Tech Debt, what it costs that work.                                                                                                                                                                                                                                                                                                                           |
 | Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                                                                                           |
 | Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                                                                                              |
-| Origin      | Required. `Introduced` or `Pre-existing`, relative to the change in Found in, then how you know, and the pull request that introduced it when easily found. See [Stating the origin](#stating-the-origin).                                                                                                                                                                                                             |
+| Origin      | Required. `Introduced` or `Pre-existing`, relative to the whole change that found it, then how you know, and the pull request that introduced it when easily found. See [Stating the origin](#stating-the-origin).                                                                                                                                                                                                     |
 
 ## Stating the origin
 
-Every issue says whether the change that found it also caused it. Work it out before filing, by checking the code at the commit the change is based on:
+Every issue says whether the change that found it also caused it. Work it out before filing, by checking the code as it was before the change started.
+The change is the whole piece of work. When several pull requests deliver it, compare with the code before the first of them, not the base of the pull request that found the problem:
 
-- **Pre-existing:** the same problem is already there, with the same reach and impact. The change only brought it to light.
+- **Pre-existing:** the same problem was already there, and the change leaves its reach and impact the same or smaller. This includes what is left of a problem the change only partly fixes. It also includes a problem that unrelated work merged into `main` in the meantime.
 - **Introduced:** the problem arrives with the change. This includes a gap in behaviour the change adds, and an older problem the change makes worse, more likely or newly reachable. For an older problem, say what was already there and what the change altered.
 
-Start the Origin section with one of those two words, then give the evidence in a sentence: the code read at the base commit, a reproduction there, or the part of the change that causes it.
+Start the Origin section with one of those two words, then give the evidence in a sentence: the code read as it was before the change, a reproduction there, or the part of the change that causes it.
 Also name the change that introduced the problem, ideally by pull request number, when that is easy to determine:
 
-- For an introduced issue, it is the pull request that causes it, normally your own.
+- For an introduced issue, it is the pull request that causes it: normally your own, or an earlier one of the same change.
 - For a pre-existing one, a quick `git blame` or `git log -S` on the code usually gives it, because squash merges put the number in the commit title. Check that the commit caused the problem and did not only move or reformat the code.
 - Leave it out when a quick look does not settle it. Do not investigate further or guess.
 
 If you cannot show that the problem was there before, write `Introduced` and say what is uncertain. Correct the section if later evidence settles it.
 
-When several pull requests deliver one change, a problem caused by an earlier one is still `Introduced`. Name that pull request.
 A review after merge judges the origin against the merged change it reviews, so a defect that change caused is `Introduced`. An issue found outside any change, such as in normal use, is `Pre-existing`.
 
 Use the same two words wherever a change reports the issue, and keep the two groups apart:
@@ -144,7 +144,7 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    ### Origin
 
-   Pre-existing, introduced by #123. The same check is missing at the commit this change is based on.
+   Pre-existing, introduced by #123. The same check was missing before this change started.
    ```
 
    Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
