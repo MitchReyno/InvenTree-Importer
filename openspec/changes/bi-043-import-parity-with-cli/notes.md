@@ -1002,3 +1002,7 @@ One blocking finding, brought in by round 1's sixth fix, and two nitpicks, all f
 **Impact check.** `git grep "isCatalogueCreate\|capability"` over `frontend/src/components/changes` and `frontend/src/changes`: every other use of `isCatalogueCreate` asks about one effect, not the plan.
 
 **Adversarial pass.** Tried a ruled-out Part and value without any catalogue create, on `/5` of the owned fake and of a designated server, and on `/4`. A run that names no plan keeps the older text.
+
+### Review round 3 (2026-12-24, `dda54a2e`)
+
+Nothing blocking. The reviewer went through every text for a deleted record, and one nitpick is fixed: a supplier part can be ruled out by the company its manufacturer part names, and its text now covers that.

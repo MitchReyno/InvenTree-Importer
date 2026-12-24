@@ -299,7 +299,7 @@ test('a create or upload deleted on its own names the record that went, with no 
 
 test('an unsent effect names the record it needed, or both when either could have gone', () => {
   for (const [kind, needed] of [
-    ['supplier', 'the Part, or a company or manufacturer part it names,'],
+    ['supplier', 'the Part, the manufacturer part it names, or a company either names,'],
     ['manufacturer', 'the Part, or the company it names,'],
     ['parameter', 'the Part, or the parameter template it names,'],
     ['create_part', 'its category, or another record it needs,'],

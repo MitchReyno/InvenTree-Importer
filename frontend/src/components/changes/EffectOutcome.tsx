@@ -74,7 +74,7 @@ const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>>
 /** The same in a round that also follows a deleted category, template or company. */
 const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   ...DELETED_TARGETS,
-  supplier: 'the Part, or a company or manufacturer part it names,',
+  supplier: 'the Part, the manufacturer part it names, or a company either names,',
   parameter: 'the Part, or the parameter template it names,',
   manufacturer: 'the Part, or the company it names,',
   create_part: 'its category, or another record it needs,',
