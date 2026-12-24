@@ -1362,23 +1362,29 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - My pass: searched every known issue that names this change or its PRs, and the specs for other sentences about a quantity question making a proposal provisional.
 
+### PR-Z: review round 2 (Claude Opus 5.6, `3dfdfd286`)
+
+- Nothing blocking. Added #1331, which names neither this change nor its PRs, and each open item's origin.
+
 ## Open items
 
-- \#1142 (Low): an identity answer on a Part shared by several lots checks only the answering lot's basis.
+- \#1142 (Low), introduced: an identity answer on a Part shared by several lots checks only the answering lot's basis.
 
-- \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
+- \#1257 (Medium), introduced: an identity question can offer a manufacturer name too long for Capture (round 12).
 
-- \#1290 (Low): the Processing read lists a job's proposals in random order; found recording PR-C's demo.
+- \#1290 (Low), pre-existing: the Processing read lists a job's proposals in random order; found recording PR-C's demo.
 
-- \#1307 (Medium): a reading correction in Examine is refused once an agent has published; found in PR-C round 10, predates this change.
+- \#1307 (Medium), pre-existing: a reading correction in Examine is refused once an agent has published; found in PR-C round 10, predates this change.
 
-- \#1317 (Low): an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
+- \#1317 (Low), introduced: an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
 
 - \#1390 (Low), introduced by #1138: the doubtful-identity check decodes every proposal, and session reads repeat it.
 
 - \#1407 (High), introduced in part: a new batch has no InvenTree categories to choose from, which the identity form (#1287) now needs.
 
 - \#1368 (High), introduced by #1138: a plan leaves out accepted Research values in a batch with no Examine lead. Found by BI-072.
+
+- \#1331 (High), introduced by #1138: outside its batch, the header never lists a batch whose only open work is a field question. Found by the fix for #553.
 
 - \#1336 (Medium), introduced by #1287: a tab open since before the lot identity fields can't read a batch's records.
 
