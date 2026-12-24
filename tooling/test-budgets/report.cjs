@@ -16,7 +16,7 @@
 //                                               the list is node-collection.cjs's
 //     [--elapsed <gate>=<seconds>]...           a whole run, start to finish (import and setup included)
 //     [--elapsed-file <elapsed.json>]           the same, as a { gate: seconds } file
-//     [--budgets <budgets.json>] [--allow <allow.json>]
+//     [--budgets <budgets.json>] [--allow <allow.json>] [--reference <reference.json>]
 //
 // Prints Markdown for the job summary. Fails for an enforced budget a file or gate exceeds without
 // an allow entry, and for a collected file of a named package that no report of its runner lists.
@@ -27,6 +27,7 @@ const { join, relative, sep } = require('node:path')
 const ROOT = join(__dirname, '../..')
 const DEFAULT_BUDGETS = join(__dirname, 'budgets.json')
 const DEFAULT_ALLOW = join(__dirname, 'allow.json')
+const DEFAULT_REFERENCE = join(__dirname, 'reference.json')
 
 // A Vitest project's kind. DOM unit tests are unit tests that need a document.
 const PROJECT_KIND = {
@@ -174,44 +175,48 @@ function allowedFor(allow, file) {
 }
 
 /**
- * How much slower this run is than the reference measurement, per package: the median time of the
- * package's files that take at least `minimumFileSeconds`, over its recorded reference median, and
- * never below 1. A package with fewer than `minimumFiles` such files, or no reference, gets 1.
- * Where `kinds` names a package's kinds, only those files count, so its other tiers' timings
- * cannot loosen a budget.
+ * How much slower this run is than the reference, per package, and never below `fastest`.
+ *
+ * Where `reference` holds the package's own files, each file is compared with its own time there
+ * and the factor is the median of those ratios, so files added, removed or newly quick leave it
+ * alone. Otherwise it is the median time of the files that take at least `minimumFileSeconds`,
+ * over the package's `referenceMedianSeconds`. A package with fewer than `minimumFiles` files to
+ * go by, or no reference, gets none. Where `kinds` names a package's kinds, only those files
+ * count, so its other tiers' timings cannot loosen a budget.
+ *
  * File budgets scale by it, so a slow runner does not fail files that are slow only because the
  * whole run is. It cannot tell a slow runner from a change that slows most files: elapsed gates do
  * not scale, and catch that only once a run passes its gate.
  */
-function runSpeedFactors(files, runSpeed = {}) {
-  const references = runSpeed.referenceMedianSeconds ?? {}
+function runSpeedFactors(files, runSpeed = {}, reference = {}, { fastest = 1 } = {}) {
+  const medians = runSpeed.referenceMedianSeconds ?? {}
   const minimumFileSeconds = runSpeed.minimumFileSeconds ?? 0
-  const minimumFiles = runSpeed.minimumFiles ?? 1
-  const timed = new Map()
+  const ratios = new Map()
   for (const file of files) {
-    const counted = runSpeed.kinds?.[file.package]?.includes(file.kind) ?? true
-    if (counted && file.seconds >= minimumFileSeconds) {
-      timed.set(file.package, [...(timed.get(file.package) ?? []), file.seconds])
-    }
-  }
-  const factors = {}
-  for (const [pkg, seconds] of timed) {
-    const reference = references[pkg]
-    if (reference == null || seconds.length < minimumFiles) {
+    const own = reference[file.package]
+    if (runSpeed.kinds?.[file.package]?.includes(file.kind) === false) {
       continue
     }
-    factors[pkg] = Math.max(1, percentile(seconds, 0.5) / reference)
+    const base = own ? own[file.file] : medians[file.package]
+    if (base === undefined || (!own && file.seconds < minimumFileSeconds)) {
+      continue
+    }
+    ratios.set(file.package, [...(ratios.get(file.package) ?? []), file.seconds / base])
   }
 
-  return factors
+  return Object.fromEntries(
+    [...ratios]
+      .filter(([, values]) => values.length >= (runSpeed.minimumFiles ?? 1))
+      .map(([pkg, values]) => [pkg, Math.max(fastest, percentile(values, 0.5))]),
+  )
 }
 
 /** Evaluates files and gates against budgets; returns rows, violations and summaries. */
-function evaluate(files, elapsed, budgets, allow) {
+function evaluate(files, elapsed, budgets, allow, reference) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
-  const runSpeed = runSpeedFactors(files, budgets.runSpeed)
+  const runSpeed = runSpeedFactors(files, budgets.runSpeed, reference)
 
   function record(target, kind, message, enforcedHere) {
     const exception = allowedFor(allow, target)
@@ -394,6 +399,7 @@ function parseArguments(argv) {
     elapsed: {},
     budgets: DEFAULT_BUDGETS,
     allow: DEFAULT_ALLOW,
+    reference: DEFAULT_REFERENCE,
     title: 'Test speed',
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -425,6 +431,8 @@ function parseArguments(argv) {
       options.budgets = value
     } else if (flag === '--allow') {
       options.allow = value
+    } else if (flag === '--reference') {
+      options.reference = value
     } else if (flag === '--json') {
       options.json = value
     } else if (flag === '--title') {
@@ -489,7 +497,7 @@ function run(argv) {
   }
   const budgets = readJson(options.budgets)
   const allow = readJson(options.allow)
-  const result = evaluate(files, options.elapsed, budgets, allow)
+  const result = evaluate(files, options.elapsed, budgets, allow, readJson(options.reference))
   result.unreported = options.collection
     ? unreportedFiles(readCollection(options.collection), options.packages, files, reportsRead)
     : []
@@ -511,6 +519,7 @@ function run(argv) {
 }
 
 module.exports = {
+  percentile,
   runSpeedFactors,
   evaluate,
   nodeTestKind,

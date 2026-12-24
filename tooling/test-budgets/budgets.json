@@ -10,7 +10,6 @@
     "minimumFileSeconds": 0.05,
     "minimumFiles": 20,
     "referenceMedianSeconds": {
-      "frontend": 0.582,
       "intake-server": 0.73
     },
     "kinds": {
