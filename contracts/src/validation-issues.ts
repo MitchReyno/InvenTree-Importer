@@ -108,11 +108,21 @@ function safePath(schema: unknown, tokens: readonly string[]): string {
   return result.length <= MAX_PATH_CHARACTERS ? result : '/[field]'
 }
 
+/** Values and fields a schema has but whoever sent the value cannot use, so no reason offers them. */
+type Unavailable = ReadonlySet<unknown>
+
 /** A sentence naming schema-owned choices, or the general one when they don't fit a reason. */
-function naming(prefix: string, names: readonly unknown[], otherwise: string): string {
-  const shown = names.map((name) => (typeof name === 'string' ? name : JSON.stringify(name)))
+function naming(
+  prefix: string,
+  names: readonly unknown[],
+  otherwise: string,
+  unavailable: Unavailable,
+): string {
+  const shown = names
+    .filter((name) => !unavailable.has(name))
+    .map((name) => (typeof name === 'string' ? name : JSON.stringify(name)))
   const reason = `${prefix}${[...new Set(shown)].join(', ')}.`
-  return names.length && reason.length <= MAX_REASON_CHARACTERS ? reason : otherwise
+  return shown.length && reason.length <= MAX_REASON_CHARACTERS ? reason : otherwise
 }
 
 /** Every value a schema allows, when it allows only fixed ones. */
@@ -180,12 +190,16 @@ function alternativeFields(branches: readonly SchemaNode[]): string[] {
   return bare ? branches.map((branch) => String(list(branch.required)[0])) : []
 }
 
-/** Which branches the value itself selects, by its type and then by each discriminator in turn. */
+/**
+ * Which branches the value itself selects, by its type and then by each discriminator in turn. An
+ * unavailable value selects none, so its sender is told the others rather than how to complete it.
+ */
 function settle(
   schema: unknown,
   branches: SchemaNode[],
   tokens: string[],
   value: unknown,
+  unavailable: Unavailable,
 ): Settled {
   const path = safePath(schema, tokens)
   let open = branches.flatMap((branch, index) => (acceptsType(branch, value) ? [index] : []))
@@ -194,7 +208,11 @@ function settle(
   if (reachable.every((values) => values !== undefined)) {
     const allowed = fixed.flatMap((values) => values ?? [])
     return {
-      issue: { path, rule: 'enum', reason: naming('Use one of: ', allowed, reasons.enum) },
+      issue: {
+        path,
+        rule: 'enum',
+        reason: naming('Use one of: ', allowed, reasons.enum, unavailable),
+      },
     }
   }
   if (!open.length) {
@@ -203,13 +221,13 @@ function settle(
       issue: {
         path,
         rule: 'type',
-        reason: naming('Use a value of type: ', accepted, reasons.type),
+        reason: naming('Use a value of type: ', accepted, reasons.type, unavailable),
       },
     }
   }
   const fields = alternativeFields(branches)
   if (fields.length) {
-    const reason = naming('Supply at least one of: ', fields, reasons.anyOf)
+    const reason = naming('Supply at least one of: ', fields, reasons.anyOf, unavailable)
     return { issue: { path, rule: 'anyOf', reason } }
   }
   const used = new Set<string>()
@@ -222,12 +240,14 @@ function settle(
     used.add(field)
     const allowed = shapes.map((shape) => literals(node(node(shape.properties)[field])) ?? [])
     const given = child(value, field)
-    const selected = open.filter((_, position) => allowed[position].includes(given))
+    const selected = unavailable.has(given)
+      ? []
+      : open.filter((_, position) => allowed[position].includes(given))
     if (!selected.length) {
       const missing = given === undefined
       const prefix = missing ? `${reasons.required} Use one of: ` : 'Use one of: '
       const rule = missing ? 'required' : 'enum'
-      const reason = naming(prefix, allowed.flat(), reasons[rule])
+      const reason = naming(prefix, allowed.flat(), reasons[rule], unavailable)
       return { issue: { path: safePath(schema, [...tokens, field]), rule, reason } }
     }
     open = selected
@@ -244,6 +264,7 @@ function trace(
   value: unknown,
   error: ErrorObject,
   unions: Map<string, Union>,
+  unavailable: Unavailable,
 ): Traced | undefined {
   const steps = pointerTokens(error.schemaPath).map(decodeURIComponent)
   const instance = pointerTokens(error.instancePath)
@@ -264,7 +285,7 @@ function trace(
     let union = unions.get(id)
     if (!union) {
       const branches = list(owner[keyword]).map(node)
-      union = { tokens, settled: settle(schema, branches, tokens, here) }
+      union = { tokens, settled: settle(schema, branches, tokens, here, unavailable) }
       unions.set(id, union)
     }
     return union
@@ -302,7 +323,11 @@ function trace(
   return { error, owner, choices }
 }
 
-function describe(schema: unknown, { error, owner }: Traced): ValidationIssue {
+function describe(
+  schema: unknown,
+  { error, owner }: Traced,
+  unavailable: Unavailable,
+): ValidationIssue {
   const { keyword, params } = error
   const tokens = pointerTokens(error.instancePath)
   if (typeof params.missingProperty === 'string') {
@@ -315,16 +340,19 @@ function describe(schema: unknown, { error, owner }: Traced): ValidationIssue {
   }
   const general = reasons[keyword] ?? 'This field does not match its schema.'
   let reason = general
-  if (keyword === 'additionalProperties') {
+  if (unavailable.has(tokens.at(-1))) {
+    // No value would be accepted here, so a better one is not asked for.
+    reason = 'Leave this field out.'
+  } else if (keyword === 'additionalProperties') {
     const fields = Object.keys(node(owner.properties))
-    reason = naming('Unsupported field. Use only: ', fields, general)
+    reason = naming('Unsupported field. Use only: ', fields, general, unavailable)
   } else if (keyword === 'type') {
-    reason = naming('Use a value of type: ', types(owner), general)
+    reason = naming('Use a value of type: ', types(owner), general, unavailable)
   } else if (keyword === 'const') {
-    reason = naming('Use the value: ', [owner.const], general)
+    reason = naming('Use the value: ', [owner.const], general, unavailable)
   } else if (keyword === 'minProperties') {
     const fields = Object.keys(node(owner.properties))
-    reason = naming('Supply at least one of: ', fields, general)
+    reason = naming('Supply at least one of: ', fields, general, unavailable)
   }
   return {
     path: safePath(schema, tokens),
@@ -338,7 +366,12 @@ function describe(schema: unknown, { error, owner }: Traced): ValidationIssue {
  * branch the value selects. Where its shapes have nothing to tell them apart, the one with the
  * fewest faults speaks alone, so no reply mixes the demands of two shapes.
  */
-function resolve(schema: unknown, traced: readonly Traced[], depth: number): ValidationIssue[] {
+function resolve(
+  schema: unknown,
+  traced: readonly Traced[],
+  depth: number,
+  unavailable: Unavailable,
+): ValidationIssue[] {
   const groups = new Map<Union | Traced, Traced[]>()
   for (const item of traced) {
     const key = item.choices[depth]?.union ?? item
@@ -352,7 +385,7 @@ function resolve(schema: unknown, traced: readonly Traced[], depth: number): Val
   return [...groups.values()].flatMap((group) => {
     const union = group[0].choices[depth]?.union
     if (!union) {
-      return [describe(schema, group[0])]
+      return [describe(schema, group[0], unavailable)]
     }
     const { settled, tokens } = union
     if ('issue' in settled) {
@@ -364,6 +397,7 @@ function resolve(schema: unknown, traced: readonly Traced[], depth: number): Val
           schema,
           group.filter((item) => item.choices[depth].branch === branch),
           depth + 1,
+          unavailable,
         ),
       )
       .filter((issues) => issues.length)
@@ -394,17 +428,20 @@ function distinctFirst(issues: readonly ValidationIssue[]): ValidationIssue[] {
 /**
  * The bounded issues of a refused value, from the errors its schema reported for it. They name
  * only what the schema owns: field names, allowed values and types, never the value's own content.
+ * None offers a name in `unavailable`: a value or field of the schema its sender cannot use.
  */
 export function copyValidationIssues(
   schema: unknown,
   errors: readonly ErrorObject[],
   value: unknown,
+  unavailable: readonly string[] = [],
 ): ValidationIssue[] {
+  const withheld = new Set<unknown>(unavailable)
   const unions = new Map<string, Union>()
-  const traced = errors.flatMap((error) => trace(schema, value, error, unions) ?? [])
+  const traced = errors.flatMap((error) => trace(schema, value, error, unions, withheld) ?? [])
   const issues: ValidationIssue[] = []
   const encoder = new TextEncoder()
-  for (const issue of distinctFirst(resolve(schema, traced, 0))) {
+  for (const issue of distinctFirst(resolve(schema, traced, 0, withheld))) {
     if (
       issues.length === MAX_ISSUES ||
       encoder.encode(JSON.stringify([...issues, issue])).byteLength > MAX_ISSUE_BYTES
