@@ -27,7 +27,7 @@ import {
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
-import { settleRevokedDispatches } from './runner.service.ts'
+import { executeManualDispatch, settleRevokedDispatches } from './runner.service.ts'
 import { runnerLifecycle, type RunnerLifecycle } from './runner-lifecycle.ts'
 
 useSystemClock()
@@ -410,6 +410,29 @@ describe('runner.service', () => {
       }
     },
   )
+
+  test('executeManualDispatch without an injected apply runs the child apply process and settles the dispatch', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      const snapshot = await executeManualDispatch(
+        fixture.runner.pool,
+        fixture.runnerConfig,
+        dispatch.workflowId,
+        dispatch.payload,
+      )
+      assert.strictEqual(snapshot.runId, dispatch.runId)
+      assert.strictEqual(snapshot.state, 'settled_complete')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: null,
+      })
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+      assert.strictEqual((await fixture.fake.stocks()).length, 1)
+    } finally {
+      await fixture.dispose()
+    }
+  })
 })
 
 type SequenceKind = 'start' | 'recovery' | LinkChoice

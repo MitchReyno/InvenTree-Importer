@@ -366,6 +366,12 @@
     "file": "tests/execution/effects-cutover.functional.test.ts",
     "reason": "cross-area",
     "areas": ["execution", "review", "operations"],
+    "why": "cases hold an earlier apply child's create open while a cutover fence, switch and claim bind run against it"
+  },
+  {
+    "file": "tests/execution/effects-cutover.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["execution", "review", "operations"],
     "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification and the packaged upgradeRetainedApply step, plus migration 0065's refusals"
   },
   {
@@ -381,7 +387,7 @@
     "why": "cases apply /4 runs against the fake and assert the requests sent and each effect's state, and many also assert what supportedEffectResultState offers for it (verify, resend, settle_without_link or nothing) before recovering"
   },
   {
-    "file": "tests/execution/supported-effects.functional.test.ts",
+    "file": "tests/execution/supported-effects.integration.test.ts",
     "reason": "cross-area",
     "areas": ["execution", "review"],
     "why": "cases take a Capture choice through Review's HTTP prepare, approve, start and recover, run executeManualDispatch and assert both the run Review reports and execution's effects, intents and requests to the fake"
@@ -453,7 +459,7 @@
     "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaService only uploads and reads back"
   },
   {
-    "file": "tests/media/media-executor.functional.test.ts",
+    "file": "tests/media/media-executor.integration.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
     "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner/runner.service.ts is the alternative"
@@ -588,7 +594,13 @@
     "file": "tests/processing/stage-preparation.functional.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
-    "why": "cases prepare and approve over the review routes (review), run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
+    "why": "the case prepares and approves a /3 add-stock run over the review routes (review), runs executeManualDispatch through the real apply child and asserts the Part image and stock photo uploads the fake inventory received (execution)"
+  },
+  {
+    "file": "tests/processing/stage-preparation.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["review", "execution"],
+    "why": "cases prepare and approve over the review routes (review), run executeManualDispatch in process and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
   },
   {
     "file": "tests/processing/host-stage-profile.integration.test.ts",
@@ -618,7 +630,13 @@
     "file": "tests/records/record-effects.functional.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
-    "why": "cases review, prepare, approve and recover over the review routes and run executeManualDispatch, asserting run state and recovery (review) and the location, supplier, stock and logo effects sent to and confirmed from the fake inventory (execution)"
+    "why": "cases review, prepare and approve over the review routes and run executeManualDispatch through the real apply child and host decoder, asserting supplier logo and stock attachment effects sent to and confirmed from the fake inventory (execution)"
+  },
+  {
+    "file": "tests/records/record-effects.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["review", "execution"],
+    "why": "cases review, prepare, approve and recover over the review routes and run executeManualDispatch in process, asserting run state and recovery (review) and the location, supplier and stock effects sent to and confirmed from the fake inventory (execution)"
   },
   {
     "file": "tests/records/records-proposed.integration.test.ts",

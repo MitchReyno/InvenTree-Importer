@@ -248,10 +248,18 @@ async function settleClaimed(
   }
 }
 
+/** Runs apply for one claimed non-read-only dispatch; defaults to `superviseApply`. */
+export type ManualDispatchApply = (
+  config: ManualRunnerConfig,
+  runId: string,
+  recoveryIds: string[],
+) => Promise<StockSnapshot>
+
 /**
  * One attempt that refuses rather than waits: the reason a dispatch would wait is thrown. For
  * callers outside the runner's workflow, such as tests that drive a dispatch directly.
- * `send` is the identity read's transport seam, for controlled tests only.
+ * `send` is the identity read's transport seam, and `apply` replaces `superviseApply` for
+ * controlled tests only.
  */
 export async function executeManualDispatch(
   pool: Pool,
@@ -259,9 +267,25 @@ export async function executeManualDispatch(
   workflowId: string,
   payload: unknown,
   send?: typeof fetch,
+  apply?: ManualDispatchApply,
 ) {
-  const outcome = await attemptManualDispatch(pool, config, workflowId, payload, () =>
-    requireDesignatedWriter(pool, config.deploymentId, config.profile, send),
+  const work: DispatchWork = apply
+    ? {
+        ...DISPATCH_WORK,
+        apply: (runConfig, { readOnly, runId, recoveryIds }) =>
+          readOnly
+            ? verifyInProcess(runConfig, runId, recoveryIds)
+            : apply(runConfig, runId, recoveryIds),
+      }
+    : DISPATCH_WORK
+  const outcome = await attemptManualDispatch(
+    pool,
+    config,
+    workflowId,
+    payload,
+    () => requireDesignatedWriter(pool, config.deploymentId, config.profile, send),
+    undefined,
+    work,
   )
   if (outcome.kind === 'waiting') {
     throw new Error(outcome.reason)
