@@ -1,0 +1,302 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
+import { batch, partA, ref } from '#/test/records-stage'
+import { render } from '#/test/render'
+import type { Save } from './draft'
+import { PartEditor } from './PartEditor'
+
+type Parameter = CapturePartSpecDto['parameters'][number]
+
+const savedSpec = (batch.parts[0].choice as { spec: CapturePartSpecDto }).spec
+const [composition] = savedSpec.parameters
+const film: Parameter = {
+  template: ref(904, 'parameter_template'),
+  category_mapping: ref(906, 'category_parameter'),
+  value: 'Film',
+}
+
+type Shown = {
+  dirty?: boolean
+  disabled?: boolean
+  record?: Partial<Pick<BatchRecordDto, 'reuse' | 'category_reason' | 'fields'>>
+}
+
+/** Part A's editor over its saved values, some of them changed. */
+function show(changes: Partial<CapturePartSpecDto> = {}, shown: Shown = {}) {
+  const save = vi.fn<Save>(async () => true)
+  const reports: Record<string, boolean> = {}
+  const reporters: Record<string, (dirty: boolean) => void> = {}
+
+  const reportFor = (source: string) =>
+    (reporters[source] ??= (dirty) => {
+      reports[source] = dirty
+    })
+
+  const editor = (next: Partial<CapturePartSpecDto>) => {
+    const spec = { ...savedSpec, ...next }
+    const holding = {
+      ...batch,
+      parts: batch.parts.map((part) =>
+        part.id === partA ? { ...part, choice: { mode: 'create', spec } } : part,
+      ),
+    } as CaptureSnapshotDto
+
+    return (
+      <PartEditor
+        batch={holding}
+        partId={partA}
+        spec={spec}
+        save={save}
+        disabled={shown.disabled ?? false}
+        reportFor={reportFor}
+        dirty={shown.dirty}
+        record={shown.record}
+      />
+    )
+  }
+
+  const view = render(editor(changes))
+
+  return {
+    save,
+    reports,
+    savedElsewhere: (next: Partial<CapturePartSpecDto>) => view.rerender(editor(next)),
+  }
+}
+
+const button = (name: string) => screen.getByRole('button', { name })
+
+const press = (name: string) => userEvent.click(button(name))
+
+const box = (name: string) => screen.getByRole('textbox', { name })
+
+const change = (operation: object) => ({
+  kind: 'record',
+  target: { kind: 'part', part_subject_id: partA },
+  operation,
+})
+
+async function retype(name: string, value: string) {
+  await userEvent.clear(box(name))
+  if (value) {
+    await userEvent.type(box(name), value)
+  }
+}
+
+test('a name is saved trimmed over the one it replaces, and never empty', async () => {
+  const { save, reports } = show()
+  expect(button('Save name')).toBeDisabled()
+  await retype('Name', '')
+  expect(button('Save name')).toBeDisabled()
+  await retype('Name', ' Metal film resistor ')
+  expect(reports.name).toBe(true)
+  await press('Save name')
+  expect(save.mock.calls).toEqual([
+    [change({ op: 'set_name', value: 'Metal film resistor', base: 'Carbon film resistor' })],
+  ])
+  expect(reports.name).toBe(false)
+})
+
+test('a name saved elsewhere must be kept or taken first', async () => {
+  const { save, savedElsewhere } = show()
+  await retype('Name', 'Mine')
+  savedElsewhere({ name: 'Theirs' })
+  expect(
+    screen.getByRole('group', { name: 'Name changed since you started editing' }),
+  ).toHaveTextContent('now Theirs.')
+  expect(button('Save name')).toBeDisabled()
+  await press('Keep mine')
+  await press('Save name')
+  expect(save.mock.calls).toEqual([[change({ op: 'set_name', value: 'Mine', base: 'Theirs' })]])
+})
+
+test('tags are saved once each, without blanks, and may all be removed', async () => {
+  const { save } = show()
+  expect(box('Tags')).toHaveValue('SMD')
+  await retype('Tags', ' SMD, , axial,SMD ')
+  await press('Save tags')
+  expect(save.mock.lastCall).toEqual([
+    change({ op: 'set_tags', tags: ['SMD', 'axial'], base: ['SMD'] }),
+  ])
+  await retype('Tags', '')
+  await press('Save tags')
+  expect(save.mock.lastCall![0]).toMatchObject({ operation: { op: 'set_tags', tags: [] } })
+})
+
+test('tags emptied elsewhere say so', async () => {
+  const { savedElsewhere } = show()
+  await retype('Tags', 'axial')
+  savedElsewhere({ tags: [] })
+  expect(
+    screen.getByRole('group', { name: 'Tags changed since you started editing' }),
+  ).toHaveTextContent('now empty.')
+})
+
+const MOVE = 'Move to category'
+
+const mapping = (name: string) => `${name} in Capacitors`
+
+async function moveToCapacitors() {
+  await pickOption(userEvent.setup(), MOVE, 'Capacitors')
+}
+
+test('a move offers the other categories, and maps or drops each parameter', async () => {
+  const { save, reports } = show({ parameters: [composition, film] })
+  await userEvent.click(picker(MOVE))
+  expect(listedOptions()).toEqual(['Keep Resistors', 'Capacitors'])
+  await userEvent.keyboard('{Escape}')
+
+  await moveToCapacitors()
+  expect(reports.category).toBe(true)
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Resistor type' }))
+  expect(picker(mapping('Resistor type'))).toBeDisabled()
+  await press('Save category')
+
+  expect(save.mock.calls).toEqual([
+    [
+      change({
+        op: 'set_category',
+        reference: ref(902, 'category'),
+        parameter_mappings: [
+          { template_pk: '201', category_mapping: ref(907, 'category_parameter') },
+        ],
+        drop_parameters: ['202'],
+        base: savedSpec.category,
+        base_dropped: [film],
+      }),
+    ],
+  ])
+  expect(pickerText(MOVE)).not.toContain('Capacitors')
+  expect(reports.category).toBe(false)
+})
+
+test('a parameter neither mapped nor dropped is never guessed', async () => {
+  const { save } = show()
+  await moveToCapacitors()
+  await press('Save category')
+  expect(save).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(pickerText(MOVE)).toContain('Capacitors')
+})
+
+test('a dropped parameter can be picked up again', async () => {
+  const { save } = show()
+  await moveToCapacitors()
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  const drop = screen.getByRole('checkbox', { name: 'Drop Composition' })
+  await userEvent.click(drop)
+  await userEvent.click(drop)
+  await press('Save category')
+  expect(save.mock.lastCall![0]).toMatchObject({
+    operation: {
+      drop_parameters: [],
+      base_dropped: [],
+      parameter_mappings: [{ template_pk: '201' }],
+    },
+  })
+})
+
+test('keeping the category gives up the move', async () => {
+  const { reports } = show()
+  await moveToCapacitors()
+  await pickOption(userEvent.setup(), MOVE, 'Keep Resistors')
+  expect(reports.category).toBe(false)
+  expect(screen.queryByRole('checkbox', { name: 'Drop Composition' })).toBeNull()
+  expect(button('Save category')).toBeDisabled()
+})
+
+test('a dropped value changed since is not dropped unseen', async () => {
+  const { save, savedElsewhere } = show()
+  await moveToCapacitors()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+  const newer = { ...composition, value: 'Ceramic' }
+  savedElsewhere({ parameters: [newer] })
+  const changed = within(
+    screen.getByRole('group', { name: 'Composition changed since you started editing' }),
+  )
+  expect(button('Save category')).toBeDisabled()
+  await userEvent.click(changed.getByRole('button', { name: 'Keep mine' }))
+  await press('Save category')
+  expect(save.mock.lastCall![0]).toMatchObject({ operation: { base_dropped: [newer] } })
+})
+
+test('taking the new value stops dropping it', async () => {
+  const { savedElsewhere } = show()
+  await moveToCapacitors()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+  savedElsewhere({ parameters: [{ ...composition, value: 'Ceramic' }] })
+  await press('Take the new value')
+  expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).not.toBeChecked()
+})
+
+test('a move that lands elsewhere clears this one', async () => {
+  const { reports, savedElsewhere } = show()
+  await moveToCapacitors()
+  savedElsewhere({ category: ref(902, 'category'), parameters: [] })
+  expect(reports.category).toBe(false)
+  expect(pickerText(MOVE)).not.toContain('Resistors')
+  expect(button('Save category')).toBeDisabled()
+})
+
+const reuse = {
+  reference: {
+    observation_id: ref(909, 'company').observation_id,
+    target_context_id: ref(909, 'company').target_context_id,
+    model: 'part' as const,
+    pk: '55',
+  },
+  label: 'CF-47 (55)',
+  reason: 'its tolerance differs',
+}
+
+test('a Part its step didn’t reuse can still be used', async () => {
+  const { save } = show({}, { record: { reuse } })
+  expect(screen.getByText(/Not reusing CF-47 \(55\): its tolerance differs/)).toBeVisible()
+  await press('Use CF-47 (55) instead')
+  expect(save.mock.calls).toEqual([
+    [{ kind: 'part', id: partA, choice: { mode: 'set', value: reuse.reference } }],
+  ])
+})
+
+test('using it waits for unsaved changes, which it would lose', () => {
+  show({}, { record: { reuse }, dirty: true })
+  expect(button('Use CF-47 (55) instead')).toBeDisabled()
+  expect(screen.getByText('Save or discard this Part’s changes first.')).toBeVisible()
+})
+
+test('why the category was chosen is said in whole sentences', () => {
+  show(
+    {},
+    {
+      record: {
+        category_reason: {
+          reason: 'it is a fixed resistor.',
+          alternative: { name: 'Thermistors', reason: 'the code is similar' },
+        } as BatchRecordDto['category_reason'],
+      },
+    },
+  )
+  expect(
+    screen.getByText(
+      'Chosen because it is a fixed resistor. Alternative considered: Thermistors (the code is similar).',
+    ),
+  ).toBeVisible()
+})
+
+test('a Part without parameters says so', () => {
+  show({ parameters: [] })
+  expect(screen.getByText('No parameters.')).toBeVisible()
+})
+
+test('a closed editor changes nothing', () => {
+  show({}, { disabled: true, record: { reuse } })
+  for (const name of ['Name', 'Tags']) {
+    expect(box(name)).toBeDisabled()
+  }
+  expect(picker(MOVE)).toBeDisabled()
+  expect(button('Use CF-47 (55) instead')).toBeDisabled()
+})

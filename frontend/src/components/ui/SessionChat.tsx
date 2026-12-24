@@ -12,8 +12,8 @@ const HINT = 'Enter to send · Shift+Enter for a new line'
 type SessionChatProps = {
   messages: ChatMessage[]
   onSend: (text: string) => boolean | void
-  /** Only a cancelled session stops taking messages. */
-  disabled?: boolean
+  /** Why the session takes no more messages; the box is closed while this is given. */
+  closedReason?: string
   /** Holds the draft but blocks sending, such as while an earlier message is unconfirmed. */
   sendDisabled?: boolean
   label?: string
@@ -28,7 +28,7 @@ type SessionChatProps = {
 export function SessionChat({
   messages,
   onSend,
-  disabled = false,
+  closedReason,
   sendDisabled = false,
   label = 'Message',
   maxLength,
@@ -41,6 +41,7 @@ export function SessionChat({
   const draftHandle = useDraftHandle()
   const [localDraft, setLocalDraft] = useState('')
   const draft = controlledDraft ?? localDraft
+  const disabled = closedReason !== undefined
 
   useEffect(() => {
     draftHandle.set(draft.trim() !== '')
@@ -117,7 +118,7 @@ export function SessionChat({
         </Button>
         <Hint id={hintId}>{HINT}</Hint>
       </Compose>
-      {disabled && <Closed>This session was cancelled, so it can’t take messages.</Closed>}
+      {disabled && <Closed>{closedReason}</Closed>}
     </Chat>
   )
 }
