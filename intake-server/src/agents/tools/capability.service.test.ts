@@ -56,7 +56,7 @@ describe('session capabilities', () => {
     }
   })
 
-  /** What a capability resolves to while `principal`'s session, changed so, holds it alone. */
+  /** What a capability resolves to when this many sessions, changed so, hold it. */
   async function resolved(change: { profileId?: string; lineageId?: string } = {}, holders = 1) {
     const held = { ...sessionPrincipal(), ...change }
     // In the order `selectCapabilitySession` selects them.
@@ -90,6 +90,7 @@ describe('session capabilities', () => {
 
   test('a capability nobody holds, or not a session’s own, resolves to nothing', async () => {
     assert.isUndefined((await resolved({}, 0)).found)
+    assert.isUndefined((await resolved({}, 2)).found)
     assert.isUndefined((await resolved({ profileId: 'retired-profile/1' })).found)
     assert.isUndefined((await resolved({ lineageId: ATTEMPT })).found)
   })
