@@ -267,9 +267,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: provider behaviour varies by model.
 
-- [ ] 9.1 Run the batch and record the findings.
+- [x] 9.1 Run the batch and record the findings.
 
-- [ ] 9.2 Fix pack wording the findings call for, or file known issues.
+- [x] 9.2 Fix pack wording the findings call for, or file known issues.
 
 ## 10. Sync specs and archive
 
