@@ -34,7 +34,6 @@
     "tests/fixtures/part-attachment-browser.ts",
     "tests/fixtures/session-browser.ts",
     "tests/fixtures/stalled-restore.ts",
-    "tests/fixtures/sign-in-web.ts",
     "tests/fixtures/web-bridge.ts",
     "tests/qualification/host-decoder-parity.ts",
     "tests/qualification/media-load.ts",

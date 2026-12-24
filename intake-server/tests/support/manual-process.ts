@@ -21,8 +21,6 @@ export async function manualProcess(
      * `/7` lot needs confirmed photos before it can be prepared.
      */
     stageInputs?: boolean
-    /** Another web entry module, in place of the two above. */
-    entry?: string
     /**
      * Starts the web and runner children in their own process groups, watching this process, so a
      * group signal aimed at the fixture does not reach them. The end-to-end fixture uses this
@@ -117,9 +115,7 @@ export async function manualProcess(
     webStderr = ''
     web = spawn(
       process.execPath,
-      nodeArgs(
-        options.entry ?? (options.stageInputs ? 'src/main.ts' : 'tests/fixtures/web-bridge.ts'),
-      ),
+      nodeArgs(options.stageInputs ? 'src/main.ts' : 'tests/fixtures/web-bridge.ts'),
       {
         cwd: SERVER_ROOT,
         env: {

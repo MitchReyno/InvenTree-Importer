@@ -22,7 +22,13 @@ export {
 } from './processing.ts'
 export { batchRecords } from './records.ts'
 export { liveAgentSettings, liveChanged, liveReady, type StreamRead } from './live.ts'
-export { bootstrapProblem, bootstrapReply, errorReply, healthReply } from './server.ts'
+export {
+  bootstrapProblem,
+  bootstrapReply,
+  errorReply,
+  healthReply,
+  signInBootstrapReply,
+} from './server.ts'
 export { continued, sessionAttempt } from './session.ts'
 export { clientOperation, clientRoutes, successStatus } from './operations.ts'
 export {

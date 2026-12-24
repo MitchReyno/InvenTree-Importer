@@ -6,6 +6,9 @@ import { Masthead } from './Masthead'
 type AppMastheadProps = {
   route: string | undefined
   status: ReactNode
+  devMode?: boolean
+  /** An access page stands in for the app's own pages. */
+  nameOnly?: boolean
 }
 
 const BATCHES: BreadcrumbItem = { label: 'Batches', href: '#' }
@@ -25,6 +28,13 @@ function routeBreadcrumb(route: string | undefined): BreadcrumbItem[] {
   return [{ label: 'Batches' }]
 }
 
-export function AppMasthead({ route, status }: AppMastheadProps) {
-  return <Masthead breadcrumb={routeBreadcrumb(route)} status={status} />
+export function AppMasthead({ route, status, devMode, nameOnly }: AppMastheadProps) {
+  return (
+    <Masthead
+      breadcrumb={routeBreadcrumb(route)}
+      status={status}
+      devMode={devMode}
+      nameOnly={nameOnly}
+    />
+  )
 }

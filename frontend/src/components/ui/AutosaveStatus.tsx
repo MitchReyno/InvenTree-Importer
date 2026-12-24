@@ -10,6 +10,8 @@ export type AutosaveState =
   | 'rejected'
   | 'conflict'
   | 'unconfirmed'
+  /** Nothing was applied, as the operator had no access. */
+  | 'no_access'
   /** The server can't tell whether the save applied, so only a Reload resolves it. */
   | 'unresolved'
   | 'disconnected'
@@ -35,18 +37,24 @@ const text: Record<AutosaveState, (revision: string) => string> = {
   disconnected: () => 'Not saved · connection unavailable; edits stay on this page',
   conflict: () => 'Not saved · another change was saved first. Your edits are kept here.',
   unconfirmed: () => 'Save not confirmed · it may or may not have been applied.',
+  no_access: () => 'Not saved · your access couldn’t be confirmed. Your edits are kept here.',
   unresolved: () => 'Couldn’t confirm this change',
 }
 
 /** States that need a decision, so they are announced as alerts with their actions. */
-const RECOVERY: ReadonlySet<AutosaveState> = new Set(['conflict', 'unconfirmed', 'unresolved'])
+const RECOVERY: ReadonlySet<AutosaveState> = new Set([
+  'conflict',
+  'unconfirmed',
+  'no_access',
+  'unresolved',
+])
 const RETRY_NAME = {
   Retry: 'Retry the same save',
   'Try again': 'Try the same save again',
 }
 
 /** States where sending the same save again is safe and useful. */
-const RETRY: ReadonlySet<AutosaveState> = new Set(['conflict', 'unconfirmed'])
+const RETRY: ReadonlySet<AutosaveState> = new Set(['conflict', 'unconfirmed', 'no_access'])
 
 /** Textual save state; recovery actions appear only where a human decision is needed. */
 export function AutosaveStatus({
@@ -97,6 +105,7 @@ const dotTone: Record<AutosaveState, string> = {
   invalid: color.warn,
   rejected: color.warn,
   unconfirmed: color.warn,
+  no_access: color.warn,
   unresolved: color.warn,
   disconnected: color.warn,
   conflict: color.bad,
@@ -121,6 +130,7 @@ const Status = styled.p<{ 'data-state': AutosaveState }>`
   &[data-state='rejected'],
   &[data-state='disconnected'],
   &[data-state='unconfirmed'],
+  &[data-state='no_access'],
   &[data-state='unresolved'] {
     color: ${color.warn};
   }

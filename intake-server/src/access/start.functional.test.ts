@@ -69,11 +69,7 @@ describe('the web process in sign-in mode', () => {
     { timeout: 120_000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await manualProcess(
-        undefined,
-        { entry: 'tests/fixtures/sign-in-web.ts' },
-        own,
-      )
+      const fixture = await manualProcess(undefined, { stageInputs: true }, own)
       await grantAccess(fixture.db.pool, fixture.api.name)
       const { origin } = fixture.config
       const issuer = await testIssuer({

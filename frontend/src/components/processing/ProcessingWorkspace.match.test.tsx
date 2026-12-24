@@ -661,6 +661,24 @@ describe('Processing › Match', () => {
     )
   })
 
+  test('a check refused for access after one with no answer still goes under the first key', async () => {
+    const user = userEvent.setup()
+    const client = clientFor(midway())
+    client.checkMatches
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+    mount(client)
+
+    const all = await screen.findByRole('button', { name: 'Check InvenTree again' })
+    for (const sends of [1, 2, 3]) {
+      await whenAvailable(all)
+      await user.click(all)
+      await waitFor(() => expect(client.checkMatches).toHaveBeenCalledTimes(sends))
+    }
+    const keys = client.checkMatches.mock.calls.map((call) => call[2])
+    expect(new Set(keys).size).toBe(1)
+  })
+
   test('a refused Change says Match is still waiting', async () => {
     const user = userEvent.setup()
     const client = clientFor(midway())

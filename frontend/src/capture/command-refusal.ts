@@ -1,5 +1,10 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { classifyFailure, failureMessage, isDefiniteRefusal } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  isDefiniteRefusal,
+  refusedForAccess,
+} from '#/operator/command-failure'
 
 /** Refusals only the field-answer route gives; each applied nothing. */
 const ANSWER_REFUSALS: Record<string, string> = {
@@ -19,6 +24,9 @@ export function captureCommandRefusal(
   | { kind: 'question_changed' }
   | { kind: 'refused'; message: string }
   | { kind: 'unknown' } {
+  if (refusedForAccess(error)) {
+    return { kind: 'refused', message: failureMessage(classifyFailure(error)) }
+  }
   if (!(error instanceof IntakeRequestError)) {
     return { kind: 'unknown' }
   }

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { BatchCreate } from '@invimport/contracts/api'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { Paragraph, Button } from '#/components/ui'
 import { Form, Input, Label, TextArea } from '#/forms'
+import { accessRefusal } from '#/operator/command-failure'
 
 type NewBatchValues = BatchCreate
 type NewBatchFormProps = {
@@ -17,6 +18,8 @@ export function NewBatchForm({ create, onDirtyChange, onDiscard }: NewBatchFormP
     defaultValues: { title: '', note: '' },
   })
   const [error, setError] = useState('')
+  // A create that got no answer may have saved, whatever a later attempt is told.
+  const unanswered = useRef(false)
 
   function reportDirty() {
     const { title, note } = getValues()
@@ -36,9 +39,13 @@ export function NewBatchForm({ create, onDirtyChange, onDiscard }: NewBatchFormP
       const batch = await create(input)
       onDirtyChange(false)
       location.hash = batch.id
-    } catch {
+    } catch (error) {
+      const refusal = accessRefusal(error)
+      unanswered.current ||= !refusal
       setError(
-        'Save could not be confirmed. Check the batch list before creating again; do not assume failure means nothing was saved.',
+        refusal && !unanswered.current
+          ? refusal.message
+          : 'Save could not be confirmed. Check the batch list before creating again; do not assume failure means nothing was saved.',
       )
     }
   }

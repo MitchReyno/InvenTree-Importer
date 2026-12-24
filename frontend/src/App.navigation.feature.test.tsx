@@ -343,7 +343,7 @@ test('an unavailable bootstrap refresh within the same scope preserves the mount
   await act(async () => {
     await cache.refetchQueries({ queryKey: ['bootstrap', location.origin] })
   })
-  await screen.findByText(/Showing the last development context/)
+  await screen.findByText(/Showing the last context/)
   expect(screen.getByLabelText('Batch title')).toHaveValue('Keep this draft while offline')
 })
 

@@ -591,6 +591,28 @@ test('a refused logo is reported and a replacement file can be chosen', async ()
   expect(dirty).toHaveBeenLastCalledWith(false)
 })
 
+test('a logo picked as access is lost is kept, and goes with Try again', async () => {
+  const uploadLogo = vi
+    .fn<NonNullable<SettingsPorts['uploadLogo']>>()
+    .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+    .mockReturnValue(new Promise(() => undefined))
+  const { user, panel } = setup({ uploadLogo })
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  await user.type(supplier, 'Rare Parts')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
+  await settle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+  const file = new File(['png'], 'logo.png', { type: 'image/png' })
+  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
+  await settle()
+  expect(await within(panel).findByText(/The logo isn’t uploaded yet/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try the same save again' }))
+  await settle()
+  expect(uploadLogo).toHaveBeenCalledTimes(2)
+  expect(uploadLogo.mock.calls[1][0]).toBe(file)
+})
+
 test('a supplier refused for a manufacturer draft’s name says which draft and what to do', async () => {
   const drafted: CaptureSnapshotDto = {
     ...batch,

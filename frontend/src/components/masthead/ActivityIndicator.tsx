@@ -88,6 +88,7 @@ export function ActivityIndicator({
   const { segments, running, progress, more } = chip
   const elsewhere = chip.subject?.batchId === batchId ? undefined : chip.subject?.batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
+  // TODO(#1440): one live refresh withholds that name.
   const shown = useCachedBatchReads(elsewhere)
   const pausedTitle = data?.paused_batches.find((entry) => entry.batch_id === elsewhere)?.title
   const idle = summary.idle

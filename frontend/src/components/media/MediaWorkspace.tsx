@@ -1,3 +1,4 @@
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { mediaDisplayLabels, mediaIdentityLabels } from '#/media/identity-labels'
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import styled from 'styled-components'
@@ -138,7 +139,7 @@ export function MediaWorkspace({
   const uploads = useUploadQueue({
     currentRevision: async () => (await state.refresh()).revision,
     upload: (file, key, revision) => client.upload(batch.id, revision, file.name, file, key),
-    finish: async (receipt, groupId) => {
+    finish: async (receipt, groupId, accessHeld) => {
       const current = await state.refresh()
       const original = current.evidence.find((item) => item.id === receipt.evidence_id)
       if (!original?.versions.some((version) => version.id === receipt.version.id)) {
@@ -154,6 +155,9 @@ export function MediaWorkspace({
       // sends no move; this file waits in Ungrouped rather than holding a selection for nothing.
       if (disabled || command.hasPendingIntent() || drafts.isDirty('selection')) {
         return false
+      }
+      if (!accessHeld()) {
+        throw new WritesBlocked('no_access')
       }
       // Original retention is complete before membership is attempted. The read above is fresh,
       // even if this handler's render still shows an earlier failed poll.

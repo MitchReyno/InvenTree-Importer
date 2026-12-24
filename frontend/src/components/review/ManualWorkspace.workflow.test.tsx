@@ -1072,6 +1072,19 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
   })
 }
 
+test('a command refused for access says so and doesn’t wait for a read', async () => {
+  const client = fakeClient()
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="review" />)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  vi.mocked(client.review).mockRejectedValue(new IntakeRequestError(401, 'sign_in_required'))
+  vi.mocked(client.workspace).mockReturnValue(new Promise(() => undefined))
+  const review = screen.getByRole('button', { name: 'Mark selected reviewed' })
+  await user.click(review)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session has ended')
+  await waitFor(() => expect(review).toBeEnabled())
+})
+
 test('a paged issue about a draft opens that draft', async () => {
   const read = vi.fn(async (): Promise<PreparationIssuePageDto> => ({
     kind: 'details',

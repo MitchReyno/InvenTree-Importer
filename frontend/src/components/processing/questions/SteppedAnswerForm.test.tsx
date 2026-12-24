@@ -1,3 +1,4 @@
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -302,6 +303,26 @@ test('an uncertain failure retries only the original answer and key', async () =
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   const [first, second] = answer.mock.calls
   expect(second).toEqual(first)
+})
+
+test('an answer refused for access can be changed, unless an earlier send got no answer', async () => {
+  const user = userEvent.setup()
+  const noAccess = new WritesBlocked('no_access')
+  const answer = vi.fn<Answer>().mockRejectedValueOnce(noAccess)
+  mount(oneStep, answer)
+  await user.click(screen.getByRole('radio', { name: /Yes, same Part/ }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('can’t confirm your access')
+  expect(screen.getByRole('radio', { name: /No, different Parts/ })).toBeEnabled()
+
+  answer.mockRejectedValueOnce(new Error('processing_command_not_confirmed'))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
+  answer.mockRejectedValueOnce(noAccess)
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not sent: the server didn’t answer')
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  const [, second, third, fourth] = answer.mock.calls
+  expect([third, fourth]).toEqual([second, second])
 })
 
 test('text limits count characters as the contract does, so 2048 emoji fit and one more doesn\u2019t', () => {

@@ -121,7 +121,6 @@ function startupFailureCode(error: unknown) {
     'invalid_secrets_directory',
     'secret_store_in_use',
     'unsupported_synthetic_route',
-    'sign_in_mode_unavailable',
     'invalid_access_mode',
     'invalid_sign_in_issuer',
     'invalid_sign_in_client',
@@ -155,18 +154,9 @@ function bindReadOnlyTarget(
   }
 }
 
-interface StartOptions {
-  /** Sign-in mode, which has no pages yet, may start. */
-  allowSignIn?: boolean
-}
-
-async function main(configure: typeof processingConfig, options: StartOptions) {
+async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   const access = accessSettings(process.env, config)
-  if (access.mode === 'inventree-login' && !options.allowSignIn) {
-    // The pages for signing in don't exist yet.
-    throw new Error('sign_in_mode_unavailable')
-  }
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
@@ -413,11 +403,11 @@ function logConfigured() {
 }
 
 /** Starts the web process. Only a test's own entry module passes anything. */
-export function startWeb(configure = processingConfig, options: StartOptions = {}) {
+export function startWeb(configure = processingConfig) {
   if (!logConfigured()) {
     return
   }
-  main(configure, options).catch((error: unknown) => {
+  main(configure).catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })

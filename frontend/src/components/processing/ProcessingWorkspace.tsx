@@ -1,3 +1,4 @@
+import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
@@ -477,6 +478,12 @@ export function ProcessingWorkspace({
       // The server read the answer and refused it; its form marks the step and keeps the draft.
       refusedAnswer = confirmedAnswerRefusal(failure)
       refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
+      if (refusedForAccess(failure)) {
+        // A read would wait for access, and nothing changed for one to show.
+        refuse(failureMessage(classifyFailure(failure)))
+        setBusy(false)
+        throw failure
+      }
       if (!refusedAnswer) {
         refuse(commandFailureMessage(failure, refusedFresh))
       }

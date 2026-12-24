@@ -606,6 +606,39 @@ function examinedServer() {
   return { server, ...asked }
 }
 
+test.each([
+  ['can then be changed', [401], /^(?!.*unconfirmed).*$/s, 2],
+  ['after one with no answer stays as it was sent', [500, 401], /earlier save is unconfirmed/, 2],
+])('an answer refused for access %s', async (_name, statuses, afterwards, sends) => {
+  const user = userEvent.setup()
+  const { server } = examinedServer()
+  const left = [...statuses]
+  let received = 0
+  server.on('POST /api/v1/batches/{id}/field-answers', () => {
+    received += 1
+    return left.shift() === 500
+      ? fail(500, 'internal_error', 'none')
+      : fail(401, 'sign_in_required', 'none')
+  })
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  const box = screen.getByRole('textbox', { name: 'Something else' })
+  const save = screen.getByRole('button', { name: 'Save answer' })
+  await user.type(box, '4')
+  for (const status of statuses) {
+    await user.click(save)
+    expect(
+      await screen.findByText(status === 500 ? /Save not confirmed/ : /Your session has ended/),
+    ).toBeVisible()
+  }
+  await user.type(box, '8')
+  await user.click(save)
+  await waitFor(() => expect(document.body.textContent).toMatch(afterwards))
+  await waitFor(() => expect(received).toBe(sends))
+})
+
 test('an answer typed in Processing › Examine stays when its question has changed', async () => {
   const user = userEvent.setup()
   const { server } = examinedServer()

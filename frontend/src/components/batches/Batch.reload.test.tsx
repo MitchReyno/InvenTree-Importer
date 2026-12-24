@@ -16,7 +16,9 @@ import {
   captureSnapshot,
   nextCapture,
 } from '@invimport/contracts/testing'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
+import type { CatalogueClient } from '#/catalogue/types'
 import type { ManualClient } from '#/manual/types'
 import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
@@ -649,4 +651,48 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('choosing a record without access says why, not that the inventory is unavailable', async () => {
+  const user = userEvent.setup()
+  const observe = vi.fn(async () => {
+    throw new IntakeRequestError(401, 'sign_in_required')
+  })
+  const drawer = {
+    kind: 'location',
+    pk: '41',
+    name: 'Drawer 4',
+    description: '',
+    path: 'Drawer 4',
+    parent_pk: null,
+    structural: false,
+  }
+  const found = {
+    model: 'location',
+    target_context_id: fixtureScope.targetContextId,
+    coverage: { loaded: 1, total: 1, truncated: false },
+  }
+  const catalogue = {
+    candidates: vi.fn(async () => ({ ...found, candidates: [drawer] })),
+    search: vi.fn(async (_id: string, _model: string, query: string) => ({
+      ...found,
+      query,
+      results: [drawer],
+      exact_id: { status: 'not_requested' },
+    })),
+  } as unknown as CatalogueClient
+  render(
+    <Batch
+      id={batchId}
+      client={{ read: async () => saved, observe } as unknown as Client}
+      manual={{} as ManualClient}
+      route={`${batchId}/capture`}
+      onDirtyChange={vi.fn()}
+    />,
+    { cache, clients: { processing: processingClient(), catalogue } },
+  )
+  await user.type(await screen.findByRole('combobox', { name: 'Default location' }), 'Draw')
+  await user.click(await screen.findByRole('option', { name: /Drawer/ }))
+  expect(await screen.findByText(/Your session has ended/)).toBeVisible()
+  expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
 })

@@ -3,6 +3,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { BatchDefaultRecordDto, BatchDefaultsDto } from '@invimport/contracts'
 import { SettingRow, Small } from '#/components/ui'
 import type { BatchDefaultsClient } from '#/catalogue/types'
+import { refusedForAccess } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { SaveBar, type SaveState } from './SaveBar'
 import { Stack } from './agents/Stack'
@@ -23,7 +24,11 @@ const draftOf = (saved: BatchDefaultsDto): Draft => ({
 const REFUSED = {
   missing: "That record isn't in InvenTree any more. Choose another and save again.",
   unchecked: "InvenTree couldn't be checked, so nothing was saved. Try again.",
+  no_access:
+    'Bench Intake couldn’t confirm your access, so nothing was saved. Save again once it can.',
 }
+
+const isRefused = (state: string): state is keyof typeof REFUSED => state in REFUSED
 
 /** The default location and supplier, picked from InvenTree and saved under one revision. */
 export function BatchDefaultsForm({
@@ -49,7 +54,7 @@ export function BatchDefaultsForm({
   // Until the first edit the form shows the latest load.
   const [edit, setEdit] = useState<{ base: BatchDefaultsDto; draft: Draft } | null>(null)
   const draft = edit?.draft ?? draftOf(loaded)
-  const [state, setState] = useState<SaveState | 'missing' | 'unchecked'>('idle')
+  const [state, setState] = useState<SaveState | keyof typeof REFUSED>('idle')
   const busy = state === 'saving' || state === 'reloading'
 
   function choose(field: keyof Draft, record: BatchDefaultRecordDto | null) {
@@ -113,7 +118,10 @@ export function BatchDefaultsForm({
         setState('missing')
       } else if (code === 'catalogue_unavailable') {
         setState('unchecked')
+      } else if (refusedForAccess(caught)) {
+        setState('no_access')
       } else {
+        // TODO(#1404): no Try again is offered, though the message promises one.
         setState('failed')
       }
     }
@@ -169,7 +177,7 @@ export function BatchDefaultsForm({
       <SettingRow label="Save defaults">
         <Stack>
           <SaveBar
-            state={state === 'missing' || state === 'unchecked' ? 'idle' : state}
+            state={isRefused(state) ? 'idle' : state}
             busy={busy}
             savedMessage="Saved. Batches created from now on start with these."
             onSave={() => void save()}
@@ -177,9 +185,7 @@ export function BatchDefaultsForm({
             onDiscard={discard}
             dirty={edit !== null}
           />
-          {(state === 'missing' || state === 'unchecked') && (
-            <Small role="alert">{REFUSED[state]}</Small>
-          )}
+          {isRefused(state) && <Small role="alert">{REFUSED[state]}</Small>}
         </Stack>
       </SettingRow>
     </SettingsCard>

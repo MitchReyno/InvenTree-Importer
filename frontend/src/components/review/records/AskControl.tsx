@@ -8,6 +8,7 @@ import { useReportDirty } from '#/navigation/useReportDirty'
 import { useAsyncAction } from '#/lifecycle/useAsyncAction'
 import { useAskReason } from '#/context'
 
+// TODO(#1439): a send refused for access was never queued.
 const NOT_CONFIRMED =
   'Not confirmed, and it may already be queued. Sending again cannot queue it twice.'
 

@@ -149,6 +149,10 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
 
     // Each key is reconciled on its own, so a slow read never holds back another key's refresh.
     const refreshRetainedReads = () => {
+      if (gate?.blocked() === 'no_access') {
+        // Reads would only queue up; the subscription made once access returns reads them again.
+        return
+      }
       for (const query of queryClient
         .getQueryCache()
         .findAll({ queryKey: serverQueryKey(scope) })) {

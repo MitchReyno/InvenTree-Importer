@@ -385,6 +385,8 @@ export interface AppServer {
   accepted: string[]
   /** The server is from a build before database histories. */
   legacy: boolean
+  /** Refuses a request before its route runs, as a gate does. */
+  guard?: (request: FakeRequest) => unknown
   /** Adds or replaces a route; it answers as a legacy build while `legacy` is set. */
   on(route: string, handler: Handler): AppServer
   /** Restarts the server in a phase, on `history` or the one it served before. */
@@ -452,6 +454,10 @@ export function appServer(
   const on = (route: string, handler: Handler) =>
     intake.on(route, async (request) => {
       const otherBatch = route.includes('/batches/{id}') && request.params.id !== app.batch.id
+      const refused = app.guard?.(request)
+      if (refused) {
+        return refused
+      }
       const given = otherBatch ? anotherBatch(route, request) : await handler(request)
       return app.legacy ? legacyReply(request, given) : given
     })
