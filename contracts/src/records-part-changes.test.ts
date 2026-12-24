@@ -53,6 +53,18 @@ describe('records-part-changes', () => {
     )
   })
 
+  test('a value to fill isn’t also listed as unsupported, unless nothing offers it', () => {
+    const fill = { ...owned, kind: 'parameter', label: 'Tolerance', template_pk: '11' }
+    const given = { template: { pk: '11' }, name: 'Tolerance', value: '1%' }
+    const record = (fields: object) =>
+      ({ fills: [{ ...fill, ...fields }] }) as unknown as BatchRecordDto
+    const { proposed } = offer
+    assert.isTrue(saysChange(record({ proposed }), 'parameters.0', given))
+    assert.isFalse(saysChange(record({ proposed }), 'parameters.0', { ...given, value: '2%' }))
+    // One to check again has only what was confirmed.
+    assert.isFalse(saysChange(record({ state: 'needs_recheck' }), 'parameters.0', given))
+  })
+
   test('a value offered as a change isn’t also listed as unsupported', () => {
     const record = { part_changes: [offer, maker] } as unknown as BatchRecordDto
     const given = { template: { pk: '11' }, name: 'Tolerance', value: '1%' }

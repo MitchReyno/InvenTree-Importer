@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import {
   attributedPks,
+  differingFields,
   fieldsMatch,
   replyRules,
   sameDecimal,
@@ -64,6 +65,13 @@ describe('effects-evidence', () => {
     assert.isTrue(fieldsMatch({ image: '/media/a.png' }, { image: true }))
     assert.isFalse(fieldsMatch({ image: '' }, { image: true }))
     assert.isFalse(fieldsMatch({ image: null }, { image: true }))
+  })
+
+  test('the fields that differ are named, one it lacks among them', () => {
+    const body = { name: 'R1', category: '5', copy_category_parameters: false, units: 'ohm' }
+
+    assert.deepEqual(differingFields({ name: 'R2', category: 5 }, body), ['name', 'units'])
+    assert.deepEqual(differingFields({ name: 'R1', category: 5, units: 'ohm' }, body), [])
   })
 
   test("InvenTree's own spelling of a quantity or model matches only for /4", () => {

@@ -12,8 +12,10 @@ import {
   missingPk,
   objectBody,
   partDeleted,
+  pageLinks,
   partMissing,
   recorded,
+  RECORD_REFUSED,
   recordedRow,
   relatedPk,
   reply,
@@ -181,6 +183,9 @@ function barcodeHash(data: string) {
 export async function initializeInventreeFake(pool: Pool) {
   await pool.query(
     `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
+     ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz NOT NULL DEFAULT now();
+     -- An item someone adds by hand (addItem) answers no request of the app's.
+     ALTER TABLE fake_stock ALTER COLUMN request_id DROP NOT NULL;
      CREATE TABLE IF NOT EXISTS fake_deferred_link (
        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
        item text NOT NULL,
@@ -237,6 +242,19 @@ export async function takeFromItem(pool: Pool, item: string) {
   await pool.query('UPDATE fake_stock SET quantity = (quantity::numeric + 1)::text WHERE pk = $1', [
     item,
   ])
+}
+
+/** Someone adds an item in InvenTree, now unless `created` says when. Returns its PK. */
+export async function addItem(
+  pool: Pool,
+  item: { part: string; location: string | null; quantity: string; created?: Date },
+) {
+  const stored = await pool.query<{ pk: string }>(
+    `INSERT INTO fake_stock (part, location, quantity, barcode, created)
+     VALUES ($1, $2, $3, '', COALESCE($4, now())) RETURNING pk`,
+    [item.part, item.location, item.quantity, item.created ?? null],
+  )
+  return stored.rows[0]!.pk
 }
 
 /**
@@ -419,12 +437,20 @@ export async function keyItem(pool: Pool, item: string, data: string) {
   ])
 }
 
+/**
+ * A stored item's own columns. InvenTree answers a creation time to the minute in its own zone
+ * (InvenTree/settings.py:514 and 735), here UTC.
+ */
+const STOCK_COLUMNS = `pk, part, location, quantity, barcode_hash,
+  to_char(created AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS creation_date`
+
 interface StockRow {
   pk: string
   part: string
   location: string | null
   quantity: string
   barcode_hash: string
+  creation_date: string
   /** `/5` only: the details a create or `PATCH` stored, in the reply's own fields. */
   details?: Json
   /** `/5` only: whether a `PATCH` changed the item. */
@@ -476,6 +502,7 @@ function stockFields(row: StockRow) {
     quantity: Number(row.quantity),
     location: row.location === null ? null : Number(row.location),
     barcode_hash: row.barcode_hash,
+    creation_date: row.creation_date,
   }
 }
 
@@ -508,10 +535,7 @@ function pythonText(value: unknown, key = ''): unknown {
 }
 
 export async function stockRow(client: Client, pk: string): Promise<StockRow | undefined> {
-  const result = await client.query(
-    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk = $1',
-    [pk],
-  )
+  const result = await client.query(`SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE pk = $1`, [pk])
   return result.rows[0] as StockRow | undefined
 }
 
@@ -536,8 +560,12 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  * - `malformed`: a stock create is stored and its reply names the item and nothing else.
  *
  * Under `/5` it answers the routes `/4` has recordings for, once the front door has admitted the
- * request, with two more faults: `attachment_drop_<model_type>`, as `attachment_drop` for that
- * model's uploads only, and `stock_tags_partial`, where a tags read leaves out the last tag.
+ * request, with more faults for one model's uploads, and `stock_tags_partial`, where a tags read
+ * leaves out the last tag:
+ * - `attachment_drop_<model_type>`: as `attachment_drop`;
+ * - `attachment_refused_<model_type>`: a validation plugin refuses the upload before it is stored;
+ * - `attachment_refused_kept_<model_type>`: it refuses the second save `Attachment.save` makes to
+ *   record the file's size (common/models.py), which leaves the row and file of the first.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -613,6 +641,14 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'POST' && path === '/api/stock/') {
     await stockCreate(pool, response, url, bytes, fault, requestId, fifth)
+    return true
+  }
+  if (
+    request.method === 'GET' &&
+    path === '/api/stock/' &&
+    url.searchParams.get('ordering') === '-creation_date'
+  ) {
+    await newestStock(pool, request, response, url.searchParams, fifth)
     return true
   }
   if (
@@ -849,7 +885,7 @@ async function insertStock(
   const stored = await client.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
      VALUES ($1, $2, $3, $4, '')
-     RETURNING pk, part, location, quantity, barcode_hash`,
+     RETURNING ${STOCK_COLUMNS}`,
     [requestId, part, location, quantity],
   )
   return stored.rows[0] as StockRow
@@ -882,6 +918,36 @@ async function stockReadRequest(
   reply(response, 200, stockRead(item, url.search === '?tags=true' ? tags : null))
 }
 
+/**
+ * One Part's own items, newest first, each a whole item (`stock_list_for_part.json`). `StockList`
+ * orders by `creation_date` when asked (stock/api.py:1344); items of one time are in the order the
+ * database gives, here by PK. A seeded item has no creation time to order by.
+ */
+async function newestStock(
+  pool: Pool,
+  request: IncomingMessage,
+  response: ServerResponse,
+  query: URLSearchParams,
+  fifth: boolean,
+) {
+  const part = relatedPk(query.get('part') ?? '')
+  if (!part || query.get('include_variants') !== 'false') {
+    unmodelled(response, 'stock_newest_query')
+    return
+  }
+  const items = await pool.query<StockRow>(
+    `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE part = $1 ORDER BY created DESC, pk`,
+    [part],
+  )
+  const [limit, offset] = [Number(query.get('limit')), Number(query.get('offset') ?? '0')]
+  const results: Json[] = []
+  for (const row of items.rows.slice(offset, offset + limit)) {
+    results.push(stockRead(await detailed(pool, row, fifth), null))
+  }
+  const count = items.rows.length
+  reply(response, 200, { count, ...pageLinks(request, count, limit, offset), results })
+}
+
 /** Whether a test seeded this record for Match's lists, which hold too little for its detail. */
 async function seeded(
   client: Client,
@@ -904,7 +970,7 @@ async function lockBarcodes(client: { query: Pool['query'] }) {
 
 async function keyOwner(client: { query: Pool['query'] }, hash: string) {
   const result = await client.query(
-    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE barcode_hash = $1',
+    `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE barcode_hash = $1`,
     [hash],
   )
   return result.rows[0] as StockRow | undefined
@@ -915,7 +981,7 @@ async function takeKey(client: { query: Pool['query'] }, hash: string, requestId
   const result = await client.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode, barcode_hash)
      VALUES ($1, $2, NULL, '1', '', $3)
-     RETURNING pk, part, location, quantity, barcode_hash`,
+     RETURNING ${STOCK_COLUMNS}`,
     [requestId, FOREIGN_ITEM_PART, hash],
   )
   return result.rows[0] as StockRow
@@ -980,7 +1046,8 @@ async function barcodeScan(
  * `barcode_link_free.json`: 200 (the schema says 201). `sequence_link_replaces_key.json`: a link
  * to a keyed item replaces its key. `barcode_link_taken.json` and
  * `barcode_link_same_item_again.json`: a key any item holds, this one included, is refused with
- * 400 naming the owner.
+ * 400 naming the owner. A deleted item is refused by `BarcodeAssignMixin`'s related field
+ * (plugin/base/barcodes/serializers.py), read from the source, not recorded.
  */
 async function barcodeLink(
   pool: Pool,
@@ -1026,7 +1093,7 @@ async function barcodeLink(
     return
   }
   if (outcome.kind === 'missing') {
-    unmodelled(response, 'link_item_missing')
+    reply(response, 400, { stockitem: [missingPk(itemPk)] })
     return
   }
   if (outcome.kind === 'taken') {
@@ -1155,7 +1222,13 @@ async function attachmentUpload(
     if (value.modelType === 'stockitem' && !(await stockRow(client, value.modelId))) {
       return unmodelledAnswer('attachment_item_missing')
     }
+    if (fifth && fault === `attachment_refused_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const body = { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags }
     return { status: 201, body }
   })

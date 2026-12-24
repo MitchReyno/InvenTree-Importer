@@ -13,8 +13,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * a proposed name or description would replace to the records read; level 9 added what became of a
  * message sent to one session, and each lot's brief in a group's, to the session history; level 10
  * added whether a question blocks approval to the Processing read, and flagged problems to the
- * attention read; level 11 added why a page extract failed, and where a fetched file came from, to the
- * media snapshot, and the datasheet address a Part can fetch to the records read.
+ * attention read; level 11 added the answers an unknown effect takes, and what they and refusals
+ * rule out, to the run reads; level 12 added why a page extract failed, and where a fetched file
+ * came from, to the media snapshot, and the datasheet address a Part can fetch to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -39,9 +40,12 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   moved_to: 9,
   lot_briefs: 9,
   blocks_approval: 10,
-  extract_failure: 11,
-  fetched_from: 11,
-  datasheet_fetch: 11,
+  effect_answers: 11,
+  effect_answered_at: 11,
+  not_sent_because: 11,
+  extract_failure: 12,
+  fetched_from: 12,
+  datasheet_fetch: 12,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -54,6 +58,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
 const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  conflict: { create_not_made: 11, record_kept_as_found: 11 },
 }
 
 /**
@@ -68,7 +73,7 @@ const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
  * The read level that added each later kind of recipe. A file version or its request can't be read
  * without its recipe, so it is taken out of its list.
  */
-const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 11 }
+const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 12 }
 
 /**
  * The read level that added a record edit's `base`, by operation. The field's name is older on other

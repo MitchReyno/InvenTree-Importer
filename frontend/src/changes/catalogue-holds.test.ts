@@ -11,10 +11,19 @@ import {
   SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
+  withMakerFile,
+  MAKER_FILE_KEY,
   categoryDeleted,
   changedBefore,
   madeBefore,
 } from '#/components/changes/fixtures/catalogue-round'
+import {
+  KEYS as CHANGES,
+  MADE,
+  partBatch,
+  partRun,
+  type Results as ChangeResults,
+} from '#/components/changes/fixtures/existing-part-round'
 import { heldRecords, waitingText } from './catalogue-holds'
 
 type Results = Parameters<typeof catalogueRun>[0]
@@ -64,6 +73,18 @@ describe('what holds an unsent effect', () => {
     expect(heldIn(inspected('matches')).size).toBe(0)
   })
 
+  it('is a new Part’s own manufacturer part for the files on it, and for nothing else', () => {
+    const made = madeBefore(SUPPLIER_PART_KEY)
+    const changed = { ...made[MANUFACTURER_PART_KEY], verification: 'missing_or_changed' as const }
+    // The lost value stops every offer, so nothing but the rule keeps the supplier part out.
+    const run = withMakerFile(
+      catalogueRun({ ...made, [PARAMETER_KEY]: LOST, [MANUFACTURER_PART_KEY]: changed }),
+    )
+    const held = heldRecords(run, catalogueBatch)
+    expect(held.get(MAKER_FILE_KEY)).toEqual([expect.stringContaining('manufacturer part “')])
+    expect(held.has(SUPPLIER_PART_KEY)).toBe(false)
+  })
+
   it('is left out for what never will be sent', () => {
     expect(heldIn(categoryDeleted()).size).toBe(0)
     // Another changed record holds nothing either: the barcode step isn't marked as its line is.
@@ -91,4 +112,36 @@ it('says what an effect waits for, and what lets it go on', () => {
   )
   const many = Array.from({ length: 11 }, (_, index) => `C${index + 1}`)
   expect(waitingText(many, 'Not sent')).toContain('C8 and 3 more. The latest')
+})
+
+describe('what holds a supplier part added to an existing Part', () => {
+  const held = (results: ChangeResults, drafted = false) =>
+    heldRecords(partRun(results, { drafted }), partBatch)
+
+  const changed = { ...MADE.manufacturerPart, verification: 'missing_or_changed' as const }
+
+  it('is its manufacturer part, once an inspection finds that changed', () => {
+    expect([...held({ manufacturerPart: changed })]).toEqual([
+      [CHANGES.supplierPart, ['the new manufacturer part “RC0603 · Yageo”']],
+    ])
+    expect(held({ manufacturerPart: MADE.manufacturerPart }).size).toBe(0)
+  })
+
+  it('is the drafted manufacturer behind both', () => {
+    const maker = { ...MADE.maker, verification: 'unavailable' as const }
+    expect([...held({ maker }, true)]).toEqual([
+      [CHANGES.manufacturerPart, [SEEQ]],
+      [CHANGES.supplierPart, [SEEQ]],
+    ])
+  })
+
+  // `withUnconfirmedDependencies` (intake-server): a step already ruled out waits for nothing.
+  it('is nothing for one ruled out by its manufacturer part’s conflict', () => {
+    const maker = { ...MADE.maker, verification: 'missing_or_changed' as const }
+    const ruledOut: ChangeResults = {
+      maker,
+      manufacturerPart: { conflict: 'company_role_missing' },
+    }
+    expect(held(ruledOut, true).size).toBe(0)
+  })
 })

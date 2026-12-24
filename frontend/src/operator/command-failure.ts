@@ -116,10 +116,28 @@ const REJECTION_MESSAGES: Record<string, string> = {
   media_capacity:
     'This batch, or this file, holds as many versions as it can, so nothing more was added.',
   ...FETCH_REFUSALS,
+  invalid_parameter_fill:
+    'InvenTree couldn’t keep this value exactly as typed, so nothing was saved. Use up to 256 ordinary characters.',
+  parameter_not_changed:
+    'This is the value InvenTree already has, so there is nothing to change. Nothing was saved.',
+  existing_part_not_used:
+    'This lot doesn’t use that Part any more, so nothing was saved. Reload to see the Part it uses.',
+  fill_not_decided:
+    'Match no longer decides to fill what’s missing on that Part for this lot, so nothing was saved. Reload to see its decision.',
+  fill_template_not_missing:
+    'The Part isn’t missing this parameter any more, so nothing was saved. Reload to see what it has.',
+  fill_source_mismatch:
+    'Research’s value has changed since it was shown, so nothing was saved. Reload, then compare it again.',
+  invalid_company_part_number:
+    'InvenTree couldn’t keep this number exactly as typed, so nothing was saved. Use up to 100 ordinary characters.',
+  company_draft_unavailable:
+    'That new manufacturer was retired from this batch, so nothing was saved. Choose another company.',
+  company_role_incompatible:
+    'InvenTree doesn’t have that company in this role, so nothing was saved. Choose another company.',
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
-/** Refusals of a stock detail or catalogue draft edit: definite, so nothing was applied. */
+/** Refusals of a batch edit that are definite: nothing was applied. */
 const DEFINITE_REFUSALS = new Set([
   'catalogue_draft_changed',
   'catalogue_draft_base_missing',
@@ -145,6 +163,16 @@ const DEFINITE_REFUSALS = new Set([
   'tags_too_many',
   'stock_field_changed',
   'stock_base_missing',
+  'invalid_parameter_fill',
+  'parameter_not_changed',
+  'existing_part_not_used',
+  'fill_not_decided',
+  'fill_template_not_missing',
+  'fill_source_mismatch',
+  'invalid_company_part_number',
+  'company_draft_unavailable',
+  'company_role_incompatible',
+  'lot_retired',
 ])
 
 export function isDefiniteRefusal(code: string) {

@@ -1,6 +1,7 @@
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
 import { supportedCreateBody } from '#/execution/effects/effects-body.service.ts'
+import type { AnswerFacts } from '#/execution/effects/create-answers.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import {
   companyCreateKey,
@@ -293,6 +294,19 @@ export function existingPartPlan() {
   }
 }
 
+/** What the operator can answer for an effect sent long ago, with nothing read since. */
+export function answerFacts(fields: Partial<AnswerFacts> = {}): AnswerFacts {
+  return {
+    sentAt: new Date('2020-01-01T00:00:00Z'),
+    check: null,
+    matchingStock: [],
+    ruledOut: [],
+    stockUnread: false,
+    heldBefore: new Set(),
+    ...fields,
+  }
+}
+
 /** One effect as the journal derives it before anything is sent. */
 export function supportedState(fields: Partial<SupportedState> = {}): SupportedState {
   return {
@@ -305,6 +319,7 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     rejected: false,
     refusedFields: [],
     conflict: null,
+    conflictAt: null,
     keyOwner: null,
     attributionUnreadable: false,
     linkFacts: null,
@@ -312,9 +327,10 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     dependencyUnconfirmed: false,
     recordDeleted: false,
     targetDeleted: false,
-    dependencyConflict: false,
+    ruledOutBy: null,
     existingRecord: null,
     parentDeleted: false,
+    answerFacts: null,
     ...fields,
   }
 }

@@ -14,11 +14,20 @@ import {
   SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
+  withMakerFile,
+  MAKER_FILE_KEY,
   categoryDeleted,
   madeBefore,
   refusal,
 } from '#/components/changes/fixtures/catalogue-round'
 import {
+  KEYS as CHANGES,
+  MADE,
+  partBatch,
+  partRun,
+} from '#/components/changes/fixtures/existing-part-round'
+import {
+  awaitedRecord,
   effectTitle,
   heldBack,
   partNeverMade,
@@ -139,7 +148,7 @@ describe('a refused create', () => {
 
   it('names the fields InvenTree refused in plain words', () => {
     expect(textFor(KEYS.accessTime, 'units')).toBe(
-      'InvenTree refused this parameter template’s units, so nothing was created. The round stays open, so a corrected value cannot be sent yet.',
+      'InvenTree refused this parameter template’s units, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot.',
     )
     expect(textFor(KEYS.eprom, 'name', 'parent')).toMatch(
       /^InvenTree refused this category’s name and parent category, so/,
@@ -150,9 +159,16 @@ describe('a refused create', () => {
     expect(textFor(KEYS.maker, 'is_manufacturer')).toMatch(/’s is manufacturer, so/)
   })
 
+  it('says how else to add what it refused, by what it was for', () => {
+    expect(textFor(PARAMETER_KEY)).toBe(
+      'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    )
+    expect(textFor(LOT)).toMatch(/To send a corrected value, add a new lot\.$/)
+  })
+
   it('says InvenTree may have the record when it names no field', () => {
     expect(textFor(KEYS.maker)).toBe(
-      'InvenTree refused this manufacturer without naming a field, so nothing was created. It may already have the same record. The round stays open, so a corrected value cannot be sent yet.',
+      'InvenTree refused this manufacturer without naming a field, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot. It may already have the same record.',
     )
   })
 })
@@ -232,5 +248,81 @@ describe('the heading of what is written to a Part', () => {
     expect(laterTitle(SUPPLIER_PART_KEY, { supplier: '99', SKU: 'DS-27C256' }, made)).toBe(
       'Create supplier relationship',
     )
+  })
+})
+
+describe('a change to an existing Part', () => {
+  const titles = (batch = partBatch, drafted = false) => {
+    const effects = effectsOf(partRun({}, { drafted }))
+    return effects.map((effect) => effectTitle(effect, effects, batch))
+  }
+
+  it('is headed by its old and new value, or the number and company it adds', () => {
+    expect(titles()).toEqual([
+      'Change a parameter’s value: Tolerance: 5% → 1%',
+      // The batch never read this template, so only its number is known.
+      'Change a parameter’s value: Parameter 212: Commercial → Military',
+      'Add a manufacturer part to the Part: RC0603 · Yageo',
+      'Add a supplier part to the Part: 603-RC0603 · Mouser',
+    ])
+    expect(titles(partBatch, true)).toContain('Add a manufacturer part to the Part: RC0603 · SEEQ')
+    expect(titles({ ...partBatch, observations: [] })).toContain(
+      'Add a supplier part to the Part: 603-RC0603 · company #7002',
+    )
+  })
+
+  const held = (key: string, results: Parameters<typeof partRun>[0], drafted = false) => {
+    const effects = effectsOf(partRun(results, { drafted }))
+    return heldBack(
+      effects.find((item) => item.operation_key === key)!,
+      effects,
+      partBatch,
+    )
+  }
+
+  const SUPPLIER = 'supplier part “603-RC0603 · Mouser”'
+
+  it('is held back by a lost manufacturer, or a lost manufacturer part', () => {
+    expect(held(CHANGES.maker, { maker: LOST }, true)).toEqual([
+      'manufacturer part “RC0603 · SEEQ”',
+      SUPPLIER,
+    ])
+    expect(held(CHANGES.manufacturerPart, { manufacturerPart: LOST })).toEqual([SUPPLIER])
+    expect(held(CHANGES.manufacturerPart, MADE)).toEqual([])
+  })
+
+  it('is a file held back by a new Part’s own manufacturer part, or by the Part before it', () => {
+    const waits = (lost: string) => {
+      const effects = effectsOf(withMakerFile(catalogueRun({ ...madeBefore(lost), [lost]: LOST })))
+      const [effect, file] = [lost, MAKER_FILE_KEY].map((key) =>
+        effects.find((item) => item.operation_key === key)!,
+      )
+      return {
+        held: heldBack(effect!, effects, catalogueBatch),
+        awaited: awaitedRecord(file!, effects, catalogueBatch),
+      }
+    }
+
+    expect(waits(MANUFACTURER_PART_KEY)).toEqual({
+      held: ['file “Datasheet”'],
+      awaited: 'manufacturer part “DQ27C256-15 · SEEQ”',
+    })
+    expect(waits(PART_KEY).awaited).toBe('Part “27C256 EPROM”')
+  })
+
+  it('isn’t held back once it was ruled out', () => {
+    const ruledOut = { manufacturerPart: LOST, supplierPart: { target_deleted: true as const } }
+    expect(held(CHANGES.manufacturerPart, ruledOut)).toEqual([])
+  })
+
+  it('waits for the first record still unknown, where a catalogue create is only listed by it', () => {
+    const effects = effectsOf(partRun({ manufacturerPart: LOST }))
+    const awaited = effects.map((effect) => awaitedRecord(effect, effects, partBatch))
+    expect(awaited.filter(Boolean)).toEqual(['manufacturer part “RC0603 · Yageo”'])
+    expect(awaited.at(-1)).toBeDefined()
+
+    const { effect, effects: created } = resultOf(PART_KEY, { [KEYS.memory]: LOST })
+    expect(heldBy(KEYS.memory, { [KEYS.memory]: LOST })).not.toEqual([])
+    expect(awaitedRecord(effect, created, catalogueBatch)).toBeUndefined()
   })
 })

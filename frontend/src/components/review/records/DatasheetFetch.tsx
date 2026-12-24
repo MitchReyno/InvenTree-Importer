@@ -35,6 +35,7 @@ export function DatasheetFetch({ batchId, offer, disabled, report }: Props) {
   const { media } = useApiClients()
   const scope = useServerScope()
   const queryClient = useQueryClient()
+  // TODO(#1435): closing the page or "Stop trying" forgets the key, so the same PDF can be kept twice.
   const command = useRetainedCommand<MediaDatasheetFetchDto, MediaReceiptDto>((input, key) =>
     media!.fetchDatasheet!(batchId, input, key),
   )

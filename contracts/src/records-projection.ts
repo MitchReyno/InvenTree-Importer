@@ -1115,7 +1115,11 @@ export function projectRecords({
           ),
       )
     return {
-      match_target: { decision: found.decision, ...found.target },
+      match_target: {
+        decision: found.decision,
+        ...found.target,
+        lot_ids: targets.map(({ lot }) => lot.lot_id),
+      },
       ...fetchOf(part.id, datasheetLots),
       ...(fills.length ? { fills } : {}),
       ...(changes.length ? { part_changes: changes } : {}),

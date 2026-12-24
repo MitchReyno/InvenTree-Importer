@@ -103,7 +103,7 @@ describe('apply.service', () => {
       }
     })
 
-    test('a refusal names its fields and holds the run', async (t) => {
+    test('a refusal names its fields, and what needed it is never sent', async (t) => {
       const { f, runId, keys, state } = await catalogueRun(t, {
         ...SMALL.resistance,
         drafts: {
@@ -115,13 +115,14 @@ describe('apply.service', () => {
         },
       })
 
-      assert.strictEqual((await f.apply(runId)).state, 'recovery_required')
+      assert.strictEqual((await f.apply(runId)).state, 'settled_incomplete')
 
       assert.deepInclude(await state(keys.resistance), {
-        certainty: 'unknown',
+        certainty: 'none',
         rejected: true,
         refusedFields: ['units'],
       })
+      assert.strictEqual((await state(keys.stock)).ruledOutBy, 'not_made')
       assert.isEmpty(await f.requests('POST', '/api/part/?tags=true'))
     })
 

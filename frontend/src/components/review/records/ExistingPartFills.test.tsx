@@ -37,17 +37,28 @@ const parameter = (lot: number, extra: Partial<Fill> = {}): Fill => ({
 
 function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill_gaps') {
   const save = vi.fn<Save>(async () => true)
-  const reportFor = vi.fn<Props['reportFor']>(() => vi.fn())
+  const report = vi.fn()
+
+  const reportFor: Props['reportFor'] = () => report
+
   const record = entry({
     key: `part:${partA}`,
     type: 'part',
     label: 'RES-0144',
     lot_ids: [id(101), id(102)],
-    ...(decision && { match_target: { decision, part_pk: '144', name: 'RES-0144' } }),
+    ...(decision && {
+      match_target: {
+        decision,
+        part_pk: '144',
+        name: 'RES-0144',
+        lot_ids: [id(101), id(102)],
+      },
+    }),
     ...(fills && { fills }),
   })
   render(
     <ExistingPartFills
+      recordTitle={{ current: null }}
       batch={batch}
       record={record}
       save={save}
@@ -56,7 +67,7 @@ function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill
     />,
   )
 
-  return { save, reportFor }
+  return { save, report }
 }
 
 const rows = () => screen.getAllByRole('listitem')
@@ -94,15 +105,15 @@ test('each addition says where it stands', () => {
 })
 
 test('only a key parameter can be confirmed here, for its own lot', async () => {
-  const { save, reportFor } = show([image, parameter(101), parameter(102)])
+  const { save, report } = show([image, parameter(101), parameter(102)])
   expect(within(rows()[0]).queryByRole('button')).toBeNull()
   expect(rows()[1]).toHaveTextContent('Composition · Lot 1')
   expect(rows()[2]).toHaveTextContent('Composition · Lot 2')
-  expect(new Set(reportFor.mock.calls.flat())).toEqual(
-    new Set([`fill:${id(101)}:201`, `fill:${id(102)}:201`]),
-  )
+  await userEvent.type(within(rows()[1]).getByRole('textbox'), 'X')
   await userEvent.click(within(rows()[2]).getByRole('button', { name: 'Use Research’s value' }))
   await userEvent.click(within(rows()[2]).getByRole('button', { name: /^Confirm Composition/ }))
+  // One lot's saved value leaves the other's draft guarded.
+  expect(report).toHaveBeenLastCalledWith(true)
   expect(save.mock.calls).toEqual([
     [
       {

@@ -34,18 +34,37 @@ export const STATE_LABELS: Record<Node['state'], string> = {
   not_ticked: 'Not ticked',
 }
 
-/** An update's changes, one line each: "Image · none → Image for CAP 100nF". */
-function changeLines(node: Node) {
-  return (node.changes ?? []).map(
-    (change) => `${change.field} · ${change.before ?? 'none'} → ${change.after ?? 'none'}`,
-  )
+type Change = NonNullable<Node['changes']>[number]
+
+/** "5% → 1%" on the field's own row, else "Tolerance: 5% → 1%" or "Adds Image: Tube label". */
+function changeText({ field, before, after }: Change, label: string) {
+  const values = `${before ?? 'none'} → ${after ?? 'none'}`
+  if (field === label) {
+    return values
+  }
+  return before === null && after !== null ? `Adds ${field}: ${after}` : `${field}: ${values}`
 }
+
+/** An update's changes, each on its own line. */
+const changeLines = (node: Node) =>
+  (node.changes ?? []).map((change) => changeText(change, node.label)).join('\n')
 
 /** What a node's row says after its label: what it carries, adds or changes. */
 export function nodeLines(node: Node) {
-  return [node.detail, ...stockDetailLines(node.stock_details), ...changeLines(node)].filter(
+  return [node.detail, ...stockDetailLines(node.stock_details), changeLines(node)].filter(
     (line) => line !== null && line !== '',
   )
+}
+
+const ON_A_PART: readonly string[] = ['parameter', 'manufacturer_part', 'supplier_part']
+
+/** By type, the existing Part a new or changed row is on, which the tree shows by its place. */
+export function onExistingPart(node: Node, nodes: readonly Node[]) {
+  if (!ON_A_PART.includes(node.kind) || !['new', 'update'].includes(node.state)) {
+    return null
+  }
+  const part = nodes.find(({ key }) => key === node.parent_key)
+  return part && part.state !== 'new' ? `on ${part.label}` : null
 }
 
 /**

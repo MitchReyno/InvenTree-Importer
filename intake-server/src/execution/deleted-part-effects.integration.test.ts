@@ -9,6 +9,7 @@ import { createdPartPlan } from '#test/support/created-part.ts'
 import {
   applyUntil,
   assertNeverSent,
+  keepableRecord,
   laterRun,
   offer,
   PART,
@@ -139,10 +140,17 @@ describe('deleted-part-effects', () => {
   })
 
   /** The run still needs its check, and its source still refuses a later round. */
-  async function assertStillUnknown(f: PartEffects, runId: string, key: string, why: string) {
+  async function assertStillUnknown(
+    f: PartEffects,
+    runId: string,
+    key: string,
+    why: string,
+    keepable: string | null = null,
+  ) {
     const state = await stateOf(f, runId, key)
     assert.deepEqual([state.certainty, state.conflict], ['unknown', null], why)
     assert.deepEqual(await offer(f, runId, key), { recovery_action: 'verify_effect' }, why)
+    assert.strictEqual(await keepableRecord(f, runId, key), keepable, why)
     await expect(laterRun(f), why).rejects.toThrow(/source_history_unsettled|source_reserved/)
   }
 
@@ -188,7 +196,9 @@ describe('deleted-part-effects', () => {
           [runId],
         )
         assert.deepEqual(rows, [{ response_size: '70000' }], 'the journal kept no body')
-        await assertStillUnknown(f, runId, key, 'a 404 page')
+        // A row with no file isn't what was sent, so it can be kept even if the file never returns.
+        const [pk] = (await stateOf(f, runId, key)).remotePks
+        await assertStillUnknown(f, runId, key, 'a 404 page', pk)
 
         await verify(f, runId, key)
 
@@ -224,7 +234,9 @@ describe('deleted-part-effects', () => {
     assert.ok(deleted)
     const [pk] = (await stateOf(f, runId, key)).remotePks
     assert.ok(await f.fixture.fake.ownRecordExists(model, pk), 'the row is on no Part')
-    await assertStillUnknown(f, runId, key, 'the Part is gone, the row is not')
+    // An upload's first read-back found another file; the value's couldn't be read.
+    const keepable = kind === 'parameter_create' ? null : pk
+    await assertStillUnknown(f, runId, key, 'the Part is gone, the row is not', keepable)
     return { runId, key, pk }
   }
 
@@ -255,7 +267,7 @@ describe('deleted-part-effects', () => {
   for (const orphan of ORPHANS) {
     const { version, kind, model } = orphan
     test(
-      `a /${version} ${kind} stored after its Part was deleted, then changed, stays unknown until it is deleted too`,
+      `a /${version} ${kind} stored after its Part was deleted, then changed, stays unknown until it is deleted`,
       { timeout: 120000 },
       async () => {
         const f = await partEffectsFixture(version)
@@ -264,11 +276,40 @@ describe('deleted-part-effects', () => {
 
           await f.fixture.fake.changeOwnRecord(model, pk)
           await verify(f, runId, key)
-          await assertStillUnknown(f, runId, key, 'a changed row still exists')
+          await assertStillUnknown(f, runId, key, 'a changed row still exists', pk)
 
           await f.fixture.fake.deleteOwnRecord(model, pk)
           assert.strictEqual((await verify(f, runId, key)).state, 'settled_incomplete')
           assert.strictEqual((await stateOf(f, runId, key)).conflict, REASONS[kind])
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  for (const { version, kind, model } of OWN_RECORDS) {
+    test(
+      `an unknown /${version} ${kind} someone changed settles once it is kept as it is, sending nothing`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const { runId, key } = await unknownEffect(f, version, kind)
+          const [pk] = (await stateOf(f, runId, key)).remotePks
+          await f.fixture.fake.changeOwnRecord(model, pk!)
+          await verify(f, runId, key)
+          await assertStillUnknown(f, runId, key, 'someone changed it', pk)
+          const received = (await f.requests()).length
+
+          const kept = await f.recover(runId, key, { kind: 'keep_as_found', remotePk: pk! })
+          const result = await f.apply(runId, { recoveryIds: [kept] })
+
+          assert.strictEqual(result.state, 'settled_incomplete')
+          assert.strictEqual((await f.requests()).length, received, 'nothing is read or sent')
+          const state = await stateOf(f, runId, key)
+          assert.deepInclude(state, { certainty: 'none', conflict: 'record_kept_as_found' })
+          assert.deepEqual(state.remotePks, [pk])
         } finally {
           await f.dispose()
         }

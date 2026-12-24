@@ -15,6 +15,7 @@ import {
   leftOutLots,
   locationTree,
   nodeLines,
+  onExistingPart,
   overridingLocation,
   previewNodes,
   readyLotIds,
@@ -357,7 +358,10 @@ export function ReadyToAdd({
                         {STATE_LABELS[node.state]}
                       </RecordStatePill>
                     ),
-                    detail: nodeLines(node).join(' · ') || undefined,
+                    detail:
+                      [...nodeLines(node), onExistingPart(node, nodes)]
+                        .filter((line) => line !== null)
+                        .join(' · ') || undefined,
                   })),
                 }))}
               />

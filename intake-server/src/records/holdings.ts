@@ -26,6 +26,7 @@ export function partHoldingsReader(reader: HeldReads) {
     const base = { target_context_id: reader.targetContextId, part_pk: part }
     const nothing = {
       locked: false,
+      purchaseable: null,
       parameters: null,
       manufacturer_parts: null,
       supplier_parts: null,
@@ -43,6 +44,7 @@ export function partHoldingsReader(reader: HeldReads) {
       ...base,
       status: 'found',
       locked: flags.value.locked,
+      purchaseable: flags.value.purchaseable,
       parameters: held(parameters, ({ pk, template, name, data }) => ({
         row_pk: pk,
         template_pk: template,

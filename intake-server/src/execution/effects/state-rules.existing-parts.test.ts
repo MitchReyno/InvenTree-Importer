@@ -9,9 +9,10 @@ import type { SupportedState } from './effects-state.service.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import {
   createdRecord,
+  type RuledOutBy,
   withDeletedTargets,
-  withDependencyConflicts,
   withUnconfirmedDependencies,
+  withUnmadeNeeds,
   writtenTo,
 } from './state-rules.ts'
 
@@ -69,15 +70,26 @@ describe('state-rules for changes to an existing Part', () => {
     assert.deepEqual(ruledOut({ model: 'ParameterTemplate', pk: '201' }, run()), ['value'])
   })
 
-  test('a manufacturer part that conflicted rules out only an unsent supplier part of it', () => {
-    const marked = (states: SupportedState[]) =>
-      namesIf(withDependencyConflicts(plan, states), (state) => state.dependencyConflict)
-    assert.deepEqual(marked(run({ makerPart: conflicted })), ['supplierPart'])
+  test('a manufacturer part never made, however it ended, rules out an unsent supplier part of it', () => {
+    const marked = (states: SupportedState[], cause: RuledOutBy = 'not_made') =>
+      namesIf(withUnmadeNeeds(plan, states), (state) => state.ruledOutBy === cause)
+    for (const over of [
+      conflicted,
+      { conflict: 'company_role_missing' },
+      { conflict: 'part_not_purchaseable' },
+      { conflict: 'create_not_made' },
+      { rejected: true },
+    ] as const) {
+      assert.deepEqual(marked(run({ makerPart: over })), ['supplierPart'])
+      assert.isEmpty(marked(run({ makerPart: over, supplierPart: made('9') })))
+    }
+    const kept = { conflict: 'record_kept_as_found' as const, remotePks: ['88'] }
+    assert.deepEqual(marked(run({ makerPart: kept }), 'kept_as_found'), ['supplierPart'])
     assert.isEmpty(marked(run()))
     assert.isEmpty(marked(run({ makerPart: { certainty: 'unknown' } })))
-    assert.isEmpty(marked(run({ makerPart: conflicted, supplierPart: made('9') })))
-    // The deleted record says more.
-    assert.isEmpty(marked(run({ makerPart: conflicted, supplierPart: { targetDeleted: true } })))
+    // Its maker's create settles both, and a value changed in no way holds a company part.
+    assert.deepEqual(marked(run({ acme: { rejected: true } })), ['makerPart', 'supplierPart'])
+    assert.isEmpty(marked(run({ value: { rejected: true, remotePks: ['5501'] } })))
   })
 
   test('a datasheet waits for its manufacturer part, and is ruled out when that is', () => {
@@ -105,13 +117,25 @@ describe('state-rules for changes to an existing Part', () => {
     assert.deepEqual(marked('dependencyUnconfirmed', withUnconfirmedDependencies(files, after)), [
       book,
     ])
-    assert.deepEqual(
-      marked('dependencyConflict', withDependencyConflicts(files, states(conflicted))),
-      [pages, book],
-    )
-    const present = { conflict: 'datasheet_present' } as const
-    const beside = withDependencyConflicts(files, states(made('88'), present))
-    assert.deepEqual(marked('dependencyConflict', beside), [book])
+    const blamed = (found: SupportedState[], cause: RuledOutBy) =>
+      withUnmadeNeeds(files, found).flatMap((state) =>
+        state.ruledOutBy === cause && [pages, book].includes(state.operationKey)
+          ? [state.operationKey]
+          : [],
+      )
+    const kept = { conflict: 'record_kept_as_found' as const, remotePks: ['88'] }
+    for (const over of [conflicted, { rejected: true }, { conflict: 'create_not_made' }] as const) {
+      assert.deepEqual(blamed(states(over), 'not_made'), [pages, book])
+    }
+    assert.deepEqual(blamed(states(kept), 'kept_as_found'), [pages, book])
+    assert.isEmpty(blamed(states(made('88')), 'not_made'))
+
+    // Pages that aren't on it, or aren't the ones sent, leave their book with nothing to go beside.
+    for (const over of ['datasheet_present', 'create_not_made'] as const) {
+      assert.deepEqual(blamed(states(made('88'), { conflict: over }), 'not_made'), [book])
+    }
+    assert.deepEqual(blamed(states(made('88'), kept), 'kept_as_found'), [book])
+    assert.isEmpty(blamed(states(made('88'), { certainty: 'unknown' }), 'not_made'))
     for (const key of [pages, book]) {
       const step = after.find(({ operationKey }) => operationKey === key)!
       assert.deepEqual(writtenTo(files, step, after), { model: 'ManufacturerPart', pk: '88' })
@@ -126,7 +150,7 @@ describe('state-rules for changes to an existing Part', () => {
     assert.deepEqual(waits(run()), ['makerPart', 'supplierPart'])
     assert.deepEqual(waits(run({ acme: made('610') })), ['supplierPart'])
     assert.isEmpty(waits(run({ acme: made('610'), makerPart: made('88') })))
-    const over = { makerPart: conflicted, supplierPart: { dependencyConflict: true } }
+    const over = { makerPart: conflicted, supplierPart: { ruledOutBy: 'not_made' } } as const
     assert.isEmpty(waits(run({ acme: made('610'), ...over })))
   })
 })

@@ -3,13 +3,17 @@ import type {
   ManualRunDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { isCatalogueCreate, quoted } from './catalogue-results'
+import { madeForOthers, quoted, ruledOut } from './catalogue-results'
+import { isMakerFile } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
 
-/** Whether a record this round made was found changed, or couldn't be read, when last inspected. */
-const isChanged = (effect: Effect) =>
-  isCatalogueCreate(effect) &&
+/**
+ * Whether a record this round made for `later` was found changed, or couldn't be read, when last
+ * inspected. A new Part's own manufacturer part is named only to the files that go on it.
+ */
+const isChanged = (effect: Effect, later: Effect) =>
+  (madeForOthers(effect) || (effect.kind === 'manufacturer' && isMakerFile(later))) &&
   effect.certainty === 'confirmed' &&
   (effect.verification === 'missing_or_changed' || effect.verification === 'unavailable')
 
@@ -50,13 +54,13 @@ export function heldRecords(
     }
     const changed = new Set<Effect>()
     found.set(effect.operation_key, changed)
-    if (effect.certainty !== 'none' || effect.conflict || effect.target_deleted) {
+    if (effect.certainty !== 'none' || effect.conflict || effect.rejected || ruledOut(effect)) {
       return changed
     }
     const part = effect.kind === 'create_stock' ? partCreateOf(run, effect, batch) : undefined
     const needs = [...effect.dependencies, ...Object.values(effect.inputs), ...(part ? [part] : [])]
     for (const need of needs.flatMap((key) => byKey.get(key) ?? [])) {
-      const roots = isChanged(need) ? [need] : behind(need)
+      const roots = isChanged(need, effect) ? [need] : behind(need)
       roots.forEach((root) => changed.add(root))
     }
     return changed
@@ -64,7 +68,7 @@ export function heldRecords(
 
   return new Map(
     effects
-      .filter((effect) => !effect.target_deleted && !effect.recovery_action)
+      .filter((effect) => !ruledOut(effect) && !effect.recovery_action)
       .map((effect) => {
         const changed = behind(effect)
         const records = effects.filter((item) => changed.has(item))

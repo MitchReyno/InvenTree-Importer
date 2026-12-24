@@ -48,7 +48,7 @@ export const PreparationNode = object({
         before: Type.Union([Type.String({ minLength: 1, maxLength: 512 }), Type.Null()]),
         after: Type.Union([Type.String({ minLength: 1, maxLength: 512 }), Type.Null()]),
       }),
-      // An existing Part gains at most 32 fills, an image, a datasheet and two company parts a lot.
+      // An existing Part gains at most 32 fills, an image and a datasheet.
       { maxItems: 60 },
     ),
   ),

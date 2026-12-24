@@ -26,7 +26,12 @@ describe('records routes', () => {
     const { status, value } = await held('144')
     assert.strictEqual(status, 200, JSON.stringify(value))
     validate('ExistingPartHoldings', value)
-    assert.include(value, { status: 'found', part_pk: '144', locked: true })
+    assert.include(value, {
+      status: 'found',
+      part_pk: '144',
+      locked: true,
+      purchaseable: true,
+    })
     assert.deepEqual(value.parameters, {
       rows: [
         { row_pk: '3001', template_pk: '211', name: 'Tolerance', data: '5%' },

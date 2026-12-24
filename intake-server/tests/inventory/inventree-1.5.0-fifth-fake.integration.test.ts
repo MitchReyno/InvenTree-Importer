@@ -2139,6 +2139,70 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
+  test('a deleted manufacturer part’s files are still listed, and it takes more', async () => {
+    await fake.seedCatalogue({
+      companies: [{ pk: 4153, name: 'Filed maker', is_manufacturer: true, is_supplier: false }],
+    })
+    const file = (pk: string, filename: string) =>
+      sendAttachment(
+        { model_type: 'manufacturerpart', model_id: pk, comment: 'Datasheet' },
+        filename,
+        'application/pdf',
+        Buffer.from('x'),
+      )
+    const listed = async (pk: string) => {
+      const on = `model_type=manufacturerpart&model_id=${pk}&ordering=upload_date&limit=100&offset=0`
+      const reply = await send('GET', `/api/attachment/?${on}`)
+      const { results } = reply.body as { results: { attachment: string }[] }
+      return { status: reply.status, files: results.map((row) => row.attachment.split('/').at(-1)) }
+    }
+    for (const [part, cascaded] of [
+      [4154, false],
+      [4155, true],
+    ] as const) {
+      await fake.seedMatch({ parts: [{ pk: part, name: `Filed ${part}` }] })
+      const sent = { part: String(part), manufacturer: '4153', MPN: 'FILED' }
+      const made = (await send('POST', '/api/company/part/manufacturer/', sent)).body as Json
+      const pk = String(made.pk)
+      assert.strictEqual((await file(pk, 'before.pdf')).status, 201)
+      await (cascaded ? fake.deletePart(String(part)) : fake.deleteOwnRecord('manufacturer', pk))
+      assert.deepEqual(await listed(pk), { status: 200, files: cascaded ? ['before.pdf'] : [] })
+      assert.strictEqual((await file(pk, 'after.pdf')).status, 201)
+      assert.include((await listed(pk)).files, 'after.pdf')
+    }
+  })
+
+  test('faults: a refused upload may be stored all the same', async () => {
+    const comment = 'Datasheet'
+    const send400 = async (fault: string) => {
+      await fake.fault(fault)
+      const target = { model_type: 'company', model_id: '4156', comment }
+      const reply = await sendAttachment(
+        target,
+        `${fault}.pdf`.replaceAll('_', '-'),
+        'application/pdf',
+        Buffer.from('x'),
+      )
+      await fake.fault('none')
+      return reply
+    }
+    await fake.seedCatalogue({
+      companies: [{ pk: 4156, name: 'Refusing', is_manufacturer: true, is_supplier: false }],
+    })
+    const refused = { status: 400, body: { non_field_errors: ['Not allowed'] } }
+    const rows = async () =>
+      (
+        await db.pool.query<{ filename: string }>(
+          "SELECT filename FROM fake_part_attachment WHERE model_type = 'company' AND part = '4156'",
+        )
+      ).rows.map((row) => row.filename)
+    assert.deepEqual(await send400('attachment_refused_company'), refused)
+    assert.isEmpty(await rows())
+    assert.deepEqual(await send400('attachment_refused_kept_company'), refused)
+    assert.deepEqual(await rows(), ['attachment-refused-kept-company.pdf'])
+    assert.strictEqual((await send400('attachment_refused_part')).status, 201)
+  })
+
   test('faults: a manufacturer or supplier part’s reply can hold its PK alone', async () => {
     await fake.seedCatalogue({
       companies: [
@@ -2722,6 +2786,33 @@ describe('inventree-1.5.0-fifth-fake', () => {
       const reply = await send('GET', matchListPath(operation))
       assert.strictEqual(reply.status, 200, operation.kind)
     }
+  })
+
+  test('a Part’s newest stock is its own items in full, the latest created first', async () => {
+    await fake.seedMatch({ parts: [{ pk: 4402, name: 'Stocked twice', image: null }] })
+    const item = { part: '4402', location: null, quantity: '5' }
+    const older = await fake.addItem({ ...item, created: new Date('2026-01-02T03:04:05Z') })
+    const newer = await fake.addItem(item)
+    const list = (offset: number) =>
+      '/api/stock/?part=4402&include_variants=false&ordering=-creation_date&limit=1' +
+      `&offset=${offset}`
+
+    const [first, second] = [await send('GET', list(0)), await send('GET', list(1))]
+
+    const page = (reply: typeof first) => reply.body as { count: number; results: Json[] }
+    assert.deepEqual(
+      [page(first), page(second)].map(({ count, results }) => [
+        count,
+        results.map((row) => row.pk),
+      ]),
+      [
+        [2, [Number(newer)]],
+        [2, [Number(older)]],
+      ],
+    )
+    const listed = page(second).results[0]!
+    assert.strictEqual(listed.creation_date, '2026-01-02 03:04')
+    assert.deepEqual((await send('GET', `/api/stock/${older}/`)).body, listed)
   })
 
   test('a write with any one field missing, extra or of another type is refused', async () => {

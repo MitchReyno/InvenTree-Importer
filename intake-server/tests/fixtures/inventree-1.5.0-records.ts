@@ -11,6 +11,7 @@ import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
   hasFields,
+  IMAGE_REFUSED,
   missingPk,
   notFoundAnswer,
   optionalText,
@@ -241,7 +242,9 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
  * has the record. `part`, `manufacturer` and `supplier` are the company part lists' foreign keys
  * (`Meta.fields`, company/api.py), whose choices are limited to the role (`limit_choices_to`,
  * company/models.py): a Part must be purchaseable, a company have the role. The stock list's `part`
- * is any Part (stock/api.py), and `parent` any category (part/api.py).
+ * is any Part (stock/api.py), and `parent` any category (part/api.py). An attachment list's
+ * `model_id` is a plain number (`AttachmentFilter`, common/api.py), so a deleted record's list
+ * answers 200, with whatever files a cascade left.
  */
 const CHOICES: Record<string, (client: Client, pk: string) => Promise<boolean>> = {
   part: partChoice,
@@ -280,14 +283,17 @@ async function partHeld(client: Client, pk: string) {
 
 /**
  * `part_image_patch.json`: the image alone, on a Part the fake holds. The reply is the whole Part,
- * its tags included. The file name is the fake's own.
+ * its tags included. The file name is the fake's own. `reject_part_image` refuses the file.
  */
-export async function patchPartImage({ client, pk, body, image }: Turn): Promise<Answer> {
+export async function patchPartImage({ client, pk, body, image, fault }: Turn): Promise<Answer> {
   if (await partMissing(client, pk)) {
     return notFoundAnswer('Part')
   }
   if (!hasFields(body, []) || !(await partHeld(client, pk))) {
     return unmodelledAnswer('part_image')
+  }
+  if (fault === 'reject_part_image') {
+    return { status: 400, body: IMAGE_REFUSED }
   }
   const { bytes, extension } = image!
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16)

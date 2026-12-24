@@ -1,4 +1,6 @@
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import { acceptsNamedRecord } from '#/execution/effects/answer-apply.service.ts'
+import { checksRecord, recordToCheck } from '#/execution/effects/create-answers.ts'
 import { settleDeletedParent } from '#/execution/effects/deleted-parent.service.ts'
 import {
   recordSupportedConflict,
@@ -11,20 +13,17 @@ import {
   performSupportedRequest,
 } from '#/execution/effects/effects-request.service.ts'
 import { supportedStates, type SupportedState } from '#/execution/effects/effects-state.service.ts'
-import {
-  datasheetComment,
-  manufacturerDatasheetKey,
-} from '#/execution/effects/manufacturer-datasheets.ts'
 import { datasheetStep, dependencyMet } from '#/execution/effects/state-rules.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { datasheetFinding } from '#/inventory/datasheet.ts'
 import { decodeMatchListPage, MANUFACTURER_PART_ATTACHMENT_MODEL } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE, type inventoryTransport } from '#/inventory/transport.ts'
+import { expectedAttachment } from './expected-attachment.ts'
 import {
   recordPartAttachmentAssessment,
   verifyPartAttachment,
 } from './part-attachment-apply.service.ts'
-import { partAttachmentMultipart, type PartAttachmentWire } from './part-attachment-wire.ts'
+import { partAttachmentMultipart } from './part-attachment-wire.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 
@@ -54,25 +53,20 @@ export async function applyManufacturerDatasheet(
   if (!target) {
     return 'continue'
   }
-  const wire: PartAttachmentWire = {
-    artifactKey: manufacturerDatasheetKey(datasheet),
-    partPk: target,
-    version,
-    comment: datasheetComment(datasheet.document),
-    modelType: MANUFACTURER_PART_ATTACHMENT_MODEL,
-  }
+  const wire = expectedAttachment(plan, step, target)!
 
   const verify = async () => {
     const state = (await supportedStates(context.pool, context.runId, plan)).find(
       (item) => item.operationKey === step.operationKey,
     )!
-    if (state.remotePks.length !== 1 || !state.createIntentId) {
+    const checked = recordToCheck(state, recovery)
+    if (!checked) {
       return
     }
     const verification = await verifyPartAttachment({
       ...wire,
       transfer: { version },
-      remotePk: state.remotePks[0],
+      remotePk: checked.remotePk,
       request: (requestKind, spec, send, max) =>
         performSupportedRequest(deps, context, step, requestKind, spec, send, recovery, max),
       metadata: (pk) => transport.readPartAttachmentMetadata(plan, pk),
@@ -83,11 +77,16 @@ export async function applyManufacturerDatasheet(
         deps.pool,
         context.runId,
         step.operationKey,
-        state.createIntentId,
-        state.remotePks[0],
+        checked.createIntentId,
+        checked.remotePk,
         target,
         verification,
+        acceptsNamedRecord(context, recovery, state),
       )
+    }
+    // The 404 of a record the operator named proves nothing about this upload.
+    if (recovery?.kind === 'name_record') {
+      return
     }
     await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
       kind: 'manufacturer',
@@ -96,7 +95,7 @@ export async function applyManufacturerDatasheet(
     })
   }
 
-  if (recovery?.kind === 'verify_effect') {
+  if (checksRecord(recovery)) {
     await verify()
     return 'continue'
   }

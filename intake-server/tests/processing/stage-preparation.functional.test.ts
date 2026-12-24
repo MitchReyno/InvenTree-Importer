@@ -792,7 +792,7 @@ describe('stage-preparation', () => {
         .map((node) => [node.label, node.state, node.parent_key]),
       [
         ['Parameter 201: 10k', 'new', 'part:pk:144'],
-        ['Parameter 202: 1%', 'update', 'part:pk:144'],
+        ['Parameter 202', 'update', 'part:pk:144'],
       ],
     )
     const run = await approveAndRun(fixture, preview)
@@ -857,8 +857,8 @@ describe('stage-preparation', () => {
     const [item] = await fixture.fake.items()
     const upload = lost.supported_effects?.find((effect) => effect.kind === 'stock_attachment')
     assert.deepEqual(
-      [upload?.certainty, upload?.manual_inspection, upload?.stock_item],
-      ['unknown', true, item.pk],
+      [upload?.certainty, upload?.effect_answers?.lost?.not_made_ready, upload?.stock_item],
+      ['unknown', false, item.pk],
     )
 
     const taken = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
