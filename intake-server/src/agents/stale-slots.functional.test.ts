@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
@@ -15,7 +14,6 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { triggeredLeads } from '#test/support/sessions.ts'
 import { formedLotBatch } from '#test/support/lot-sessions.ts'
-import { transaction } from '#/db/database.ts'
 import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -35,11 +33,6 @@ describe('stale-slots', () => {
    * must beat (connection wait, removal proof) still leaves 15 s of real time.
    */
   const FAST_CLOCK_SPEED = 3
-  /**
-   * Monotonic milliseconds for the no-receipt probe only. At `FAST_CLOCK_SPEED` this is about
-   * 2 s of real time. Unset, the worker keeps `STARTUP_REAP_CHECK_MS`.
-   */
-  const NO_RECEIPT_REAP_CHECK_MS = 6_000
   /** Slower, so the late-proof window leaves 5 s of real time above the 15 s it takes at 2x. */
   const LATE_PROOF_SPEED = 2
 
@@ -559,127 +552,6 @@ describe('stale-slots', () => {
       assert.strictEqual(await capabilityHeld(fixture, attemptId), false)
       assert.match(first.output(), /"event":"held_capacity_released"/)
       assert.strictEqual(first.worker.exitCode, null)
-      first.worker.kill('SIGTERM')
-      assert.strictEqual((await first.exited)[0], 0, first.output())
-    },
-  )
-
-  test(
-    'a running worker keeps a slot when the guest has no removal receipt',
-    { timeout: 180_000 },
-    async (t) => {
-      const { root, fixture, port, first, command, attemptId } = await runningVmTurn(
-        t,
-        FAST_CLOCK_SPEED,
-        { INTAKE_TEST_REAP_CHECK_MS: String(NO_RECEIPT_REAP_CHECK_MS) },
-      )
-      await cancelAttempt(fixture, attemptId)
-      await until(
-        async () => failureCodes(fixture, attemptId),
-        (codes) => codes.includes('agent_reap_pending'),
-        'reap left pending',
-      )
-      const state = (await session(fixture)).session_state
-      const asked = await guestPeer(t, root, port)
-      assertSameCommand(await asked.frames.read(), command)
-      // The receipt never arrives. The probe's own budget has to end with the slot still held.
-      // TODO(#996): these reads can run before the recheck's release would commit.
-      await until(
-        async () => asked.socket.destroyed,
-        (destroyed) => destroyed,
-        'probe ended without a receipt',
-      )
-      assert.strictEqual((await heldSlot(fixture)).length, 1)
-      assert.strictEqual((await session(fixture)).session_state, state)
-      assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
-      assert.deepEqual(await failureCodes(fixture, attemptId), ['agent_reap_pending'])
-      assert.strictEqual(first.worker.exitCode, null)
-      first.worker.kill('SIGTERM')
-      assert.strictEqual((await first.exited)[0], 0, first.output())
-    },
-  )
-
-  test(
-    'a running worker does not ask a turn it is still driving for a removal receipt',
-    { timeout: 120_000 },
-    async (t) => {
-      const {
-        root,
-        fixture,
-        port,
-        first,
-        command,
-        attemptId,
-        sibling: witnessAttempt,
-      } = await runningVmTurn(t, FAST_CLOCK_SPEED, {}, true)
-      assert.ok(witnessAttempt)
-      // Seed a second eligible held VM slot (not driven by this worker) to witness a full recheck
-      // pass, and offer two guest connections so an erroneous probe of the driving slot cannot be
-      // hidden behind a single-peer timeout. The witness is the driving turn's sibling lot in the
-      // same batch, so releasing it must leave its batch's running turn alone.
-      const witness = { attempt: witnessAttempt }
-      await transaction(fixture.db.pool, async (client) => {
-        await client.query(
-          "UPDATE processing_job SET state='running' WHERE current_attempt_id=$1",
-          [witness.attempt],
-        )
-        await client.query("UPDATE processing_attempt SET state='running' WHERE id=$1", [
-          witness.attempt,
-        ])
-        await client.query("UPDATE agent_session SET session_state='running' WHERE attempt_id=$1", [
-          witness.attempt,
-        ])
-      })
-      // TODO(#993): the witness command keeps the driving turn's lineage and manifest.
-      const witnessCommand: Record<string, unknown> = {
-        ...command,
-        attemptId: witness.attempt,
-        credential: {
-          ...(command.credential as Record<string, unknown>),
-          run_id: randomUUID(),
-        },
-      }
-      const seededWitnessSlot = await fixture.db.pool.query(
-        `UPDATE agent_slot
-         SET attempt_id=$2,claimed_at=now(),turn=1,turn_child='vm',vm_command=$3
-         WHERE actor_id=$1
-           AND slot_index=(SELECT slot_index FROM agent_slot WHERE actor_id=$1 AND attempt_id IS NULL ORDER BY slot_index LIMIT 1)`,
-        [fixture.config.actorId, witness.attempt, JSON.stringify(witnessCommand)],
-      )
-      assert.strictEqual(seededWitnessSlot.rowCount, 1)
-      const peers = [await offeredPeer(t, root, port), await offeredPeer(t, root, port)]
-      const receivedProbes: Record<string, unknown>[] = []
-      const observePeer = async (peer: Awaited<ReturnType<typeof offeredPeer>>) => {
-        try {
-          const guest = await peer.greeted
-          const probe = await guest.frames.read()
-          receivedProbes.push(probe)
-          await guest.frames.send({ terminalOutcome: 'worker_removed' }).catch(() => undefined)
-        } catch {
-          // The unused peer closes when the test tears down the recheck lanes below.
-        }
-      }
-      const observers = peers.map(observePeer)
-      await until(
-        async () => heldSlot(fixture),
-        (rows) => !rows.some((row) => row.attempt_id === witness.attempt),
-        'witness slot released by recheck pass',
-      )
-      // Both peers stayed observed until the witness release committed: only the witness was probed.
-      assert.strictEqual(receivedProbes.length, 1, JSON.stringify(receivedProbes))
-      assertSameCommand(receivedProbes[0], witnessCommand)
-      const held = await heldSlot(fixture)
-      assert.strictEqual(held.length, 1, JSON.stringify(held))
-      assert.strictEqual(held[0].attempt_id, attemptId)
-      assert.strictEqual((await session(fixture, attemptId)).session_state, 'running')
-      assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
-      assert.strictEqual(first.worker.exitCode, null)
-      // Close the recheck lanes and stop. The shutdown probe's answer is covered on the system clock
-      // by `a stopping worker waits for its VM turn’s removal proof`.
-      for (const peer of peers) {
-        peer.lane.destroy()
-      }
-      await Promise.all(observers)
       first.worker.kill('SIGTERM')
       assert.strictEqual((await first.exited)[0], 0, first.output())
     },

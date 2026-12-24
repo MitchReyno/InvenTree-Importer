@@ -4,9 +4,9 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
-import { stopReport, stopSummary } from '#/media/stop-report.ts'
+import { writeDevelopmentDecoderStop } from '#/media/stop-report.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import { log, writeWhole } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 import { readDevState } from './state.ts'
 
@@ -52,6 +52,6 @@ async function main() {
 runEntrypoint(
   'dev-media',
   main, // The summary is built from the redacted report, so it is written as it stands.
-  (error) => writeWhole(2, `${stopSummary(stopReport(error))}\n`),
+  writeDevelopmentDecoderStop,
   'development_decoder_stopped',
 )

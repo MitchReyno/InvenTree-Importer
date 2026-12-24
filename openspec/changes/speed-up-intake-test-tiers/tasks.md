@@ -225,11 +225,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: a removed duplicate is named in the PR body with the case that already proves it.
 
-- [ ] 5.1 Move the stale-slots recheck cases and the media-removal case.
+- [x] 5.1 Move the stale-slots recheck cases and the media-removal case.
 
-- [ ] 5.2 Remove the confirmed vm-agent-drain-workers duplicates.
+- [x] 5.2 Remove the confirmed vm-agent-drain-workers duplicates.
 
-- [ ] 5.3 Move `stop-report`'s pure cases to unit, remove its `gaps.txt` entry, and extract and unit-test the stop handler.
+- [x] 5.3 Move `stop-report`'s pure cases to unit, remove its `gaps.txt` entry, and extract and unit-test the stop handler.
 
 - [ ] 5.4 Run the shared verification and record the speed comparison.
 
