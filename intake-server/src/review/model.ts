@@ -7,6 +7,7 @@ import type { CapturePartSpecDto } from '@invimport/contracts'
 import {
   neededDrafts,
   refusedDraftIssue,
+  refusedValueIssues,
   reviewedDrafts,
   type MaterialCatalogueDraft,
 } from './catalogue-material.ts'
@@ -641,7 +642,10 @@ export function materialize(
           continue
         }
       }
-      for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
+      const needed = neededDrafts(spec, snapshot.catalogue_drafts)
+      const records = needed.map(({ record }) => record)
+      issues.push(...refusedValueIssues(spec, records, lotId))
+      for (const draft of needed) {
         const { draftId } = draft.record
         const lotIds = [...(catalogue.get(draftId)?.lotIds ?? []), lotId]
         catalogue.set(draftId, { ...draft, lotIds })

@@ -123,6 +123,13 @@ describe('catalogue-decode', () => {
           },
         },
       ],
+      [
+        'a template as the category of an earlier Part',
+        {
+          partPrior: PRIOR,
+          spec: { category: { draft_id: resistance.draftId, kind: 'category' } },
+        },
+      ],
       ['a link for the parent category', link({ category: { draftId: memory.draftId } })],
       ['a link for another template', link({ template: { pk: '11' } })],
       ['a link for a manufacturer', link({ template: { draftId: acme.draftId } })],

@@ -743,9 +743,30 @@ Main then brought #1346, which attributes an interrupted write to the record its
 - A draft whose text is edited after a run created it blocks with `prior_record_spec_changed`, as an edited location or supplier draft does.
 - Two rounds prepared before either applies can't both create a draft: the second approval is refused, and preparing it again uses the first's record.
 - Deleting a category moves its child or Part to its parent. A confirmed child then no longer reads as planned, so what needs it waits. An unknown one settles only once deleted (#1328).
-- A category that is renamed after Capture read it blocks a new link to it with `target_choice_changed`.
+- An existing category that is renamed after Capture read it blocks a new link to it with `target_choice_changed`. One an earlier run made may be renamed.
 - A template search splits words at quotes, so a name mixing quotes and backslashes could miss its twin. InvenTree then refuses the create.
 - A disabled template, or one for another model, still blocks a draft of its name, because InvenTree's rule ignores both.
+
+### Review round 1 (2026-12-24, `2d684fd9`)
+
+Nothing blocking, eight smaller findings. All are fixed except the units half of the first (#1380).
+
+1. A value outside its drafted template's choices was refused only when sent. It now blocks its lots.
+2. Records an earlier run made were read again only for a new link. Each one the plan uses now is.
+3. A changed or unconfirmed draft refused the preparation without saying which. Both are now issues that name it.
+4. A parameter or manufacturer part was offered for resuming after the record it names was found changed, though it could never be sent. Its dependencies list only its Part. `neededCatalogueCreates` now also takes the creates its input names.
+5. The sequence test never renamed a record, had one Part a run, and let any moved record excuse every step left waiting. It now renames, has a run of two Parts in one new category, and excuses only what needs the changed record. With the old rule of finding 4 put back it fails on seed 22. Seeds 200 to 289 pass.
+6. A name matching over 500 templates said to prepare again, which can't help.
+7. The decoder let a Part made earlier name another kind of draft as its category.
+8. A comment now says a company with no email, stored as null, blocks as a blank one does.
+
+**Impact of the fixes.** Searched `intake-server/src` for `knownCatalogueBindings`, `catalogueDetailReads`, `waitsForCatalogue`, `prior_record_` and `dependencyUnconfirmed`.
+
+- Preparation names an unusable draft, and approval still refuses with its code.
+- `retainedPreparation` works out the same reads as preparation, in the same order, so an existing record observed by Capture under the same PK keeps the stricter check in both.
+- Locations and suppliers keep their refusal by code.
+- `neverMade` still follows `dependencies` alone: what names a record also waits for a Part that needs it.
+- `/4` plans hold no catalogue, so none of these rules apply to them.
 
 ### Measurement
 

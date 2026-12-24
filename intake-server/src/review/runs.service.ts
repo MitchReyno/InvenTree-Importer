@@ -38,7 +38,13 @@ import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { CaptureObservationDto, InventoryMappingDto } from '@invimport/contracts'
 import { partCategoryPk } from './catalogue-bindings.service.ts'
-import { catalogueDetailReads, requireCatalogueReads } from './catalogue-reads.service.ts'
+import {
+  catalogueDetailReads,
+  madeCatalogueReads,
+  madeReceipt,
+  requireCatalogueReads,
+} from './catalogue-reads.service.ts'
+import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
@@ -291,8 +297,13 @@ export async function retainedPreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
+      made?: CatalogueBinding
     }
   >()
+  const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
+  for (const read of madeCatalogueReads(catalogue)) {
+    expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found', label: '' })
+  }
   for (const effect of checked.effects) {
     if (effect.part_id !== null) {
       expectedReads.set(`part:${effect.part_id}`, {
@@ -333,7 +344,7 @@ export async function retainedPreparation(
         })
       }
     }
-    for (const read of catalogueDetailReads(plan.catalogue ?? [], (model, pk) =>
+    for (const read of catalogueDetailReads(catalogue, (model, pk) =>
       readObservation(capture.snapshot.observations, reads, model, pk),
     )) {
       expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found' })
@@ -365,7 +376,7 @@ export async function retainedPreparation(
           outcome: 'found',
           label: part.spec.name,
           partIdentity: {
-            category_id: partCategoryPk(part, plan.catalogue ?? []),
+            category_id: partCategoryPk(part, catalogue),
             tags: part.spec.tags,
           },
         })
@@ -387,7 +398,9 @@ export async function retainedPreparation(
     }
     verifyBytes(receipt.receipt_bytes, receipt.receipt_digest)
     let expectedReceipt: unknown = expected
-    if (expected.partIdentity) {
+    if (expected.made) {
+      expectedReceipt = madeReceipt(catalogue, expected.made, receipt.receipt_bytes)
+    } else if (expected.partIdentity) {
       const value: unknown = strictJson(receipt.receipt_bytes.toString('utf8'))
       if (
         !value ||
@@ -409,7 +422,7 @@ export async function retainedPreparation(
     await requireCatalogueReads(
       client,
       { batchId: row.batch_id, commandId: row.prepare_command_id },
-      plan.catalogue ?? [],
+      catalogue,
     )
   }
   if (

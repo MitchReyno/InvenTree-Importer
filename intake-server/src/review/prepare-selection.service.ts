@@ -37,14 +37,19 @@ import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contract
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
   knownCatalogueBindings,
+  priorDraftIssues,
   partCategoryPk,
   repeatedDraftIssues,
 } from './catalogue-bindings.service.ts'
 import {
   catalogueDetailReads,
+  madeCatalogueReads,
+  madeRecordIssue,
+  madeRecordUsable,
   catalogueNotes,
   observeCatalogueClashes,
 } from './catalogue-reads.service.ts'
+import { draftName } from './catalogue-material.ts'
 import { redactRuns } from './run-access.service.ts'
 import { blockedPreparation } from './preparation/preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
@@ -208,8 +213,12 @@ async function observePreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
+      made?: CatalogueBinding
     }
   >()
+  for (const read of madeCatalogueReads(context.catalogue)) {
+    requests.set(`${read.model}:${read.pk}`, { ...read, label: draftName(read.made) })
+  }
   for (const effect of context.material.effects) {
     if (effect.part_id !== null) {
       requests.set(`part:${effect.part_id}`, {
@@ -308,7 +317,11 @@ async function observePreparation(
             partIdentity = observed.partIdentity
           }
           outcome = 'found'
-          if (
+          if (request.made) {
+            if (!madeRecordUsable(context.catalogue, request.made, mapping)) {
+              issues.push(madeRecordIssue(context.material, request.made, true))
+            }
+          } else if (
             label !== request.label ||
             canonical(observed.mapping ?? null) !== canonical(request.mapping ?? null) ||
             (request.partIdentity &&
@@ -329,10 +342,12 @@ async function observePreparation(
             error,
           })
           issues.push(
-            issue(
-              'inventory_read_unavailable',
-              'A complete target read could not be verified. No executable preparation was created.',
-            ),
+            request.made
+              ? madeRecordIssue(context.material, request.made, false)
+              : issue(
+                  'inventory_read_unavailable',
+                  'A complete target read could not be verified. No executable preparation was created.',
+                ),
           )
         }
         const receipt = Buffer.from(
@@ -470,15 +485,18 @@ export async function prepareSelection(
         const parts = effectsCapable(binding.capability)
           ? await knownPartBindings(client, selected.capture.source, selected.material)
           : []
-        const catalogue = await knownCatalogueBindings(
+        const { catalogue, refused } = await knownCatalogueBindings(
           client,
           selected.capture.source,
           selected.material,
           parts,
         )
-        const repeated = repeatedDraftIssues(selected.material, catalogue)
-        if (repeated.length) {
-          return blockedPreparation(client, batchId, repeated)
+        const unusable = [
+          ...priorDraftIssues(selected.material, refused),
+          ...repeatedDraftIssues(selected.material, catalogue),
+        ]
+        if (unusable.length) {
+          return blockedPreparation(client, batchId, unusable)
         }
         const gate = await matchStandings(client, match, batchId, selected.material, parts)
         if (gate.issues.length) {

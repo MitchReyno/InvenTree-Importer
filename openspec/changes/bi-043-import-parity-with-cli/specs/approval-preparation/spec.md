@@ -114,6 +114,19 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **WHEN** lot B is prepared
 - **THEN** its Part names the created category by its primary key, and no category is planned.
 
+#### Scenario: Earlier round's record deleted in InvenTree
+
+- **GIVEN** lot A's confirmed run created "Memory", and someone then deleted it in InvenTree
+- **WHEN** lot B, which also uses that draft, is prepared
+- **THEN** it is blocked with `inventory_read_unavailable`, naming the draft
+- **AND** had the category only been renamed, lot B would be prepared.
+
+#### Scenario: Draft changed after its record was made
+
+- **GIVEN** lot A's confirmed run created "Memory", and the draft is then renamed "RAM"
+- **WHEN** lot B, which also uses that draft, is prepared
+- **THEN** it is blocked with `prior_record_spec_changed`, naming the draft.
+
 ### Requirement: Catalogue text is planned as InvenTree stores it
 
 A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
@@ -123,6 +136,12 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 - **GIVEN** a manufacturer draft named `A<b>cme`
 - **WHEN** a lot that uses it is reviewed
 - **THEN** the lot is blocked with `catalogue_draft_refused`, naming the draft and saying its name would be read as HTML.
+
+#### Scenario: Value outside a drafted template's choices
+
+- **GIVEN** a template draft "Grade" with the choices "Commercial" and "Military", and a Part whose Grade is "Mil"
+- **WHEN** a lot of that Part is reviewed
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and the draft.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 

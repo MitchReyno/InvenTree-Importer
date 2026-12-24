@@ -34,14 +34,19 @@ type Draft = NonNullable<CaptureSnapshotDto['catalogue_drafts']>[number]
 const KIND_NAMES: Record<CatalogueDraftKind, string> = {
   category: 'category',
   parameter_template: 'parameter',
-  category_parameter: 'category parameter',
+  category_parameter: 'template link',
   manufacturer: 'manufacturer',
 }
 
-/** `the new category “Memory”`, short enough for an issue's message. */
+/** Text short enough for an issue's message. */
+function shortened(text: string) {
+  const letters = [...text]
+  return letters.length > 60 ? `${letters.slice(0, 59).join('')}…` : text
+}
+
+/** `the new category “Memory”`. */
 export function draftName(record: CatalogueRecord) {
-  const name = 'name' in record.spec ? [...record.spec.name] : []
-  const shown = name.length > 60 ? `${name.slice(0, 59).join('')}…` : name.join('')
+  const shown = 'name' in record.spec ? shortened(record.spec.name) : ''
   return `the new ${KIND_NAMES[record.kind]}${shown ? ` “${shown}”` : ''}`
 }
 
@@ -165,6 +170,36 @@ function refusal({ kind, spec }: CatalogueRecord): string | null {
     return 'a checkbox can’t have units or choices'
   }
   return null
+}
+
+/** Each value InvenTree would refuse because its new parameter has other choices. */
+// TODO(#1380): a value that doesn't fit its units, or an existing template's choices, isn't caught.
+export function refusedValueIssues(
+  { parameters }: Pick<CapturePartSpecDto, 'parameters'>,
+  records: readonly CatalogueRecord[],
+  lotId: string,
+): ManualIssueDto[] {
+  return parameters.flatMap(({ template, value }) => {
+    const record =
+      isDraftReference(template) && records.find((item) => item.draftId === template.draft_id)
+    // `Parameter.clean`, common/models.py: the comparison is exact.
+    if (
+      !record ||
+      record.kind !== 'parameter_template' ||
+      !record.spec.choices.length ||
+      record.spec.choices.includes(storedText(value))
+    ) {
+      return []
+    }
+    return [
+      draftIssue(
+        'catalogue_value_refused',
+        `InvenTree would refuse “${shortened(value)}”: it isn’t one of the choices of ${draftName(record)}. Change the value or the draft.`,
+        record,
+        lotId,
+      ),
+    ]
+  })
 }
 
 export function refusedDraftIssue(record: CatalogueRecord, lotId: string) {

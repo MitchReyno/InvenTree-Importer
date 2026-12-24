@@ -2,15 +2,16 @@ import type { Pool, PoolClient } from 'pg'
 import type {
   CaptureObservationDto,
   InventoryMappingDto,
+  CatalogueDraftKind,
   InventoryModelDto,
   ManualIssueDto,
   ManualPreviewDto,
 } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   catalogueCreateKey,
-  catalogueTarget,
   type CatalogueBinding,
+  type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
@@ -47,8 +48,8 @@ function pageOf(operation: MatchListOperation, page: number): MatchListOperation
 }
 
 /**
- * The record that would refuse the create, null when the whole list was read without one, or
- * `unknown`. A list that spans pages counts as whole when its total held and every row came once:
+ * The record that would refuse the create, null when the whole list was read without one,
+ * `too_many` when the list is too long to read, or `unknown`. A list that spans pages counts as whole when its total held and every row came once:
  * a row missed by a change between pages is still refused by InvenTree when the create is sent.
  */
 async function findClash(
@@ -81,7 +82,13 @@ async function findClash(
       return 'unknown'
     }
   }
-  return 'unknown'
+  return 'too_many'
+}
+
+function uncheckedText(binding: CatalogueBinding, reason: 'unknown' | 'too_many') {
+  return reason === 'unknown'
+    ? `InvenTree couldn’t be checked for ${draftName(binding)}. No executable preparation was created; prepare again.`
+    : `Too many InvenTree records match the name of ${draftName(binding)} to check it. Use a record InvenTree has, or a longer name.`
 }
 
 function clashIssue(
@@ -144,15 +151,8 @@ export async function observeCatalogueClashes(
       if (clash === null) {
         return []
       }
-      return clash === 'unknown'
-        ? [
-            draftIssue(
-              'inventory_read_unavailable',
-              `InvenTree couldn’t be checked for ${draftName(binding)}. No executable preparation was created; prepare again.`,
-              binding,
-              lotId,
-            ),
-          ]
+      return typeof clash === 'string'
+        ? [draftIssue('inventory_read_unavailable', uncheckedText(binding, clash), binding, lotId)]
         : [clashIssue(binding, lotId, clash)]
     },
   )
@@ -191,11 +191,7 @@ export interface CatalogueDetailRead {
   mapping: InventoryMappingDto
 }
 
-/**
- * The records already in InvenTree that a new draft names, each to be read again as Capture
- * observed it. A category an earlier run created is read when a link is added to it, since the
- * link list InvenTree gives for a deleted category doesn't say it is gone.
- */
+/** The records already in InvenTree that a new draft names, each read again as Capture observed it. */
 export function catalogueDetailReads(
   catalogue: Catalogue,
   observationOf: (
@@ -205,45 +201,114 @@ export function catalogueDetailReads(
 ): CatalogueDetailRead[] {
   return catalogue
     .filter((binding) => !binding.prior)
-    .flatMap((binding) => {
-      const observed = (model: 'category' | 'parameter_template', pk: string) => {
-        const observation = observationOf(model, pk)
+    .flatMap(({ spec }) =>
+      Object.entries(NAMED_MODELS).flatMap(([field, model]) => {
+        const reference = (spec as Record<string, unknown>)[field] as
+          CatalogueRef | null | undefined
+        if (!reference || !('pk' in reference)) {
+          return []
+        }
+        const observation = observationOf(model, reference.pk)
         if (!observation?.mapping) {
           fail('catalogue_observation_missing', 409)
         }
-        return [{ model, pk, label: observation.label, mapping: observation.mapping }]
-      }
-
-      if (binding.kind === 'category') {
-        const { parent } = binding.spec
-        return parent && 'pk' in parent ? observed('category', parent.pk) : []
-      }
-      if (binding.kind !== 'category_parameter') {
-        return []
-      }
-      const { category, template } = binding.spec
-      return [
-        ...('pk' in category
-          ? observed('category', category.pk)
-          : createdCategory(catalogue, category.draftId)),
-        ...('pk' in template ? observed('parameter_template', template.pk) : []),
-      ]
-    })
+        const { label, mapping } = observation
+        return [{ model, pk: reference.pk, label, mapping }]
+      }),
+    )
 }
 
-function createdCategory(catalogue: Catalogue, draftId: string): CatalogueDetailRead[] {
-  const target = catalogueTarget(catalogue, { draftId })
-  const binding = catalogue.find((item) => item.draftId === draftId)
-  return 'pk' in target && binding?.kind === 'category'
-    ? [
-        {
-          model: 'category',
-          pk: target.pk,
-          label: binding.spec.name,
-          mapping: { kind: 'category' },
-        },
-      ]
-    : []
+const NAMED_MODELS = {
+  parent: 'category',
+  category: 'category',
+  template: 'parameter_template',
+} as const
+
+const MADE_MODELS = {
+  category: 'category',
+  parameter_template: 'parameter_template',
+  category_parameter: 'category_parameter',
+  manufacturer: 'company',
+} as const satisfies Record<CatalogueDraftKind, InventoryModelDto>
+
+/**
+ * The records earlier runs made from this plan's drafts, each read to prove InvenTree still has
+ * it: a deleted one would rule out all that names it once the run starts, and the link list
+ * InvenTree gives for a deleted category doesn't say it is gone.
+ */
+export function madeCatalogueReads(catalogue: Catalogue) {
+  return catalogue.flatMap((binding) =>
+    binding.prior
+      ? [{ model: MADE_MODELS[binding.kind], pk: binding.prior.pk, made: binding }]
+      : [],
+  )
+}
+
+/**
+ * Whether a record an earlier run made can still be what its draft is: the same check the run
+ * makes before each create that names it. Its name isn't compared, since someone may rename it.
+ */
+export function madeRecordUsable(
+  catalogue: Catalogue,
+  { kind, spec }: CatalogueBinding,
+  mapping: InventoryMappingDto | undefined,
+) {
+  if (!mapping) {
+    return false
+  }
+  switch (mapping.kind) {
+    case 'category':
+      return kind === 'category'
+    case 'parameter_template':
+      // A template for anything but Parts doesn't read as one at all (`InventoryMapping`).
+      return kind === 'parameter_template' && mapping.enabled
+    case 'category_parameter':
+      return (
+        kind === 'category_parameter' &&
+        // One whose category or template this plan doesn't hold was checked when it was made.
+        [
+          [spec.category, mapping.category_id] as const,
+          [spec.template, mapping.template_id] as const,
+        ].every(([reference, pk]) => [null, pk].includes(knownPk(catalogue, reference)))
+      )
+    case 'company':
+      return kind === 'manufacturer' && mapping.manufacturer
+  }
+}
+
+function knownPk(catalogue: Catalogue, reference: CatalogueRef) {
+  return 'pk' in reference
+    ? reference.pk
+    : (catalogue.find((item) => item.draftId === reference.draftId)?.prior?.pk ?? null)
+}
+
+export function madeRecordIssue(
+  material: Pick<ManualMaterial, 'catalogue'>,
+  binding: CatalogueBinding,
+  found: boolean,
+) {
+  const problem = found
+    ? 'can no longer be used. Look at it in InvenTree, or draft a new one.'
+    : 'couldn’t be read in InvenTree. If it was deleted there, draft a new one.'
+  return draftIssue(
+    found ? 'target_choice_changed' : 'inventory_read_unavailable',
+    `The record an earlier run made for ${draftName(binding)} ${problem}`,
+    binding,
+    lotOfDraft(material, binding.draftId),
+  )
+}
+
+/** The receipt a read of an earlier run's record must hold, whatever the record is called now. */
+export function madeReceipt(catalogue: Catalogue, binding: CatalogueBinding, bytes: Buffer) {
+  const { label, mapping } = strictJson(bytes.toString('utf8')) as {
+    label?: string
+    mapping?: InventoryMappingDto
+  }
+  if (!madeRecordUsable(catalogue, binding, mapping)) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  const { pk } = binding.prior!
+  return { model: MADE_MODELS[binding.kind], pk, outcome: 'found', label, mapping }
 }
 
 /** Refuses a preparation whose journalled reads aren't exactly the ones its new drafts need. */

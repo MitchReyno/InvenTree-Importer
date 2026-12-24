@@ -93,12 +93,21 @@ export interface RecordBindings {
 
 type Source = { targetId: string; originalSourceKey: string }
 
-/** The record an earlier run of this source created from a draft, or null when none has. */
-export async function priorRecord(
+interface SourceDraft {
+  draftId: string
+  operationKey: string
+  specDigest: string
+}
+
+/** Why the record an earlier run made, or tried to make, from a draft can't be used. */
+export type PriorRefusal = 'prior_record_spec_changed' | 'prior_record_unconfirmed'
+
+/** The record an earlier run of this source created from a draft, null when none has, or why not. */
+export async function findPriorRecord(
   client: PoolClient,
   source: Source,
-  draft: { draftId: string; operationKey: string; specDigest: string },
-): Promise<RecordPrior | null> {
+  draft: SourceDraft,
+): Promise<RecordPrior | PriorRefusal | null> {
   const retained = (await selectSourceRecordIdentity(client, source, draft.draftId))[0]
   if (!retained) {
     return null
@@ -107,7 +116,7 @@ export async function priorRecord(
     retained.specDigest.toString('hex') !== draft.specDigest ||
     retained.operationKey !== draft.operationKey
   ) {
-    fail('prior_record_spec_changed', 409)
+    return 'prior_record_spec_changed'
   }
   const authority = await loadRun(client, retained.runId)
   if (!isEffectsPlan(authority.plan)) {
@@ -117,9 +126,14 @@ export async function priorRecord(
     (item) => item.operationKey === draft.operationKey,
   )
   if (!recordUsable(state) || !state.createIntentId) {
-    fail('prior_record_unconfirmed', 409)
+    return 'prior_record_unconfirmed'
   }
   return { runId: retained.runId, intentId: state.createIntentId, pk: state.remotePks[0] }
+}
+
+async function priorRecord(client: PoolClient, source: Source, draft: SourceDraft) {
+  const prior = await findPriorRecord(client, source, draft)
+  return typeof prior === 'string' ? fail(prior, 409) : prior
 }
 
 /** A draft already created by an earlier run of this source reuses that exact confirmed output. */

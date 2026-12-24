@@ -17,6 +17,10 @@ import type { MatchListOperation } from '#/inventory/transport.ts'
 import {
   catalogueDetailReads,
   catalogueNotes,
+  madeCatalogueReads,
+  madeReceipt,
+  madeRecordIssue,
+  madeRecordUsable,
   observeCatalogueClashes,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
@@ -207,6 +211,9 @@ describe('catalogue-reads.service', () => {
     assert.isEmpty(
       (await observed({ search_parameter_templates: { rows: others(500) } }, grade)).issues,
     )
+    const { issues } = await observed({ search_parameter_templates: { rows: others(501) } }, grade)
+    assert.strictEqual(issues[0]!.code, 'inventory_read_unavailable')
+    assert.include(issues[0]!.message, 'Too many InvenTree records match')
   })
 
   test('without a reader, or with no time left, nothing is proven', async (t) => {
@@ -291,18 +298,81 @@ describe('catalogue-reads.service', () => {
       )
     })
 
-    test('include a category an earlier run made, once a link is added to it', () => {
+    test('leave out those an earlier run made from its drafts', () => {
       const catalogue = [...draftBindings({ priors: { memory: PRIOR, eprom: PRIOR } }).values()]
-      const reads = catalogueDetailReads(catalogue, observation)
-      assert.deepInclude(reads, {
-        model: 'category',
-        pk: PRIOR.pk,
-        label: 'EPROM',
-        mapping: { kind: 'category' },
+      assert.deepEqual(
+        catalogueDetailReads(catalogue, observation).map(({ pk }) => pk),
+        ['11'],
+      )
+    })
+  })
+
+  describe('the records earlier runs made', () => {
+    const priors = {
+      eprom: { ...PRIOR, pk: '602' },
+      grade: { ...PRIOR, pk: '604' },
+      gradeLink: { ...PRIOR, pk: '606' },
+      acme: { ...PRIOR, pk: '608' },
+    }
+    const catalogue = catalogueOf({ priors }, ['memory', 'eprom', 'grade', 'gradeLink', 'acme'])
+    const [eprom, template, link, acme] = (['eprom', 'grade', 'gradeLink', 'acme'] as const).map(
+      (name) => catalogue.find(({ draftId }) => draftId === DRAFTS[name].draftId)!,
+    ) as [CatalogueBinding, CatalogueBinding, CatalogueBinding, CatalogueBinding]
+
+    test('are each read again', () => {
+      assert.deepEqual(
+        madeCatalogueReads(catalogue).map(({ model, pk }) => [model, pk]),
+        [
+          ['category', '602'],
+          ['parameter_template', '604'],
+          ['category_parameter', '606'],
+          ['company', '608'],
+        ],
+      )
+    })
+
+    test('are usable while a run could still name them, whatever they are called', () => {
+      const values = { kind: 'parameter_template', enabled: true, model_type: null } as const
+      const pair = { kind: 'category_parameter', category_id: '602', template_id: '604' } as const
+      const maker = { kind: 'company', manufacturer: true, supplier: true } as const
+      for (const [binding, mapping, usable] of [
+        [eprom, { kind: 'category' }, true],
+        [eprom, maker, false],
+        [eprom, undefined, false],
+        [template, values, true],
+        [template, { ...values, model_type: 'part.part' }, true],
+        [template, { ...values, enabled: false }, false],
+        [link, pair, true],
+        [link, { ...pair, template_id: '11' }, false],
+        [acme, maker, true],
+        [acme, { ...maker, manufacturer: false }, false],
+      ] as const) {
+        const said = JSON.stringify([binding.kind, mapping])
+        assert.strictEqual(madeRecordUsable(catalogue, binding, mapping), usable, said)
+      }
+    })
+
+    test('are named when one is gone or can’t be used, and a retained read must be of one', () => {
+      for (const [found, code] of [
+        [true, 'target_choice_changed'],
+        [false, 'inventory_read_unavailable'],
+      ] as const) {
+        const issue = madeRecordIssue(materialOf(catalogue), eprom, found)
+        validate('ManualIssue', issue)
+        assert.strictEqual(issue.code, code)
+        assert.strictEqual(issue.catalogue!.draft_id, DRAFTS.eprom.draftId)
+        assert.include(issue.message, '“EPROM”')
+      }
+      const receipt = { model: 'category', pk: '602', outcome: 'found', label: 'Renamed' } as const
+      const read = (mapping: object) => Buffer.from(JSON.stringify({ ...receipt, mapping }))
+      const category = { kind: 'category' } as const
+      assert.deepEqual(madeReceipt(catalogue, eprom, read(category)), {
+        ...receipt,
+        mapping: category,
       })
-      assert.notInclude(
-        reads.map(({ pk }) => pk),
-        '81',
+      assert.throws(
+        () => madeReceipt(catalogue, eprom, read({ kind: 'location' })),
+        'retained_preparation_corrupt',
       )
     })
   })

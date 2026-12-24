@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { validate } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
 import {
   cataloguePlan,
@@ -13,9 +14,11 @@ import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
 import {
+  approvedCatalogueBindings,
   knownCatalogueBindings,
   lotOfDraft,
   partCategoryPk,
+  priorDraftIssues,
   repeatedDraftIssues,
 } from './catalogue-bindings.service.ts'
 import type { ManualMaterial } from './model.ts'
@@ -38,22 +41,24 @@ async function afterRun(instead?: Instead) {
   const run = await effectsRun(plan, instead)
   await run.apply()
   const source = { targetId: plan.targetId, originalSourceKey: SOURCE }
-  const bindings = (records: CatalogueRecords = {}) =>
-    knownCatalogueBindings(
+  const args = (records: CatalogueRecords = {}) =>
+    [
       run.client as unknown as PoolClient,
       source,
       material(records),
       cataloguePlan(records).plan.parts,
-    )
-  return { ...run, keys, bindings }
+    ] as const
+  return { ...run, keys, args }
 }
 
 describe('catalogue-bindings.service', () => {
   test('a draft an earlier run made is used by its PK, and the rest are new', async () => {
-    const { bindings, keys, state } = await afterRun()
+    const { args, keys, state } = await afterRun()
     const { createIntentId } = await state(keys.memory)
 
-    const all = await bindings()
+    const { catalogue: all, refused } = await knownCatalogueBindings(...args())
+    assert.isEmpty(refused)
+    assert.deepEqual(await approvedCatalogueBindings(...args()), all)
 
     assert.deepEqual(
       all.map(({ draftId, prior }) => [draftId, prior?.pk ?? null]),
@@ -66,15 +71,27 @@ describe('catalogue-bindings.service', () => {
     assert.strictEqual(partCategoryPk(cataloguePlan(SMALL.memory).plan.parts[0]!, all), '14001')
   })
 
-  test('one whose create isn’t settled, or that was changed since, stops the preparation', async () => {
+  test('one whose create isn’t settled, or that was changed since, is named', async () => {
     const lost = await afterRun(onCreate('create_category', 'drop'))
-    await expect(lost.bindings()).rejects.toMatchObject({ message: 'prior_record_unconfirmed' })
-
-    const { bindings } = await afterRun()
+    const { args } = await afterRun()
     const memory = { ...DRAFTS.memory, spec: { ...DRAFTS.memory.spec, name: 'Memories' } }
-    await expect(bindings({ drafts: { memory } })).rejects.toMatchObject({
-      message: 'prior_record_spec_changed',
-    })
+    for (const [call, code, said] of [
+      [lost.args(), 'prior_record_unconfirmed', 'The new category “Memory” was used by'],
+      [
+        args({ drafts: { memory } }),
+        'prior_record_spec_changed',
+        'The new category “Memories” was changed',
+      ],
+    ] as const) {
+      const { refused } = await knownCatalogueBindings(...call)
+      const [issue, ...others] = priorDraftIssues(material(), refused)
+      validate('ManualIssue', issue)
+      assert.isEmpty(others)
+      assert.deepInclude(issue, { code, lot_id: LOTS[0] })
+      assert.strictEqual(issue!.catalogue!.draft_id, DRAFTS.memory.draftId)
+      assert.include(issue!.message, said)
+      await expect(approvedCatalogueBindings(...call)).rejects.toMatchObject({ message: code })
+    }
   })
 
   test('a Part an earlier run made must have its category', () => {

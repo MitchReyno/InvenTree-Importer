@@ -297,7 +297,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Scope and approach:
   - **Changes and Ready to add:** rows for the four creates, with their parents, units, choices and what each link joins, and the case-only note.
-  - **Refusals:** `catalogue_record_exists`, `catalogue_draft_refused` and `refused_fields` name the draft and link to it. `prior_record_unconfirmed` and `prior_record_spec_changed` are worded for catalogue drafts too.
+  - **Refusals:** `catalogue_record_exists`, `catalogue_draft_refused`, `catalogue_value_refused`, `refused_fields`, and an earlier run's record that can't be used (`prior_record_unconfirmed`, `prior_record_spec_changed`) name the draft and link to it.
   - **Added:** results for the four creates and what an unknown one holds back.
   - **Review:** "create as draft" is offered where the capability admits `catalogue_create`, and an earlier capability still says why it can't.
 
