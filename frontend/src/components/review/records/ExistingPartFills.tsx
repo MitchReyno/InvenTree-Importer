@@ -1,8 +1,13 @@
+import type { RefObject } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Pill, Small } from '#/components/ui'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { waitsFor } from '#/records/part-lots'
+import { useLastShown } from '#/records/useLastShown'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { ParameterFillEditor } from './ParameterFillEditor'
+import { focusAfter, useFocusOnLeaving } from './focus-after'
 import type { Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
@@ -14,6 +19,10 @@ type Props = {
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
+  /** The batch no longer has this record, so only unsaved changes show, and nothing is applied. */
+  dropped?: boolean
+  /** The record's title, which takes the focus when this section goes with it. */
+  recordTitle: RefObject<HTMLElement | null>
 }
 
 /** A key parameter fill the operator can confirm: one naming its lot, Part and template. */
@@ -26,10 +35,19 @@ function confirmable(fill: Fill): fill is ParameterFill {
   )
 }
 
+const shownFills = ({ fills = [] }: BatchRecordDto) => fills
+
+/** The Part is in the key, so a draft for one Part is never taken for another's. */
+const fillKey = ({ kind, label, part_pk: part = '', lot_id: lot = '', template_pk }: Fill) =>
+  [kind, part, lot, template_pk ?? label].join(':')
+
 const DECISIONS: Record<NonNullable<BatchRecordDto['match_target']>['decision'], string> = {
   add_stock: 'Add stock to',
   fill_gaps: 'Fill what’s missing on',
 }
+
+const NO_LONGER_LISTED =
+  'Records no longer lists this value to fill for the Part it was typed for. It is kept here until you discard it.'
 
 const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], string> = {
   ready: 'One approval applies it',
@@ -43,46 +61,79 @@ const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], stri
  * The existing Part a `/7` lot's Match decision targets, and what one approval can add to it: a
  * confirmed Part image, or under fill what's missing a confirmed datasheet or key parameter. On a
  * deployment that can't apply them, a confirmed one says so rather than promising approval does.
+ * A value being typed stays once Records no longer lists it, so render this for every record.
  */
-export function ExistingPartFills({ batch, record, save, disabled, reportFor }: Props) {
+export function ExistingPartFills({
+  batch,
+  record,
+  save,
+  disabled,
+  reportFor,
+  dropped = false,
+  recordTitle,
+}: Props) {
   const target = record.match_target
-  if (!target) {
+  const { ref, section } = useFocusOnLeaving(recordTitle)
+  const drafts = useDirtySources(reportFor('fills'))
+  const rows = useLastShown(record, shownFills, fillKey)
+    .map(({ row, current }) => ({ row, current: current && !dropped }))
+    .filter(({ row, current }) => (current && target) || drafts.isDirty(fillKey(row)))
+  if (!target && !rows.length) {
     return null
   }
-  const fills = record.fills ?? []
-  // Each fill lot confirms its own key parameters, so with several the row names its lot.
-  const fillLots = new Set(fills.flatMap((fill) => (fill.lot_id ? [fill.lot_id] : [])))
+  // Each fill lot confirms its own key parameters, so with several the row names its lot. One no
+  // longer listed may be of a lot that left, so it is named too.
+  const fillLots = new Set(rows.flatMap(({ row }) => (row.lot_id ? [row.lot_id] : [])))
 
-  const labelOf = (fill: Fill) => {
+  const labelOf = (fill: Fill, current: boolean) => {
     const lot = fill.lot_id ? batch.lots.find((item) => item.id === fill.lot_id) : undefined
-    return fillLots.size > 1 && lot ? `${fill.label} · ${lot.label}` : fill.label
+    return (fillLots.size > 1 || !current) && lot ? `${fill.label} · ${lot.label}` : fill.label
+  }
+
+  function detailOf(fill: Fill, current: boolean, waits: boolean) {
+    if (!current) {
+      return NO_LONGER_LISTED
+    }
+    return waits
+      ? `A change to this parameter is confirmed. Clear it under “Changes to ${target?.name}” before filling this in.`
+      : fill.detail
   }
 
   return (
-    <Section aria-label="Match decision">
+    <Section ref={ref} tabIndex={-1} aria-label="Match decision">
       <Small>
-        {DECISIONS[target.decision]} {target.name}, as decided in Match.
+        {target
+          ? `${DECISIONS[target.decision]} ${target.name}, as decided in Match.`
+          : 'Records has no Match decision for this Part now, so nothing here can be confirmed.'}
       </Small>
-      {fills.length > 0 && (
+      {rows.length > 0 && (
         <>
           <Heading>What approval can add</Heading>
           <List>
-            {fills.map((fill) => (
-              <Item key={`${fill.kind}:${fill.lot_id ?? ''}:${fill.template_pk ?? fill.label}`}>
-                <span>{labelOf(fill)}</span>
-                <Pill tone={fill.state === 'ready' ? 'ok' : 'warn'}>{STATES[fill.state]}</Pill>
-                <Small>{fill.detail}</Small>
-                {confirmable(fill) && (
-                  <ParameterFillEditor
-                    batch={batch}
-                    fill={fill}
-                    save={save}
-                    disabled={disabled}
-                    report={reportFor(`fill:${fill.lot_id}:${fill.template_pk}`)}
-                  />
-                )}
-              </Item>
-            ))}
+            {rows.map(({ row: fill, current }) => {
+              const waits = current && waitsFor(fill, record.part_changes ?? [])
+              return (
+                <Item key={fillKey(fill)}>
+                  <span>{labelOf(fill, current)}</span>
+                  <Pill tone={current && fill.state === 'ready' ? 'ok' : 'warn'}>
+                    {current ? STATES[fill.state] : 'No longer listed'}
+                  </Pill>
+                  <Small>{detailOf(fill, current, waits)}</Small>
+                  {confirmable(fill) && (
+                    <ParameterFillEditor
+                      batch={batch}
+                      fill={fill}
+                      save={save}
+                      disabled={disabled}
+                      gone={!current}
+                      waits={waits}
+                      report={drafts.forSource(fillKey(fill))}
+                      onGone={(pressed) => focusAfter(pressed, section.current)}
+                    />
+                  )}
+                </Item>
+              )
+            })}
           </List>
         </>
       )}

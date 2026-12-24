@@ -656,6 +656,8 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 
 - **Round 4 (`ae26614e`).** 1 blocking: the sentence above left that case out. Corrected. 1 non-blocking: the PR text.
 
+- **Before round 5.** Merged `main` again after a day of changes. Its new `native-turn.test.ts` (#1423) still passed the removed tools flag, to `nativeTurn` and to its stand-in tool server, so the merge would have broken `main`. Dropped both. Searched the rest of what `main` added for the removed names, plain offers and `/1` configurations: none.
+
 New rows for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                                                             | Holder | Removed family |

@@ -94,6 +94,7 @@ function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: 
 }
 
 /** Observed categories, then the batch's category drafts. */
+// TODO(#1407): empty for a new batch, which leaves an identity answer no category to pick.
 export function categoryChoices(
   batch: CaptureSnapshotDto,
 ): CatalogueChoice<CategoryReferenceDto>[] {

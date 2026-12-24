@@ -22,7 +22,9 @@ import {
   isCatalogueCreate,
   partNeverMade,
   stockNeverAdded,
+  written,
 } from '#/changes/catalogue-results'
+import { changedPart, isPartChange, neededPart } from '#/changes/existing-part-results'
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
@@ -326,13 +328,23 @@ function partStatus(
   return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. It is never created again.`
 }
 
+/** The existing Part a change is on, linked where the deployment's InvenTree address is known. */
+function partOf(effect: SupportedEffectResultDto, batch: CaptureSnapshotDto, base: string | null) {
+  const part = changedPart(effect, batch)
+  return part && { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+}
+
+/** Whether a change to an existing Part was ruled out, so what was confirmed can be looked at. */
+const changeRefused = (effect: SupportedEffectResultDto) =>
+  isPartChange(effect) && Boolean(effect.conflict || effect.dependency_conflict)
+
 /**
  * Where a refused value is set: its Part record, draft or lot in Review, or a draft in Capture;
  * nowhere for a catalogue draft retired since.
  */
 // TODO(#1252): a refused gaps fill or Part image falls through to Capture.
 function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
-  if (!effect.rejected) {
+  if (!effect.rejected && !changeRefused(effect)) {
     return undefined
   }
   if (isCatalogueCreate(effect)) {
@@ -343,7 +355,7 @@ function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
     const lot = { tab: 'review', view: 'lots', lotId: effect.part_subject_id } as const
     return { place: 'Review' as const, href: batchHref(batch.id, lot) }
   }
-  if (PART_VALUES.has(effect.kind) || effect.kind === 'part_attachment') {
+  if (PART_VALUES.has(effect.kind) || isPartChange(effect) || effect.kind === 'part_attachment') {
     const href = batchHref(batch.id, {
       tab: 'review',
       view: 'records',
@@ -370,6 +382,11 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
   const others = runs.filter(({ run_id: id }) => id !== run.run_id)
   const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
   const held = heldRecords(run, batch, named)
+
+  function neededName(effect: SupportedEffectResultDto) {
+    const needed = neededPart(effect, effects)
+    return needed && written(needed, named, batch)
+  }
 
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
@@ -418,6 +435,8 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
           stockNeverAdded={stockNeverAdded(effect, effects)}
           followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
           sending={run.dispatch_state === 'running'}
+          part={partOf(effect, batch, targetUrl)}
+          neededPart={neededName(effect)}
           busy={busy}
           unstarted={unstarted}
           fix={fixPlace(batch, effect)}

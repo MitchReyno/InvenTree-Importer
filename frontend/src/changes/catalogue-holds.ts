@@ -3,13 +3,13 @@ import type {
   ManualRunDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { isCatalogueCreate, quoted } from './catalogue-results'
+import { madeForOthers, quoted } from './catalogue-results'
 
 type Effect = SupportedEffectResultDto
 
 /** Whether a record this round made was found changed, or couldn't be read, when last inspected. */
 const isChanged = (effect: Effect) =>
-  isCatalogueCreate(effect) &&
+  madeForOthers(effect) &&
   effect.certainty === 'confirmed' &&
   (effect.verification === 'missing_or_changed' || effect.verification === 'unavailable')
 

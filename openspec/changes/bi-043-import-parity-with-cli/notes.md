@@ -1014,3 +1014,462 @@ Recording the demo showed four things in the real app.
 - **Fixed here.** A template link's row repeated its name in a sentence too long for the tree, so it wrapped away from its label. It now says only which of the two records are new too.
 - **Pre-existing, left open:** a finished round counts as needing attention (#1401), and Changes says for a moment that a new round or preparation is unavailable (#1402).
 - **Pre-existing for Parts, left open:** Records still marks a record New after a round creates it (#1403). Catalogue drafts show it too since #1379.
+
+## PR-J: `/5` changes to existing Parts (2026-12-24)
+
+Task 11, the server half. The pages are task 13 (PR-L). The design is D5 and its state table rows.
+
+### Findings before the build
+
+- **Silently dropped.** Records listed Research's name, description, category and MPN for an existing Part as not supported, but left out a value for a parameter InvenTree already fills, which `review-records` forbids. `research/1` has no supplier field, so a supplier part is always the operator's choice.
+- **No new list path.** The transport already listed a Part's parameters, manufacturer parts and supplier parts, but didn't check company part rows against the Part and company asked for. It does now, so such a list can prove absence.
+- **A refused update stays unknown.** Only a 200 with the planned row confirms, and a 400 stops the run before its stock. So preparation and the executor check first what they can. Units stay with #1380.
+- **Locked Parts.** InvenTree refuses to save a locked Part's parameters while `PART_ENABLE_LOCKING` is on (`check_parameter_save`, part/models.py). Company parts have no such check.
+- **CLI.** A stock import never changes an existing Part's parameters. Only supplier imports do, with `--update-parameters` and no expected value.
+
+### Decisions
+
+The coordinator took these on 2026-12-24.
+
+1. **Absence is per company.** When InvenTree has another number for that company, preparation blocks and names it, so the operator can drop the choice.
+2. **Something already there** at preparation plans nothing; at apply it is a conflict. Values compare exactly as InvenTree returned them. If only the manufacturer part exists, the supplier part names that row.
+3. **Three kinds, one capability kind** (`existing_part_change`).
+4. **`expected` from the page proves nothing.** Preparation and the executor rely on their own reads.
+5. **Any decision that adds to an existing Part** can carry changes, a Part the operator chose included.
+6. **Choices, checkbox values and the lock** are checked by one helper at preparation and in the executor. `/5` fills went through it cheaply, so they are checked too.
+7. **Two PRs.** Task 13 is new, and task 8 waits for it.
+
+### Departures
+
+- **More conflicts than planned:** `part_locked` and `parameter_value_refused`, since the executor makes the same checks as preparation.
+- **A supplier part whose manufacturer part conflicted** has its own result field, `dependency_conflict`, and a refused change names what InvenTree holds in `existing_record`, so a page needn't guess what to blame.
+- **`GET …/records/existing/parts/{part_pk}`** gives what a Part holds, rather than adding lists to the mapped-record read, which is limited to names and descriptions.
+- **The fake** now gives InvenTree's 400 for a value outside a template's choices and for a company without the role, both read from 1.5.0's source. It also gives `template_detail` with a parameter whose template is held.
+- **No baseline run.** Task 11.1 is unticked: the gaps fill, records and `/5` tests were first run with part of the change in place.
+
+### Deferred limits
+
+Follow-ups for the PR body. None is built behaviour that breaks.
+
+- **A second number for one company.** The CLI adds a second MPN beside an existing one; the app blocks. Task 13's page says which number is there.
+- **A SKU already on another Part** isn't looked for, for new or existing Parts. The CLI skips that line.
+- **A template with a selection list** can't be used for a change: its allowed values aren't in the template's reply, so the change is refused.
+- **A locked Part is refused even where `PART_ENABLE_LOCKING` is off**, since the app doesn't read InvenTree's settings.
+- **More than 100 rows** can't be proved in one page, so a Part with more parameters can't be changed. The same limit holds for fills.
+- **A batch without the Match step** can't use changes, since that step's validation makes the reads.
+- **A planned value someone else set** counts as this run's when the run crashed between its intent and its send, since that can't be told from a lost reply. InvenTree holds the approved value either way. A fill of an empty row does the same.
+- **The write window.** An edit made between the last read and the write is overwritten, or gains a second company part. InvenTree has no conditional update.
+
+### Measurement
+
+A throwaway script built one preparation through `buildRealServerPlan` and read it back with `decodeEffectsPlan`: ten lots on ten existing Parts, each adding a manufacturer part and a supplier part, with 200-character notes and two tags.
+
+| Ten lots, each with                                             | Catalogue effects | Plan bytes |
+| --------------------------------------------------------------- | ----------------- | ---------- |
+| No parameter change, no draft                                   | 20                | 22,247     |
+| Three changes                                                   | 50                | 35,147     |
+| Nine changes and a drafted manufacturer                         | 120               | 66,576     |
+| The same, new values of 256 characters over old ones of 256     | 120               | 155,856    |
+| The same, new values of 256 characters over old ones of 500     | 120               | 199,776    |
+| Fifteen such changes and a drafted manufacturer                 | 180               | Over       |
+| Twenty-seven changes of 8 characters and a drafted manufacturer | 300               | 143,976    |
+| Twenty-eight                                                    | 310               | Over       |
+
+The limits stay at 300 effects and 262,144 bytes. Past either, preparation asks for fewer lots (`effects_capacity`). A lot targets a new Part or an existing one, so these replace the 230 of a new-Part lot's plan and don't add to it. Changes have their own section, since fills allow 32 a preparation.
+
+### Pre-review impact check
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a step kind** (`parameter_fill`, `create_manufacturer`). In `contracts/src`: `effects.ts`. In `intake-server/src/execution`: `schema.ts`, and in `effects/` `catalogue-plan`, `catalogue-records`, `deleted-parent.service`, `deleted-records`, `effects-capability`, `stage-effects-apply.service`, `stage-effects-scope` and `state-rules`. In `inventory/`: `transport.ts`. In `review/`: `effects-preview`, `preparation/preparation-tree` and `stage-plan.service`. Each covers the three kinds, except `stage-effects-scope`, which is gaps fills only, and `catalogue-plan`, which is creates only. `frontend/src/changes/catalogue-results.ts` is task 13's.
+- **Places that name a conflict** (`parameter_filled`, `part_missing`, `own_record_missing`): `effects.ts`, `schema.ts`, the migration, `effects-state.service`, `deleted-parent.service`, `stage-effects-apply.service` and the frontend's `EffectOutcome.tsx`, whose type makes it name all five new ones.
+- **Places keyed on the plan's version** (`FIFTH_EFFECTS_VERSION`): the encoder, decoder, capability, fill checks, plan builder and preparation tree. None asks whether a plan has any changes to decide what its version allows.
+- **Readers of a parameter confirmation** (`fillConfirmations`, `parameterConfirmations`): a change is not a fill, so the readers of fills (field questions, datasheet material, Match's confirmed fills) leave it out. The records read, Capture's edit check and review facts read both.
+- **`/1` to `/4`:** their plans have no `existingPartChanges`, and the decoder refuses one. Their byte and digest tests pass unchanged, a lot without changes has the same review facts, and a `/4` fill makes the same reads as before.
+- **Rules shared by preparation and the executor:** `parameterFinding`, `absenceFinding` and `valueRefusal`. Neither has its own copy.
+
+### Adversarial pass
+
+What can land between a change's calls:
+
+| Between                                  | Event                                            | Result                                                                      |
+| ---------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------- |
+| Review, preparation                      | The value, lock, template or company changes     | Blocked, naming which                                                       |
+| Review, approval                         | The operator edits or clears the choice          | The review no longer counts; the lot is reviewed again                      |
+| Review, preparation                      | The lot's Part is changed                        | The choice waits; it counts again if the Part is chosen again               |
+| Approval, the step's reads               | Anyone changes, deletes or adds the record       | A conflict naming what InvenTree holds; the stock is still added            |
+| The same                                 | Someone sets the very value planned              | `existing_value_changed`: this run didn't write it                          |
+| The last read, the write                 | Someone edits the value                          | Overwritten; no conditional update                                          |
+| The same                                 | Someone adds a company part with another number  | InvenTree keeps both                                                        |
+| The same                                 | Someone locks the Part or deletes a named record | InvenTree refuses the write; unknown, and the run stops                     |
+| The write, its confirmation              | Crash, stop, cancel or lost reply                | A change is settled by reading its row; a create without a PK stays unknown |
+| Manufacturer part settled, supplier part | The manufacturer part conflicted                 | Ruled out as `dependency_conflict`, never sent without its maker            |
+| The same                                 | The manufacturer part this run made is deleted   | Ruled out as `target_deleted`                                               |
+
+Also tried:
+
+- **Two lots** with one value, different values, a fill beside a change, one company by observation and by draft, and different numbers.
+- **Values** with outer spaces, HTML, the value already there, and 256 and 500 characters.
+- **Lists** refused, miscounted, repeating a row, longer than a page, or holding another Part's or company's row.
+- **`/5` plan bytes** with a change missing its step, a repeated target, an unselected Part, an unknown field or a missing draft. The decoder refuses each.
+- **`expected` from a page** that names another row, or a value InvenTree never had. Preparation blocks it.
+
+What it found, each fixed: the fake answered 501 to a value outside a template's choices and to a company without the role, where 1.5.0's source gives a 400, so a race the test reached could not be told from a gap in the fake; and the sequence test stopped following recovery offers once a changed row was deleted.
+
+### Guards proved by removing them
+
+Each was taken out alone, the named test failed, and it was put back.
+
+| Guard removed                                                       | Fails                                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| The executor's value comparison                                     | Scenario and sequence tests                                                                |
+| Its lock check                                                      | Scenario and sequence tests                                                                |
+| Its company part list                                               | Scenario and sequence tests                                                                |
+| The complete-list proof                                             | Scenario test                                                                              |
+| Ruling out after a manufacturer part's conflict                     | Scenario test; sequence test by coverage                                                   |
+| A supplier part waiting for its manufacturer part                   | Unit test                                                                                  |
+| The `/5` fills' lock and template checks                            | Sequence test                                                                              |
+| Preparation's value comparison, lock check and template check, each | Preparation tests                                                                          |
+| Preparation's unread list, another number and company role, each    | Preparation tests                                                                          |
+| Two lots having to agree                                            | Preparation tests                                                                          |
+| Approval's rebuild from the retained reads                          | Preparation tests                                                                          |
+| The changes in a lot's review facts                                 | Unit test. The preparation tests still pass, since an edit also moves the batch's revision |
+
+### Seed search
+
+The sequence test (`apply.service.existing-parts-sequence.integration.test.ts`) lands 31 kinds of event before the run or between a step's last read and its write, then random ones between any two calls. Its default seeds, 1 to 39 then, reach every kind of outcome.
+
+The wide search ran seeds 29 to 68 and 101 to 458, in parts. Two failed, both on the test's own model, and both pass since:
+
+- **Seed 266:** a crash before the send, then someone set the planned value. The check confirmed it (see the deferred limits).
+- **Seed 399:** the Part was deleted between its own read and its parameter list. InvenTree deletes a Part's parameters with it and doesn't check the Part in that list, so the change settles as `parameter_missing`, which is true, and sends nothing.
+
+### Coordinator's pass before review (2026-12-24)
+
+Read the executor's rules, the plan decoder, Capture's edits, the migration, preparation's scope and the review facts, then tried to break them.
+
+- **A change on a lot that isn't selected** can't block the others: material holds only the selected lots' changes.
+- **A manufacturer draft an earlier run made,** beside another lot that names the same company by its record: both have one key, so they become one step.
+- **A lot whose Part is changed after a choice:** the old choice can't be cleared from the new Part, but it counts for nothing until that Part is chosen again.
+- **A manufacturer draft in use** by a choice can't be retired, retired lots aside.
+- **A deleted template with an expected row** goes on to the parameter list, which settles it as `parameter_missing`. A fill of a new row has nothing to name, so nothing is sent and the run stops.
+
+Nothing needed a fix. The sequence test's 39 default seeds took about four and a half minutes on a loaded machine, in line with the longest sequence tests in the integration tier.
+
+### Review round 1 (2026-12-24)
+
+On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by this change except where said.
+
+| Finding                                                                                                                                                       | What was done                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 🟠 A parameter change InvenTree refuses never settles ([#1417](https://github.com/MitchReyno/InvenTree-Importer/issues/1417)).                                | Left, with its reason and owner in the open items below. D5 no longer says a change's own read settles every reply. The sequence test counts a refused update apart from a lost reply.                                                                                                                 |
+| 🟡 Preparation read a list of up to 512 KiB, and the executor 64 KiB, so a Part between them stopped every run without a reason. Pre-existing for gaps fills. | One bound, `LIST_BODY_MAX_BYTES`, and one function for the executor's list reads (`performListRead`), fills included. The journal already keeps the size and digest alone of a reply over 64 KiB, so a conflict found on one has no `existing_record`.                                                 |
+| 🟡 A company that lost its role, or a Part no longer purchaseable, stopped the run without a reason, before its stock.                                        | `company_role_missing` and `part_not_purchaseable`, recorded against the read that showed it. The run goes on. New-Part creates still stop.                                                                                                                                                            |
+| 🟡 A Part that isn't purchaseable got `absence_unproved` and "prepare again".                                                                                 | Preparation reads the flag by the executor's rule (`company-part-target.ts`) and blocks with `part_not_purchaseable`, a drafted manufacturer's part included. The changes are now read even when the lot's Match validation is incomplete, or this Part's would never be reached (see the open items). |
+| ⚪ A fill whose template was deleted was called a changed value.                                                                                               | Its own state and issue, `parameter_template_deleted`, for a change too.                                                                                                                                                                                                                               |
+
+**Impact check.** Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a conflict** (`manufacturer_part_present`, `EffectConflict`, `SupportedConflictReason`): `effects.ts`, `schema.ts`, migration 0098 and `EffectOutcome.tsx` name both new reasons. `existing-record.ts` gives them no record, since the cause is the company or the Part itself. `effects-state.service`, `effects-journal.service`, `supported-assessments.repository`, `parameter-change`, `company-part-absence.service` and `stage-effects-apply.service` pass any reason through, or name only their own.
+- **The executor's list reads** (`matchList`): the fills, the parameter change and the company parts all go through `performListRead`. No other call remains. Their retained request bytes are the same.
+- **Readers of a kept reply:** `existing-record.ts` treats a missing one as nothing to name. The rest read replies to creates, scans, tags and 404s, whose bound hasn't changed.
+- **Callers of the create preconditions:** `effects-apply.service.ts` alone. A `/1` to `/4` plan and a new Part's company parts can't get a conflict from it, since the rule asks for the two new kinds.
+- **Readers of a Part's flags** (`partLock`, now `partFlags`): what Records shows of a Part, and preparation. Both take the flags from one Part detail read.
+- **Order.** The company is read before the Part, and both before the list, as before. Preparation reads the Part once, before any company, also for a lot with only company parts, which didn't read it before.
+- **What clears a conflict:** nothing, as for the others. Giving the role back no longer resumes the step, and a later round plans it again.
+
+**Adversarial pass.**
+
+- **The role or flag goes between the detail read and the list:** the list is refused, nothing is sent, and resuming reads the cause. **Between the list and the create:** InvenTree refuses it and it stays unknown (#1244).
+- **A drafted manufacturer** this run made loses its role before its manufacturer part: a conflict, and the supplier part is ruled out as `dependency_conflict`.
+- **The supplier loses its role** after the manufacturer part was added: only the supplier part conflicts.
+- **A Part detail without `purchaseable`** is unusable, so the run stops and preparation can't prove anything.
+- **A list of 97 parameters of 500 two-byte characters** proves a change and a fill, and shows a changed value.
+- **One byte over 512 KiB** is lost in the executor and unavailable in preparation.
+- **A Part Match itself found.** This is where preparation still said `absence_unproved`: Match's own lists are refused, the validation is incomplete, and the changes weren't read. Fixed as above.
+
+**Guards proved by removing them.** Each was put back.
+
+| Guard removed                                             | Fails                       |
+| --------------------------------------------------------- | --------------------------- |
+| The executor's role conflict                              | Scenario and sequence tests |
+| Its purchaseable check                                    | Scenario and sequence tests |
+| Going on after such a conflict                            | Scenario tests              |
+| The shared list bound                                     | Scenario tests              |
+| Preparation's purchaseable check                          | Preparation test            |
+| Reading the changes when Match's validation is incomplete | Preparation test            |
+| The deleted template's own state                          | Unit test                   |
+
+**Seed search.** The test gained two events, the manufacturer losing its role and the Part no longer being purchaseable, and an outcome for a refused update. It no longer waits for a role to be given back: once nothing is unknown, nothing may be left to resume. The default seeds, now 1 to 42, reach every outcome in about five minutes, and seeds 43 to 132 pass.
+
+**Open items, introduced:**
+
+- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
+
+**Open items, pre-existing:**
+
+- **Match can't read a Part that isn't purchaseable.** It lists the Part's manufacturer and supplier parts to say what it lacks (`partGaps`, #305), InvenTree refuses both lists, and the lot's whole Match is unavailable, for stock alone too. A Part the operator chose by hand is not affected. Filed as #1419, pre-existing: Match has no way yet to say that company parts don't apply, and leaving them out would tell the operator the Part has them.
+
+### Coordinator's pass on the round 1 fixes (2026-12-24)
+
+- **A conflict found before the list read** settles the step as the list's own conflict does, so a supplier part waiting for its manufacturer part is still ruled out.
+- **New-Part creates** pass through the same function, now with three outcomes. Only the two new kinds can get a conflict from it; the others still stop the run.
+- **A company deleted, or a Part detail without the flag,** still stops the run, since neither proves a role or a flag.
+- **Reading the changes when the rest of the validation failed** can't make a lot ready: the validation stays unavailable, which blocks it whatever the changes say.
+- **The larger list bound** covers the gaps fills of `/3` and `/4` too. Their requests are the same; only a reply between 64 and 512 KiB is now read instead of stopping the run.
+
+Nothing needed a fix. Match's own trouble with a Part that isn't purchaseable is #1419.
+
+### Review round 2 (2026-12-24)
+
+Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated by task 8. Two nitpicks:
+
+- **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
+- **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
+
+### After review: unit coverage (2026-12-24)
+
+CI's Coverage job holds each new file to 80% from unit tests alone. `existing-part-choices.service.ts` had 27.5% and `company-part-absence.service.ts` 52%, since database tests cover them. Unit tests now run every line of both. No product code changed.
+
+## PR-L
+
+Task 13, the pages for changes to existing Parts. The server half is task 11 (PR-J).
+
+**Departures.**
+
+- **`match_target.lot_ids`** joins the Records contract. A Part's record also covers lots whose Match isn't decided, and the record didn't say which lots its decision was for. The page offers changes only for those lots.
+- **`purchaseable`** joins the read of what a Part holds, null when the Part wasn't read.
+- **A confirmed change's label** falls back to the batch's latest read of the template. Research may propose nothing for it, and Records then had only `Parameter 211`.
+- **Confirming reads the template first** when the batch hasn't. If that read fails, nothing is confirmed and the value stays in the box.
+- **`parameter_value_refused`** now reads "InvenTree would now refuse this value, or keep it differently". The server also gives it for a value InvenTree would convert.
+- **A proof page**, `frontend/tests/fixtures/changes-existing-part.html`, shows the Changes states, since no deployment runs `/5` until task 8.
+
+**Surprises.**
+
+- **The refusals of a parameter fill** weren't listed as definite, so a refused one was treated as a write that may have landed. The changes use the same command, so both now have a message and are definite.
+- **A supplier part marked `dependency_conflict` needs no rule in the holds or in "Not sent, because they need it".** Its manufacturer part has a conflict of its own, which ends both chains. A guard for it was written and removed, since no state could reach it.
+- **`inventory_read_unavailable` and `target_choice_changed`** are shared codes. With a draft they open the draft. With a lot and no draft they are only ever about its existing Part (`existing-part-scope.ts`). Without a lot they link nowhere, as before.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/{src,tests}`, `frontend/{src,tests}` and `e2e`.
+
+- **`match_target`:** made in `records-projection.ts` alone. Its readers are `RecordDetail`, `ExistingPartFills` and the new components. The server's `match_target_*` codes are something else. The tests that build one have `lot_ids` now.
+- **`ExistingPartHoldings`, `existingPart`:** made in `holdings.ts` alone, read by `useExistingPart` alone.
+- **`isCatalogueCreate`, `PART_VALUES`, `heldBack`, `effectTitle`:** `catalogue-results`, `catalogue-holds` and `RoundOutcome`. The holds and `heldBack` now ask `madeForOthers`, which adds the manufacturer part. `refusalText`, the lost-create text and `fixPlace` keep asking for a catalogue create, so refused and lost writes read as they did.
+- **`draftIssueLinks`:** `ApprovalCheck` and `PreparationIssues`, which both get "Open Part".
+- **`companyChoices`:** moved out of `SourcingEditor`, which uses it with the new editor.
+- **`DEFINITE_REFUSALS`:** read through `isDefiniteRefusal`, by every batch edit.
+
+**Adversarial pass**, by when something changes and what the operator then sees.
+
+- **Between the read and the confirm.** InvenTree's value moves: the server can't know, preparation gives `existing_value_changed`, and the issue opens the Part. Reopening the record, or "Read InvenTree again", shows the new value beside the draft with Keep and Take. Another tab confirms first: the server refuses the old `base` and the draft stays, with the same choice.
+- **During the confirm.** The template read or the save is under way: the box, Confirm and Clear are disabled. A failed template read confirms nothing.
+- **After the confirm.** InvenTree's value moves again: the record says what it is now and asks for the value to be confirmed again or cleared. It moves to the confirmed value: the record says approval changes nothing, and preparation plans nothing.
+- **The Part is locked, deleted, not purchaseable, has over 100 rows or can't be read.** The page says which, offers nothing that depends on it, and still lets a confirmed change be cleared.
+- **Between the review and the approval.** Each blocking code opens the Part's record. A lot with no Part, or an issue with no lot, gets no wrong link.
+- **Between the approval and the run.** Each conflict names what InvenTree held, or only its record number when the value couldn't be sent, or neither when the reply wasn't kept. The row links to the Part in InvenTree and to the choice in Review.
+- **During the run.** A lost manufacturer part names the supplier part it holds back once the runner has stopped. One found changed is named as what the supplier part waits for. One that conflicted is blamed by name, and the supplier part is never shown as waiting.
+- **A supplier part of no manufacturer part** no longer blames one when what it needs was deleted. Found in this pass.
+
+**Guards proved by removing them.** Each was put back, and each removal failed a test: a hold stopping at a conflict, the manufacturer part as a holder, the company parts in what is held back, a shared code on a draft opening the draft, the Review link on a conflict, and the supplier part of no manufacturer part.
+
+**Limits.**
+
+- A batch holds a bounded number of observations. At that bound a template it hasn't read can't be, so its change can't be confirmed.
+- Refused and lost writes keep their present texts (#1244, #1417).
+
+**Open item, pre-existing (#1424).** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.
+
+### Coordinator's pass before review (2026-12-24)
+
+Read every page rule against the server code it relies on, then tried to break them.
+
+- **The live wiring.** The app's Records client has the Part read, and the inputs the Added texts use (`expected`, `data`, `MPN`, `SKU`, each `..._operation_key`) are the ones `existingPartEffects` writes.
+- **A value that moves while a draft is open** turns Confirm off until the operator keeps or takes it, and what is sent as `expected` is then the value last shown.
+- **A deployment without `/5`** makes no Part read. It shows only choices confirmed earlier, so they can be cleared.
+- **An issue with a shared code and no lot,** such as a target read that ran out of time, gets no link to a Part it isn't about.
+- **A company part from a drafted maker** has no record to compare with what the Part holds, so nothing is refused early. Preparation still checks it.
+
+Nothing needed a fix.
+
+### After review, round 1
+
+**The rule.** Once an editor in "Changes to …" holds an unsaved change, no read of InvenTree or of Records unmounts or resets it. It stays shown, disabled, with the reason, until it is saved or discarded. `useLastShown` keeps the rows a later read leaves out, and `useDirtySources` says which of them still have something unsaved. The Part is in each key, so a draft is never taken for another Part's.
+
+**Findings and fixes.**
+
+1. **A read that says less dropped a typed company part.** The editor and its picker now stay, disabled, with "Discard".
+2. **Match looking again dropped the whole section.** The section now stays for every Part record. The record gives no reason for a missing target, so the page says only that Records has no Match decision for that lot now, and that what was confirmed is shown again if Match decides for the same Part. For another Part the old draft stays under its own lot and Part name, beside the new Part's own editors.
+3. **"Open Part" on `/3` and `/4` too.** `parameter_choice_required` is given for those targets as well, so their issue also gains the link. Kept, since the choice is made on the same record.
+4. **A confirmed change's detail contradicted what InvenTree has now.** The moved text replaces it. A chosen company part had the same fault with "already has".
+5. **A stale fill and a change blocked each other.** The change is disabled while a fill is confirmed for that lot and parameter, and says where to clear it.
+6. **Focus and announcements.** A clear or discard moves focus to the section unless the operator has moved it. The reasons are in one status region that is always there.
+7. **The lot is named** whenever the record covers more than one.
+
+**Found by the same rule.**
+
+- **Fills** had the first fault (pre-existing, #316) and are fixed with the same helper.
+- **A record that leaves the batch's records** closed with its drafts. It now stays open, disabled, with "Discard changes".
+- **A late reply cleared another editor's guard.** A clear was under way when Match withdrew the lot, and its reply came after the operator typed in the editor that replaced it. An editor that has closed no longer reports (`useFieldDraft`). Found by a deep run of the sequence test.
+
+**Impact check of the fixes.** Searches over `frontend/src`, leaving out tests.
+
+- **`match_target`, `part_changes`, `fills`:** read by `RecordDetail`, `ExistingPartChanges`, `ExistingPartFills` and `part-lots`. All now go through the kept rows.
+- **`reportFor(`:** the two sections report as one source each, and nothing reads those names.
+- **`useFieldDraft`, `useDraft`:** nine editors use them. The hook is the one place that reports after a reply, so all nine get the fix.
+- **`selected` in `RecordsStage`:** a kept record is disabled, and only its own key can bring it back.
+
+**Adversarial pass.** `ExistingPartChanges.sequence.test.tsx` mixes edits with reads that say less, Research and Match running again, another Part and another tab, some of them while a save's reply is still to come. CI runs 12 seeds, which reach every event; 30 took twice its time limit there. 300 passed locally at first, and 120 with the seeds it has now. A further pass by hand:
+
+- **A returning target** is read again before anything can be confirmed.
+- **The proposal behind a draft leaves Records** and InvenTree can't be read: the editor keeps its value and its name.
+- **One lot of two loses its decision:** only that lot is disabled, and only it is named.
+- **Guards proved by removing them:** ten, one at a time. Each removal failed a test.
+
+**Limits.**
+
+- A record first opened while Match has no decision says nothing about changes confirmed earlier, since the record doesn't carry them.
+- **Pre-existing (#1426), from #1347.** `useFieldDraft` shows an accepted value until it reads something other than what it was saved over. If another tab puts the old value back before that read, the field goes on showing the accepted one until the record is reopened. No unsaved work is lost.
+- **Pre-existing (#1427), from #108.** `PartEditor` and `SourcingEditor` close with their drafts when another tab maps the Part to an existing one.
+
+**Coordinator's pass before round 2.** Read each fix against what now mounts for longer.
+
+- **The Part changes while the section stays.** The read's key holds the Part, and `useFreshRead` mounts again for a new key, so nothing can be confirmed over a read made for the last one.
+- **The target goes and returns.** The read is off meanwhile, and must succeed again first.
+- **A record that leaves and another is opened.** The kept record is held by its own key, and leaving it asks about the unsaved changes as before.
+- **A reply after the editor closed.** It no longer reports, and the closing itself has already cleared its guard.
+
+Nothing needed a fix. The two older faults above were filed.
+
+### After review, round 2
+
+All six findings held. Each has a regression. All but the fourth's were seen to fail first; the fourth's was written with its fix.
+
+1. **An away lot was called "this lot".** With Lot 2 gone and one lot left, the message read as Lot 1's. A lot is now always named, even a record's only one, and each sentence names only the lots it is true of. A record's only lot is headed too while another lot's changes are still shown.
+2. **The dropped record's alert promised too much.** It now says the record is shown as it was last read, and to copy anything still needed. "Unsaved record changes stay" is left out of the stale banner for such a record. The stock editor's own loss is #1427, marked where it is.
+3. **A dropped Part was still read.** It isn't now. The lookup of current values stays: the server leaves out a record the batch no longer has, and the page then shows nothing.
+4. **The undecided warning said too much.** What was confirmed is mentioned only where something was. With nothing confirmed or unsaved the tone is `info`.
+5. **Focus fell to `body`.** A section that goes while focus is in it hands it to the record's title (`useFocusOnLeaving`). "Discard changes" moves it to the title, or to the record list when the record goes.
+6. **A confirmed change blocked a fill.** The fill is now disabled until the change is cleared. One helper, `waitsFor`, holds the rule for both directions. The confirmed one never waits, so its Clear button is always there.
+
+**Every sentence, by state.** "P" is the Part the lot was decided for, and "names" are the lots the sentence is true of.
+
+| State                              | Nothing done                                  | Confirmed                                                  | Unsaved                                                        |
+| ---------------------------------- | --------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| Undecided: P is still the record's | No Match decision to use P for names (`info`) | Also: shown again if Match decides for P                   | Also: kept below                                               |
+| The lot left, and the record has P | Nothing                                       | No longer uses P for names; isn't applied from this record | No longer uses P for names; kept below, can't be confirmed now |
+| The record uses another Part       | Nothing                                       | The same, and which Part it uses for which of the lots     | The same, and which Part it uses for which of the lots         |
+| The record uses no Part            | Nothing                                       | As for a lot that left                                     | As for a lot that left                                         |
+| The record is gone                 | It closes                                     | It closes                                                  | Shown as last read; copy what you need                         |
+
+One lot or two changes only the names. With one confirmed and the other unsaved, each sentence names its own. The table is a test (`part-lots.test.ts`).
+
+Reading them against the code found five more, all fixed:
+
+- **"Isn't applied" may be untrue** of a lot that uses P in another record, so it says "from this record".
+- **"One approval changes …" and "Confirmed"** still showed in the editor of a lot that is away. It now says "Confirmed; not applied here now".
+- **"One approval makes the changes confirmed here"** showed where the deployment can't apply them, and over away lots alone.
+- **The section's heading** could name a Part whose draft is only being kept, over a lot headed without its Part.
+- **A fill no longer listed** didn't name its lot.
+
+**Impact check.** Searches over `frontend/src`, `contracts/src` and `intake-server/src`.
+
+- **`part-lots`:** read by `ExistingPartChanges`, `LotPartChanges`, `ExistingPartFills` and the two change editors.
+- **Places that say "One approval":** the contracts' `detail` texts and `ExistingPartChanges`. Each editor that shows a `detail` now checks that its lot is current.
+- **`confirmed` on fills and changes:** both directions go through `waitsFor`. Company parts have a table of their own, so nothing else shares a confirmation.
+- **`readPart`, `titleRef`:** passed by `RecordsStage` alone. A `RecordDetail` without a title ref uses its own.
+- **`discardChanges`:** used by both alerts, and no other caller.
+
+**Adversarial pass.**
+
+- **The sequence test** now has a lot leave and return. It checks that a message never names a lot Records decides for, that later sentences name only lots the first does, and that a lot headed without its Part is under its own Part's heading. 300 seeds pass.
+- **A fill and a change** can't both wait, whatever the server sends.
+- **A section that renders again with focus in it** doesn't give it up, nor does one that goes while focus is elsewhere.
+- **Guards proved by removing them:** sixteen, one at a time. Five weren't covered at first and have tests now.
+
+**Limit.** When a clear is accepted and Match withdraws the lot before the next read, the message still counts the cleared change as confirmed, since that is what Records last said.
+
+**Coordinator's pass before round 3.** Read each sentence in `awayNotice` for one lot and two, and each caller of what moved.
+
+- **`waitsFor` compares the Part,** as the server's `requireFillBase` does, so a confirmation for the last Part holds nothing up on this one.
+- **Opening another record with focus in a section** moves focus to a title that then goes too, which leaves it where it was before this change.
+- **A lot retired as well as away** is named "a retired lot", which reads in each sentence and heading.
+
+Nothing needed a fix.
+
+### After review, round 3
+
+Nothing blocked. Three of its four points are fixed, and one is filed.
+
+1. **A fill confirmed before the lot was decided again can block a change,** and Records doesn't list it for an "Add stock" lot. Filed as #1428 (introduced here, Low): it needs a value set outside the app and a second decision on one parameter, and showing it needs a new field on the Records contract. Deciding "Fill what's missing" again and clearing it gets around it.
+2. **An editor's own Discard could close a dropped record** and leave focus on `body`. It now goes to the record list.
+3. **A dropped Part's record still said approval applies its changes.** It now shows only what is unsaved, for changes and fills alike.
+4. **A comment in the sequence test** is back above the line it explains.
+
+**Impact check.** `dropped` is set by `RecordsStage` alone and read by the two sections. `RecordDetail` has no other caller that can keep a record the batch lost.
+
+**Adversarial pass.** Four breaks were tried one at a time, and each failed the new test: no focus on the list, lots or fills left current, and the approval line kept. The focus moves only when nothing else has it.
+
+### After the first look in a browser
+
+Six texts contradicted each other or the page. Findings 1 and 6 are partly older than this change, and the rest came with PR-J and PR-L.
+
+1. **A value to fill was also "Not supported yet".** `saysChange` skipped values offered as changes, but not those offered as fills. It now reads both. (Pre-existing.)
+2. **A change already made still read "Confirmed".** The pill is now "InvenTree has this already", and its sentence "Nothing is left to do here." Clear stays.
+3. **The pill stayed green once InvenTree moved.** It is now amber: "Needs confirming again", "Needs choosing again" for a company part, or "Needs clearing" when the parameter is gone or can't be changed here.
+4. **Ready to add said "Supplier part · none → …"** of a Part that has another. A new company part is now only its own row, and the Part isn't an update for it. What a Part does gain says "Adds Image: …". Other attachments had the same fault. (Pre-existing for attachments.)
+5. **Blocked messages gave IDs.** They now name the parameter as the batch last read its template, and say what InvenTree has now when one other value was read. The older fill message, "no longer lists parameter 7 as missing", does too.
+6. **Ready to add said a value twice and ran changes together.** A parameter's row is now "Tolerance", then "5% → 1%". A Part's changes each have a line. By type, a row says which existing Part it is on, since the Part's own row no longer lists it.
+
+A dropped record also showed an empty "Changes to …" section when its only unsaved change was elsewhere. It now shows only lots with unsaved changes.
+
+**One rule for the pill and its sentence.** `changeStanding` gives both from one state, for parameters and company parts, and `ChangeHead` shows them together.
+
+| State                            | Pill                                                           | Sentence                         |
+| -------------------------------- | -------------------------------------------------------------- | -------------------------------- |
+| Not decided for this record now  | Confirmed; not applied here now                                | None                             |
+| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                              |
+| The section says why it can't be | Confirmed; can't be applied now                                | None                             |
+| This page couldn't check it      | Confirmed; not checked here                                    | Preparing checks InvenTree again |
+| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here       |
+| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do  |
+| As it was confirmed, or not read | Confirmed                                                      | What one approval does           |
+
+**Impact check.** Searches over `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/tests`.
+
+- **`saysChange`:** one caller. Images and datasheets are never listed as unsupported.
+- **`parameterStateIssues`, `parameterChoiceIssue`:** called for changes and for fills, and both pass the names. A company's issues already named it.
+- **`ChangeFacts`:** `held` is retained with a lot's validation. Only the first `changed` parameter has one, and that blocks the lot, so no plan is built from it.
+- **`changes` on tree rows:** written for changes, fills and attachments, and read by `changeLines` alone. `accountsForPlan` goes by row keys, which are unchanged. Plans and previews are too, so no stored plan's bytes move.
+- **`heldFrom`:** used for the choice and for a draft. A maker drafted here and made by an earlier round is now found by its name.
+
+**Adversarial pass.**
+
+- **Many values moved at once.** A lot's retained findings hold at most 64 KiB, and forty long values would have passed that and failed the preparation. Only the first moved value is kept, since the message names only that one.
+- **The longest name and value, with 299 others,** still fit the issue's 256 characters.
+- **Two rows for one template, an emptied value, or the same value in a new row** give no value, and the message says only that it changed.
+- **A draft beside a choice.** The pill and its sentence stay about what is chosen, and the draft has a note of its own by its input.
+- **Guards proved by removing them:** eighteen, one at a time. Two weren't covered at first and have tests now.
+
+**Limits.**
+
+- A fill, Part image or datasheet still counts as new and as an update to its Part. That is older than this change, and `/3` and `/4` show it too (#1432).
+- A confirmed fill still says one approval applies it after a round did, until Match looks again. The fills don't read the Part. (Pre-existing, #1432.)
+- A value to fill keeps its ID in a message when the batch never read its template.
+- Records doesn't count confirmed changes to an existing Part (#1431), and its page jumps after each save (#1430, pre-existing). A batch's attention read can use up the web process's database connections (#1429, pre-existing).
+- While the Part can't be read at all, a confirmed change stays "Confirmed", since nothing says otherwise, and the section's alert says it couldn't be read.
+
+**Coordinator's pass (2026-12-25).** One more case of finding 3 was left as a limit, and is fixed here. A confirmed change stayed green on a locked Part, on one that isn't purchaseable, on one InvenTree no longer has, and where a list wasn't whole, though preparation blocks each (not every company part, see round 4). The pill is now "Confirmed; can't be applied now", in amber, and the section's banner gives the reason. A value InvenTree has already comes first, as in `heldState`, since a lock can't stop what is done. Each list is judged alone: a lock leaves a company part "Confirmed". Checked too: a draft's company with no name can't match an InvenTree company, whose name is always text; and only a list the read gave decides a pill, so a lot that has left the record keeps "Confirmed; not applied here now".
+
+**Round 4 (2026-12-25, `595cd0868..8c556cdbf`).** Nothing blocking. Five smaller findings:
+
+1. **Some texts change for `/1`–`/4` too.** Accepted: each says the same thing more clearly, and no plan, preview or row key moves. An added image or file reads "Adds Image: …". A value filled on `/3` and `/4` has the row label "Power", and "· on RES-0144" by type. The two fill messages name the parameter. A value offered as a fill is no longer listed as unsupported too.
+2. **"Choose that number" couldn't be done** for a supplier part, which Records refuses as nothing to add, or where InvenTree has no number. Records and the blocked message now offer it only for a manufacturer part with a number. Otherwise the pill is "Needs clearing".
+3. **"Can't be applied now" could be wrong for a company part.** Preparation reads only the parts from the chosen company, so it can plan one the page couldn't check. Where the page's read failed, or a company list wasn't whole, the pill is now "Confirmed; not checked here", with "Preparing checks InvenTree again." A part InvenTree has already still says so. Another one from that company doesn't: a list that isn't whole can show that a number is there, never that it's missing.
+4. **A blocked value said only "confirm it again"** where Records allows only clearing it. It now says "Confirm it again in Records, or clear it."
+5. **Ready to add could use an older name** of a parameter or company read twice (pre-existing for templates). Both now use the latest read.
+
+One more limit from it: Records can't see that a chosen company was renamed, deleted or lost its role, that a template was deleted, or that it now refuses the value. The change stays "Confirmed" there, and preparing blocks the lot and says why.
+
+**Check of these fixes (`afd7740f7`).** Nothing blocking. One smaller finding, fixed: a partial list with another part from the company said "Needs choosing again", where Records can't choose and the number chosen may be among the rows left out. It is the rule in point 3, now applied to every row but the one chosen. One nitpick, left as the limit above: a page whose own read failed keeps "Confirmed", with the section's alert.
+
+**Pass over these fixes.** Every reader of `Held`, `blocked` and `whereBlocked` was searched: the section, its two editors and their tests. A Part InvenTree no longer has, a locked one and one that isn't purchaseable keep "can't be applied now". A parameter list that wasn't whole does too, since preparation reads that same list. A list that failed gives no rows, so it can't say the parameter is gone. Of the other `observations.find` calls in `review/`, each looks an observation up by its ID, so order can't matter, except the location parent's in `runs.service.ts` and `prepare-selection.service.ts`. Those two must pick the same row as each other, since one checks what the other retained, so they stay as they are.

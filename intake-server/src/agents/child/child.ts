@@ -62,6 +62,14 @@ export interface ChildCapture {
   providerIsChild: boolean
 }
 
+export interface SendOptions {
+  /**
+   * What a write the CLI refuses means: `fail` (the default) fails the turn as soon as the input
+   * reports it; `awaitExit` keeps reading, and the CLI's exit decides how the turn ends.
+   */
+  onRefusal?: 'fail' | 'awaitExit'
+}
+
 /** Parsed frames waiting for the reader, with the bytes they hold against the queue limit. */
 class FrameQueue {
   private readonly frames: unknown[] = []
@@ -104,6 +112,8 @@ export class AgentChild {
   private lifecycle: ChildLifecycle
   private wake: (() => void) | undefined
   private escalation: (() => void) | undefined
+  /** Writes in flight that wait for the exit if refused. */
+  private waitingWrites = 0
   private readonly exit: Promise<void>
 
   constructor(
@@ -142,7 +152,9 @@ export class AgentChild {
       this.apply({ kind: 'exit', code, signal: exitSignal, oomKills })
     })
     this.child.once('error', () => this.apply({ kind: 'spawnError' }))
-    this.child.stdin.on('error', () => this.apply({ kind: 'inputError' }))
+    this.child.stdin.on('error', () =>
+      this.apply({ kind: this.waitingWrites > 0 ? 'inputRefused' : 'inputError' }),
+    )
     this.child.stdout.on('data', (bytes: Buffer) => this.apply({ kind: 'stdout', bytes }))
     this.child.stderr.on('data', (chunk: Buffer) => this.apply({ kind: 'stderr', chunk }))
   }
@@ -236,6 +248,9 @@ export class AgentChild {
       case 'armDrainWake':
         clock.after(effect.ms, () => this.apply({ kind: 'drainWake' }), { unref: true })
         return
+      case 'armInputWait':
+        clock.after(effect.ms, () => this.apply({ kind: 'inputWait' }), { unref: true })
+        return
       case 'wake':
         this.wake?.()
         return
@@ -261,15 +276,30 @@ export class AgentChild {
     }
   }
 
-  async send(frame: unknown) {
+  async send(frame: unknown, { onRefusal = 'fail' }: SendOptions = {}) {
     const refusal = sendCheck(this.lifecycle)
     if (refusal) {
       throw refusal
     }
+    const waits = onRefusal === 'awaitExit'
+    if (waits) {
+      this.waitingWrites += 1
+    }
     await new Promise<void>((resolve, reject) => {
-      this.child.stdin.write(JSON.stringify(frame) + '\n', (error) =>
-        error ? reject(new NativeSessionError('agent_input_closed')) : resolve(),
-      )
+      this.child.stdin.write(JSON.stringify(frame) + '\n', (error) => {
+        if (waits) {
+          this.waitingWrites -= 1
+        }
+        if (!error) {
+          resolve()
+          return
+        }
+        if (waits) {
+          // Before the caller hears of it, and before the input's own `error` event.
+          this.apply({ kind: 'inputRefused' })
+        }
+        reject(new NativeSessionError('agent_input_closed'))
+      })
     })
   }
 

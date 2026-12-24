@@ -15,6 +15,13 @@ import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
 import { citedEntry, recordSources, said as saidOf, type MediaKinds } from './records-sources.ts'
 import type { ValueComparison } from './sources-summary.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
+import {
+  deployedPartChanges,
+  existingPartChanges,
+  saysChange,
+  type ChangeConfirmation,
+  type CompanyPartConfirmation,
+} from './records-part-changes.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
@@ -181,6 +188,14 @@ export interface RecordsInput {
    * template, link or manufacturer says this deployment can't create it, and none is offered.
    */
   catalogueCreation?: boolean
+  /** The operator's confirmed changes to, and chosen company parts for, lots' existing Parts. */
+  changeConfirmations?: readonly ChangeConfirmation[]
+  companyParts?: readonly CompanyPartConfirmation[]
+  /**
+   * Whether the deployment can change an existing Part (`/5`). Without it a proposed value over one
+   * the Part has is not supported yet, and a confirmed change waits.
+   */
+  existingPartChanges?: boolean
   /** Whether each evidence version is a photo or a document, for counting a value's sources. */
   mediaKinds?: MediaKinds
   /** The operator's decision settings, which decide how a `/7` lot's agent values are used. */
@@ -853,6 +868,9 @@ export function projectRecords({
   stageEffects = false,
   stockDetails = false,
   catalogueCreation = false,
+  changeConfirmations = [],
+  companyParts = [],
+  existingPartChanges: changesDeployed = false,
   mediaKinds = new Map(),
   settings,
 }: RecordsInput): BatchRecordsDto {
@@ -1035,13 +1053,36 @@ export function projectRecords({
       mediaKinds,
       capture,
     )
-    const unsupported = existingPartUnsupported(
-      entry?.proposal.value as ResearchV1Dto | undefined,
-      found.target.name,
+    const { changes, unsupported: unchanged } = deployedPartChanges(
+      targets.flatMap((target) =>
+        existingPartChanges(target, {
+          research: lotResearch(target.lot.lot_id, part.id),
+          confirmed: changeConfirmations,
+          chosen: companyParts,
+          media: mediaKinds,
+          capture,
+          companyName: (company) => referenceLabel(company, 'Company'),
+        }),
+      ),
+      changesDeployed,
     )
+    const unsupported = [
+      ...existingPartUnsupported(
+        entry?.proposal.value as ResearchV1Dto | undefined,
+        found.target.name,
+        changesDeployed,
+      ),
+      ...unchanged,
+    ].slice(0, 40)
     return {
-      match_target: { decision: found.decision, ...found.target },
+      match_target: {
+        decision: found.decision,
+        ...found.target,
+        lot_ids: targets.map(({ lot }) => lot.lot_id),
+      },
       ...(fills.length ? { fills } : {}),
+      ...(changes.length ? { part_changes: changes } : {}),
+      ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),
       ...(unsupported.length ? { unsupported } : {}),
     }
   }
@@ -1474,11 +1515,17 @@ export function projectRecords({
       ),
     )
     const listed = new Set<string>()
+    const partRecord = records.find((item) => item.key === `part:${part.id}`)
     for (const item of assessment) {
       if (item.status !== 'unsupported') {
         continue
       }
       const reading = parameterAt(item.path)
+      // An existing Part needs no category for a value it has, or a started spec for a new maker.
+      const offered = item.reason === 'new_manufacturer' || reading !== undefined
+      if (offered && partRecord && saysChange(partRecord, item.path, reading)) {
+        continue
+      }
       if (reading?.template) {
         const key = JSON.stringify([reading.template.pk, reading.value])
         if (taken.has(reading.template.pk) || listed.has(key)) {
@@ -1506,7 +1553,6 @@ export function projectRecords({
         unsupported.push(shown)
       }
     }
-    const partRecord = records.find((item) => item.key === `part:${part.id}`)
     if (partRecord && unsupported.length) {
       partRecord.unsupported = [...unsupported, ...(partRecord.unsupported ?? [])].slice(0, 40)
     }

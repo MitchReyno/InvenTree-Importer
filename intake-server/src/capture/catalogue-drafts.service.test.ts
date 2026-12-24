@@ -45,7 +45,7 @@ function drafts(state: Partial<CatalogueDraftState> = {}) {
       client,
       owner,
       change,
-      { observations: [], specs: [], supplierNames: [], ...state },
+      { observations: [], specs: [], companyPartDraftIds: [], supplierNames: [], ...state },
       String(version),
     )
   }
@@ -162,6 +162,13 @@ describe('catalogue-drafts.service', () => {
         await expect(retire(id, '2')).rejects.toMatchObject({ code: 'catalogue_draft_in_use' })
       }
       assert.lengthOf(await names(), 2)
+    })
+
+    test('stays while an existing Part’s new manufacturer part names it', async () => {
+      const { create, retire } = drafts({ companyPartDraftIds: [MAKER] })
+      await create(maker)
+
+      await expect(retire(MAKER, '2')).rejects.toMatchObject({ code: 'catalogue_draft_in_use' })
     })
   })
 

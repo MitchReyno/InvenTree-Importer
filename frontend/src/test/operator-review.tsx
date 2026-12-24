@@ -7,6 +7,7 @@ import {
   type CaptureSnapshotDto,
   type ManualWorkspaceDto,
   type OperatorImpactDto,
+  type OperatorLotDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
@@ -146,6 +147,27 @@ export function operatorLot(
     issues: [],
     predecessor_lot_ids: [],
     ...overrides,
+  }
+}
+
+/** The lot once approved, with the blocking problem the server gives every approved lot. */
+export function approvedLot(lot: OperatorLotDto): OperatorLotDto {
+  return {
+    ...lot,
+    approved: true,
+    issues: [
+      {
+        code: 'original_contribution_already_approved',
+        severity: 'blocking',
+        message: 'This contribution already has an approval; inspect its original run.',
+        subject_id: lot.lot_id,
+        lot_id: lot.lot_id,
+        run_id: '40000000-0000-4000-8000-000000000004',
+        dependency_digest: null,
+        disposition: null,
+      },
+      ...lot.issues,
+    ],
   }
 }
 

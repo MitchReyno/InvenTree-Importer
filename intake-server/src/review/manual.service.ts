@@ -42,8 +42,8 @@ import {
 } from '#/capture/reads.service.ts'
 
 /**
- * The names of a plan's catalogue drafts and of the records they name, as the batch has them. A
- * Part an earlier run created names drafts its plan leaves out.
+ * The names of a plan's catalogue drafts, and of the records they and its changes to existing Parts
+ * name, as the batch has them. A Part an earlier run created names drafts its plan leaves out.
  */
 async function draftNames(
   client: PoolClient,
@@ -51,13 +51,17 @@ async function draftNames(
   batchId: string,
   plan: ExecutablePlan,
 ): Promise<TreeNames> {
-  if (!isEffectsPlan(plan) || !plan.parts.some(({ spec }) => partSpecDraftIds(spec).length)) {
+  const named =
+    isEffectsPlan(plan) &&
+    (plan.existingPartChanges?.length ||
+      plan.parts.some(({ spec }) => partSpecDraftIds(spec).length))
+  if (!named) {
     return {}
   }
   const { snapshot } = await captureInTransaction(client, config, batchId)
   return {
     record: (model, pk) =>
-      snapshot.observations.find((item) => item.model === model && item.pk === pk)?.label,
+      snapshot.observations.findLast((item) => item.model === model && item.pk === pk)?.label,
     draft: (draftId) => {
       const value = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)?.value
       return value && 'name' in value ? value.name : undefined
@@ -67,7 +71,7 @@ async function draftNames(
 
 /**
  * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
- * its parameter fills' templates as the batch observed them.
+ * its parameter fills' and changes' templates as the batch observed them.
  */
 async function stageNames(
   client: PoolClient,
@@ -83,8 +87,8 @@ async function stageNames(
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
   ]
-  const templates = (plan.gapsFills ?? []).flatMap((fill) =>
-    fill.kind === 'parameter' ? [fill.template] : [],
+  const templates = [...(plan.gapsFills ?? []), ...(plan.existingPartChanges ?? [])].flatMap(
+    (item) => ('template' in item ? [item.template] : []),
   )
   const evidenceRows = evidenceIds.length
     ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])

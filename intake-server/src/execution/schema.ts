@@ -151,7 +151,7 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // never sent whose item is gone, and an unknown attachment whose record is gone.
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
 // upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
-// tags.
+// tags. 0098 adds what stops a `/5` change to an existing Part.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -167,6 +167,13 @@ export type SupportedConflictReason =
   | 'part_missing'
   | 'own_record_missing'
   | 'tags_conflict'
+  | 'existing_value_changed'
+  | 'part_locked'
+  | 'parameter_value_refused'
+  | 'manufacturer_part_present'
+  | 'supplier_part_present'
+  | 'company_role_missing'
+  | 'part_not_purchaseable'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

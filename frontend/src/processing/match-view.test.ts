@@ -133,6 +133,16 @@ describe('lotResult', () => {
     expect(mark({ state: 'question' }, matchQuestion())).toBe('warn ?')
     expect(mark({ state: 'question' }, matchQuestion({ kind: 'contribution' }))).toBe('bad !')
     expect(mark({ state: 'question' }, matchQuestion({ kind: 'target_lost' }))).toBe('warn !')
+    expect(mark({ state: 'question' }, matchQuestion({ kind: 'unresolved' }))).toBe('warn ?')
+    expect(mark({ state: 'question' }, matchQuestion({ kind: 'conflict' }))).toBe('warn ?')
+    expect(mark({ state: 'question' }, matchQuestion({ candidates: [] }))).toBe('warn ?')
+    expect(mark({ state: 'identifying', outcome: IDENTIFY })).toBe('outline …')
+    expect(
+      mark(
+        { state: 'question' },
+        matchQuestion({ candidates: [matchPart({ verdict: 'possible' })] }),
+      ),
+    ).toBe('warn ?')
     expect(
       mark(
         { state: 'question' },

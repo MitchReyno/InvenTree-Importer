@@ -1,0 +1,29 @@
+schema: bench-intake
+created: 2026-12-18
+x-planning:
+  # planning.json estimate: XL — one outcome rule with readers in Review, preparation, Match's gate and both projections; field questions with a migration; settings; replaced Examine packs with a cutover; a sequence test; the display; a live VM check; in five delivery PRs.
+  type: Feature
+  priority: High
+  size: XL
+  decision: Done
+  conditions: BI-050 should build on this change's provisional mechanism.
+  evidence: "PR-A merged in #1134, PR-B in #1138, PR-C (the display) in #1287,
+    and PR-D (the live VM check) in #1389 and #1408."
+  prerequisites:
+    - bi-070-confidence-and-sources-on-every-value
+  intent: "The app decides from each value's confidence, sources, importance and
+    the operator's settings whether it is accepted, provisional, asked about or
+    holding. A hold says what it holds: later stages, approval or both, so a
+    doubtful quantity holds approval and not Research. Agents write the
+    question's prompt, alternatives and figures; the app adds its standard
+    options and decides whether anything waits. Provisional values are confirmed
+    before approval."
+  delivery:
+    mergedImplementation: "#1287"
+    acceptance: "The live VM check (#1408): on Codex gpt-6.2-sol every
+      undetermined or Low value had a question, answers in Review became the
+      operator's and released the lot's work, and unconfirmed values blocked
+      approval. The hold of a doubtful identity did not act by itself there; the
+      PostgreSQL tests cover it."
+  id: BI-071
+  previousName: decide-fields-from-confidence

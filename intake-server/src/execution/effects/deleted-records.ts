@@ -34,6 +34,7 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_tagged_stock: 'StockItem',
   create_stock: 'StockItem',
   manufacturer: 'ManufacturerPart',
+  add_manufacturer_part: 'ManufacturerPart',
   get_location: 'StockLocation',
   create_location: 'StockLocation',
   get_category: 'PartCategory',

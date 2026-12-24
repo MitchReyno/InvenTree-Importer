@@ -29,13 +29,13 @@ import {
   type ExistingRecord,
 } from './catalogue-clashes.ts'
 import { draftIssue, draftName } from './catalogue-material.ts'
+import { eachOf } from './each-of.ts'
 import { journalledReader, listIntent } from './match/match-gate.service.ts'
 import { selectDraftListReads } from './match/match-validations.repository.ts'
 import type { ManualMaterial } from './model.ts'
 
 /** Pages a name search takes: a short name can match the text of many others. */
 const MAX_CLASH_PAGES = 5
-const READS_AT_ONCE = 3
 
 type Catalogue = readonly CatalogueBinding[]
 
@@ -107,15 +107,6 @@ function clashIssue(
     lotId,
     existing,
   )
-}
-
-/** Runs `work` for each item, a few at a time, keeping the items' order in the results. */
-async function eachOf<T, R>(items: readonly T[], work: (item: T) => Promise<R>) {
-  const results: R[] = []
-  for (let offset = 0; offset < items.length; offset += READS_AT_ONCE) {
-    results.push(...(await Promise.all(items.slice(offset, offset + READS_AT_ONCE).map(work))))
-  }
-  return results
 }
 
 /**
