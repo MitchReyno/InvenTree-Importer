@@ -21205,6 +21205,22 @@
             "type": "string"
           },
           {
+            "const": "create_category",
+            "type": "string"
+          },
+          {
+            "const": "create_template",
+            "type": "string"
+          },
+          {
+            "const": "create_category_link",
+            "type": "string"
+          },
+          {
+            "const": "create_manufacturer",
+            "type": "string"
+          },
+          {
             "const": "part_image",
             "type": "string"
           },
@@ -21319,7 +21335,7 @@
             "type": "string"
           },
           "dependencies": {
-            "maxItems": 32,
+            "maxItems": 66,
             "uniqueItems": true,
             "type": "array",
             "items": {
@@ -21335,6 +21351,16 @@
                 "maxLength": 256,
                 "type": "string"
               }
+            }
+          },
+          "choices": {
+            "minItems": 1,
+            "maxItems": 48,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
             }
           }
         }
@@ -21456,7 +21482,7 @@
             "type": "string"
           },
           "dependencies": {
-            "maxItems": 32,
+            "maxItems": 66,
             "uniqueItems": true,
             "type": "array",
             "items": {
@@ -21472,6 +21498,16 @@
                 "maxLength": 256,
                 "type": "string"
               }
+            }
+          },
+          "choices": {
+            "minItems": 1,
+            "maxItems": 48,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
             }
           },
           "certainty": {
@@ -21548,6 +21584,15 @@
           "rejected": {
             "const": true,
             "type": "boolean"
+          },
+          "refused_fields": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "pattern": "^[a-z_]{1,64}$",
+              "type": "string"
+            }
           },
           "conflict": {
             "$ref": "#/components/schemas/SupportedEffectConflict"
@@ -21644,6 +21689,67 @@
                 "type": "null"
               }
             ]
+          },
+          "catalogue": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "draft_id",
+              "kind",
+              "existing"
+            ],
+            "properties": {
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "const": "category",
+                    "type": "string"
+                  },
+                  {
+                    "const": "parameter_template",
+                    "type": "string"
+                  },
+                  {
+                    "const": "category_parameter",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "existing": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "pk",
+                      "label"
+                    ],
+                    "properties": {
+                      "pk": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "label": {
+                        "maxLength": 256,
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -22028,6 +22134,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectPreview"
+            }
+          },
+          "catalogue_notes": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "operation_key",
+                "existing"
+              ],
+              "properties": {
+                "operation_key": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "existing": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "pk",
+                    "label"
+                  ],
+                  "properties": {
+                    "pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 256,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           },
           "effects": {
@@ -23417,6 +23561,14 @@
             "anyOf": [
               {
                 "const": "category",
+                "type": "string"
+              },
+              {
+                "const": "parameter_template",
+                "type": "string"
+              },
+              {
+                "const": "category_parameter",
                 "type": "string"
               },
               {

@@ -718,3 +718,82 @@ Main then brought #1346, which attributes an interrupted write to the record its
 - **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes with Markdown it doesn't allow. Task 8 now needs it fixed before `/5` is provisioned.
 - **A new Part's long tag list** can exceed the 256 characters a preview input holds. This predates `/5`, whose tags step names its tags by digest.
 - **Several large preparations** can make a batch's Review and Changes unusable (#1363, High). It is on main already, and `/5` previews reach it sooner. Task 8 needs it fixed first.
+
+## PR-I: `/5` catalogue creates (2026-12-24)
+
+### Decisions
+
+- **Case-only twins get a note, never a block.** The draft's preview row names the existing category or company. Its search is best effort, so a failed read leaves no note.
+- **Text is planned as InvenTree stores it.** 1.5.0 cleans every string of the four creates and exempts none (`CleanMixin.SAFE_FIELDS` is empty and no serializer overrides it). The rule PR-E wrote for stock text moved to `inventory/stored-text.ts`, and both use it.
+- **A refused create stays unknown** (#1244). Its result names the fields InvenTree objected to (`refused_fields`), so the interface can point at the draft. The spec had called refused units "a known refusal", and now says this.
+- **A refused, partial or unreadable list blocks.** Lists are read in full, up to five pages of 100. A category used as a filter is read itself afterwards, since a deleted category's link list holds every category's links.
+- **Reads are journalled per draft** in Match's list-read tables, told apart by `subject_kind`. A preparation reopens only with exactly the reads its new drafts need.
+- **Every create reads what it names just before it is sent.** A Part's create therefore proves its category, templates, links and companies still exist, whether the run made them or not.
+- **A deleted record rules out what needs it, through the whole chain.** `namedCatalogueRecords` gives what each `/5` effect names and `neverMade` follows the creates. This closes #1335 for `/5`'s companies and templates. `/4`, and stock in a reused location that only an earlier run found deleted, stay as they were.
+
+### Departures
+
+- **Four kinds, not one.** The design named one `catalogue_create` operation. Each draft kind now has its own (`create_category`, `create_template`, `create_category_link`, `create_manufacturer`), so a result row, a confirmation and a deleted-record proof each know their model. All four are admitted as `catalogue_create`.
+- **Refused text blocks at Review,** before preparation, as unsupported stock text does.
+- **Two parts.** Contracts, plan, preparation and executor come first. The Changes and preview rows in the frontend follow, so nothing shows the notes, `refused_fields` or the links to drafts yet. Nothing provisions `/5` outside tests.
+
+### Known consequences
+
+- A draft whose create was settled without a record, or never sent, still belongs to that run. Later rounds that need it block with `prior_record_unconfirmed`, and the way on is a new draft.
+- A draft whose text is edited after a run created it blocks with `prior_record_spec_changed`, as an edited location or supplier draft does.
+- Two rounds prepared before either applies can't both create a draft: the second approval is refused, and preparing it again uses the first's record.
+- Deleting a category moves its child or Part to its parent. A confirmed child then no longer reads as planned, so what needs it waits. An unknown one settles only once deleted (#1328).
+- A category that is renamed after Capture read it blocks a new link to it with `target_choice_changed`.
+- A template search splits words at quotes, so a name mixing quotes and backslashes could miss its twin. InvenTree then refuses the create.
+- A disabled template, or one for another model, still blocks a draft of its name, because InvenTree's rule ignores both.
+
+### Measurement
+
+A throwaway script built one preparation through `buildRealServerPlan`: ten lots, each with its own new Part, new manufacturer, supplier, stock details with 200-character notes and three tags. No photos.
+
+| Ten lots, each with                            | Drafts | Catalogue effects | Plan bytes |
+| ---------------------------------------------- | ------ | ----------------- | ---------- |
+| Nine parameters, no new category               | 10     | 130               | 86,501     |
+| Its own new category, six parameters, two new  | 100    | 190               | 118,291    |
+| Its own new category, nine parameters          | 110    | 230               | 137,401    |
+| The same, one template new                     | 120    | 240               | 144,421    |
+| The same, nine new templates the lots share    | 119    | 239               | 154,582    |
+| Two new categories, nine parameters, three new | 150    | 270               | 163,971    |
+| Its own new category, eleven parameters        | 130    | 270               | 159,521    |
+| Its own new category, twelve parameters        | 140    | 290               | 170,591    |
+| Its own new category, thirteen parameters      | 150    | Refused           | Refused    |
+
+The limits are 300 catalogue effects and 262,144 bytes, so effects run out first. Lots that share a new category share its links too. Task 11 adds an estimated eight a lot, which would take the 230 case to 310. Preparation already asks for fewer lots past a limit. Task 11 measures again and decides whether to raise it.
+
+### Pre-review impact check
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Lists of effect kinds** (`create_company`, `create_location`): the capability, body, sent-body, state, deleted-record, result, preview and tree code each cover the four kinds. The frontend's `EffectOutcome.tsx`, `RoundOutcome.tsx` and `changes/model.ts` don't, and are the second part's.
+- **Readers of a Part spec's observations** (`observation_id`, `.pk`): the type makes each tell a draft from an observation first. Most use `partSpecReferences`, `plannedPartSpec` or `isDraftReference`.
+- **Readers of `manual_list_read_intent`:** a lot's receipts and Match's validation digest take only `lot` rows. A draft's reads have their own check.
+- **`/1` to `/4` plan bytes:** `catalogue` is absent from their plans, and the decoder refuses it there. Their existing plan and digest tests pass unchanged.
+
+### Adversarial pass
+
+What can land between a catalogue create's calls:
+
+| Between                               | Event                                 | Result                                                                                   |
+| ------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Preparation's list, approval          | Someone makes the same record         | InvenTree refuses the create; it stays unknown and nothing that needs it is sent (#1244) |
+| Approval, first create                | Another round creates the draft       | Refused at approval; prepared again, it uses that record                                 |
+| A named record's read, its create     | The record is deleted                 | InvenTree refuses the create with `Invalid pk`; unknown, as above                        |
+| The create's intent, its reply        | Crash, stop, cancel or lost reply     | Unknown without a PK; never sent again or looked for by name                             |
+| The reply, its confirmation           | The reply holds only a PK, or a crash | Unknown with a PK; a check confirms it, or settles it once deleted                       |
+| One create confirmed, the next        | The made record is deleted            | The next create's own read proves it; everything that needs it is ruled out              |
+| A category deleted, its child's check | InvenTree moves the child             | The child reads as changed and waits until it is moved back or deleted                   |
+| The Part confirmed, its parameters    | The template or company is deleted    | The parameter or company part is ruled out; the Part stays                               |
+
+Also tried: a `/5` plan with a missing, extra, reordered or cyclic draft, a draft under a `/4` plan, a create naming a PK where the plan has a draft, and choices whose digest doesn't match. The decoder or the sent-body check refuses each.
+
+The sequence test ran on seeds 1 to 131. It gives each create a lost reply, a reply with only a PK, a twin made just before it and the deletion of each record it names, then random events between any two calls. It checks that each create is sent once, only after its needs are confirmed and read, and that whatever is offered settles the run unless an unknown has no PK. Two deliberate faults, a link sent without reading its template and a ruled-out create that didn't rule out its dependants, each failed it at seed 12.
+
+### Open items
+
+- **Refused creates (#1244)** can be reached under `/5` by a unit InvenTree doesn't know, or by someone making or deleting a record after the last check. Task 8 needs it fixed first.
+- **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Reported for filing.

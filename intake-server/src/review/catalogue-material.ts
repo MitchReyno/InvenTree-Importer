@@ -1,0 +1,180 @@
+import {
+  isDraftReference,
+  partSpecDraftIds,
+  type CapturePartSpecDto,
+  type CaptureSnapshotDto,
+  type CatalogueDraftKind,
+  type ManualIssueDto,
+} from '@invimport/contracts'
+import {
+  plannedReference,
+  referencesOf,
+  type CatalogueRecord,
+} from '#/execution/effects/catalogue-plan.ts'
+import { readsAsHtml, storedText } from '#/inventory/stored-text.ts'
+import { issue } from './issue.ts'
+
+/** The observation behind a record already in InvenTree that a draft names. */
+export interface NamedObservation {
+  model: 'category' | 'parameter_template'
+  pk: string
+  observationId: string
+}
+
+/** A catalogue draft a selected Part needs, with its text as InvenTree will store it. */
+export interface MaterialCatalogueDraft {
+  record: CatalogueRecord
+  /** The selected lots whose Parts use it, directly or through another draft. */
+  lotIds: string[]
+  names: NamedObservation[]
+}
+
+type Draft = NonNullable<CaptureSnapshotDto['catalogue_drafts']>[number]
+
+const KIND_NAMES: Record<CatalogueDraftKind, string> = {
+  category: 'category',
+  parameter_template: 'parameter',
+  category_parameter: 'category parameter',
+  manufacturer: 'manufacturer',
+}
+
+/** `the new category “Memory”`, short enough for an issue's message. */
+export function draftName(record: CatalogueRecord) {
+  const name = 'name' in record.spec ? [...record.spec.name] : []
+  const shown = name.length > 60 ? `${name.slice(0, 59).join('')}…` : name.join('')
+  return `the new ${KIND_NAMES[record.kind]}${shown ? ` “${shown}”` : ''}`
+}
+
+/** An issue about one draft, which the interface links to it. */
+export function draftIssue(
+  code: string,
+  message: string,
+  record: CatalogueRecord,
+  lotId: string,
+  existing: { pk: string; label: string } | null = null,
+): ManualIssueDto {
+  const { draftId, kind } = record
+  return { ...issue(code, message, lotId), catalogue: { draft_id: draftId, kind, existing } }
+}
+
+function plannedRecord({ draft_id: draftId, kind, value }: Draft): CatalogueRecord {
+  switch (kind) {
+    case 'category':
+      return {
+        draftId,
+        kind,
+        spec: { name: storedText(value.name), parent: plannedReference(value.parent) },
+      }
+    case 'parameter_template':
+      return {
+        draftId,
+        kind,
+        spec: {
+          name: storedText(value.name),
+          units: value.units === null ? null : storedText(value.units),
+          choices: value.choices.map((choice) => storedText(choice)),
+          checkbox: value.checkbox,
+        },
+      }
+    case 'category_parameter':
+      return {
+        draftId,
+        kind,
+        spec: {
+          category: plannedReference(value.category)!,
+          template: plannedReference(value.template)!,
+        },
+      }
+    case 'manufacturer':
+      return { draftId, kind, spec: { name: storedText(value.name) } }
+  }
+}
+
+function namedObservations(draft: Draft): NamedObservation[] {
+  const references =
+    draft.kind === 'category'
+      ? [draft.value.parent]
+      : draft.kind === 'category_parameter'
+        ? [draft.value.category, draft.value.template]
+        : []
+  return references.flatMap((reference) =>
+    reference && !isDraftReference(reference)
+      ? [{ model: reference.model, pk: reference.pk, observationId: reference.observation_id }]
+      : [],
+  )
+}
+
+/** Every draft a Part's spec needs, those its drafts name included, in no particular order. */
+export function neededDrafts(
+  spec: CapturePartSpecDto,
+  drafts: CaptureSnapshotDto['catalogue_drafts'] = [],
+): { record: CatalogueRecord; names: NamedObservation[] }[] {
+  const needed = new Map<string, { record: CatalogueRecord; names: NamedObservation[] }>()
+  const waiting = partSpecDraftIds(spec)
+  while (waiting.length) {
+    const draftId = waiting.pop()!
+    const draft = drafts.find((item) => item.draft_id === draftId)
+    if (!draft || needed.has(draftId)) {
+      continue
+    }
+    const record = plannedRecord(draft)
+    needed.set(draftId, { record, names: namedObservations(draft) })
+    waiting.push(
+      ...referencesOf(record).flatMap((item) => ('draftId' in item ? [item.draftId] : [])),
+    )
+  }
+  return [...needed.values()]
+}
+
+/** The drafts a Part's review binds, as captured, so changing one needs that Part reviewed again. */
+export function reviewedDrafts(
+  spec: CapturePartSpecDto,
+  drafts: CaptureSnapshotDto['catalogue_drafts'] = [],
+) {
+  const needed = new Set(neededDrafts(spec, drafts).map(({ record }) => record.draftId))
+  return drafts
+    .filter((draft) => needed.has(draft.draft_id))
+    .map(({ draft_id: draftId, kind, value }) => ({ draftId, kind, value }))
+    .sort((left, right) => left.draftId.localeCompare(right.draftId))
+}
+
+/** Why InvenTree 1.5.0 would refuse a draft's text or options, or null when it wouldn't. */
+function refusal({ kind, spec }: CatalogueRecord): string | null {
+  if (kind === 'category_parameter') {
+    return null
+  }
+  const template = kind === 'parameter_template' ? spec : null
+  const texts: [string, string][] = [
+    ['name', spec.name],
+    ...(template?.units != null ? [['units', template.units] as [string, string]] : []),
+    ...(template?.choices ?? []).map((choice): [string, string] => ['choices', choice]),
+  ]
+  const html = texts.find(([, text]) => readsAsHtml(text))
+  if (html) {
+    return `its ${html[0]} would be read as HTML`
+  }
+  const empty = texts.find(([, text]) => text === '')
+  if (empty) {
+    return `its ${empty[0]} would be empty`
+  }
+  if (template && new Set(template.choices).size !== template.choices.length) {
+    return 'two of its choices would be the same'
+  }
+  // `ParameterTemplate.clean`, common/models.py.
+  if (template?.checkbox && (template.units !== null || template.choices.length)) {
+    return 'a checkbox can’t have units or choices'
+  }
+  return null
+}
+
+export function refusedDraftIssue(record: CatalogueRecord, lotId: string) {
+  const reason = refusal(record)
+  return reason
+    ? draftIssue(
+        'catalogue_draft_refused',
+        `InvenTree would refuse ${draftName(record)}: ${reason}. Change the draft.`,
+        record,
+        lotId,
+      )
+    : null
+}

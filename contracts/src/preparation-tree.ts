@@ -8,6 +8,8 @@ const choice = <const T extends readonly string[]>(values: T) =>
 
 export const PREPARATION_NODE_KINDS = [
   'category',
+  'parameter_template',
+  'category_parameter',
   'company',
   'part',
   'manufacturer_part',

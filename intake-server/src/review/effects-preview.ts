@@ -3,7 +3,7 @@ import type {
   ManualPartAttachmentDto,
   SupportedEffectPreviewDto,
 } from '@invimport/contracts'
-import type { EffectsPlan, EffectKind } from '#/execution/effects/effects-plan.ts'
+import type { EffectsPlan, EffectKind, EffectOperation } from '#/execution/effects/effects-plan.ts'
 import { evidencePreview } from './media/media-preview.ts'
 
 const labels: Record<EffectKind, string> = {
@@ -14,6 +14,10 @@ const labels: Record<EffectKind, string> = {
   part_attachment: 'Attach selected file to Part',
   create_location: 'Create new stock location',
   create_company: 'Create new supplier company',
+  create_category: 'Create new category',
+  create_template: 'Create new parameter template',
+  create_category_link: 'Add the parameter to the category',
+  create_manufacturer: 'Create new manufacturer company',
   part_image: 'Set the Part image',
   datasheet_fill: 'Add the datasheet to the Part',
   parameter_fill: 'Fill a missing key parameter',
@@ -30,7 +34,18 @@ export function supportedEffectsPreview(plan: EffectsPlan): SupportedEffectPrevi
     label: labels[effect.kind],
     dependencies: effect.dependencies,
     inputs: effect.input,
+    ...templateChoices(plan, effect),
   }))
+}
+
+/** A new template's choices, which its effect input holds only by count and digest. */
+function templateChoices(plan: EffectsPlan, effect: EffectOperation) {
+  const draft = plan.catalogue?.find((item) => item.draftId === effect.partSubjectId)
+  return effect.kind === 'create_template' &&
+    draft?.kind === 'parameter_template' &&
+    draft.spec.choices.length
+    ? { choices: draft.spec.choices }
+    : {}
 }
 
 export function partAttachmentsPreview(

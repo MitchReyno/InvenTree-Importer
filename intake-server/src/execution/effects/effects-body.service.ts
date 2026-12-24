@@ -9,6 +9,9 @@ import { isRealServerVersion } from './effects-version.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { provenDeleted, supportedStates } from './effects-state.service.ts'
 import { recordUsable } from './state-rules.ts'
+import { partSpecDraftIds, type InventoryPartSpecDto } from '@invimport/contracts'
+import { catalogueCreateBody, plannedPartSpec, resolvedInput, usablePks } from './catalogue-body.ts'
+import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import type { EffectStep } from './effects-step.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
@@ -78,15 +81,17 @@ export async function supportedCreateBody(
       ...(binding.spec.logo ? { image: true } : {}),
     }
   }
+  if (isCatalogueCreateKind(step.kind)) {
+    const created = usablePks(await supportedStates(pool, runId, plan))
+    return catalogueCreateBody(plan, step.partSubjectId, created)
+  }
   if (step.kind === 'create_part') {
     const binding = plan.parts.find((part) => part.subjectId === step.partSubjectId)!
-    return {
-      name: binding.spec.name,
-      ...(binding.spec.description === undefined ? {} : { description: binding.spec.description }),
-      category: binding.spec.category.pk,
-      tags: binding.spec.tags,
-      copy_category_parameters: false,
-    }
+    // A Part that names no draft has nothing to wait for.
+    const states = partSpecDraftIds(binding.spec).length
+      ? await supportedStates(pool, runId, plan)
+      : []
+    return partCreateBody(plannedPartSpec(plan, binding, usablePks(states)))
   }
   if (step.kind === 'part_attachment') {
     const transfer = plan.partAttachments.find(
@@ -99,13 +104,32 @@ export async function supportedCreateBody(
   if (!part) {
     return null
   }
-  if (step.kind === 'parameter') {
-    return { ...step.input, model_type: parameterModelType(plan), model_id: part }
+  if (step.kind === 'parameter' || step.kind === 'manufacturer') {
+    const input = plan.catalogue?.length
+      ? resolvedInput(step.input, usablePks(await supportedStates(pool, runId, plan)))
+      : step.input
+    if (!input || step.kind === 'manufacturer') {
+      return input && { ...input, part }
+    }
+    return { ...input, model_type: parameterModelType(plan), model_id: part }
   }
   if (step.kind === 'supplier' && step.dependencies.length > 1) {
     return supplierCreateBody(pool, runId, plan, step, part)
   }
   return { ...step.input, part }
+}
+
+/** What a new Part is created with, once every record its spec names has a PK. */
+export function partCreateBody(spec: InventoryPartSpecDto | null): SupportedCreateBody | null {
+  return (
+    spec && {
+      name: spec.name,
+      ...(spec.description === undefined ? {} : { description: spec.description }),
+      category: spec.category.pk,
+      tags: spec.tags,
+      copy_category_parameters: false,
+    }
+  )
 }
 
 async function stockCreateBody(

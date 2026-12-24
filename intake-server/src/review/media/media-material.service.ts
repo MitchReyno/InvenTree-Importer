@@ -24,7 +24,7 @@ import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { fillConfirmations } from '#/records/fills.service.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
-import type { ManualConfig } from '#/review/authority.service.ts'
+import { createsCatalogueDrafts, type ManualConfig } from '#/review/authority.service.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n
@@ -155,6 +155,8 @@ export async function materializeWithMedia(
   lock = true,
 ): Promise<ManualMaterial> {
   const context = await loadReviewContext(client, snapshot.id)
+  const createsCatalogue =
+    Boolean(snapshot.catalogue_drafts?.length) && (await createsCatalogueDrafts(client, config))
   if (!config.mediaEnabled) {
     const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
       mediaEnabled: false,
@@ -169,13 +171,24 @@ export async function materializeWithMedia(
       null,
       stage.inputs,
       stage.parts,
+      createsCatalogue,
     )
     if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
     return unavailableMedia(client, config, snapshot, base)
   }
-  const base = materialize(snapshot, selectedIds, new Map(), context)
+  const base = materialize(
+    snapshot,
+    selectedIds,
+    new Map(),
+    context,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    createsCatalogue,
+  )
   if (lock) {
     await lockMediaRevision(client, snapshot.id)
   }
@@ -227,6 +240,7 @@ export async function materializeWithMedia(
     lotLocationGroups(media.evidence),
     stage.inputs,
     stage.parts,
+    createsCatalogue,
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

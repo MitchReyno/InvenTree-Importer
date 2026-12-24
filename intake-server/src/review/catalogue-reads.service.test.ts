@@ -1,0 +1,309 @@
+import type { PoolClient } from 'pg'
+import { validate } from '@invimport/contracts'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, expect, test } from 'vitest'
+import {
+  draftBindings,
+  DRAFTS,
+  type CatalogueRecords,
+  type DraftName,
+} from '#test/support/catalogue-plan.ts'
+import { manualClock, useClock } from '#test/support/clocks.ts'
+import { id } from '#test/support/effects-run-plan.ts'
+import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import { sha256 } from '#/digest.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
+import type { MatchListOperation } from '#/inventory/transport.ts'
+import {
+  catalogueDetailReads,
+  catalogueNotes,
+  observeCatalogueClashes,
+  requireCatalogueReads,
+} from './catalogue-reads.service.ts'
+
+const LOT = id(101)
+const SCOPE = { batchId: id(1), commandId: id(2) }
+const PRIOR = { runId: id(901), intentId: id(902), pk: '610' }
+const DEADLINE = 10_000
+
+type Row = Record<string, unknown>
+type Answer = { rows: Row[]; count?: number } | { reason: 'permission' | 'malformed' }
+
+/** A preparation's list read journal, its rows read back in the order they are asked for. */
+function journal() {
+  const intents: Row[] = []
+  const results: Row[] = []
+  const keep = (into: Row[]) => (values: readonly unknown[], text: string) => {
+    const [, columns] = /\((.*?)\) values/.exec(text)!
+    const names = columns!.split(', ').map((name) => name.replaceAll('"', ''))
+    const given = [...text.slice(text.indexOf('values')).matchAll(/\$\d+|default/g)]
+    let next = 0
+    into.push(
+      Object.fromEntries(
+        names.map((name, at) => [name, given[at]![0] === 'default' ? null : values[next++]]),
+      ),
+    )
+    return []
+  }
+  const rows = () =>
+    intents
+      .map((intent) => {
+        const read = results.find((result) => result.intent_id === intent.id)!
+        const { lot_id, sequence, intent_bytes, intent_digest } = intent
+        const { outcome, receipt_bytes, receipt_digest } = read
+        return [
+          lot_id,
+          sequence,
+          intent_bytes,
+          intent_digest,
+          outcome,
+          receipt_bytes,
+          receipt_digest,
+        ]
+      })
+      .sort((a, b) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`))
+  const { pool } = fakePool([
+    { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
+    { match: 'insert into "manual_list_read_intent"', reply: keep(intents) },
+    { match: 'insert into "manual_list_read_result"', reply: keep(results) },
+    { match: 'from "manual_list_read_intent"', reply: rows },
+  ])
+  return { pool, intents, results }
+}
+
+/** InvenTree's lists, by kind; a kind not given is empty. Each read's operation is kept. */
+function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = {}) {
+  const asked: MatchListOperation[] = []
+  const reader = {
+    targetContextId: id(3),
+    async list(operation: MatchListOperation) {
+      asked.push(operation)
+      const answer = lists[operation.kind] ?? { rows: [] }
+      if ('reason' in answer) {
+        return { kind: 'unavailable', reason: answer.reason }
+      }
+      const from = 'offset' in operation ? operation.offset : 0
+      const rows = answer.rows.slice(from, from + 100)
+      return { kind: 'found', count: answer.count ?? answer.rows.length, rows }
+    },
+  } as unknown as MatchReader
+  return { reader, asked }
+}
+
+const catalogueOf = (records: CatalogueRecords, names: DraftName[]) => {
+  const bindings = draftBindings(records)
+  return names.map((name) => bindings.get(DRAFTS[name].draftId)!)
+}
+const materialOf = (catalogue: CatalogueBinding[]) => ({
+  catalogue: catalogue.map((record) => ({ record, lotIds: [LOT], names: [] })),
+})
+
+async function observed(
+  lists: Parameters<typeof inventory>[0],
+  catalogue: CatalogueBinding[],
+  reads = inventory(lists),
+) {
+  const retained = journal()
+  const issues = await observeCatalogueClashes(
+    retained.pool,
+    reads.reader,
+    SCOPE,
+    materialOf(catalogue),
+    catalogue,
+    DEADLINE,
+  )
+  issues.forEach((issue) => validate('ManualIssue', issue))
+  return {
+    ...retained,
+    asked: reads.asked,
+    issues,
+    found: issues.map(({ code, catalogue: draft }) => [code, draft?.draft_id, draft?.existing?.pk]),
+    retained: () => requireCatalogueReads(retained.pool as unknown as PoolClient, SCOPE, catalogue),
+  }
+}
+const named = (pk: number, name: string) => ({ pk: String(pk), name })
+const others = (count: number) =>
+  Array.from({ length: count }, (_, n) => named(n + 1, `Grade ${n}`))
+
+describe('catalogue-reads.service', () => {
+  const memory = catalogueOf({}, ['memory'])
+  const grade = catalogueOf({}, ['grade'])
+
+  test('a new draft is planned once its whole list was read without its twin', async (t) => {
+    useClock(t, manualClock().clock)
+    const catalogue = catalogueOf({}, ['memory', 'eprom', 'grade', 'gradeLink', 'acme'])
+    const { asked, intents, issues, retained } = await observed({}, catalogue)
+
+    assert.isEmpty(issues)
+    // Nothing can clash inside a new category, so neither it nor its link is read for.
+    assert.deepEqual(
+      asked.map(({ kind }) => kind),
+      ['list_child_categories', 'search_parameter_templates', 'list_companies'],
+    )
+    assert.sameMembers(
+      intents.map(({ subject_kind: kind, lot_id: subject }) => `${kind} ${subject}`),
+      [DRAFTS.memory, DRAFTS.grade, DRAFTS.acme].map(({ draftId }) => `catalogue_draft ${draftId}`),
+    )
+    await retained()
+  })
+
+  test('a record InvenTree already has is named, to use instead', async (t) => {
+    useClock(t, manualClock().clock)
+    const maker = { ...named(9, 'Acme'), email: null }
+    const taken = async (is_manufacturer: boolean) =>
+      observed(
+        {
+          list_child_categories: { rows: [named(5, 'Memory')] },
+          search_parameter_templates: { rows: [named(6, 'GRADE')] },
+          list_companies: { rows: [{ ...maker, is_manufacturer }] },
+        },
+        catalogueOf({}, ['memory', 'grade', 'acme']),
+      )
+    const { found, issues, retained } = await taken(true)
+    assert.deepEqual(found, [
+      ['catalogue_record_exists', DRAFTS.memory.draftId, '5'],
+      ['catalogue_record_exists', DRAFTS.grade.draftId, '6'],
+      ['catalogue_record_exists', DRAFTS.acme.draftId, '9'],
+    ])
+    assert.include(issues[1]!.message, '“GRADE”. Use it instead.')
+    assert.include((await taken(false)).issues[2]!.message, 'Mark it as a manufacturer there')
+    await retained()
+  })
+
+  test('a list that was refused, or not read in full, is never taken as empty', async (t) => {
+    useClock(t, manualClock().clock)
+    const twice = [...others(99), named(1, 'Grade 0'), named(400, 'Late')]
+    for (const [name, answer] of [
+      ['refused', { reason: 'permission' }],
+      ['malformed', { reason: 'malformed' }],
+      ['short', { rows: others(3), count: 4 }],
+      ['repeated', { rows: twice }],
+      ['too long', { rows: others(501) }],
+    ] as const) {
+      const lists = { search_parameter_templates: answer as Answer }
+      const { found, issues } = await observed(lists, grade)
+      assert.deepEqual(
+        found,
+        [['inventory_read_unavailable', DRAFTS.grade.draftId, undefined]],
+        name,
+      )
+      assert.isNull(issues[0]!.catalogue!.existing)
+    }
+  })
+
+  test('a list of several pages is read to its end', async (t) => {
+    useClock(t, manualClock().clock)
+    const last = [...others(499), named(700, 'grade')]
+    const { asked, found, retained } = await observed(
+      { search_parameter_templates: { rows: last } },
+      grade,
+    )
+    assert.deepEqual(
+      asked.map((operation) => 'offset' in operation && operation.offset),
+      [0, 100, 200, 300, 400],
+    )
+    assert.deepEqual(found, [['catalogue_record_exists', DRAFTS.grade.draftId, '700']])
+    await retained()
+    assert.isEmpty(
+      (await observed({ search_parameter_templates: { rows: others(500) } }, grade)).issues,
+    )
+  })
+
+  test('without a reader, or with no time left, nothing is proven', async (t) => {
+    const { clock } = manualClock()
+    useClock(t, clock)
+    const { pool } = journal()
+    const unread = [['inventory_read_unavailable', DRAFTS.memory.draftId]]
+    for (const [reader, deadline] of [
+      [undefined, clock.now() + DEADLINE],
+      [inventory().reader, clock.now()],
+    ] as const) {
+      const issues = await observeCatalogueClashes(
+        pool,
+        reader,
+        SCOPE,
+        materialOf(memory),
+        memory,
+        deadline,
+      )
+      assert.deepEqual(
+        issues.map((issue) => [issue.code, issue.catalogue?.draft_id]),
+        unread,
+      )
+    }
+  })
+
+  test('a preparation whose reads aren’t the ones its drafts need is refused', async (t) => {
+    useClock(t, manualClock().clock)
+    const corrupt = 'retained_preparation_corrupt'
+    const refused = async (
+      change: (intents: Row[], results: Row[]) => void,
+      catalogue = memory,
+    ) => {
+      const { intents, results, retained } = await observed({}, catalogue)
+      change(intents, results)
+      await expect(retained()).rejects.toMatchObject({ message: corrupt })
+    }
+    await refused((intents) => intents.pop())
+    await refused((intents) => Object.assign(intents[0]!, { sequence: 2 }))
+    await refused((intents) => Object.assign(intents[0]!, { lot_id: DRAFTS.grade.draftId }))
+    await refused((_intents, results) => Object.assign(results[0]!, { outcome: 'unavailable' }))
+    await refused((intents) => {
+      const intent_bytes = Buffer.from('{"kind":"list_top_categories"}')
+      Object.assign(intents[0]!, { intent_bytes, intent_digest: sha256(intent_bytes) })
+    })
+  })
+
+  test('a name InvenTree has in another case is noted, and a failed read is not', async (t) => {
+    const { clock } = manualClock()
+    useClock(t, clock)
+    const catalogue = catalogueOf({}, ['memory', 'grade', 'acme'])
+    const lists = {
+      list_child_categories: { rows: [named(5, 'MEMORY')] },
+      list_companies: { reason: 'permission' as const },
+    }
+    const { reader, asked } = inventory(lists)
+    const notes = await catalogueNotes(reader, catalogue, clock.now() + DEADLINE)
+    assert.lengthOf(notes, 1)
+    assert.deepEqual(notes[0]!.existing, { pk: '5', label: 'MEMORY' })
+    assert.lengthOf(asked, 2)
+    assert.isEmpty(await catalogueNotes(undefined, catalogue, clock.now() + DEADLINE))
+    assert.isEmpty(await catalogueNotes(reader, catalogue, clock.now()))
+  })
+
+  describe('the records new drafts name', () => {
+    const observation = (model: string, pk: string) =>
+      ({ label: `${model} ${pk}`, mapping: { kind: 'category' } }) as const
+    const all = draftBindings()
+
+    test('are read again as Capture observed them', () => {
+      const reads = catalogueDetailReads([...all.values()], observation)
+      assert.deepEqual(
+        reads.map(({ model, pk, label }) => [model, pk, label]),
+        [
+          ['category', '81', 'category 81'],
+          ['parameter_template', '11', 'parameter_template 11'],
+        ],
+      )
+      assert.throws(
+        () => catalogueDetailReads([...all.values()], () => undefined),
+        'catalogue_observation_missing',
+      )
+    })
+
+    test('include a category an earlier run made, once a link is added to it', () => {
+      const catalogue = [...draftBindings({ priors: { memory: PRIOR, eprom: PRIOR } }).values()]
+      const reads = catalogueDetailReads(catalogue, observation)
+      assert.deepInclude(reads, {
+        model: 'category',
+        pk: PRIOR.pk,
+        label: 'EPROM',
+        mapping: { kind: 'category' },
+      })
+      assert.notInclude(
+        reads.map(({ pk }) => pk),
+        '81',
+      )
+    })
+  })
+})

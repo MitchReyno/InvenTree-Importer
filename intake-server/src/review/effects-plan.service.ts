@@ -44,12 +44,13 @@ import {
 } from './media/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
 import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
+import { catalogueCreates, type CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
 export async function knownPartBindings(
   client: PoolClient,
-  source: { targetId: string; originalSourceKey: string },
+  source: Source,
   material: ManualMaterial,
 ) {
   const parts: PartBinding[] = []
@@ -86,42 +87,47 @@ export async function knownPartBindings(
 export interface RecordBindings {
   locations: LocationBinding[]
   companies: CompanyBinding[]
+  /** The catalogue drafts the Parts need, in creation order; only a `/5` plan holds them. */
+  catalogue?: CatalogueBinding[]
+}
+
+type Source = { targetId: string; originalSourceKey: string }
+
+/** The record an earlier run of this source created from a draft, or null when none has. */
+export async function priorRecord(
+  client: PoolClient,
+  source: Source,
+  draft: { draftId: string; operationKey: string; specDigest: string },
+): Promise<RecordPrior | null> {
+  const retained = (await selectSourceRecordIdentity(client, source, draft.draftId))[0]
+  if (!retained) {
+    return null
+  }
+  if (
+    retained.specDigest.toString('hex') !== draft.specDigest ||
+    retained.operationKey !== draft.operationKey
+  ) {
+    fail('prior_record_spec_changed', 409)
+  }
+  const authority = await loadRun(client, retained.runId)
+  if (!isEffectsPlan(authority.plan)) {
+    fail('prior_record_authority_invalid', 409)
+  }
+  const state = (await supportedStates(client, retained.runId, authority.plan)).find(
+    (item) => item.operationKey === draft.operationKey,
+  )
+  if (!recordUsable(state) || !state.createIntentId) {
+    fail('prior_record_unconfirmed', 409)
+  }
+  return { runId: retained.runId, intentId: state.createIntentId, pk: state.remotePks[0] }
 }
 
 /** A draft already created by an earlier run of this source reuses that exact confirmed output. */
 export async function knownRecordBindings(
   client: PoolClient,
-  source: { targetId: string; originalSourceKey: string },
+  source: Source,
   material: ManualMaterial,
 ): Promise<RecordBindings> {
-  async function prior(draftId: string, operationKey: string, specDigest: string) {
-    const retained = (await selectSourceRecordIdentity(client, source, draftId))[0]
-    if (!retained) {
-      return null
-    }
-    if (
-      retained.specDigest.toString('hex') !== specDigest ||
-      retained.operationKey !== operationKey
-    ) {
-      fail('prior_record_spec_changed', 409)
-    }
-    const authority = await loadRun(client, retained.runId)
-    if (!isEffectsPlan(authority.plan)) {
-      fail('prior_record_authority_invalid', 409)
-    }
-    const state = (await supportedStates(client, retained.runId, authority.plan)).find(
-      (item) => item.operationKey === operationKey,
-    )
-    if (!recordUsable(state) || !state.createIntentId) {
-      fail('prior_record_unconfirmed', 409)
-    }
-    return {
-      runId: retained.runId,
-      intentId: state.createIntentId,
-      pk: state.remotePks[0],
-    } satisfies RecordPrior
-  }
-
   const locations: LocationBinding[] = []
   for (const location of material.locations) {
     const specDigest = recordSpecDigest(location.spec)
@@ -129,7 +135,11 @@ export async function knownRecordBindings(
       draftId: location.draftId,
       spec: location.spec,
       specDigest,
-      prior: await prior(location.draftId, locationCreateKey(location.draftId), specDigest),
+      prior: await priorRecord(client, source, {
+        draftId: location.draftId,
+        operationKey: locationCreateKey(location.draftId),
+        specDigest,
+      }),
     })
   }
   const companies: CompanyBinding[] = []
@@ -144,7 +154,11 @@ export async function knownRecordBindings(
       draftId: company.draftId,
       spec,
       specDigest,
-      prior: await prior(company.draftId, companyCreateKey(company.draftId), specDigest),
+      prior: await priorRecord(client, source, {
+        draftId: company.draftId,
+        operationKey: companyCreateKey(company.draftId),
+        specDigest,
+      }),
     })
   }
   return { locations, companies }
@@ -170,6 +184,7 @@ export function supportedPlan(
     ...(recordPlan ? material.companies : []).flatMap((company) => company.logoVersions ?? []),
     ...(stagePlan ? stage.versions : []),
   ])
+  const catalogue = version === FIFTH_EFFECTS_VERSION ? (records.catalogue ?? []) : []
   const operations = material.effects.map((effect) => {
     const target = resolvedTarget(effect, parts)
     const draft = records.locations.find(
@@ -196,7 +211,8 @@ export function supportedPlan(
   ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey))
   const effects = [
     ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
-    ...parts.flatMap(partEffects),
+    ...catalogueCreates(catalogue),
+    ...parts.flatMap((part) => partEffects(part, catalogue)),
     ...partTransferEffects(partAttachments),
     ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
     ...(isRealServerVersion(version) ? stockSteps(operations, attachments) : []),
@@ -219,6 +235,7 @@ export function supportedPlan(
     effects,
     operations,
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
+    ...(version === FIFTH_EFFECTS_VERSION ? { catalogue } : {}),
     ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
     attachments,

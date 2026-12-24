@@ -8,6 +8,7 @@ import {
 } from './runs.repository.ts'
 import { selectedPartTransfers } from './part-attachments.service.ts'
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { knownCatalogueBindings } from './catalogue-bindings.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -198,7 +199,10 @@ export async function approvePreparation(
                 selected.transfers.filter(
                   (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
-                await knownRecordBindings(client, capture.source, material),
+                {
+                  ...(await knownRecordBindings(client, capture.source, material)),
+                  catalogue: await knownCatalogueBindings(client, capture.source, material, parts),
+                },
                 stage,
               )
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),

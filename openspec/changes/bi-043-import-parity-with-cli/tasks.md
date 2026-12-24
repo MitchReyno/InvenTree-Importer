@@ -265,7 +265,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
   - **Migration:** operation kinds and result codes.
   - **Transport:** category, template search, link and company name lists, with their allowlist tests.
   - **From task 4, refused lists:** InvenTree answers 400 to a category list whose `parent` it doesn't have, so a refused list is unknown, never absence. A link list for a deleted category isn't refused: it holds every category's links, so keep only rows of the category asked for, and don't read a link's absence from it unless the category still exists. The fake answers both.
-  - **Case-only twins:** decide whether preparation also warns on a category or manufacturer whose name differs only in case (design, "Risks and open decisions").
+  - **Case-only twins:** a note on the draft's preview row, never a block (design D4).
 
 - Prerequisites: tasks 3 and 5.
 
@@ -275,15 +275,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
 
 - Verification: the touched PG test files and the sequence test; `/1`–`/4` byte-stability tests; contract regeneration; `pnpm lint:readability`; typecheck.
 
-- [ ] 10.1 Baseline: run the record-creation and `/5` stock tests.
+- [x] 10.1 Baseline: run the record-creation and `/5` stock tests.
 
-- [ ] 10.2 RED: add the preparation, executor and sequence tests above.
+- [x] 10.2 RED: add the preparation, executor and sequence tests above.
 
-- [ ] 10.3 GREEN: implement the plan operations, creates, preparation and transport reads.
+- [x] 10.3 GREEN: implement the plan operations, creates, preparation and transport reads.
 
-- [ ] 10.4 Preview and result rows; contracts regenerated; frontend Changes rows.
+- [ ] 10.4 Preview and result rows; contracts regenerated; frontend Changes rows. The rows' data and the contracts are done in PR-I's first part. The frontend rows are its second part.
 
-- [ ] 10.5 Refactor; verify `/1`–`/4` unchanged; update `intake-server/src/execution/ARCHITECTURE.md`.
+- [x] 10.5 Refactor; verify `/1`–`/4` unchanged; update `intake-server/src/execution/ARCHITECTURE.md`.
 
 - [ ] 10.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

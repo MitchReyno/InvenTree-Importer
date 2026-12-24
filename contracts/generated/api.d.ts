@@ -9283,7 +9283,7 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
         SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict";
         SupportedEffectPreview: {
             operation_key: string;
@@ -9294,6 +9294,7 @@ export interface components {
             inputs: {
                 [key: string]: string;
             };
+            choices?: string[];
         };
         PartOutput: {
             label: string;
@@ -9316,12 +9317,14 @@ export interface components {
             inputs: {
                 [key: string]: string;
             };
+            choices?: string[];
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
             recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags";
             /** @constant */
             rejected?: true;
+            refused_fields?: string[];
             conflict?: components["schemas"]["SupportedEffectConflict"];
             /** @constant */
             manual_inspection?: true;
@@ -9346,6 +9349,15 @@ export interface components {
             message: string;
             lot_id: string | null;
             run_id: string | null;
+            catalogue?: {
+                draft_id: string;
+                kind: "category" | "parameter_template" | "category_parameter" | "manufacturer";
+                existing: null | {
+                    /** Format: int64 */
+                    pk: string;
+                    label: string;
+                };
+            };
         };
         ManualEffect: {
             lot_id: string;
@@ -9401,6 +9413,14 @@ export interface components {
             evidence?: components["schemas"]["ManualMediaEvidence"][];
             media_inputs_sha256?: string;
             supported_effects?: components["schemas"]["SupportedEffectPreview"][];
+            catalogue_notes?: {
+                operation_key: string;
+                existing: {
+                    /** Format: int64 */
+                    pk: string;
+                    label: string;
+                };
+            }[];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -9596,7 +9616,7 @@ export interface components {
         };
         PreparationNode: {
             key: string;
-            kind: "category" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment";
+            kind: "category" | "parameter_template" | "category_parameter" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment";
             label: string;
             detail: string | null;
             state: "new" | "update" | "exists" | "choose" | "not_ticked";

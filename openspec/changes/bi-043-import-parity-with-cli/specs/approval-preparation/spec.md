@@ -69,7 +69,7 @@ A lot whose stock batch, packaging or notes InvenTree would refuse as HTML SHALL
 
 ### Requirement: Catalogue records created before the Parts that use them
 
-Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record.
+Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record. A list that is refused or not read in full SHALL NOT count as absence.
 
 #### Scenario: Two-level category for a new Part
 
@@ -94,6 +94,35 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **GIVEN** a manufacturer draft "Acme", and InvenTree already has a supplier-only company "Acme" with no email
 - **WHEN** preparation reads the target
 - **THEN** it is blocked with `catalogue_record_exists`, because InvenTree's company names are unique with their email whatever the company's roles.
+
+#### Scenario: Name differs only in case
+
+- **GIVEN** a draft category "memory" under "Integrated Circuits", which InvenTree already has a category "Memory" under
+- **WHEN** the lot is prepared
+- **THEN** its preview row notes that InvenTree already has "Memory", which differs only in case
+- **AND** preparation and approval aren't held back, because InvenTree accepts both.
+
+#### Scenario: Draft list refused
+
+- **GIVEN** a draft category under a category deleted in InvenTree, which answers its list with 400
+- **WHEN** the lot is prepared
+- **THEN** it is blocked with `inventory_read_unavailable` naming the draft, and nothing is planned.
+
+#### Scenario: Draft made by an earlier round
+
+- **GIVEN** lots A and B both use draft "Memory", and lot A's confirmed run created it
+- **WHEN** lot B is prepared
+- **THEN** its Part names the created category by its primary key, and no category is planned.
+
+### Requirement: Catalogue text is planned as InvenTree stores it
+
+A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
+
+#### Scenario: Manufacturer name read as HTML
+
+- **GIVEN** a manufacturer draft named `A<b>cme`
+- **WHEN** a lot that uses it is reviewed
+- **THEN** the lot is blocked with `catalogue_draft_refused`, naming the draft and saying its name would be read as HTML.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 
