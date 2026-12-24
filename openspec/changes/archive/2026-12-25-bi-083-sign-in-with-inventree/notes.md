@@ -1,6 +1,6 @@
 # Implementation notes
 
-Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
+Delivered in #1315, #1350, #1370, #1375 and #1394, after the plan in #1306.
 
 ## Changes to the plan
 
@@ -23,6 +23,8 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 - **2026-12-24T10:40+11:00, task 3 (PR-C):** Signing in now ends with a permission check, so the callback's limit for InvenTree's answers dropped from nine seconds to six. Together they stay under the server's ten-second connection limit.
 
 - **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
+
+- **2026-12-25, task 6 (PR-Z):** Added a `debug-mode` delta: the Dev mode pill shows only in development-key mode. "Operations coherent archive" was edited in the main spec and in BI-029's pending delta, not through this change's delta, because both changes modifying it is a sync conflict.
 
 ## Unexpected challenges
 
@@ -124,7 +126,7 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 ## Open items
 
-- Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.
+- Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no change of its own yet. [`bi-084-write-as-signed-in-user`](../../bi-084-write-as-signed-in-user/README.md) records it as a condition. Until then, sign-in stays off on a real InvenTree (PM-5).
 
 - **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.
 

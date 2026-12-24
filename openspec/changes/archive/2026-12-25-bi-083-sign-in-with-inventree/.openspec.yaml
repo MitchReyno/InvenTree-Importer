@@ -8,7 +8,7 @@ x-planning:
   type: Feature
   priority: Unassessed
   size: L
-  decision: Planned
+  decision: Done
   prerequisites:
     - bi-042-write-to-real-inventree
   conditions: Task 1 proved the experimental OAuth2/OIDC provider of InvenTree

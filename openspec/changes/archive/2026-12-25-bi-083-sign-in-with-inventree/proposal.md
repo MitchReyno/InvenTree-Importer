@@ -14,9 +14,9 @@ The intended outcome:
 ## Change identity and linked items
 
 - Canonical change name: `bi-083-sign-in-with-inventree`, used in every delivering branch and commit and PR subject.
-- Takes over: T11 in the archived [baseline design](../archive/2026-11-07-baseline-specs/design.md), from "Authentication boundary" and "Mandatory access qualification" in [`01-identity.md`](../archive/2026-11-07-baseline-specs/sources/typescript-data-model/01-identity.md).
-- Follows: [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md), which built the designated writer and left identity deferred.
-- Coordinates with: [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/proposal.md), which also changes the live channel, and [`bi-054-read-config-at-the-edges`](../bi-054-read-config-at-the-edges/README.md), which moves configuration reads.
+- Takes over: T11 in the archived [baseline design](../2026-11-07-baseline-specs/design.md), from "Authentication boundary" and "Mandatory access qualification" in [`01-identity.md`](../2026-11-07-baseline-specs/sources/typescript-data-model/01-identity.md).
+- Follows: [`bi-042-write-to-real-inventree`](../2026-12-23-bi-042-write-to-real-inventree/proposal.md), which built the designated writer and left identity deferred.
+- Coordinates with: [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/proposal.md), which also changes the live channel, and [`bi-054-read-config-at-the-edges`](../../bi-054-read-config-at-the-edges/README.md), which moves configuration reads.
 
 ## Current behavior and evidence
 
@@ -86,6 +86,7 @@ None. The behavior extends `access-identity`.
 - `access-identity`: sign-in, sessions, the access check and its refusals. Development-key requirements are limited to that mode.
 - `approval-preparation`: a fresh access check before approval.
 - `apply-execution`: a fresh check before starting or recovering a run.
+- `debug-mode`: the Dev mode pill shows only in development-key mode.
 - `live-updates`: a live connection ends with its session.
 - `operations-backup-restore`: readiness names the identity mode, backups leave out sign-in records, and a restore revives no session.
 
