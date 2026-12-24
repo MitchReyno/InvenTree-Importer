@@ -55,11 +55,9 @@ frontend/src/components/masthead/ResumeBatch.tsx unit-test
 frontend/src/components/masthead/StageRow.tsx unit-test
 frontend/src/components/masthead/fixtures/HeaderDisclosureProof.tsx unit-test
 frontend/src/components/masthead/fixtures/HeaderStatusProof.tsx unit-test
-frontend/src/components/media/DeletedFiles.tsx unit-test
 frontend/src/components/media/EvidenceDragContext.tsx unit-test
 frontend/src/components/media/EvidenceDropZone.tsx unit-test
 frontend/src/components/media/EvidenceGroupPanel.tsx unit-test
-frontend/src/components/media/MediaCropFields.tsx unit-test
 frontend/src/components/media/MediaEvidenceCard.tsx unit-test
 frontend/src/components/media/RemovalDialog.tsx unit-test
 frontend/src/components/media/UploadTile.tsx unit-test
@@ -67,7 +65,6 @@ frontend/src/components/media/fixtures/EvidenceDragProof.tsx unit-test
 frontend/src/components/media/fixtures/GroupedCaptureProof.tsx unit-test
 frontend/src/components/operations/LiveUpdates.tsx unit-test
 frontend/src/components/operations/LocalSetup.tsx unit-test
-frontend/src/components/operator/ImpactSummary.tsx unit-test
 frontend/src/components/operator/IssuePanel.tsx unit-test
 frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/TableWorkspace.tsx unit-test
@@ -89,13 +86,10 @@ frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
 frontend/src/components/processing/images/ImagesRedoForm.tsx unit-test
 frontend/src/components/processing/images/ImagesReview.tsx unit-test
 frontend/src/components/processing/images/ProcessingImageCard.tsx unit-test
-frontend/src/components/processing/match/MatchCandidate.tsx unit-test
 frontend/src/components/processing/match/MatchQuestionForm.tsx unit-test
-frontend/src/components/processing/match/MatchTable.tsx unit-test
 frontend/src/components/processing/match/ProcessingMatch.tsx unit-test
 frontend/src/components/processing/questions/StepInput.tsx unit-test
 frontend/src/components/processing/session/AttemptDivider.tsx unit-test
-frontend/src/components/processing/session/ChatBubble.tsx unit-test
 frontend/src/components/processing/session/ConversationRow.tsx unit-test
 frontend/src/components/processing/session/DrawerAnswers.tsx unit-test
 frontend/src/components/processing/session/SessionDrawerHeader.tsx unit-test
@@ -133,7 +127,6 @@ frontend/src/components/settings/agents/ProvidersAndSteps.tsx unit-test
 frontend/src/components/settings/agents/StepInstructions.tsx unit-test
 frontend/src/components/settings/agents/StepModels.tsx unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
-frontend/src/components/ui/BulkBar.tsx unit-test
 frontend/src/components/ui/ModalFrame.tsx unit-test
 frontend/src/components/ui/SourceChipPopover.tsx unit-test
 frontend/src/components/ui/StickyFooter.tsx unit-test
@@ -151,8 +144,6 @@ frontend/src/electronics-current/parts/tubes.ts unit-test
 frontend/src/electronics-current/parts/wick.ts unit-test
 frontend/src/electronics-current/shapes.ts unit-test
 frontend/src/forms/DescribedInput.tsx unit-test
-frontend/src/forms/InlineEdit.tsx unit-test
-frontend/src/forms/OptionRow.tsx unit-test
 frontend/src/forms/SearchablePicker.tsx unit-test
 frontend/src/header/useHeaderObservations.ts unit-test
 frontend/src/main.tsx unit-test
