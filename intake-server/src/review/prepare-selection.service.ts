@@ -34,6 +34,23 @@ import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
+import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import {
+  knownCatalogueBindings,
+  draftedValueIssues,
+  priorDraftIssues,
+  partCategoryPk,
+  repeatedDraftIssues,
+} from './catalogue-bindings.service.ts'
+import {
+  catalogueDetailReads,
+  madeCatalogueReads,
+  madeRecordIssue,
+  madeRecordUsable,
+  catalogueNotes,
+  observeCatalogueClashes,
+} from './catalogue-reads.service.ts'
+import { draftName } from './catalogue-material.ts'
 import { redactRuns } from './run-access.service.ts'
 import { blockedPreparation } from './preparation/preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
@@ -142,9 +159,19 @@ interface PreparationContext {
   reviews: ReviewBinding[]
   reviewBytes: Buffer
   parts: PartBinding[]
+  /** The catalogue drafts the Parts need, with any an earlier run created. */
+  catalogue: CatalogueBinding[]
   partTransfers: PartTransfer[]
   /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
   matchStandings: ValidationStanding[]
+}
+
+/** The observation a draft in this scope chose a record from. */
+function draftObservation({ capture, material }: PreparationContext, model: string, pk: string) {
+  const chosen = material.catalogue
+    .flatMap(({ names }) => names)
+    .find((name) => name.model === model && name.pk === pk)
+  return capture.snapshot.observations.find((item) => item.id === chosen?.observationId)
 }
 
 async function boundedRead(
@@ -187,8 +214,12 @@ async function observePreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
+      made?: CatalogueBinding
     }
   >()
+  for (const read of madeCatalogueReads(context.catalogue)) {
+    requests.set(`${read.model}:${read.pk}`, { ...read, label: draftName(read.made) })
+  }
   for (const effect of context.material.effects) {
     if (effect.part_id !== null) {
       requests.set(`part:${effect.part_id}`, {
@@ -219,6 +250,11 @@ async function observePreparation(
       })
     }
   }
+  for (const read of catalogueDetailReads(context.catalogue, (model, pk) =>
+    draftObservation(context, model, pk),
+  )) {
+    requests.set(`${read.model}:${read.pk}`, read)
+  }
   for (const part of context.parts) {
     for (const reference of partSpecReferences(part.spec)) {
       const observation = context.capture.snapshot.observations.find(
@@ -236,7 +272,10 @@ async function observePreparation(
         model: 'part',
         pk: part.prior.pk,
         label: part.spec.name,
-        partIdentity: { category_id: part.spec.category.pk, tags: part.spec.tags },
+        partIdentity: {
+          category_id: partCategoryPk(part, context.catalogue),
+          tags: part.spec.tags,
+        },
       })
     }
   }
@@ -279,7 +318,11 @@ async function observePreparation(
             partIdentity = observed.partIdentity
           }
           outcome = 'found'
-          if (
+          if (request.made) {
+            if (!madeRecordUsable(context.catalogue, request.made, mapping)) {
+              issues.push(madeRecordIssue(context.material, request.made, true))
+            }
+          } else if (
             label !== request.label ||
             canonical(observed.mapping ?? null) !== canonical(request.mapping ?? null) ||
             (request.partIdentity &&
@@ -300,10 +343,12 @@ async function observePreparation(
             error,
           })
           issues.push(
-            issue(
-              'inventory_read_unavailable',
-              'A complete target read could not be verified. No executable preparation was created.',
-            ),
+            request.made
+              ? madeRecordIssue(context.material, request.made, false)
+              : issue(
+                  'inventory_read_unavailable',
+                  'A complete target read could not be verified. No executable preparation was created.',
+                ),
           )
         }
         const receipt = Buffer.from(
@@ -441,6 +486,20 @@ export async function prepareSelection(
         const parts = effectsCapable(binding.capability)
           ? await knownPartBindings(client, selected.capture.source, selected.material)
           : []
+        const { catalogue, refused } = await knownCatalogueBindings(
+          client,
+          selected.capture.source,
+          selected.material,
+          parts,
+        )
+        const unusable = [
+          ...priorDraftIssues(selected.material, refused),
+          ...repeatedDraftIssues(selected.material, catalogue),
+          ...draftedValueIssues(selected.material, parts, catalogue),
+        ]
+        if (unusable.length) {
+          return blockedPreparation(client, batchId, unusable)
+        }
         const gate = await matchStandings(client, match, batchId, selected.material, parts)
         if (gate.issues.length) {
           return blockedPreparation(client, batchId, gate.issues)
@@ -485,6 +544,7 @@ export async function prepareSelection(
           reviews,
           reviewBytes,
           parts,
+          catalogue,
           partTransfers,
           matchStandings: gate.standings,
         }
@@ -514,7 +574,15 @@ export async function prepareSelection(
   }
   const retained = context
   const deadline = clock.now() + 30000
-  const readIssues = await observePreparation(pool, read, retained, deadline)
+  const readIssues = await observeCatalogueClashes(
+    pool,
+    match.reader,
+    { batchId, commandId: retained.commandId },
+    retained.material,
+    retained.catalogue,
+    deadline,
+  )
+  readIssues.push(...(await observePreparation(pool, read, retained, deadline)))
   readIssues.push(
     ...(await observePartTransfers(
       pool,
@@ -538,6 +606,9 @@ export async function prepareSelection(
     retained.matchStandings,
     deadline,
   )
+  const notes = readIssues.length
+    ? []
+    : await catalogueNotes(match.reader, retained.catalogue, deadline)
   return transaction(pool, async (client) => {
     const capture = await lockedCapture(client, config, batchId)
     const material = await materializeWithMedia(
@@ -619,7 +690,10 @@ export async function prepareSelection(
             material,
             retained.parts,
             retained.partTransfers,
-            await knownRecordBindings(client, capture.source, material),
+            {
+              ...(await knownRecordBindings(client, capture.source, material)),
+              catalogue: retained.catalogue,
+            },
             stage,
           )
         : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
@@ -680,6 +754,7 @@ export async function prepareSelection(
           ? {
               supported_effects: supportedEffectsPreview(plan),
               part_attachments: partAttachmentsPreview(plan, material.effects),
+              ...(notes.length ? { catalogue_notes: notes } : {}),
             }
           : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),

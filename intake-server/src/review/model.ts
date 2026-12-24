@@ -3,7 +3,13 @@ import { lotStockDetails, reviewedStockDetails, type LotStockDetails } from './s
 import { captureContextRecords } from '#/capture/context-input.ts'
 import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
-import type { InventoryPartSpecDto } from '@invimport/contracts'
+import type { CapturePartSpecDto } from '@invimport/contracts'
+import {
+  neededDrafts,
+  refusedDraftIssue,
+  reviewedDrafts,
+  type MaterialCatalogueDraft,
+} from './catalogue-material.ts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
   agentIssues,
@@ -99,10 +105,12 @@ export interface LotStageInputs {
 
 export interface ManualMaterial {
   selected: string[]
-  parts: { subjectId: string; spec: InventoryPartSpecDto }[]
+  parts: { subjectId: string; spec: CapturePartSpecDto }[]
   /** The new-location and new-supplier drafts the selected lots would create. */
   locations: MaterialLocation[]
   companies: MaterialCompany[]
+  /** The catalogue drafts the new Parts need; none where the deployment can't create them. */
+  catalogue: MaterialCatalogueDraft[]
   partDestinations: Map<string, string | null>
   effects: ManualEffectDto[]
   /** Each selected lot's stock details, which `stockDetailIssues` judges by the deployment. */
@@ -330,6 +338,28 @@ function valueSources(sources: ReadonlyMap<string, readonly AgentValueSource[]>)
     })
 }
 
+/** What stops a new Part's spec being used: a stale observation or draft, or a wrong pairing. */
+function partSpecIssue(snapshot: CaptureSnapshotDto, spec: CapturePartSpecDto, lotId: string) {
+  try {
+    validatePartSpec(
+      spec,
+      snapshot.target_context_id,
+      snapshot.observations,
+      snapshot.catalogue_drafts,
+    )
+    return null
+  } catch (error) {
+    if (!(error instanceof PartSpecError)) {
+      throw error
+    }
+    return issue(
+      error.code,
+      'Mapped category, parameter or company observations are incompatible.',
+      lotId,
+    )
+  }
+}
+
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
   captured: CaptureSnapshotDto,
@@ -346,6 +376,8 @@ export function materialize(
   partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
   /** What sessions raised that blocks a lot. No review binds it: settling one changes no fact. */
   sessionBlocks: ReadonlyMap<string, SessionBlocks> = new Map(),
+  /** Whether the deployment can create catalogue drafts. */
+  createsCatalogue = false,
 ): ManualMaterial {
   // The plan, and the Part's review, use the spec with its accepted values.
   const snapshot = withAgentSpecs(captured, partUses)
@@ -356,7 +388,8 @@ export function materialize(
   const issues: ManualIssueDto[] = []
   const effects: ManualEffectDto[] = []
   const stockDetails = new Map<string, LotStockDetails>()
-  const newParts = new Map<string, InventoryPartSpecDto>()
+  const newParts = new Map<string, CapturePartSpecDto>()
+  const catalogue = new Map<string, MaterialCatalogueDraft>()
   const partDestinations = new Map<string, string | null>()
   const subjects = new Map<string, SubjectDependency>()
   const warnings = new Map<string, ReviewWarning>()
@@ -525,6 +558,10 @@ export function materialize(
     }
     if (part) {
       const use = partUses.get(part.id)
+      const drafts =
+        part.choice.mode === 'create'
+          ? reviewedDrafts(part.choice.spec, snapshot.catalogue_drafts)
+          : []
       const partFacts = {
         version: 'manual-part-review/2',
         captureContext: captureContextRecords(snapshot, null),
@@ -534,6 +571,7 @@ export function materialize(
         targetContextId: snapshot.target_context_id,
         // The Part as captured; the agent values it uses, and any it is planned with, by digest.
         part: captured.parts.find((value) => value.id === part.id),
+        ...(drafts.length ? { catalogueDrafts: drafts } : {}),
         ...(use
           ? { agentSha256: digestOf({ values: use.values, spec: use.filled?.spec ?? null }) }
           : {}),
@@ -590,38 +628,36 @@ export function materialize(
       lotDismissalFacts,
     )
     if (part?.choice.mode === 'create') {
-      try {
-        validatePartSpec(
-          part.choice.spec,
-          snapshot.target_context_id,
-          snapshot.observations,
-          snapshot.catalogue_drafts,
-        )
-      } catch (error) {
-        if (!(error instanceof PartSpecError)) {
-          throw error
+      const { spec } = part.choice
+      const refused = partSpecIssue(snapshot, spec, lotId)
+      if (refused) {
+        issues.push(refused)
+      }
+      if (!mappedPartSpec(spec)) {
+        if (!createsCatalogue) {
+          issues.push(
+            issue(
+              'catalogue_draft_unplanned',
+              'This Part uses a new catalogue record, which this deployment can’t create yet.',
+              lotId,
+            ),
+          )
         }
-        issues.push(
-          issue(
-            error.code,
-            'Mapped category, parameter or company observations are incompatible.',
-            lotId,
-          ),
-        )
+        // A plan can hold a drafted Part only with every draft it names.
+        if (refused || !createsCatalogue) {
+          continue
+        }
       }
-      // A Part naming a catalogue draft waits until a plan version can create the draft.
-      const plannable = mappedPartSpec(part.choice.spec)
-      if (!plannable) {
-        issues.push(
-          issue(
-            'catalogue_draft_unplanned',
-            'This Part uses a new catalogue record, which this deployment can’t create yet.',
-            lotId,
-          ),
-        )
-        continue
+      for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
+        const { draftId } = draft.record
+        const lotIds = [...(catalogue.get(draftId)?.lotIds ?? []), lotId]
+        catalogue.set(draftId, { ...draft, lotIds })
+        const blocked = refusedDraftIssue(draft.record, lotId)
+        if (blocked) {
+          issues.push(blocked)
+        }
       }
-      newParts.set(part.id, plannable)
+      newParts.set(part.id, spec)
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
         usedLocationDrafts.set(draftLocation.location.draftId, draftLocation.location)
         effects.push({
@@ -800,6 +836,7 @@ export function materialize(
     parts: [...newParts.entries()].map(([subjectId, spec]) => ({ subjectId, spec })),
     locations,
     companies,
+    catalogue: [...catalogue.values()],
     effects,
     stockDetails,
     subjects: retainedSubjects,

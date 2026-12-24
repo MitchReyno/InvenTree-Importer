@@ -3,6 +3,7 @@ import type { Pool } from 'pg'
 import {
   categoryKnown,
   companyChoice,
+  companyMissing,
   companyWithRole,
   initializeCatalogueFake,
 } from './inventree-1.5.0-catalogue-fake.ts'
@@ -42,6 +43,7 @@ export const FIFTH_TABLES: MatchTables = {
   // `StockList.ordering_field_aliases` (stock/api.py) sorts `part` by the Part's name.
   stockOrder: '(SELECT name FROM fake_listed_part listed WHERE listed.pk = part)',
   unseededCategories: FIRST_PKS.catalogue,
+  deletedCatalogue: 'fake_deleted_catalogue',
 }
 
 /**
@@ -163,7 +165,7 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
     return unmodelledAnswer('part_create_values')
   }
   if (!(await categoryKnown(client, category))) {
-    return unmodelledAnswer('part_category_missing')
+    return { status: 400, body: { category: [missingPk(category)] } }
   }
   const twin = await client.query(
     "SELECT 1 FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
@@ -272,9 +274,9 @@ export function companyPartDetail(family: CompanyPartFamily) {
 
 /**
  * A manufacturer or supplier part names a Part and a company of that role
- * (`queryset=Company.objects.filter(...)`, company/serializers.py). Its Part and manufacturer part
- * are related fields too, so naming a deleted one is refused (`missingPk`). InvenTree's refusals of
- * a repeat, a missing company or another Part's manufacturer part are unrecorded.
+ * (`queryset=Company.objects.filter(...)`, company/serializers.py). Those and its manufacturer part
+ * are related fields, so naming a deleted one is refused (`missingPk`). InvenTree's refusals of a
+ * repeat or another Part's manufacturer part are unrecorded.
  */
 export function createCompanyPart(family: CompanyPartFamily) {
   const { path, code, field } = COMPANY_PARTS[family]
@@ -292,6 +294,7 @@ export function createCompanyPart(family: CompanyPartFamily) {
     const linked = link ? await recordReply(client, COMPANY_PARTS.manufacturer.path, link) : null
     const missing = {
       ...((await partMissing(client, part)) ? { part: [missingPk(part)] } : {}),
+      ...((await companyMissing(client, company)) ? { [family]: [missingPk(company)] } : {}),
       ...(link && !linked ? { manufacturer_part: [missingPk(link)] } : {}),
     }
     if (Object.keys(missing).length > 0) {

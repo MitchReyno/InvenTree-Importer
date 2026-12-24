@@ -33,7 +33,7 @@ describe('effects-capability', () => {
     'stock_attachment',
     'link_stock_barcode',
   ]
-  const FIFTH: CapabilityKind[] = [...FOURTH, 'stock_details', 'stock_tags']
+  const FIFTH: CapabilityKind[] = [...FOURTH, 'stock_details', 'stock_tags', 'catalogue_create']
 
   /** The spec's "Target effect capability gating" table, written out independently. */
   const EXPECTED: Record<string, { holder: string; admits: CapabilityKind[] }> = {
@@ -52,7 +52,7 @@ describe('effects-capability', () => {
       admits: FOURTH,
     },
   }
-  const EVERY_KIND: CapabilityKind[] = [...FIFTH, 'catalogue_create']
+  const EVERY_KIND = FIFTH
 
   test('each capability admits exactly the kinds the gating table lists', () => {
     assert.deepEqual(Object.keys(CAPABILITY_GATES).sort(), Object.keys(EXPECTED).sort())
@@ -90,14 +90,15 @@ describe('effects-capability', () => {
     }
   })
 
-  test('only the fifth version adds stock details and tags, and none creates a batch’s drafts yet', () => {
+  test('only the fifth version adds stock details and tags and creates a batch’s drafts', () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2']) {
       assert.ok(stockDetailsAdmitted(capability))
       assert.ok(stageEffectsAdmitted(capability))
-      assert.ok(!catalogueCreationAdmitted(capability))
+      assert.ok(catalogueCreationAdmitted(capability))
     }
     for (const capability of [undefined, 'owned-fake-effects/4', 'inventree-effects/1']) {
       assert.ok(!stockDetailsAdmitted(capability))
+      assert.ok(!catalogueCreationAdmitted(capability))
     }
   })
 
@@ -108,6 +109,8 @@ describe('effects-capability', () => {
       stockDetails: 'batch_packaging_status_notes_price_on_create',
       stockTags: 'read_set_after_link_read_back',
       catalogueEffectsPerPlan: '300',
+      categoryTemplateCompanyCreation: true as const,
+      catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts' as const,
     }
     assert.deepEqual(FIFTH_EFFECTS_MANIFEST, {
       ...FOURTH_EFFECTS_MANIFEST,

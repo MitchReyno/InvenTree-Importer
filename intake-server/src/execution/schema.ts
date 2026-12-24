@@ -8,6 +8,7 @@ import {
   customType,
   primaryKey,
 } from 'drizzle-orm/pg-core'
+import type { CatalogueDraftKind } from '@invimport/contracts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -65,13 +66,16 @@ export const partIdentities = pgTable(
   (table) => [primaryKey({ columns: [table.targetId, table.originalKey, table.partSubjectId] })],
 )
 
+/** What a source's draft was created as; the last four are catalogue drafts. */
+export type RecordIdentityKind = 'location' | 'company' | CatalogueDraftKind
+
 export const recordIdentities = pgTable(
   'executor_record_identity',
   {
     targetId: uuid('target_id').notNull(),
     originalKey: uuid('original_key').notNull(),
     draftId: uuid('draft_id').notNull(),
-    kind: text().$type<'location' | 'company'>().notNull(),
+    kind: text().$type<RecordIdentityKind>().notNull(),
     runId: uuid('run_id').notNull(),
     operationKey: uuid('operation_key').notNull(),
     specDigest: bytea('spec_digest').notNull(),

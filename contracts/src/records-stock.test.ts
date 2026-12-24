@@ -95,7 +95,7 @@ describe('records-stock', () => {
     const read = { value: '2204', confidence: 'high' }
 
     assert.deepEqual(given(facts(read), 'date_code'), read as never)
-    assert.isUndefined(given(facts({ undetermined: 'Too worn to read' }), 'date_code'))
+    assert.isUndefined(given(facts({ determined: false, why: 'Too worn to read' }), 'date_code'))
     assert.isUndefined(given(facts(undefined), 'date_code'))
   })
 
