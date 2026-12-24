@@ -31,7 +31,6 @@ frontend/src/components/batches/Batch.tsx unit-test
 frontend/src/components/batches/RestoredTab.tsx unit-test
 frontend/src/components/capture/CaptureEditor.tsx unit-test
 frontend/src/components/capture/EvidencePanel.tsx unit-test
-frontend/src/components/capture/PartCreationFields.tsx unit-test
 frontend/src/components/capture/fixtures/CaptureSettingsProof.tsx unit-test
 frontend/src/components/changes/RoundOutcome.tsx unit-test
 frontend/src/components/changes/fixtures/ChangesProof.tsx unit-test
@@ -41,7 +40,6 @@ frontend/src/components/masthead/fixtures/HeaderDisclosureProof.tsx unit-test
 frontend/src/components/masthead/fixtures/HeaderStatusProof.tsx unit-test
 frontend/src/components/media/EvidenceDropZone.tsx unit-test
 frontend/src/components/media/EvidenceGroupPanel.tsx unit-test
-frontend/src/components/media/RemovalDialog.tsx unit-test
 frontend/src/components/media/fixtures/EvidenceDragProof.tsx unit-test
 frontend/src/components/media/fixtures/GroupedCaptureProof.tsx unit-test
 frontend/src/components/operations/LiveUpdates.tsx unit-test
@@ -53,8 +51,6 @@ frontend/src/components/processing/fixtures/session-history.ts unit-test
 frontend/src/components/processing/history-row-styles.ts unit-test
 frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
 frontend/src/components/processing/match/ProcessingMatch.tsx unit-test
-frontend/src/components/processing/questions/StepInput.tsx unit-test
-frontend/src/components/processing/session/SessionPage.tsx unit-test
 frontend/src/components/query/ServerStateProvider.tsx unit-test
 frontend/src/components/review/ManualWorkspace.tsx unit-test
 frontend/src/components/review/ReviewWorkspace.tsx unit-test
@@ -62,10 +58,7 @@ frontend/src/components/review/records/PartEditor.tsx unit-test
 frontend/src/components/review/records/StockDetailsEditor.tsx unit-test
 frontend/src/components/settings/ApiTokenRow.tsx unit-test
 frontend/src/components/settings/agents/AgentsPage.tsx unit-test
-frontend/src/components/settings/agents/CardCredential.tsx unit-test
-frontend/src/components/settings/agents/CardCredentialDialog.tsx unit-test
 frontend/src/components/settings/agents/ProviderCard.tsx unit-test
-frontend/src/components/settings/agents/ProvidersAndSteps.tsx unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
 frontend/src/components/ui/ModalFrame.tsx unit-test
 frontend/src/components/ui/fixtures/ComponentGallery.tsx unit-test
