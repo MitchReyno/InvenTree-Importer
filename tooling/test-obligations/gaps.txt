@@ -72,7 +72,6 @@ intake-server/src/agents/shared-vm/tool-worker.ts unit-test
 intake-server/src/agents/shared-vm/turns/native-turn.ts unit-test
 intake-server/src/agents/tools/activity.service.ts unit-test
 intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
-intake-server/src/agents/tools/figures.service.ts unit-test
 intake-server/src/agents/tools/handlers.service.ts unit-test
 intake-server/src/agents/tools/history.service.ts unit-test
 intake-server/src/agents/tools/image-tools.service.ts unit-test
@@ -80,7 +79,6 @@ intake-server/src/agents/tools/inbox.service.ts unit-test
 intake-server/src/agents/tools/outbox.repository.ts integration-test
 intake-server/src/agents/tools/photo-release.service.ts integration-test
 intake-server/src/agents/tools/session-spans.repository.ts integration-test
-intake-server/src/agents/tools/stage-reads.service.ts unit-test
 intake-server/src/api/server.ts unit-test
 intake-server/src/capture/batch-defaults.service.ts integration-test
 intake-server/src/capture/batch.repository.ts integration-test
