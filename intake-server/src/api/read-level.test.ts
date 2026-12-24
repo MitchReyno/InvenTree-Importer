@@ -14,6 +14,10 @@ function read() {
     blocks_approval: true,
     batch_archived: true,
     waiting_truncated: true,
+    undelivered: 'unconfirmed',
+    moved_from: 'attempt',
+    moved_to: null,
+    lot_briefs: [],
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
       { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
@@ -26,15 +30,23 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('9'), value), value)
+    assert.strictEqual(forReadLevel(at('10'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { blocks_approval: _blocks, ...seven } = read()
-    assert.deepEqual(forReadLevel(at('8'), read()) as unknown, seven)
-    assert.deepEqual(forReadLevel(at('7'), read()) as unknown, seven)
-    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = seven
+    const { blocks_approval: _blocks, ...nine } = read()
+    assert.deepEqual(forReadLevel(at('9'), read()) as unknown, nine)
+    const {
+      undelivered: _undelivered,
+      moved_from: _from,
+      moved_to: _to,
+      lot_briefs: _briefs,
+      ...eight
+    } = nine
+    assert.deepEqual(forReadLevel(at('8'), read()) as unknown, eight)
+    assert.deepEqual(forReadLevel(at('7'), read()) as unknown, eight)
+    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = eight
     assert.deepEqual(forReadLevel(at('6'), read()) as unknown, six)
     const five = { ...six, removed: [{ id: 'file' }], origin: { confidence: 'high' } }
     assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
@@ -75,8 +87,8 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('9'), value), value)
-    assert.deepEqual(forReadLevel(at('8'), value), { ...value, items: [value.items[0]] })
+    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
   test('a value an older level doesn’t know takes its field out, and only there', () => {

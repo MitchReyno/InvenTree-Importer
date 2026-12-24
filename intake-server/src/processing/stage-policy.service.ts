@@ -11,7 +11,7 @@ export { STAGE_TOOL_PROFILE }
 export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7'
 
 /**
- * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090` and `0095` store them. A
+ * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090` and `0096` store them. A
  * `/7` input seals its stage's, and the claim checks the stored pack against it. Earlier profiles
  * have none.
  */

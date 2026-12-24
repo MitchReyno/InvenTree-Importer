@@ -18,6 +18,7 @@ import {
   continuationNote,
 } from '#/processing/continuation'
 import {
+  chatDraftKey,
   dropPendingSend,
   hasPendingSend,
   hasPendingSendKey,
@@ -33,19 +34,25 @@ interface Props {
   /** Identifies the session, so a send in flight or unconfirmed survives leaving and returning. */
   storeKey: string
   batchId: string
+  /** The lot the session is open through, which new messages go to. */
   jobId: string
   state: SessionStateDto
   /** How the session continues, from the latest read; the line above the box says it. */
   continuation?: SessionContinuationDto
   /** A lot's label, so advice to message another lot can name it. */
   lotLabel?: (lotId: string) => string | undefined
+  /** Whether the session has other lots, whose messages Start fresh on this one leaves. */
+  grouped?: boolean
   /** The session every send names; `send` must name the same one. */
   attemptId: string
-  /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
-  send: (text: string, key: string) => Promise<{ seq: string }>
+  /**
+   * Queues one message to `attemptId` through the given lot; the same key is reused only to retry
+   * that exact message, through the lot it first went to.
+   */
+  send: (text: string, key: string, jobId: string) => Promise<{ seq: string }>
   /** Reads the history again, once the receipt is recorded, so that read counts as after it. */
   refresh?: () => void
-  /** The newest inbox row the history shows, so the message is recognised once it arrives. */
+  /** The newest inbox row of `jobId` the history shows, so the message is recognised once it arrives. */
   newestInboxSeq?: number
   freshDisabled?: boolean
   /** Why Start fresh would be refused now; the button is disabled and says so. */
@@ -69,17 +76,17 @@ const notReading = (error: unknown) =>
 /** `unconfirmed` also covers a send discarded or fenced off by a history boundary meanwhile. */
 async function deliver(
   session: PendingSendSession,
-  item: Pick<PendingSend, 'text' | 'key' | 'after'>,
+  item: Pick<PendingSend, 'text' | 'key' | 'jobId' | 'after'>,
   send: Props['send'],
   refresh: Props['refresh'],
   gate: WriteGate | undefined,
   onPreDispatchRefusal?: (text: string) => boolean,
 ): Promise<'saved' | 'refused' | 'unconfirmed'> {
-  const { text, key, after } = item
+  const { text, key, jobId, after } = item
   const dispatchedGen = gate?.generation()
-  startPendingSend(session, { text, key, after, status: 'sending' })
+  startPendingSend(session, { text, key, jobId, after, status: 'sending' })
   try {
-    const receipt = await send(text, key)
+    const receipt = await send(text, key, jobId)
     if (!hasPendingSendKey(session.storeKey, key)) {
       return 'unconfirmed'
     }
@@ -89,13 +96,14 @@ async function deliver(
       gate !== undefined &&
       (gate.generation() !== dispatchedGen || isBoundaryBlock(gate.blocked()))
     ) {
-      settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
+      settlePendingSend(session.storeKey, { text, key, jobId, after, status: 'unconfirmed' })
       return 'unconfirmed'
     }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
       text,
       key,
+      jobId,
       after,
       status: 'saved',
       seq: Number(receipt.seq),
@@ -122,7 +130,7 @@ async function deliver(
       dropPendingSend(session.storeKey, key)
       return 'unconfirmed'
     }
-    settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
+    settlePendingSend(session.storeKey, { text, key, jobId, after, status: 'unconfirmed' })
     return 'unconfirmed'
   }
 }
@@ -132,6 +140,9 @@ async function deliver(
  * the latest read, so it changes when a pause or Resume lands.
  */
 export const CHAT_CONFIRMATION = 'Queued.'
+
+/** The contract's limit (`SessionInboxSubmission`); a refused message put back can pass it. */
+const MAX_MESSAGE = 4096
 
 /**
  * The line above the message box: how the session continues now, and whether Start fresh goes
@@ -167,6 +178,7 @@ export function SessionChatPanel({
   state,
   continuation,
   lotLabel,
+  grouped = false,
   send,
   refresh,
   newestInboxSeq = 0,
@@ -181,8 +193,8 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
-  const [refused, setRefused] = useState<string | null>(null)
-  const draftKey = `draft:${storeKey}`
+  const [refused, setRefused] = useState<Pick<PendingSend, 'text' | 'jobId'> | null>(null)
+  const draftKey = chatDraftKey(storeKey, jobId)
   const draft = usePendingMessage(draftKey)
 
   const setDraft = (text: string) => editPending(draftKey, text)
@@ -193,14 +205,24 @@ export function SessionChatPanel({
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
   const closed = cancelled || continuationEnded(continuation)
   const next = nextStep(state, continuation, lotLabel)
-  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
+  const tooLong = draft.length > MAX_MESSAGE
+  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined || tooLong
 
   const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
 
-  const session = { storeKey, batchId, jobId, attemptId }
+  const session = { storeKey, batchId, attemptId }
 
-  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
-    setRefused(outcome === 'refused' ? text : null)
+  const settled = (
+    item: Pick<PendingSend, 'text' | 'jobId'>,
+    outcome: Awaited<ReturnType<typeof deliver>>,
+  ) => {
+    if (outcome === 'refused') {
+      setRefused(item)
+      // Back in its own lot's box ahead of anything typed since, where it outlives this page.
+      const box = chatDraftKey(storeKey, item.jobId)
+      const typed = pendingMessage(box).text
+      editPending(box, typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`)
+    }
     if (outcome === 'saved') {
       setMessage(CHAT_CONFIRMATION)
     }
@@ -216,9 +238,10 @@ export function SessionChatPanel({
       return false
     }
     setMessage('')
+    setRefused(null)
     void deliver(
       session,
-      { text, key: crypto.randomUUID(), after: newestInboxSeq },
+      { text, key: crypto.randomUUID(), jobId, after: newestInboxSeq },
       send,
       refresh,
       gate,
@@ -229,7 +252,7 @@ export function SessionChatPanel({
         editPending(draftKey, rejected)
         return true
       },
-    ).then((outcome) => settled(text, outcome))
+    ).then((outcome) => settled({ text, jobId }, outcome))
     return true
   }
 
@@ -241,7 +264,8 @@ export function SessionChatPanel({
           {next.fresh && (
             <>
               {' '}
-              History and queued messages will be kept.{' '}
+              History is kept, and messages {grouped && 'sent through this lot '}that this session
+              wasn’t given move to the new one.{' '}
               <Button
                 type="button"
                 onClick={startFresh}
@@ -268,8 +292,9 @@ export function SessionChatPanel({
                 if (retryBlocked || (gate !== undefined && gate.blocked() !== null)) {
                   return
                 }
+                setRefused(null)
                 void deliver(session, pending, send, refresh, gate).then((outcome) =>
-                  settled(pending.text, outcome),
+                  settled(pending, outcome),
                 )
               }}
             >
@@ -283,7 +308,11 @@ export function SessionChatPanel({
       )}
       {refused !== null && (
         <Small role="alert">
-          “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
+          “{refused.text}” wasn’t sent: this session isn’t reading{' '}
+          {refused.jobId === jobId
+            ? 'this lot’s messages'
+            : 'messages from the lot it went through'}{' '}
+          now.
         </Small>
       )}
       <SessionChat
@@ -295,7 +324,7 @@ export function SessionChatPanel({
         sendDisabled={closed || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}
-        maxLength={4096}
+        maxLength={MAX_MESSAGE}
       />
       {closed && draft.trim() !== '' && (
         <Paragraph>
@@ -307,6 +336,7 @@ export function SessionChatPanel({
       {!closed && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
+      {!closed && tooLong && <Small>Shorten this to {MAX_MESSAGE} characters to send it.</Small>}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
       {!closed && message && <Small role="status">{message}</Small>}
     </Panel>

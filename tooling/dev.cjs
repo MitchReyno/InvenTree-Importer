@@ -546,6 +546,7 @@ async function main() {
           targetEnv,
           targetKind: target.kind,
           secretsDir,
+          tailnet,
         }),
         (text) => text.includes('"web_ready"'),
       ).ready()

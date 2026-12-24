@@ -12,6 +12,7 @@ import {
   selectMemberOpenQuestion,
   selectActiveMemberInputs,
   selectJobMembership,
+  selectLotReaders,
   selectMemberSealedBinding,
   selectMemberJobs,
 } from './attempts/attempt-lots.repository.ts'
@@ -194,6 +195,10 @@ export function memberJobs(client: PoolClient, attemptId: string) {
 
 export function jobMembership(client: PoolClient, attemptId: string, id: string) {
   return selectJobMembership(client, attemptId, id)
+}
+
+export function lotReaders(client: PoolClient, jobIds: readonly string[]) {
+  return selectLotReaders(client, jobIds)
 }
 
 export function lineageBatchId(client: PoolClient, submissionLineageId: string) {

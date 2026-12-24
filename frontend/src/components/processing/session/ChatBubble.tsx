@@ -14,8 +14,8 @@ type Props = {
   at?: string
   /** What shows in place of the time until then: "Sending…", or "Saved" once confirmed. */
   pendingLabel?: string
-  /** The operator's input the session hasn't read yet. */
-  unread?: boolean
+  /** Whether the session has read the operator's input, and where it went if not. */
+  delivery?: ReactNode
   /** The question an answer replies to, quoted above it. */
   quote?: { asker: string; question: ReactNode }
   /** What the answer changed, beside its time. */
@@ -35,7 +35,7 @@ export function ChatBubble({
   text,
   at,
   pendingLabel = 'Sending…',
-  unread,
+  delivery,
   quote,
   note,
   links,
@@ -53,7 +53,7 @@ export function ChatBubble({
       {links}
       <Foot>
         {note && <span>{note}</span>}
-        {unread && <span>Not read yet</span>}
+        {delivery}
         {at ? <EventTime at={at} /> : <span>{pendingLabel}</span>}
       </Foot>
     </Message>

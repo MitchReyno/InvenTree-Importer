@@ -13,6 +13,7 @@ import {
 } from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
 import { accessSettings } from './access/settings.ts'
+import { signInMode } from './access/start.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.service.ts'
@@ -152,10 +153,16 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main(configure: typeof processingConfig) {
+interface StartOptions {
+  /** Sign-in mode, which has no pages yet, may start. */
+  allowSignIn?: boolean
+}
+
+async function main(configure: typeof processingConfig, options: StartOptions) {
   const config = devConfig(process.env)
-  if (accessSettings(process.env, config).mode === 'inventree-login') {
-    // Signing in works, but nothing checks permissions or shows the pages for it yet.
+  const access = accessSettings(process.env, config)
+  if (access.mode === 'inventree-login' && !options.allowSignIn) {
+    // The pages for signing in don't exist yet.
     throw new Error('sign_in_mode_unavailable')
   }
   // Checked at startup, so the switch outside the owned test fake refuses to start.
@@ -212,11 +219,20 @@ async function main(configure: typeof processingConfig) {
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(config, {
-      mediaEnabled: mediaStore !== undefined,
-      noDatabase: db === undefined,
-      historyId,
+    const signIn = await signInMode(access, config, {
+      pool: db?.pool,
+      secretsDir,
+      deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
     })
+    server = createServer(
+      config,
+      {
+        mediaEnabled: mediaStore !== undefined,
+        noDatabase: db === undefined,
+        historyId,
+      },
+      signIn?.gate,
+    )
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -225,10 +241,12 @@ async function main(configure: typeof processingConfig) {
       mediaStore !== undefined,
       process.env.INTAKE_PROCESSING_PROFILE,
       process.env.INTAKE_DEPLOYMENT_ID,
+      signIn?.ready,
     )
     if (db) {
       registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
+      signIn?.register(server)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
       const transport = readTarget?.transport
@@ -338,7 +356,7 @@ async function main(configure: typeof processingConfig) {
         targetReads?.attachments,
         processing,
         { reader },
-        undefined,
+        signIn?.gate.requireFreshAccess,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
@@ -389,12 +407,12 @@ function logConfigured() {
   }
 }
 
-/** Starts the web process. Only a test's own entry module passes another `configure`. */
-export function startWeb(configure = processingConfig) {
+/** Starts the web process. Only a test's own entry module passes anything. */
+export function startWeb(configure = processingConfig, options: StartOptions = {}) {
   if (!logConfigured()) {
     return
   }
-  main(configure).catch((error: unknown) => {
+  main(configure, options).catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })

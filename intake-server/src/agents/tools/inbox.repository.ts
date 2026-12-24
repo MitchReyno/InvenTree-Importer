@@ -1,22 +1,25 @@
-import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, sql, type SQLWrapper } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { DeliveryRow } from '#/processing/model.ts'
 
-/**
- * Holds for an inbox item that may still be given to its session: one not withdrawn (a retired
- * group's instruction a stage session hadn't read). Every reader of pending items applies it.
- */
 type InboxRow = typeof agentSessionInbox.$inferInsert
 
-export function deliverableInboxItem() {
-  return sql`NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id = ${agentSessionInbox.id})`
+/**
+ * Holds for an inbox item that may still be given to session `reader`: one not withdrawn (a
+ * retired group's instruction a stage session hadn't read) and not a message for another session.
+ * Every reader of pending items applies it.
+ */
+export function deliverableInboxItem(reader: string | SQLWrapper) {
+  return sql`(NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id = ${agentSessionInbox.id})
+    AND public.inbox_item_reads(${agentSessionInbox.id}, ${agentSessionInbox.expectedAttemptId}, ${reader}::uuid))`
 }
 
 export function selectDeliverableAfter(
   client: PoolClient,
   sessionLineageId: string,
+  reader: string,
   afterSeq: string,
 ) {
   return executeDatabaseQuery(
@@ -27,7 +30,7 @@ export function selectDeliverableAfter(
         and(
           eq(agentSessionInbox.sessionLineageId, sessionLineageId),
           sql`${agentSessionInbox.seq} > ${afterSeq}::bigint`,
-          deliverableInboxItem(),
+          deliverableInboxItem(reader),
         ),
       )
       .orderBy(agentSessionInbox.seq)
@@ -115,7 +118,12 @@ export function selectCursor(client: PoolClient, sessionLineageId: string) {
   )
 }
 
-export function selectPendingCount(client: PoolClient, sessionLineageId: string, ackedSeq: bigint) {
+export function selectPendingCount(
+  client: PoolClient,
+  sessionLineageId: string,
+  reader: string,
+  ackedSeq: bigint,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ pending: count() })
@@ -124,7 +132,7 @@ export function selectPendingCount(client: PoolClient, sessionLineageId: string,
         and(
           eq(agentSessionInbox.sessionLineageId, sessionLineageId),
           gt(agentSessionInbox.seq, ackedSeq),
-          deliverableInboxItem(),
+          deliverableInboxItem(reader),
         ),
       ),
   )
@@ -164,6 +172,7 @@ export function insertAck(client: PoolClient, row: typeof agentSessionAcks.$infe
 export function selectDeliverableItems(
   client: PoolClient,
   sessionLineageId: string,
+  reader: string,
   seq: bigint,
   inboxReadLimit: 20,
 ) {
@@ -175,7 +184,7 @@ export function selectDeliverableItems(
         and(
           eq(agentSessionInbox.sessionLineageId, sessionLineageId),
           gt(agentSessionInbox.seq, seq),
-          deliverableInboxItem(),
+          deliverableInboxItem(reader),
         ),
       )
       .orderBy(asc(agentSessionInbox.seq))
@@ -183,7 +192,13 @@ export function selectDeliverableItems(
   )
 }
 
-export function selectInboxItem(client: PoolClient, sessionLineageId: string, id: string) {
+/** The lineage's item with this ID, unless it is a message for another session than `reader`. */
+export function selectInboxItem(
+  client: PoolClient,
+  sessionLineageId: string,
+  reader: string,
+  id: string,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -193,7 +208,11 @@ export function selectInboxItem(client: PoolClient, sessionLineageId: string, id
       })
       .from(agentSessionInbox)
       .where(
-        and(eq(agentSessionInbox.sessionLineageId, sessionLineageId), eq(agentSessionInbox.id, id)),
+        and(
+          eq(agentSessionInbox.sessionLineageId, sessionLineageId),
+          eq(agentSessionInbox.id, id),
+          sql`public.inbox_item_reads(${agentSessionInbox.id}, ${agentSessionInbox.expectedAttemptId}, ${reader}::uuid)`,
+        ),
       ),
   )
 }
@@ -257,7 +276,9 @@ export function insertItemReleases(client: PoolClient, itemIds: readonly string[
   return client.query(
     `INSERT INTO public.agent_session_inbox_release(item_id)
      SELECT i.id FROM public.agent_session_inbox i
-      WHERE i.id = ANY($1::uuid[]) AND i.kind='instruction' AND i.payload->>'group_id' IS NOT NULL
+      WHERE i.id = ANY($1::uuid[])
+        AND ((i.kind='instruction' AND i.payload->>'group_id' IS NOT NULL)
+          OR i.expected_attempt_id IS NOT NULL)
      ON CONFLICT (item_id) DO NOTHING`,
     [itemIds],
   )

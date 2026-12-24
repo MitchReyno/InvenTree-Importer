@@ -147,6 +147,8 @@ export const agentSessionInbox = pgTable('agent_session_inbox', {
   idempotencyKey: text('idempotency_key').notNull(),
   actorId: uuid('actor_id'),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  /** The session a chat message was sent to; null for an item any session holding the lot reads. */
+  expectedAttemptId: uuid('expected_attempt_id'),
 })
 
 export const agentSessionCursors = pgTable('agent_session_cursor', {
@@ -164,6 +166,8 @@ export const agentSessionAcks = pgTable(
     toSeq: bigint('to_seq', { mode: 'bigint' }).notNull(),
     /** Null for the baseline of a cursor acknowledged before advances were logged. */
     ackedAt: timestamp('acked_at', { withTimezone: true }),
+    /** The session that acknowledged; null for advances logged before it was kept. */
+    attemptId: uuid('attempt_id'),
   },
   (table) => [primaryKey({ columns: [table.sessionLineageId, table.toSeq] })],
 )

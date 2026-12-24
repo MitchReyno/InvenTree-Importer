@@ -20,6 +20,7 @@ describe('operations', () => {
       })
       assert.strictEqual(response.statusCode, 200, response.body)
       assert.strictEqual(response.json().web, 'unavailable')
+      assert.strictEqual(response.json().identity, 'development_key')
       // Started without a deployment, as a read-only target is, approvals write nowhere.
       assert.strictEqual(response.json().apply, 'separately-supervised')
       assert.strictEqual(response.json().apply_target, 'none')

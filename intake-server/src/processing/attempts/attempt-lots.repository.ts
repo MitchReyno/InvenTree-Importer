@@ -190,3 +190,22 @@ export function updateMembershipsReleased(client: PoolClient, whole: string[], s
     [whole, state],
   )
 }
+
+/** Which session reads each lot job's inbox now, or the queue entry it waits in for one. */
+export function selectLotReaders(client: PoolClient, jobIds: readonly string[]) {
+  return client.query<{ job_id: string; reader: string | null; waiting: string | null }>(
+    `SELECT j.id AS job_id,
+            CASE WHEN j.state='unclaimed' THEN j.queue_generation::text END AS waiting,
+            (SELECT a.id FROM public.processing_attempt a
+               JOIN public.agent_session s ON s.attempt_id=a.id
+              WHERE a.id=j.current_attempt_id
+                AND a.state NOT IN ('superseded','cancelled','failed')
+                -- Sessions only Start fresh goes on from.
+                AND s.session_state NOT IN ('cancelled','failed','resume_unavailable','waiting_for_login')
+                AND (NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
+                  OR EXISTS (SELECT 1 FROM public.processing_attempt_lot m
+                              WHERE m.attempt_id=a.id AND m.job_id=j.id AND m.state='active'))) AS reader
+       FROM public.processing_job j WHERE j.id=ANY($1::uuid[])`,
+    [[...jobIds]],
+  )
+}

@@ -829,7 +829,7 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 - **Session history doesn't list flags.** The design asks for none, and an outbox kind would be needed.
 - **The flow evidence is in `records-proposed.integration.test.ts`**, not `manual.functional.test.ts` as the plan had it. Only the former has a batch whose agent-made lot reaches approval through the real routes with its sessions still able to call tools.
 
-No stored row is incompatible with migration 0094. Existing questions read as not blocking.
+No stored row is incompatible with migration 0095. Existing questions read as not blocking.
 
 ### Who counts a lot's blocking issues
 
@@ -881,8 +881,8 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 - **Losing what the operator typed.** A flag with an unsent reason stays shown when it is settled elsewhere, and says that the reason can't be sent.
 - **Settling twice.** An outcome that isn't known retries with the same key. A new attempt can't start until it is settled or discarded.
 - **Found by looking at the screens:** the header said "Nothing needs you" while a problem held a lot. An open problem is now listed in Needs you.
-- **Read level.** `main` took level 8 for a record edit's `base` while this PR was open, so the blocking mark and problems are level 9.
-- **Older builds.** They refuse an item group they don't know, so the server leaves those items out below read level 9.
+- **Read level.** `main` took level 8 for a record edit's `base` and level 9 for chat delivery while this PR was open, so the blocking mark and problems are level 10.
+- **Older builds.** They refuse an item group they don't know, so the server leaves those items out below read level 10.
 
 ### A later session sees its lineage's open flags
 
@@ -903,7 +903,7 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 ### Task 4: the packs
 
 - **One paragraph, "Telling the operator",** before each pack's guides line, in `/4` and in the host profile. The three stages differ only in the read they name and the example. It leaves out `override` and `value` items and `relies_on.values`, which later PRs build.
-- **Migration 0095** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
+- **Migration 0096** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
 - **Rows it makes incompatible:** `processing_input` rows sealed `/7` for those two profiles under the earlier pack digests. Their queued sessions are refused at claim (`agent_input_invalid`). Remove those test batches first.
 
 ### Task 4: the journey
@@ -941,13 +941,13 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - **Snapshot:** the flags are read in the transaction that reads Records, Processing and Match. Which lots are approved or excluded comes from the operator review, as for changed lots.
 - **The limit of 200:** cut at the end of one long list, 25 lots with 8 problems each would hide every failure, decision and result. Each group now gives an item in turn until the list is full, and each lot's oldest problem comes before any lot's second.
 - **Questions:** a blocking question was already listed once, as a question. It now comes before one that doesn't block.
-- **Older builds** refuse a group they don't know, and the item can't lose its group, so below level 9 the whole item is left out.
+- **Older builds** refuse a group they don't know, and the item can't lose its group, so below level 10 the whole item is left out.
 - **What doesn't change:** the inbox already counts the lot as blocked. The header chip and its waiting batches are about work under way, which a problem isn't. The tab badges keep their counts.
 
 ### Merged with main
 
-- Main's 0090 replaced Examine's and Research's packs, so 0095 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
-- Main took read levels 6 and 7.
+- Main's 0090 replaced Examine's and Research's packs, so 0096 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
+- Main took read levels 6 to 9.
 
 ### Review round 1, server (Opus 5.6 subagent on `1ed591f0d`)
 

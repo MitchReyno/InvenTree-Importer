@@ -13,6 +13,28 @@ export interface AttemptBrief {
   inputId: string
   queuedAt: string
   brief: SealedBriefDto
+  /** Each lot's brief, in the session's lot order, in a session of several lots read whole. */
+  lots?: readonly LotBrief[]
+}
+
+/** One lot's sealed brief in a session of several. */
+export interface LotBrief {
+  jobId: string
+  lotId: string
+  brief: SealedBriefDto
+}
+
+const MAX_SECTION_COUNT = 100_000
+
+/** Each section's count over every lot, in the first lot's section order. */
+function sectionTotals(lots: readonly LotBrief[]) {
+  const totals = new Map<SealedBriefDto['sections'][number]['name'], number>()
+  for (const { brief } of lots) {
+    for (const { name, count } of brief.sections) {
+      totals.set(name, Math.min(MAX_SECTION_COUNT, (totals.get(name) ?? 0) + count))
+    }
+  }
+  return [...totals].map(([name, count]) => ({ name, count }))
 }
 
 /**
@@ -53,7 +75,16 @@ export function historyBriefRefs(
       attempt_id: attempt.attemptId,
       at: attempt.queuedAt,
       stage: attempt.brief.stage,
-      sections: attempt.brief.sections,
+      sections: attempt.lots ? sectionTotals(attempt.lots) : attempt.brief.sections,
+      ...(attempt.lots
+        ? {
+            lot_briefs: attempt.lots.map((lot) => ({
+              job_id: lot.jobId,
+              lot_id: lot.lotId,
+              sections: lot.brief.sections,
+            })),
+          }
+        : {}),
     }))
 }
 

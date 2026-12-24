@@ -16,8 +16,10 @@ export function registerReadiness(
   processingProfile: string | undefined,
   /** The deployment the API was started with; none for a read-only target. */
   deploymentId?: string,
+  /** Whether sign-in is set up; undefined in development-key mode. */
+  signInReady?: boolean,
 ) {
-  const configured = bootstrap(config).status === 'configured'
+  const configured = signInReady ?? bootstrap(config).status === 'configured'
   app.get(
     '/api/v1/readiness',
     { schema: { response: { 200: schemas.Readiness, 503: schemas.ErrorDto } } },
@@ -45,7 +47,7 @@ export function registerReadiness(
         status: 'ready',
         api_version: 'bench-intake-app/1',
         deployment: 'restricted-local-development',
-        identity: 'deferred_T11',
+        identity: signInReady === undefined ? 'development_key' : 'inventree_login',
         web: webAccess(processingProfile),
         media: media ? 'configured' : 'disabled',
         updates: 'websocket-with-polling-fallback',

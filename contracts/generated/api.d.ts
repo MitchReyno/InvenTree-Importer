@@ -13054,8 +13054,7 @@ export interface components {
             api_version: "bench-intake-app/1";
             /** @constant */
             deployment: "restricted-local-development";
-            /** @constant */
-            identity: "deferred_T11";
+            identity: "development_key" | "inventree_login";
             web: "available" | "unavailable";
             media: "configured" | "disabled";
             /** @constant */
@@ -13881,6 +13880,9 @@ export interface components {
                     })[];
                     who: "operator" | "app";
                     read: boolean;
+                    undelivered?: "not_delivered" | "unconfirmed";
+                    moved_from?: string;
+                    moved_to?: string | null;
                     details: {
                         /** @constant */
                         kind: "status";
@@ -14431,6 +14433,9 @@ export interface components {
                 })[];
                 who: "operator" | "app";
                 read: boolean;
+                undelivered?: "not_delivered" | "unconfirmed";
+                moved_from?: string;
+                moved_to?: string | null;
                 details: {
                     /** @constant */
                     kind: "status";
@@ -14619,6 +14624,14 @@ export interface components {
             sections: {
                 name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
                 count: number;
+            }[];
+            lot_briefs?: {
+                job_id: string;
+                lot_id: string;
+                sections: {
+                    name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
+                    count: number;
+                }[];
             }[];
         };
         SessionHistoryCursor: string;

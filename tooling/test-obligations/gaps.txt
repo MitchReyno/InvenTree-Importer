@@ -429,11 +429,8 @@ intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
 intake-server/src/agents/tools/figures.service.ts unit-test
 intake-server/src/agents/tools/handlers.service.ts unit-test
 intake-server/src/agents/tools/history-briefs.service.ts unit-test
-intake-server/src/agents/tools/history.repository.ts integration-test
 intake-server/src/agents/tools/history.service.ts unit-test
 intake-server/src/agents/tools/image-tools.service.ts unit-test
-intake-server/src/agents/tools/inbox.repository.ts integration-test
-intake-server/src/agents/tools/inbox.service.ts integration-test
 intake-server/src/agents/tools/inbox.service.ts unit-test
 intake-server/src/agents/tools/outbox.repository.ts integration-test
 intake-server/src/agents/tools/outbox.service.ts unit-test
@@ -538,7 +535,6 @@ intake-server/src/operations/readiness.ts unit-test
 intake-server/src/operations/retained-apply-main.ts unit-test
 intake-server/src/operator-review/operator-review.service.ts integration-test
 intake-server/src/operator-review/routes.ts integration-test
-intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
 intake-server/src/processing/delivery.service.ts integration-test
@@ -571,7 +567,6 @@ intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/answers.service.ts integration-test
 intake-server/src/processing/questions/question-details.repository.ts integration-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
-intake-server/src/processing/sessions/session-replacement.service.ts integration-test
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/routes.ts integration-test

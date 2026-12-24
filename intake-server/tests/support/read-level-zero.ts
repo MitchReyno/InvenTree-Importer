@@ -31,12 +31,18 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   removed_versions: 6,
   batch_archived: 7,
   waiting_truncated: 7,
+  undelivered: 9,
+  moved_from: 9,
+  moved_to: 9,
+  lot_briefs: 9,
+  blocks_approval: 10,
 }
 
 /** The values each read level added to a field an older build already reads. */
 const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  group: { problem: 10 },
 }
 
 /** The record operations whose `base` a read level added; on others the field is older. */

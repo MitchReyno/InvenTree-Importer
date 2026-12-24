@@ -387,7 +387,7 @@ export function selectPendingLineages(pool: Pool, config: Scope, limit: number) 
             sql`COALESCE((SELECT ${agentSessionCursors.ackedSeq} FROM ${agentSessionCursors} WHERE ${agentSessionCursors.sessionLineageId} = ${agentSessions.sessionLineageId}), 0)`,
           ),
           // A withdrawn item wakes nothing.
-          deliverableInboxItem(),
+          deliverableInboxItem(agentSessions.attemptId),
         ),
       )
       .orderBy(asc(agentSessions.sessionLineageId))
@@ -494,6 +494,7 @@ export function selectPendingGroups(
              OR x.payload->'changes' @> '[{"kind":"lot_left"}]'::jsonb)
            THEN COALESCE(cc.acked_seq,0) ELSE COALESCE(k.acked_seq,0) END
            AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
+           AND public.inbox_item_reads(x.id, x.expected_attempt_id, a.id)
            AND (x.session_lineage_id=g.lineage_id OR x.session_lineage_id IN (
              SELECT m.job_id FROM public.processing_attempt_lot m
              WHERE m.attempt_id=a.id AND m.state='active')))

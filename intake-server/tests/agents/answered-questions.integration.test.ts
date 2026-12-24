@@ -330,7 +330,7 @@ describe('answered-questions', () => {
         payload: { text: 'A later message.' },
       })
       await transaction(fixture.runner.pool, (client) =>
-        acknowledgeSessionInbox(client, a.job, 1000n),
+        acknowledgeSessionInbox(client, a.job, a.attempt, 1000n),
       )
       const log = await ackLog(fixture, a.job)
       assert.strictEqual(log.length, 2)
@@ -425,7 +425,7 @@ describe('answered-questions', () => {
       }
       // The session reads every answer, so a compact member carries a recorded read time.
       await transaction(fixture.runner.pool, (client) =>
-        acknowledgeSessionInbox(client, a.job, 1_000_000n),
+        acknowledgeSessionInbox(client, a.job, a.attempt, 1_000_000n),
       )
       const [acknowledged] = await ackLog(fixture, a.job)
       const readAt = acknowledged.acked_at.toISOString()

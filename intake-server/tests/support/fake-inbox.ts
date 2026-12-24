@@ -1,7 +1,7 @@
 import type { Route } from '@invimport/test-kit/fake-pool'
 import type { Row } from './fake-tables.ts'
 
-/** A system notice as `insertRawInboxItem` writes it: with no actor. */
+/** A system notice as `insertRawInboxItem` writes it: with no actor, and naming no session. */
 export interface Notice {
   id: unknown
   lineage: unknown
@@ -60,5 +60,6 @@ export const noticeRow = ({ id, lineage, seq, kind, payload, key }: Notice): Row
   payload,
   idempotency_key: key,
   actor_id: null,
+  expected_attempt_id: null,
   created_at: '2026-01-01 00:00:00+00',
 })

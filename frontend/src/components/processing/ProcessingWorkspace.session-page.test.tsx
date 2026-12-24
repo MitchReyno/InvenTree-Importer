@@ -146,25 +146,30 @@ function mount(
   capture = batch,
 ) {
   const onSaved = vi.fn().mockResolvedValue(undefined)
-  render(
+
+  const page = (shown?: string) => (
     <ServerStateProvider scope={scope} client={cache}>
       <ProcessingWorkspace
         batch={capture}
         client={processing}
         view="research"
         sessionPageJobId={H.job}
-        sessionPageAttemptId={attemptId}
+        sessionPageAttemptId={shown}
         navigate={vi.fn()}
         onDirtyChange={vi.fn()}
         onSaved={onSaved}
       />
-    </ServerStateProvider>,
+    </ServerStateProvider>
   )
+
+  const view = render(page(attemptId))
 
   const invalidate = () =>
     act(() => cache.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', H.batch) }))
 
-  return { cache, onSaved, invalidate }
+  const show = (shown: string) => view.rerender(page(shown))
+
+  return { cache, onSaved, invalidate, show }
 }
 
 const conversationOf = () => screen.getByRole('list', { name: 'Session conversation' })
@@ -560,6 +565,58 @@ test('the message box sends once to the session’s inbox, and the message shows
   ])
   const bubble = await within(conversationOf()).findByText('Check the Microchip PB datasheet first')
   expect(bubble.closest('[data-mine]')).toHaveAttribute('data-mine', 'true')
+})
+
+test('a refused message stays shown when the next read names a newer session', async () => {
+  const user = userEvent.setup()
+  let newest = history([status(1, 1, 'Working')])
+  const processing = client(() => Promise.resolve(newest))
+  processing.chat.mockImplementation(async () => {
+    // The lot moved to another session, which this tab hasn't read yet.
+    newest = history([], {
+      attempts: [
+        attemptHeader({ state: 'failed' }),
+        attemptHeader({ id: H.attempt2, number: 2, queued_at: at(5) }),
+      ],
+    })
+    throw new IntakeRequestError(409, 'session_not_reading')
+  })
+  mount(processing)
+  await user.type(
+    await screen.findByRole('textbox', { name: 'Message Research' }),
+    'Check the reel{Enter}',
+  )
+
+  expect(await screen.findByText(/^Attempt 2/)).toBeVisible()
+  expect(screen.getByText(/“Check the reel” wasn’t sent/)).toBeVisible()
+})
+
+test('a refused message isn’t shown on another session’s page', async () => {
+  const user = userEvent.setup()
+  const attempts = [
+    attemptHeader({ id: H.attempt2, number: 1, queued_at: at(0), state: 'failed' }),
+    attemptHeader({ number: 2, queued_at: at(5) }),
+  ]
+  const processing = client(history([status(1, 1, 'Working')], { attempts }))
+  processing.chat.mockRejectedValue(new IntakeRequestError(409, 'session_not_reading'))
+  // With both histories read, following a link never unmounts the page.
+  const { show } = mount(processing, undefined, H.attempt2)
+  await screen.findByRole('textbox', { name: 'Message Research' })
+  show(H.attempt)
+  await user.type(
+    await screen.findByRole('textbox', { name: 'Message Research' }),
+    'Check the reel{Enter}',
+  )
+  await screen.findByText(/“Check the reel” wasn’t sent/)
+
+  show(H.attempt2)
+
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('')
+  expect(screen.queryByText(/“Check the reel” wasn’t sent/)).toBeNull()
+
+  // The notice was the page's; the text is still in the first session's box.
+  show(H.attempt)
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('Check the reel')
 })
 
 test('a page a link pinned to an earlier session reads that session and can’t message it', async () => {

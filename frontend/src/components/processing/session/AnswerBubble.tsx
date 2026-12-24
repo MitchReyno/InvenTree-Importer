@@ -44,7 +44,7 @@ export function AnswerBubble({
       author="You"
       text={answerPayloadText(entry.details.answer)}
       at={entry.at}
-      unread={entry.who !== 'agent' && !entry.read}
+      delivery={entry.who !== 'agent' && !entry.read && <span>Not read yet</span>}
       quote={{ asker, question }}
       note={answerEffectsText(entry.details.effects) || undefined}
       links={lotLinks.length > 0 && <HistoryLinks links={lotLinks} context={context} />}
