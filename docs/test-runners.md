@@ -85,7 +85,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 
 ## Run profiles and the test kit
 
-[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test cannot import them.
+[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test outside the intake server cannot import them.
 
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
