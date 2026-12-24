@@ -46,4 +46,4 @@ The headings below are the description. Area, Reached by, Impact, Found in, and 
 
 ### Origin
 
-<!-- Start with Introduced (the change that found it, including any earlier pull request of the same change, causes it or makes it worse or newly reachable) or Pre-existing (it was already there before that change started, and the change did not make it worse). Then say how you know, and name the pull request that introduced it when that is easy to determine. See docs/KNOWN_ISSUES.md. -->
+<!-- Start with Introduced (the change that found it, in any of its pull requests, causes it or makes it worse or newly reachable) or Pre-existing (the change does neither). Then say how you know, and name the pull request that introduced it when that is easy to determine. See docs/KNOWN_ISSUES.md. -->

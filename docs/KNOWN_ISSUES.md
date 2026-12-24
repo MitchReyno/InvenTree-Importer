@@ -47,20 +47,19 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 
 ## Stating the origin
 
-Every issue says whether the change that found it also caused it. Work it out before filing, by checking the code as it was before the change started.
-The change is the whole piece of work. When several pull requests deliver it, compare with the code before the first of them, not the base of the pull request that found the problem:
+Every issue says whether the change that found it also caused it. Work it out before filing. The change is the whole piece of work, including every pull request that delivers it:
 
-- **Pre-existing:** the same problem was already there, and the change leaves its reach and impact the same or smaller. This includes what is left of a problem the change only partly fixes. It also includes a problem that unrelated work merged into `main` in the meantime.
-- **Introduced:** the problem arrives with the change. This includes a gap in behaviour the change adds, and an older problem the change makes worse, more likely or newly reachable. For an older problem, say what was already there and what the change altered.
+- **Introduced:** the change causes the problem, or makes an older one worse, more likely or newly reachable. A gap in behaviour the change adds is introduced too. For an older problem, say what was already there and what the change altered.
+- **Pre-existing:** the change neither causes the problem nor makes it worse. Examples are a problem that was there before the change started, what is left of one the change only partly fixes, and one that unrelated work merged into `main` in the meantime.
 
-Start the Origin section with one of those two words, then give the evidence in a sentence: the code read as it was before the change, a reproduction there, or the part of the change that causes it.
+Start the Origin section with one of those two words, then give the evidence in a sentence. Name the part of the change that causes the problem, or show that it happens without the change: in the code before the change started, or in unrelated work merged since.
 Also name the change that introduced the problem, ideally by pull request number, when that is easy to determine:
 
 - For an introduced issue, it is the pull request that causes it: normally your own, or an earlier one of the same change.
 - For a pre-existing one, a quick `git blame` or `git log -S` on the code usually gives it, because squash merges put the number in the commit title. Check that the commit caused the problem and did not only move or reformat the code.
 - Leave it out when a quick look does not settle it. Do not investigate further or guess.
 
-If you cannot show that the problem was there before, write `Introduced` and say what is uncertain. Correct the section if later evidence settles it.
+If you cannot show that the change did not cause the problem, write `Introduced` and say what is uncertain. Correct the section if later evidence settles it.
 
 A review after merge judges the origin against the merged change it reviews, so a defect that change caused is `Introduced`. An issue found outside any change, such as in normal use, is `Pre-existing`.
 
@@ -232,6 +231,7 @@ A change whose main goal is to resolve issues should leave fewer problems than i
 - **Try not to introduce new issues.** Fix what the fix itself causes before merging. Prefer a different or smaller fix over one that swaps one defect for another.
 - **This is a goal, not a hard rule.** Some fixes cannot avoid leaving something behind. File it as `Introduced`, and say in the PR why it could not reasonably be avoided and why merging is still better than leaving the original issue.
 - **Block on more.** An introduced issue of Medium priority or above blocks the merge unless the PR gives that reason. A Low one may be left, with the same reason. Feature work keeps the bar agreed for that change.
+- **Treat an uncertain origin as introduced.** It blocks in the same way until evidence shows the fix did not cause it. If a reasonable check cannot settle that, the PR may give what was checked and why merging is still better, in place of why it could not be avoided.
 - **Review the fix, not only the diff.** Check that it removes the cause rather than one symptom, that sibling sites follow the same rule, and that a regression test fails without it.
 
 Pre-existing issues found along the way do not block the fix. File them separately, unless they share the cause being fixed and belong in the same change.

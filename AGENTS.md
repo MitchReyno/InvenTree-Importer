@@ -54,7 +54,7 @@ Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandl
 List in PR and change notes, add a site-specific `TODO(#n)` where applicable and check coverage before archive. Set In progress when starting a fix, Backlog if stopped. Only the fix removes TODOs and says `Fixes #n`. Otherwise use `Related: #n` or `Planned fix for #n`.
 
 Fix unmerged findings before merge and record on PR and in change notes. For disproportionate unbuilt work, document the limit, reason and follow-up owner in design risks, PR and owning plan. Delivery fixes it or files the issue. Link outstanding owners at archive.
-State each issue's [origin](docs/KNOWN_ISSUES.md#stating-the-origin), `Introduced` by the change or `Pre-existing` before it, with evidence and the PR that introduced it when easily found. Keep the two apart in issues, PR descriptions, change notes, review findings and final reports.
+State each issue's [origin](docs/KNOWN_ISSUES.md#stating-the-origin), `Introduced` if the change causes or worsens it, otherwise `Pre-existing`, with evidence and the PR that introduced it when easily found. Keep the two apart in issues, PR descriptions, change notes, review findings and final reports.
 When the main goal is fixing issues, try not to introduce new ones. If one is unavoidable, justify it in the PR. The [review bar](docs/KNOWN_ISSUES.md#changes-that-fix-issues) is somewhat higher than for features.
 Agree scope and blocking severity before review, proportionate to deployment risk. Record out-of-scope findings separately.
 
