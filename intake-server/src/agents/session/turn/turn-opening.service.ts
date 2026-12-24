@@ -52,5 +52,3 @@ export async function turnPending(
     ? groupPendingInbox(client, turn.group, true)
     : pendingSessionInbox(client, turn.jobId, attemptId)
 }
-
-/** A claim that put its session back without a turn, with the state it settled in. */

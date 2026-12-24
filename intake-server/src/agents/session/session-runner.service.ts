@@ -665,6 +665,7 @@ export function openingText(
   })
 }
 
+/** Runs one provider turn for a queued session and settles its next state. */
 export async function runSessionTurn(
   deps: SessionRunnerDeps,
   attemptId: string,

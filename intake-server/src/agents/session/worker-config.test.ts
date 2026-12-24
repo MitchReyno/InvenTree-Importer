@@ -31,9 +31,10 @@ describe('worker-config', () => {
   })
 
   test('a paired worker reads its bridge', () => {
-    expect(readSessionWorkerConfig(PAIRED).vmBridge).toMatchObject({
+    assert.deepEqual(readSessionWorkerConfig(PAIRED).vmBridge, {
       pair: '/pairing',
       port: 14313,
+      protectedHosts: ['inventory.test'],
     })
   })
 
@@ -70,6 +71,11 @@ describe('worker-config', () => {
       'session_agent_configuration_required',
     ],
     [
+      'a tool worker without its protected origins',
+      { ...PAIRED, INTAKE_AGENT_PROTECTED_ORIGINS: undefined },
+      'session_agent_configuration_required',
+    ],
+    [
       'no scheduler database',
       { ...SCRIPTED, INTAKE_AGENT_SCHEDULER_DATABASE_URL: undefined },
       'agent_database_required',
@@ -100,6 +106,8 @@ describe('worker-config', () => {
       ['INTAKE_ORIGIN', 'http://inventory.test', 'loopback_origin_required'],
       ['INTAKE_PROCESSING_PROFILE', 'unknown/1', 'unsupported_processing_profile'],
       ['INTAKE_PROCESSING_CHANNEL_SECRET', '', 'session_agent_configuration_required'],
+      // Refused by the same code as the secret, so only its place before the rest is shown.
+      ['INTAKE_VM_PAIR', '/pairing', 'session_agent_configuration_required'],
       ['INTAKE_AGENT_SCHEDULER_DATABASE_URL', 'nonsense', 'local_agent_database_required'],
       ['INTAKE_AGENT_STATE_ROOT', undefined, 'private_agent_state_required'],
       ['INTAKE_AGENT_DATABASE_URL', undefined, 'agent_database_required'],

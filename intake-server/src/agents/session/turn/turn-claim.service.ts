@@ -84,12 +84,11 @@ async function stateBeforeWake(
   return (await openQuestionsOf(client, attemptId, jobId)) ? 'waiting_input' : 'finished'
 }
 
-/** Whether the claim put a resume with nothing left to do back to its earlier state. */
+/** A claim that put its session back without a turn, with the state it settled in. */
 export function isIdleClaim(claimed: unknown): claimed is readonly ['idle', SessionStateDto] {
   return Array.isArray(claimed)
 }
 
-/** Runs one provider turn for a queued session and settles its next state. */
 /**
  * Claims the session's next turn with a slot, or says why it can't start: undefined without a
  * free slot, for which the caller waits.

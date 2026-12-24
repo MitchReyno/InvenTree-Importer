@@ -1345,3 +1345,12 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - The wait returns `queued` for a shutdown and for its limit, and the runner returns it before it reads any claim. Both are tested through `runSessionTurn` as well as on the wait, and the session is left unclaimed.
   - Order: configuration refusals keep today's order, tested by making each setting and all later ones invalid at once. The writer's URL and the evidence modes are still read in `main`, after the first pool opens.
   - Tried: a claim that throws, a shutdown before the second claim, the limit reached exactly and just passed, a pairing on a host profile and a VM profile without one.
+
+### PR-G review round 1 (Claude Opus 5.6, at `c9cfee541`)
+
+- **2026-12-24T15:41+11:00: nothing blocking, five small findings.** Four fixed:
+  - The move left three doc comments on the wrong code. `runSessionTurn` has its own back.
+  - The configuration tests left out the VM bridge's place in the order, its protected hosts and its missing-origins refusal. The bridge's order against the channel secret can't be tested, as both refuse with the same code.
+  - Two frontend fixtures and the BI-048 plan cited the claim's old file.
+- **Accepted:** the `/7` opening unit test uses a partial manifest. The function only maps its pages, and `stage-briefs.integration.test.ts` runs it on a real one.
+- **Impact of the fixes:** comments, tests and plans only.
