@@ -75,6 +75,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'frontend/refused-actions': 40,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
+    'frontend/existing-part-changes': 12,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

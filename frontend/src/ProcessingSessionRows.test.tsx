@@ -836,7 +836,8 @@ test('a retired lot’s reason holds while the Processing read shows a running a
 /**
  * The Processing read after another tab's Start fresh and the worker's claim. Each commits one
  * event and raises the job's revision: the replacement queues the new attempt
- * (`processing/sessions/session-replacement.service.ts`), and the claim marks it running (`session-runner.ts`).
+ * (`processing/sessions/session-replacement.service.ts`), and the claim marks it running
+ * (`agents/session/turn/turn-claim.service.ts`).
  * A running session cannot be replaced (`start-fresh-eligibility.service.ts`).
  */
 function startedFresh(attemptId: string): ProcessingSnapshotDto {

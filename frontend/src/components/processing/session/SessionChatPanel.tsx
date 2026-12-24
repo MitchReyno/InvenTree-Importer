@@ -206,6 +206,9 @@ export function SessionChatPanel({
   // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
   const closed = cancelled || continuationEnded(continuation)
+  const closedReason = cancelled
+    ? 'This session was cancelled, so it can’t take messages.'
+    : 'This session is kept as history, so it can’t take messages.'
   const next = nextStep(state, continuation, lotLabel)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined || tooLong
@@ -322,7 +325,7 @@ export function SessionChatPanel({
         draft={draft}
         onDraftChange={setDraft}
         onSend={closed ? () => {} : submit}
-        disabled={closed}
+        closedReason={closed ? closedReason : undefined}
         sendDisabled={closed || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}

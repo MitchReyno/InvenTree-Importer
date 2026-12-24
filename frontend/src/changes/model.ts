@@ -16,6 +16,8 @@ const SECTIONS: [PreparationNodeKind, string][] = [
   ['stock_item', 'Stock items'],
   ['part', 'Parts'],
   ['category', 'Categories'],
+  ['parameter_template', 'Parameter templates'],
+  ['category_parameter', 'Template links'],
   ['company', 'Companies'],
   ['manufacturer_part', 'Manufacturer parts'],
   ['supplier_part', 'Supplier parts'],
@@ -32,18 +34,37 @@ export const STATE_LABELS: Record<Node['state'], string> = {
   not_ticked: 'Not ticked',
 }
 
-/** An update's changes, one line each: "Image · none → Image for CAP 100nF". */
-function changeLines(node: Node) {
-  return (node.changes ?? []).map(
-    (change) => `${change.field} · ${change.before ?? 'none'} → ${change.after ?? 'none'}`,
-  )
+type Change = NonNullable<Node['changes']>[number]
+
+/** "5% → 1%" on the field's own row, else "Tolerance: 5% → 1%" or "Adds Image: Tube label". */
+function changeText({ field, before, after }: Change, label: string) {
+  const values = `${before ?? 'none'} → ${after ?? 'none'}`
+  if (field === label) {
+    return values
+  }
+  return before === null && after !== null ? `Adds ${field}: ${after}` : `${field}: ${values}`
 }
+
+/** An update's changes, each on its own line. */
+const changeLines = (node: Node) =>
+  (node.changes ?? []).map((change) => changeText(change, node.label)).join('\n')
 
 /** What a node's row says after its label: what it carries, adds or changes. */
 export function nodeLines(node: Node) {
-  return [node.detail, ...stockDetailLines(node.stock_details), ...changeLines(node)].filter(
+  return [node.detail, ...stockDetailLines(node.stock_details), changeLines(node)].filter(
     (line) => line !== null && line !== '',
   )
+}
+
+const ON_A_PART: readonly string[] = ['parameter', 'manufacturer_part', 'supplier_part']
+
+/** By type, the existing Part a new or changed row is on, which the tree shows by its place. */
+export function onExistingPart(node: Node, nodes: readonly Node[]) {
+  if (!ON_A_PART.includes(node.kind) || !['new', 'update'].includes(node.state)) {
+    return null
+  }
+  const part = nodes.find(({ key }) => key === node.parent_key)
+  return part && part.state !== 'new' ? `on ${part.label}` : null
 }
 
 /**
@@ -75,24 +96,36 @@ function nest(roots: Node[], childrenOf: (node: Node) => Node[]): TreeItem[] {
   return roots.map((node) => ({ node, children: nest(childrenOf(node), childrenOf) }))
 }
 
-/** Category › Part › its records and stock; a stock item names its location on its row. */
+/** Records with no place under a category or Part, listed after those that have one. */
+const STANDALONE: readonly string[] = ['parameter_template', 'company']
+
+/** The category view leaves out locations, and companies InvenTree has, which its rows name. */
+const inCategoryTree = ({ kind, state }: Node) =>
+  kind !== 'location' && (kind !== 'company' || state !== 'exists')
+
+/**
+ * Category › Part › its records and stock, then the new parameter templates and companies; a
+ * stock item names its location on its row.
+ */
 export function categoryTree(nodes: Node[]): TreeItem[] {
   const places = new Map(
     nodes.filter((node) => node.kind === 'location').map((node) => [node.key, node.label]),
   )
-  const shown = nodes
-    .filter((node) => node.kind !== 'company' && node.kind !== 'location')
-    .map((node) =>
-      node.kind === 'stock_item' && node.state !== 'not_ticked'
-        ? {
-            ...node,
-            label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
-          }
-        : node,
-    )
+  const shown = nodes.filter(inCategoryTree).map((node) =>
+    node.kind === 'stock_item' && node.state !== 'not_ticked'
+      ? {
+          ...node,
+          label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
+        }
+      : node,
+  )
   const keys = new Set(shown.map((node) => node.key))
+  const roots = shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key))
   return nest(
-    shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key)),
+    [
+      ...roots.filter(({ kind }) => !STANDALONE.includes(kind)),
+      ...roots.filter(({ kind }) => STANDALONE.includes(kind)),
+    ],
     (parent) => shown.filter((node) => node.parent_key === parent.key),
   )
 }
@@ -158,6 +191,8 @@ const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   location_conflict: 'blocking',
   location_groups_unavailable: 'blocking',
   location_draft_parent_invalid: 'blocking',
+  catalogue_draft_refused: 'blocking',
+  catalogue_draft_unplanned: 'blocking',
   warning_unresolved: 'warnings',
   changed_after_review: 'changed',
   lot_excluded: 'excluded',
@@ -306,8 +341,8 @@ function stockUnder(nodes: Node[]) {
  * The preparation's records as the operator's ticks leave them, until the new preparation is
  * read. A lot unticked since it was prepared keeps its stock item and attachments, marked Not
  * ticked; so does a record whose stock is all unticked lots', such as a new Part (with its
- * parameters, sourcing and images under it) or a new location. A company has no link to the
- * stock it serves in the tree, so it stays as prepared.
+ * parameters, sourcing and images under it) or a new location. A company or parameter template has
+ * no link to the stock it serves in the tree, so it stays as prepared.
  */
 export function withTicks(nodes: Node[], prepared: readonly string[], ticked: readonly string[]) {
   const unticked = new Set(prepared.filter((lot) => !ticked.includes(lot)))

@@ -12,6 +12,10 @@ import {
   type CatalogueBinding,
 } from '#/execution/effects/catalogue-plan.ts'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
+import {
+  changeDraftIds,
+  type ExistingPartChange,
+} from '#/execution/effects/existing-part-changes.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
 import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
@@ -24,20 +28,29 @@ interface KnownCatalogue {
   refused: { binding: CatalogueBinding; code: PriorRefusal }[]
 }
 
+/** The manufacturers drafted for parts to add to existing Parts, in lot order. */
+function changeDrafts({ partChanges }: Pick<ManualMaterial, 'partChanges'>) {
+  return [...partChanges.values()].flatMap(({ companies }) =>
+    companies.flatMap(({ company }) => ('draft_id' in company ? [company.draft_id] : [])),
+  )
+}
+
 /**
- * The catalogue drafts these Parts need, in creation order. One an earlier run of this source
- * created is used by its PK, and the drafts only it named aren't looked up.
+ * The catalogue drafts these Parts, and the existing Parts' changes, need, in creation order. One
+ * an earlier run of this source created is used by its PK, and the drafts only it named aren't
+ * looked up.
  */
 export async function knownCatalogueBindings(
   client: PoolClient,
   source: { targetId: string; originalSourceKey: string },
-  material: Pick<ManualMaterial, 'catalogue'>,
+  material: Pick<ManualMaterial, 'catalogue' | 'partChanges'>,
   parts: readonly PartBinding[],
 ): Promise<KnownCatalogue> {
   const records = new Map(material.catalogue.map(({ record }) => [record.draftId, record]))
   const known = new Map<string, CatalogueBinding>()
   const refused: KnownCatalogue['refused'] = []
-  const waiting = parts.flatMap(partDraftIds)
+  const forChanges = changeDrafts(material)
+  const waiting = [...parts.flatMap(partDraftIds), ...forChanges]
   while (waiting.length) {
     const draftId = waiting.pop()!
     if (known.has(draftId)) {
@@ -62,7 +75,17 @@ export async function knownCatalogueBindings(
       )
     }
   }
-  return { catalogue: orderedCatalogue(parts, known), refused }
+  return { catalogue: orderedCatalogue(parts, known, forChanges), refused }
+}
+
+/** Of a plan's drafts, in creation order, those its new Parts and `changes` need. */
+export function catalogueFor(
+  catalogue: readonly CatalogueBinding[],
+  parts: readonly PartBinding[],
+  changes: readonly ExistingPartChange[] = [],
+) {
+  const drafts = new Map(catalogue.map((binding) => [binding.draftId, binding]))
+  return orderedCatalogue(parts, drafts, changeDraftIds(changes))
 }
 
 /** The drafts as approval binds them: preparation has already named any it couldn't use. */

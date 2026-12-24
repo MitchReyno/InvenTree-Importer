@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
 import type { Replan } from '#/capture/types'
@@ -65,6 +65,13 @@ export function useFieldDraft<T>(
     report(dirty)
   }, [dirty, report])
   useReportDirty(dirty, report)
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
 
   function setValue(next: T) {
     const edited = editFieldDraft(draft, next, saved)
@@ -74,7 +81,10 @@ export function useFieldDraft<T>(
 
   function reset() {
     setDraft(null)
-    report(false)
+    // A reply can land once this editor closed, when the source may be another's.
+    if (open.current) {
+      report(false)
+    }
   }
 
   const keep = () => setDraft(keepFieldDraft(draft, saved))

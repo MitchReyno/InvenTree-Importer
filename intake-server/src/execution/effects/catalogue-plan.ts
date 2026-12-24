@@ -89,13 +89,15 @@ export function partDraftIds({ spec, prior }: Pick<PartBinding, 'spec' | 'prior'
 }
 
 /**
- * The drafts the Parts use, each after the ones it names: parents before children, and a template
- * before its link. One an earlier run made brings nothing with it. The plan's encoder and decoder
- * both take this order, so a missing, extra or misplaced draft is refused.
+ * The drafts the Parts use, then the ones the existing Parts' changes name (`more`), each after the
+ * ones it names itself: parents before children, and a template before its link. One an earlier run
+ * made brings nothing with it. The plan's encoder and decoder both take this order, so a missing,
+ * extra or misplaced draft is refused.
  */
 export function orderedCatalogue<R extends CatalogueRecord & { prior: RecordPrior | null }>(
   parts: readonly Pick<PartBinding, 'spec' | 'prior'>[],
   drafts: ReadonlyMap<string, R>,
+  more: readonly string[] = [],
 ): R[] {
   const ordered = new Map<string, R>()
 
@@ -115,7 +117,7 @@ export function orderedCatalogue<R extends CatalogueRecord & { prior: RecordPrio
     ordered.set(draftId, draft)
   }
 
-  for (const draftId of parts.flatMap(partDraftIds)) {
+  for (const draftId of [...parts.flatMap(partDraftIds), ...more]) {
     add(draftId, [])
   }
   return [...ordered.values()]

@@ -20,6 +20,17 @@ import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media/media-plan.ts'
 import { lotProposals } from '#/processing/reads.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
+import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
+import type { ChangeFacts, ParameterFact } from './existing-part-choices.ts'
+import {
+  existingPartScope,
+  namedParameters,
+  parameterChoiceIssue,
+  parameterStateIssues,
+  templateNames,
+  type LotChanges,
+} from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
 
 /**
@@ -49,12 +60,16 @@ export interface StageFacts {
   } | null
   outcome_revision: string
   identity_revision: string
+  /** What was read for the lot's confirmed changes to its Part; absent when it has none. */
+  changes?: ChangeFacts
 }
 
 /** The `/3` effects a preparation adds for its `/7` lots, or the issues that block them. */
 export interface StageScope {
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
+  /** The changes to what existing Parts already hold; only a `/5` plan has any. */
+  existingPartChanges: ExistingPartChange[]
   /** Each confirmed stock image as its own stock attachment, beside the lot's single selection. */
   attachments: AttachmentOperation[]
   /** The derived crops, their originals and the datasheet PDFs those effects name. */
@@ -65,6 +80,7 @@ export interface StageScope {
 export const EMPTY_STAGE_SCOPE: StageScope = {
   partImages: [],
   gapsFills: [],
+  existingPartChanges: [],
   attachments: [],
   versions: [],
   issues: [],
@@ -164,6 +180,21 @@ async function researchDatasheet(client: PoolClient, lotId: string, facts: Stage
   return undefined
 }
 
+/** What a deployment and its caller give `stageScope` beyond the lots themselves. */
+export interface StageOptions {
+  confirmedFills?: ConfirmedFillReader
+  /** Whether the deployment changes what existing Parts hold, as `/5` does. */
+  changesExistingParts?: boolean
+  /** The drafts the lots need, with any an earlier run made. */
+  catalogue?: readonly CatalogueBinding[]
+}
+
+function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {
+  return [...material.partChanges.keys()].map((lotId) =>
+    issue('existing_part_change_unavailable', `${why} Clear them in Records.`, lotId),
+  )
+}
+
 interface PlannedImage {
   lotId: string
   partSubjectId: string
@@ -187,13 +218,23 @@ export async function stageScope(
   parts: readonly PartBinding[],
   lots: ReadonlyMap<string, StageFacts>,
   stageCapable: boolean,
-  confirmedFills: ConfirmedFillReader = noConfirmedFills,
+  {
+    confirmedFills = noConfirmedFills,
+    changesExistingParts = false,
+    catalogue = [],
+  }: StageOptions = {},
 ): Promise<StageScope> {
   if (!lots.size) {
-    return EMPTY_STAGE_SCOPE
+    // Only Match's validation reads what a change expects.
+    const issues = changesUnavailable(
+      material,
+      'Changes to an existing Part need the Match step, which this batch doesn’t have.',
+    )
+    return issues.length ? { ...EMPTY_STAGE_SCOPE, issues } : EMPTY_STAGE_SCOPE
   }
   const issues: ManualIssueDto[] = []
   const batchId = snapshot.id
+  const nameOf = templateNames(snapshot.observations)
   const media = config.mediaEnabled ? await mediaSnapshot(client, config, batchId) : undefined
   const selections = media ? await currentImageSelections(client, batchId) : []
   const images: PlannedImage[] = []
@@ -360,6 +401,7 @@ export async function stageScope(
         continue
       }
       const staleTemplates: string[] = []
+      const states: ParameterFact[] = []
       for (const confirmed of fills.get(lotId) ?? []) {
         if (!validParameterFillValue(confirmed.value)) {
           issues.push(
@@ -373,6 +415,12 @@ export async function stageScope(
         }
         const missing = known.missing.find((item) => item.template === confirmed.template)
         if (missing) {
+          const read = facts.changes?.parameters.find(
+            (item) => item.template === confirmed.template,
+          )
+          if (changesExistingParts) {
+            states.push(read ?? { template: confirmed.template, state: 'unknown' })
+          }
           parameters.push({
             lotId,
             partSubjectId,
@@ -385,15 +433,12 @@ export async function stageScope(
           staleTemplates.push(confirmed.template)
         }
       }
+      issues.push(...parameterStateIssues(lotId, states, nameOf))
       if (staleTemplates.length) {
-        const [first, ...others] = staleTemplates
-        const which = others.length
-          ? `parameter ${first} and ${others.length} more`
-          : `parameter ${first}`
         issues.push(
           issue(
             'parameter_fill_no_longer_missing',
-            `The target no longer lists ${which} as missing. Clear the stale fill confirmation in Records before preparing stock.`,
+            `The target no longer lists ${namedParameters(staleTemplates, nameOf)} as missing. Clear the stale fill confirmation in Records before preparing stock.`,
             lotId,
           ),
         )
@@ -488,7 +533,27 @@ export async function stageScope(
     })
   }
   for (const [lotId, templates] of disagreements) {
-    issues.push(parameterChoiceIssue(lotId, templates))
+    issues.push(parameterChoiceIssue(lotId, templates, nameOf))
+  }
+  let existingPartChanges: ExistingPartChange[] = []
+  if (changesExistingParts) {
+    const changed = effects.flatMap(({ lot_id: lotId }): LotChanges[] => {
+      const changes = material.partChanges.get(lotId)
+      const partSubjectId = snapshot.lots.find((item) => item.id === lotId)?.part_subject_id
+      return changes && partSubjectId
+        ? [{ lotId, partSubjectId, changes, facts: lots.get(lotId)?.changes }]
+        : []
+    })
+    const scope = existingPartScope(changed, parameters, catalogue, nameOf)
+    existingPartChanges = scope.changes
+    issues.push(...scope.issues)
+  } else {
+    issues.push(
+      ...changesUnavailable(
+        material,
+        'This target can’t change what an existing Part already has: it needs the fifth effects version.',
+      ),
+    )
   }
   if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
     if (partImages.length) {
@@ -527,6 +592,7 @@ export async function stageScope(
   return {
     partImages,
     gapsFills,
+    existingPartChanges,
     attachments: attachments.sort((a, b) => a.artifactKey.localeCompare(b.artifactKey)),
     versions,
     issues,
@@ -567,18 +633,6 @@ function imageIssue(
       )
     }
   }
-}
-
-/** One issue for a lot whose confirmed values for its Part disagree with another lot's. */
-function parameterChoiceIssue(lotId: string, templates: readonly string[]) {
-  const more = templates.length - 1
-  const which =
-    more > 0 ? `parameter ${templates[0]} and ${more} more` : `parameter ${templates[0]}`
-  return issue(
-    'parameter_choice_required',
-    `Lots for the same Part confirm different values for its ${which}. Confirm the same value for each.`,
-    lotId,
-  )
 }
 
 /** A fact the lot's plan depends on that pass 3 couldn't establish: never read as absent. */

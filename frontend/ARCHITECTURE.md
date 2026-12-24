@@ -93,6 +93,7 @@ Before changing edits, check [Review](../openspec/specs/review-workspace/spec.md
 `operator/useRetainedCommand.ts` binds one payload to one idempotency key. An uncertain outcome, including a typed server 5xx, keeps the exact payload and key for retry; a definite refusal or a revision conflict releases them.
 A conflict keeps local form input and requires explicit reload. Operator forms report native changes synchronously and aggregate dirty state by source, so closing a clean sibling cannot release another form's guard.
 Dirty drafts block internal lot/view navigation, editor closing and sibling commands that would remount them; explicit discard is available.
+A record editor with an unsaved change stays shown, disabled, when a later read leaves out what it edits ([`useLastShown`](src/records/useLastShown.ts)).
 A matching accepted operator projection keeps draft owners mounted if polling fails or discovers a different revision. New commands are fenced while it is unavailable, but pinned uncertain retries remain usable.
 Shared-Part comparison stays open after a resolved refusal and closes through the confirmed revision remount or explicit discard.
 What agents flagged on a lot has its own read under the batch's Processing key, so live updates reach it. [`LotFlags`](src/components/operator/LotFlags.tsx) shows it on the lot and on its stock item. Settling a flag sends no revision, so it waits for a read made after the last live hint, and moves no batch revision.

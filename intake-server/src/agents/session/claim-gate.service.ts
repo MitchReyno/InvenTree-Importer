@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import type { StageHolds } from '#/processing/field-questions.service.ts'
 import type { decodeSessionInput } from '#/processing/session-input.ts'
 import { lotRetired, successorsCurrent } from '#/processing/stable-identity.service.ts'
 import type { PinCheck } from './group/group-turn.service.ts'
@@ -36,6 +37,7 @@ export async function claimGate(
   client: PoolClient,
   subject: ClaimSubject,
   pinCheck: PinCheck,
+  holds?: StageHolds,
 ): Promise<ClaimGate> {
   const { manifest, grouped, turnCount } = subject
   const lotStage = !grouped && manifest.schema_version === LOT_INPUT && manifest.subject_id !== null
@@ -64,6 +66,7 @@ export async function claimGate(
       manifest.stage as 'research' | 'images',
       'match' in manifest ? manifest.match : undefined,
       { attemptId: subject.attemptId, lineageId: subject.jobId },
+      holds,
     )
     if (!gate.allowed) {
       return { kind: 'wait', block: 'match', repaired: false }

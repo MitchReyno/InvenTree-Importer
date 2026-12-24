@@ -10,6 +10,7 @@ import {
 import { InventoryModel, InventoryMapping, mappedReference } from './effects.ts'
 import {
   CatalogueDraftChange,
+  ConfirmCompanyPartChange,
   ConfirmFillChange,
   ConfirmLocationChange,
   RecordChange,
@@ -162,6 +163,7 @@ export const CaptureEdit = object({
     ...CatalogueDraftChange.anyOf,
     StartPartChange,
     ConfirmFillChange,
+    ConfirmCompanyPartChange,
     ConfirmLocationChange,
     /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
     object({

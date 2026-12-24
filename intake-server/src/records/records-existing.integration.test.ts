@@ -194,6 +194,7 @@ describe('records-existing', () => {
     const app = createServer(routeConfig)
     registerRecords(app, routeConfig, async () => options.projection(), {
       read: existingValuesReader({ ...fake }),
+      part: async () => assert.fail('these tests read no Part’s holdings'),
       fence: options.fence ?? (async () => undefined),
     })
     const boot = await app.inject({

@@ -13,6 +13,7 @@ import { partSpecDraftIds, type InventoryPartSpecDto } from '@invimport/contract
 import { catalogueCreateBody, plannedPartSpec, resolvedInput, usablePks } from './catalogue-body.ts'
 import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import type { EffectStep } from './effects-step.ts'
+import { isCompanyPartKind } from './existing-part-changes.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
 
@@ -100,6 +101,10 @@ export async function supportedCreateBody(
     )!
     const part = transfer.part ?? (await confirmedPartPk(pool, runId, plan, step.partSubjectId))
     return part ? { ...step.input, model_type: 'part', model_id: part } : null
+  }
+  if (isCompanyPartKind(step.kind)) {
+    // Its input holds the whole body; the Part is one InvenTree already has.
+    return resolvedInput(step.input, usablePks(await supportedStates(pool, runId, plan)))
   }
   const part = await confirmedPartPk(pool, runId, plan, step.partSubjectId)
   if (!part) {

@@ -6,10 +6,13 @@ import { BriefMuted, BriefRow, Reading, Was, Yours } from './brief-styles'
 type Correction = Extract<BriefEntryDto, { kind: 'correction' }>
 
 /**
- * One correction the operator made to a reading: the earlier reading struck through where it was
- * kept, the reading it became, and "✎ Your correction" with when it was made.
+ * One correction to a reading: the earlier reading struck through where it was kept, the reading it
+ * became, and who made it when: "✎ Your correction", or the agent revising its own reading.
  */
 export function BriefCorrection({ correction }: { correction: Correction }) {
+  const mine = correction.source === 'human'
+  const Maker = mine ? Yours : BriefMuted
+
   return (
     <BriefRow>
       <span>
@@ -24,15 +27,21 @@ export function BriefCorrection({ correction }: { correction: Correction }) {
         <VisuallyHidden>Corrected to: </VisuallyHidden>
         <Reading>{readingText(correction.after)}</Reading>
       </span>
-      <Yours>
-        <span aria-hidden="true">✎</span> Your correction
+      <Maker>
+        {mine ? (
+          <>
+            <span aria-hidden="true">✎</span> Your correction
+          </>
+        ) : (
+          'The agent’s correction'
+        )}
         {correction.corrected_at && (
           <>
             {' · '}
             <EventTime at={correction.corrected_at} />
           </>
         )}
-      </Yours>
+      </Maker>
     </BriefRow>
   )
 }

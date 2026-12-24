@@ -44,18 +44,14 @@ export function processing(fixture: StageFixture) {
 export async function stageFixture(
   t: TestHooks,
   records: MatchFakeRecords = {},
-  deployment: 'stage' | 'records' | 'fourth' = 'stage',
+  deployment: 'stage' | 'records' | 'fourth' | 'fifth' = 'stage',
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
   const fixture = await manualFixture({
     media: true,
     match: true,
     wrapMatchReader,
-    ...(deployment === 'stage'
-      ? { stage: true }
-      : deployment === 'fourth'
-        ? { fourth: true }
-        : { records: true }),
+    [deployment]: true,
   })
   testCleanup(t).after(() => fixture.dispose())
   await fixture.fake.seedMatch(records)
@@ -77,7 +73,7 @@ export async function settle(fixture: StageFixture) {
   }
 }
 
-export async function observe<M extends 'category' | 'company'>(
+export async function observe<M extends 'category' | 'company' | 'parameter_template'>(
   fixture: StageFixture,
   batchId: string,
   model: M,

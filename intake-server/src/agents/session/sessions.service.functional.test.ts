@@ -116,6 +116,18 @@ describe('sessions', () => {
         kind: 'chat',
         payload: { text },
       })
+    /** Cancels the attempt as the operator does. */
+    const cancel = async () => {
+      const job = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [session.job],
+      )
+      const cancelled = await fixture.http(
+        `/batches/${session.manifest.batch_id}/processing/${session.job}/cancellation`,
+        { expected_revision: job.rows[0].revision, attempt_id: session.attempt },
+      )
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
+    }
     const toolStatus = (token: string) =>
       fetch(server.url, {
         method: 'POST',
@@ -135,6 +147,7 @@ describe('sessions', () => {
       events,
       state,
       chat,
+      cancel,
       toolStatus,
       async dispose() {
         await server.close()
@@ -567,15 +580,7 @@ describe('sessions', () => {
           ) {
             await delay(50)
           }
-          const job = await h.fixture.db.pool.query<{ revision: string }>(
-            'SELECT revision::text FROM processing_job WHERE id=$1',
-            [h.session.job],
-          )
-          const cancelled = await h.fixture.http(
-            `/batches/${h.session.manifest.batch_id}/processing/${h.session.job}/cancellation`,
-            { expected_revision: job.rows[0].revision, attempt_id: h.session.attempt },
-          )
-          assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
+          await h.cancel()
           assert.strictEqual(await running, 'cancelled')
           const current = await h.state()
           assert.strictEqual(current.session_state, 'cancelled')
@@ -1096,7 +1101,7 @@ describe('sessions', () => {
   )
 
   test(
-    'claude: a write refused after delivery stopped interrupts the session and keeps its item',
+    'claude: a write refused after delivery stopped leaves a successful turn, queued again for its item',
     { timeout: 60000 },
     async (t) => {
       const h = await sessionHarness('claude')
@@ -1141,22 +1146,173 @@ describe('sessions', () => {
           h.session.attempt,
           new AbortController().signal,
         )
-        assert.strictEqual(outcome, 'interrupted', JSON.stringify(await h.events()))
+        assert.strictEqual(outcome, 'queued', JSON.stringify(await h.events()))
         assert.strictEqual(ending.succeeded, true)
         assert.strictEqual(ending.refusedWrite, true)
         assert.strictEqual(ending.lateDelivery, false)
-        const retained = await h.fixture.db.pool.query(
-          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
-          [h.session.attempt],
-        )
-        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_delivery_failed')
-        assert.strictEqual((await h.state()).session_state, 'interrupted')
-        const pending = await h.fixture.db.pool.query<{ count: string }>(
-          `SELECT count(*) FROM agent_session_inbox i
+        assert.deepEqual(await failureCodes(h), [])
+        assert.strictEqual((await h.state()).session_state, 'queued')
+        assert.strictEqual(await pendingItems(h), 1)
+      } finally {
+        await h.dispose()
+      }
+    },
+  )
+
+  type SessionHarness = Awaited<ReturnType<typeof sessionHarness>>
+
+  async function failureCodes(h: SessionHarness) {
+    const retained = await h.fixture.db.pool.query<{ code: string }>(
+      "SELECT diagnostic->>'code' AS code FROM agent_session_failure WHERE attempt_id=$1",
+      [h.session.attempt],
+    )
+    return retained.rows.map((row) => row.code)
+  }
+
+  /** The operator items the session hasn't acknowledged. */
+  async function pendingItems(h: SessionHarness) {
+    const pending = await h.fixture.db.pool.query<{ count: string }>(
+      `SELECT count(*) FROM agent_session_inbox i
          WHERE i.session_lineage_id=$1 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor c WHERE c.session_lineage_id=$1),0)`,
-          [h.session.job],
-        )
-        assert.strictEqual(pending.rows[0].count, '1')
+      [h.session.job],
+    )
+    return Number(pending.rows[0].count)
+  }
+
+  /**
+   * One Claude turn whose CLI refuses the operator's chat while it runs, then ends as `then` says.
+   * `agent` is what its agent does with the inbox before the refusal; `onRefused` runs before the CLI
+   * goes on.
+   */
+  async function refusedChatTurn(
+    h: SessionHarness,
+    settings: { mode?: string; then?: string; agent?: string },
+    onRefused: () => Promise<void> = async () => {},
+  ) {
+    const mode = settings.mode ?? 'after-refused-write'
+    const deps = h.deps(mode, undefined, settings)
+    let refused = false
+    const driver: SessionDriver = async (turn, context) => {
+      const selection = context.manifest.agent!
+      const ending = new (class extends TurnEnding {
+        override noteRefusedWrite() {
+          super.noteRefusedWrite()
+          refused = true
+          void onRefused().then(() => writeFileSync(join(context.cwd, 'release-end'), ''))
+        }
+      })()
+
+      const logged = async (name: string) => {
+        const until = Date.now() + 20_000
+        while (!(await h.events()).some((event) => event.event === name)) {
+          if (Date.now() > until) {
+            throw new Error(`fixture_never_logged_${name}`)
+          }
+          await delay(10)
+        }
+      }
+
+      const nextDelivery = async () => {
+        // Handed out only once the CLI has closed its input, so its write is refused.
+        await logged('stdin-closed')
+        const item = await turn.nextDelivery()
+        if (item && 'agent' in settings) {
+          // The agent acts on the item handed out before the write is refused, so its tool calls
+          // take none of the time the turn then waits for the CLI's exit.
+          writeFileSync(join(context.cwd, 'handed-out'), '')
+          await logged('inbox-acted')
+        }
+        return item
+      }
+      await runClaudeSession(
+        deps.host,
+        selection,
+        { ...turn, nextDelivery },
+        context.cwd,
+        agentEnvironment(deps.host, selection, context.cwd),
+        context.signal,
+        context.rawOutput,
+        ending,
+      )
+    }
+    const outcome = await runSessionTurn(
+      { ...deps, drivers: { 'native-agent/2': driver } },
+      h.session.attempt,
+      new AbortController().signal,
+    )
+    assert.strictEqual(refused, true, JSON.stringify(await h.events()))
+    return outcome
+  }
+
+  for (const [name, settings, expected] of [
+    // Read, but not acknowledged by a later read: still pending.
+    [
+      'a success leaves the unacknowledged chat queued, which the next turn is given once',
+      { then: 'success', agent: 'read' },
+      { state: 'queued', failures: [], pending: 1 },
+    ],
+    [
+      'a success finishes when the agent acknowledged the chat itself',
+      { then: 'success', agent: 'acknowledge' },
+      { state: 'finished', failures: [], pending: 0 },
+    ],
+    [
+      'a success waits for input when the agent acknowledged the chat and asked a question',
+      { then: 'success', agent: 'ask' },
+      { state: 'waiting_input', failures: [], pending: 0 },
+    ],
+    [
+      'a failed exit interrupts the session as a process failure',
+      { then: 'crash' },
+      { state: 'interrupted', failures: ['agent_process_failed'], pending: 1 },
+    ],
+    [
+      'an authentication error waits for a login, whatever the exit',
+      { then: 'login-then-crash' },
+      { state: 'waiting_for_login', failures: ['agent_login_required'], pending: 1 },
+    ],
+    [
+      'a CLI that keeps running interrupts the session as a delivery failure',
+      { mode: 'input-closed' },
+      { state: 'interrupted', failures: ['agent_delivery_failed'], pending: 1 },
+    ],
+  ] as const) {
+    test(`claude: after a refused chat, ${name}`, { timeout: 60000 }, async () => {
+      const h = await sessionHarness('claude')
+      try {
+        await h.chat('chat-1', 'Please check the back label.')
+        assert.strictEqual(await refusedChatTurn(h, settings), expected.state)
+        assert.strictEqual((await h.state()).session_state, expected.state)
+        assert.deepEqual(await failureCodes(h), [...expected.failures])
+        assert.strictEqual(await pendingItems(h), expected.pending)
+        if (expected.state === 'queued') {
+          assert.strictEqual(
+            await runSessionTurn(h.deps('reply'), h.session.attempt, new AbortController().signal),
+            'finished',
+          )
+          assert.strictEqual(await pendingItems(h), 0)
+          const replies = (await h.events()).filter(
+            (event) => event.event === 'tool' && event.name === 'reply',
+          )
+          assert.strictEqual(replies.length, 1)
+        }
+      } finally {
+        await h.dispose()
+      }
+    })
+  }
+
+  test(
+    'claude: a session cancelled after a refused chat settles as cancelled, whatever the CLI then wrote',
+    { timeout: 60000 },
+    async () => {
+      const h = await sessionHarness('claude')
+      try {
+        await h.chat('chat-1', 'Please check the back label.')
+        const outcome = await refusedChatTurn(h, { then: 'success' }, h.cancel)
+        assert.strictEqual(outcome, 'cancelled')
+        assert.strictEqual((await h.state()).session_state, 'cancelled')
+        assert.strictEqual(await pendingItems(h), 1)
       } finally {
         await h.dispose()
       }

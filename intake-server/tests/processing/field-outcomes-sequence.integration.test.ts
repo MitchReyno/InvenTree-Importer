@@ -24,6 +24,7 @@ import { transaction } from '#/db/database.ts'
 import {
   batchReadConfig,
   identityHoldsStages,
+  readStageHolds,
   lotFieldState,
 } from '#/processing/field-questions.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
@@ -99,17 +100,23 @@ const event = fc.oneof(
 )
 type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
 
+const doubtfulLevel = fc.constantFrom('low' as const, 'undetermined' as const)
+
 /**
- * How a run opens: a lot's doubtful facts and an answer to them, mostly with the current basis.
- * Left to chance, most answers find a lot with nothing doubtful yet or the operator's quantity.
+ * How a run opens: a doubtful identity, then a lot's doubtful facts and an answer to them, mostly
+ * with the current basis. Left to chance, a few runs can miss a doubtful identity, and most answers
+ * find a lot with nothing doubtful yet or the operator's quantity.
  */
 const opening = fc
   .record({
+    identityLot: fc.nat(1),
+    identityLevel: doubtfulLevel,
     lot: fc.nat(1),
-    level: fc.constantFrom('low' as const, 'undetermined' as const),
+    level: doubtfulLevel,
     stale: fc.constantFrom(false, false, false, true),
   })
-  .map(({ lot, level, stale }): Event[] => [
+  .map(({ identityLot, identityLevel, lot, level, stale }): Event[] => [
+    { kind: 'identity', lot: identityLot, level: identityLevel },
     { kind: 'facts', lot, level },
     { kind: 'answer', lot, stale },
   ])
@@ -608,6 +615,19 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
     }
     await checkInvariants(batch, trace)
   }
+  await checkSharedHolds(batch)
+}
+
+/** One read of many lots gives each the hold a fresh check gives it. */
+async function checkSharedHolds(batch: Batch) {
+  const { lots } = await freshState(batch)
+  await transaction(batch.fixture.db.pool, async (client) => {
+    const shared = readStageHolds(client)
+    for (const { lot, holds } of lots) {
+      assert.strictEqual(await shared(lot.id), holds, `lot ${lot.label}: the shared hold`)
+      saw(`shared ${holds ? 'held' : 'free'}`)
+    }
+  })
 }
 
 /** What an attempt's session has sent so far: a held turn sends nothing. */
@@ -627,7 +647,7 @@ describe('field-outcomes-sequence', () => {
       await check(
         'intake/field-outcomes',
         'lead-and-operator',
-        [lowSetting, opening, fc.array(event, { minLength: STEPS - 2, maxLength: STEPS - 2 })],
+        [lowSetting, opening, fc.array(event, { minLength: STEPS - 3, maxLength: STEPS - 3 })],
         async (low, opened, events) => {
           const batch = await formedBatch(t, { stageInputs: true })
           const trace: string[] = []
@@ -640,7 +660,6 @@ describe('field-outcomes-sequence', () => {
       )
       console.log(`field-outcomes-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
       // A search whose doubtful values or answers never took effect checked little.
-      // TODO(#1278): four random sequences can draw no doubtful identity, which fails the test.
       for (const kinds of [
         ['facts low', 'facts undetermined'],
         ['identity low', 'identity undetermined'],
