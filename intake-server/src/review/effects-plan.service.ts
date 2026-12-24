@@ -142,6 +142,7 @@ export async function knownRecordBindings(
       }),
     })
   }
+  // TODO(#1378): a supplier InvenTree already has as a company is only refused when it is sent.
   const companies: CompanyBinding[] = []
   for (const company of material.companies) {
     const versions = company.logoVersions ?? []

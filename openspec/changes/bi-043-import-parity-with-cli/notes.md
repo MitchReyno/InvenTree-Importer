@@ -735,7 +735,7 @@ Main then brought #1346, which attributes an interrupted write to the record its
 
 - **Four kinds, not one.** The design named one `catalogue_create` operation. Each draft kind now has its own (`create_category`, `create_template`, `create_category_link`, `create_manufacturer`), so a result row, a confirmation and a deleted-record proof each know their model. All four are admitted as `catalogue_create`.
 - **Refused text blocks at Review,** before preparation, as unsupported stock text does.
-- **Two parts.** Contracts, plan, preparation and executor come first. The Changes and preview rows in the frontend follow, so nothing shows the notes, `refused_fields` or the links to drafts yet. Nothing provisions `/5` outside tests.
+- **Task 12 split off.** Contracts, plan, preparation and executor are task 10 (PR-I). The Changes, preview and Added rows are task 12 (PR-K), so nothing shows the notes, `refused_fields` or the links to drafts until it merges. Nothing provisions `/5` outside tests.
 
 ### Known consequences
 
@@ -769,7 +769,7 @@ The limits are 300 catalogue effects and 262,144 bytes, so effects run out first
 
 Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
 
-- **Lists of effect kinds** (`create_company`, `create_location`): the capability, body, sent-body, state, deleted-record, result, preview and tree code each cover the four kinds. The frontend's `EffectOutcome.tsx`, `RoundOutcome.tsx` and `changes/model.ts` don't, and are the second part's.
+- **Lists of effect kinds** (`create_company`, `create_location`): the capability, body, sent-body, state, deleted-record, result, preview and tree code each cover the four kinds. The frontend's `EffectOutcome.tsx`, `RoundOutcome.tsx` and `changes/model.ts` don't, and are task 12's.
 - **Readers of a Part spec's observations** (`observation_id`, `.pk`): the type makes each tell a draft from an observation first. Most use `partSpecReferences`, `plannedPartSpec` or `isDraftReference`.
 - **Readers of `manual_list_read_intent`:** a lot's receipts and Match's validation digest take only `lot` rows. A draft's reads have their own check.
 - **`/1` to `/4` plan bytes:** `catalogue` is absent from their plans, and the decoder refuses it there. Their existing plan and digest tests pass unchanged.
@@ -797,4 +797,5 @@ The sequence test ran on seeds 1 to 131. It gives each create a lost reply, a re
 
 - **`part_category.add` isn't checked yet.** InvenTree 1.5.0 needs it to create a category or a category link (`users/ruleset.py`), and answers 403 without it, which leaves the create unknown. Designation and sign-in share `WRITE_ROLES`, which would then refuse `/4` writers for a permission they never use. Task 8, which designates `/5`, adds it. A template needs only a signed-in user, and a manufacturer needs `purchase_order.add`, already listed.
 - **Refused creates (#1244)** can be reached under `/5` by a unit InvenTree doesn't know, or by someone making or deleting a record after the last check. Task 8 needs it fixed first.
-- **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Reported for filing.
+- **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Filed as #1377 (Medium), with a `TODO` in `effects-body.service.ts`.
+- **A new supplier's clash** with a company InvenTree already has isn't looked for at preparation. Filed as #1378 (Medium), with a `TODO` in `effects-plan.service.ts`.
