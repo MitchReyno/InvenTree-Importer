@@ -32,7 +32,14 @@ function failed(attempt: EarlierAttempt) {
 }
 
 /** The session states a replaced attempt can hold without having finished. */
-const REPLACED_AS = new Set(['queued', 'superseded', 'cancelled'])
+const REPLACED_AS = new Set([
+  'queued',
+  'waiting_for_login',
+  'waiting_for_capacity',
+  'waiting_input',
+  'superseded',
+  'cancelled',
+])
 
 function attemptText(attempt: EarlierAttempt) {
   if (failed(attempt)) {
@@ -45,7 +52,7 @@ function attemptText(attempt: EarlierAttempt) {
     return 'Replaced by a later attempt'
   }
   // The shared word for its state is what the stage reads now: Not started.
-  if (own === 'cancelled') {
+  if (attempt.state === 'cancelled' || own === 'cancelled') {
     return 'Cancelled'
   }
   return WORK_STATE[workState(own)].word

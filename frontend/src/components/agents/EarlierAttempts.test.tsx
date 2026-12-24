@@ -88,3 +88,15 @@ test('a read that failed says so, and no attempts at all shows nothing', () => {
   expect(screen.queryByRole('status')).toBeNull()
   expect(show({ count: 0 }).container).toBeEmptyDOMElement()
 })
+
+test.each([
+  ['cancelled', 'waiting_input', 'Cancelled'],
+  ['superseded', 'waiting_input', 'Replaced by a later attempt'],
+  ['superseded', 'waiting_for_capacity', 'Replaced by a later attempt'],
+] as const)(
+  'a %s attempt whose session still reads %s says how it ended',
+  (state, sessionState, words) => {
+    show({ count: 1, attempts: [{ ...ended, state, sessionState }] })
+    expect(screen.getByRole('listitem')).toHaveTextContent(new RegExp(`${words}$`))
+  },
+)

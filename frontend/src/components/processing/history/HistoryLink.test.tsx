@@ -35,7 +35,7 @@ test.each<[SessionHistoryLinkDto, string, string]>([
     capture(H.evidence),
   ],
   [
-    { kind: 'record', part_subject_id: H.part, label: 'LM358N' } as SessionHistoryLinkDto,
+    { kind: 'record', part_subject_id: H.part, label: 'LM358N' },
     'Open LM358N in Records',
     batchHref(H.batch, {
       tab: 'review',
