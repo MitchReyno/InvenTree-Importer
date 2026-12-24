@@ -239,11 +239,11 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - [x] 7.2 Implement the module and move each retention site onto `retainTurn`.
 
-- [ ] 7.3 Run task 6's tests unchanged and the tiers.
+- [x] 7.3 Run task 6's tests unchanged and the tiers.
 
 - [x] 7.4 Update the settlement description in `intake-server/src/agents/ARCHITECTURE.md` (state machine and failure diagnostics); run the markdown check.
 
-- [ ] 7.5 Run every check in the verification list and put the results on the PR.
+- [x] 7.5 Run every check in the verification list and put the results on the PR.
 
 ## 8. Real-VM smoke scenarios and memory sampler
 
@@ -331,9 +331,9 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 - [x] PR-C reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#385](https://github.com/MitchReyno/InvenTree-Importer/pull/385) (`aeda3e6c`) after four review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-c-post-merge-review).
 
-- [ ] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged.
+- [x] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#1396](https://github.com/MitchReyno/InvenTree-Importer/pull/1396) (`f7e548d4`) after two review rounds with nothing blocking. The guest-side turn of task 5.5 has not run.
 
-- [ ] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged.
+- [x] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged. Merged in [#1398](https://github.com/MitchReyno/InvenTree-Importer/pull/1398) (`aedb7f3d`) after one review round with nothing blocking.
 
 - [x] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged. Merged in [#381](https://github.com/MitchReyno/InvenTree-Importer/pull/381) (`87ba2111`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-f-post-merge-review).
 

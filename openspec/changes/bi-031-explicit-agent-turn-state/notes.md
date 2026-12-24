@@ -1354,3 +1354,8 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - Two frontend fixtures and the BI-048 plan cited the claim's old file.
 - **Accepted:** the `/7` opening unit test uses a partial manifest. The function only maps its pages, and `stage-briefs.integration.test.ts` runs it on a real one.
 - **Impact of the fixes:** comments, tests and plans only.
+
+### Open items from PR-D and PR-E
+
+- **#1406, pre-existing:** a rerun intake shard still reports its first attempt's failure. Found in #1396's CI.
+- **#420, pre-existing:** Codex's refused steer still fails the turn. The issue now covers Codex only.
