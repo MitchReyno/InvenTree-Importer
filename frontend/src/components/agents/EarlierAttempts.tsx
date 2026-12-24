@@ -40,6 +40,10 @@ function attemptText(attempt: EarlierAttempt) {
   if (attempt.state === 'superseded' && (own === 'queued' || own === 'superseded')) {
     return 'Replaced by a later attempt'
   }
+  // The shared word for its state is what the stage reads now: Not started.
+  if (attempt.state === 'cancelled' || own === 'cancelled') {
+    return 'Cancelled'
+  }
   return WORK_STATE[workState(own)].word
 }
 

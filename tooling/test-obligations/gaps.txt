@@ -27,11 +27,9 @@ flows/vm-setup server-flow-test
 flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
 frontend/src/components/agents/AgentSessionCell.tsx unit-test
-frontend/src/components/agents/EarlierAttempts.tsx unit-test
 frontend/src/components/agents/fixtures/heyyy.ts unit-test
 frontend/src/components/batches/Batch.tsx unit-test
 frontend/src/components/batches/ContinueCard.tsx unit-test
-frontend/src/components/batches/NeedsYouList.tsx unit-test
 frontend/src/components/batches/RestoredTab.tsx unit-test
 frontend/src/components/capture/CaptureContextFields.tsx unit-test
 frontend/src/components/capture/CaptureEditor.tsx unit-test
@@ -68,7 +66,6 @@ frontend/src/components/operator/IssuePanel.tsx unit-test
 frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/TableWorkspace.tsx unit-test
 frontend/src/components/operator/fixtures/EvidenceViewerProof.tsx unit-test
-frontend/src/components/processing/ProcessingParts.tsx unit-test
 frontend/src/components/processing/ReadingEdit.tsx unit-test
 frontend/src/components/processing/figures/FigureMarks.tsx unit-test
 frontend/src/components/processing/figures/FigureThumbnails.tsx unit-test
@@ -109,12 +106,10 @@ frontend/src/components/settings/BatchDefaultRow.tsx unit-test
 frontend/src/components/settings/BatchDefaultsForm.tsx unit-test
 frontend/src/components/settings/InvenTreeSection.tsx unit-test
 frontend/src/components/settings/SaveBar.tsx unit-test
-frontend/src/components/settings/agents/AgentSubsection.tsx unit-test
 frontend/src/components/settings/agents/AgentsPage.tsx unit-test
 frontend/src/components/settings/agents/CardCredential.tsx unit-test
 frontend/src/components/settings/agents/CardCredentialDialog.tsx unit-test
 frontend/src/components/settings/agents/ModelEffortRow.tsx unit-test
-frontend/src/components/settings/agents/ModelOptionLabel.tsx unit-test
 frontend/src/components/settings/agents/PageSaveBar.tsx unit-test
 frontend/src/components/settings/agents/ProviderCard.tsx unit-test
 frontend/src/components/settings/agents/ProvidersAndSteps.tsx unit-test
@@ -122,8 +117,6 @@ frontend/src/components/settings/agents/StepInstructions.tsx unit-test
 frontend/src/components/settings/agents/StepModels.tsx unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
 frontend/src/components/ui/ModalFrame.tsx unit-test
-frontend/src/components/ui/SourceChipPopover.tsx unit-test
-frontend/src/components/ui/StickyFooter.tsx unit-test
 frontend/src/components/ui/fixtures/ComponentGallery.tsx unit-test
 frontend/src/components/ui/icons.tsx unit-test
 frontend/src/context/HeaderObservationsContext.tsx unit-test
