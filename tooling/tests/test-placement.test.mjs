@@ -1382,6 +1382,19 @@ test('ESLint allows a type-only pg import in a frontend unit file', async (t) =>
   assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
 })
 
+test('ESLint keeps frontend fixtures out of the code the app runs', async () => {
+  const frontend = join(root, 'frontend')
+  const source = "import { x } from '#/components/agents/fixtures/heyyy'\nexport const y = x\n"
+  const lint = (file) =>
+    lintAt(frontend, join(frontend, 'eslint.config.js'), join(frontend, file), source)
+  for (const file of ['src/App.tsx', 'src/forms/inputs.tsx']) {
+    assert.ok((await lint(file)).includes('no-restricted-imports'), file)
+  }
+  for (const file of ['src/media/images.test.ts', 'src/components/agents/fixtures/heyyy.ts']) {
+    assert.ok(!(await lint(file)).includes('no-restricted-imports'), file)
+  }
+})
+
 test('lint:tests runs the frontend placement rule on frontend unit files', () => {
   const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
   const frontend = JSON.parse(readFileSync(join(root, 'frontend/package.json'), 'utf8')).scripts
