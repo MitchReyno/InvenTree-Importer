@@ -46,7 +46,7 @@ test('a photo can support any Part or live lot, and shows those it does', async 
 
 test('a retired lot’s link shows, and can’t be changed', () => {
   show(false, [c])
-  const box = screen.getByRole('checkbox', { name: 'Original bag' })
+  const box = screen.getByRole('checkbox', { name: 'Original bag (split or merged)' })
   expect(box).toBeChecked()
   expect(box).toBeDisabled()
   expect(screen.getByRole('checkbox', { name: 'Bag half' })).toBeEnabled()

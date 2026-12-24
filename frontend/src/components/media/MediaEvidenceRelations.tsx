@@ -36,6 +36,7 @@ export function MediaEvidenceRelations({ batch, evidence, disabled, edit }: Prop
               }
             />
             {subject.label}
+            {'retired' in subject && subject.retired && ' (split or merged)'}
           </label>
         ))}
       </fieldset>

@@ -70,8 +70,8 @@ function unitReports(coverage, measured) {
 
 /**
  * The written files the rule counts: source files, without entry points, files that only forward
- * or hold fixed markup, and files with a SQL, route or workflow trigger, most of whose lines only a database or an
- * assembled app runs.
+ * or hold fixed markup, and files with a SQL, route or workflow trigger, most of whose lines only a
+ * database or an assembled app runs.
  */
 function countedFiles(root, written) {
   const register = readRegister(root)
