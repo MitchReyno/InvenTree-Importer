@@ -41,7 +41,6 @@ frontend/src/components/agents/HostCredentialDialog.tsx unit-test
 frontend/src/components/agents/LoadMore.tsx unit-test
 frontend/src/components/agents/PauseAllAgents.tsx unit-test
 frontend/src/components/agents/RawOutputButton.tsx unit-test
-frontend/src/components/agents/credential-check.ts unit-test
 frontend/src/components/agents/fixtures/heyyy.ts unit-test
 frontend/src/components/agents/useChatGPTSignIn.ts unit-test
 frontend/src/components/agents/useCredentialCheck.ts unit-test
@@ -264,7 +263,6 @@ frontend/src/components/ui/TargetChip.tsx unit-test
 frontend/src/components/ui/WritesBlockedNotice.tsx unit-test
 frontend/src/components/ui/fixtures/ComponentGallery.tsx unit-test
 frontend/src/components/ui/icons.tsx unit-test
-frontend/src/components/ui/ratio-style.ts unit-test
 frontend/src/components/ui/useRovingFocus.ts unit-test
 frontend/src/context/AgentsPageContext.ts unit-test
 frontend/src/context/HeaderObservationsContext.tsx unit-test
@@ -294,20 +292,14 @@ frontend/src/lifecycle/useDraftHandle.ts unit-test
 frontend/src/lifecycle/useMountSignal.ts unit-test
 frontend/src/main.tsx unit-test
 frontend/src/media/pan-zoom-controller.ts unit-test
-frontend/src/media/types.ts unit-test
 frontend/src/media/useFigurePagePreview.ts unit-test
 frontend/src/media/useUploadQueue.ts unit-test
 frontend/src/operator/useReviewKeyboard.ts unit-test
 frontend/src/processing/useBatchActivity.ts unit-test
 frontend/src/processing/useQuestionsWithDrafts.ts unit-test
 frontend/src/processing/useSessionHistory.ts unit-test
-frontend/src/queries/client.ts unit-test
-frontend/src/queries/fresh-reads.ts unit-test
-frontend/src/queries/scope.ts unit-test
-frontend/src/queries/snapshot-projections.ts unit-test
 frontend/src/queries/useReadAfterHint.ts unit-test
 frontend/src/queries/useSnapshot.ts unit-test
-frontend/src/records/closed-lookups.ts unit-test
 frontend/src/records/model.ts unit-test
 intake-server/src/agents/agent-readiness.repository.ts integration-test
 intake-server/src/agents/agent-readiness.service.ts integration-test
