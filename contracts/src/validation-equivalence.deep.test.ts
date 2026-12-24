@@ -127,3 +127,10 @@ test('validate and validationIssues behave exactly as validators compiled from t
     [],
   )
 })
+
+test('every contract lists the faults of a refused value', () => {
+  // The listing validators compile on a contract's first refusal, which costs too much for `test`.
+  for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
+    assert.isNotEmpty(validationIssues(name, undefined), name)
+  }
+})
