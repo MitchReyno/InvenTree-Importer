@@ -1,0 +1,110 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { MediaVersionDto } from '@invimport/contracts'
+import { mediaResource } from '#/media/types'
+import { setDebugMode } from '#/test/debug-mode'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
+import { render } from '#/test/render'
+import { MediaEvidenceCard } from './MediaEvidenceCard'
+
+const BATCH = mediaId(1)
+const original = photoVersion(0x102, 2)
+const crop = photoVersion(0x103, 2, { kind: 'derived' })
+
+afterEach(() => {
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
+
+function show(versions: MediaVersionDto[], linked?: string, disabled = false) {
+  const onCrop = vi.fn()
+  const evidence = photoEvidence(2, 'a.jpg', { versions })
+
+  const labels = (word: string) => ({
+    evidence: new Map([[evidence.id, `${word} file`]]),
+    versions: new Map(versions.map((version) => [version.id, `${word} ${version.kind}`])),
+  })
+
+  render(
+    <MediaEvidenceCard
+      batchId={BATCH}
+      evidence={evidence}
+      labels={labels('Exact')}
+      names={labels('Shown')}
+      linkedVersionId={linked}
+      disabled={disabled}
+      onCrop={onCrop}
+    />,
+  )
+
+  return onCrop
+}
+
+const version = (name: string) => within(screen.getByRole('group', { name }))
+
+test('each version can be downloaded, and only the original is cropped', async () => {
+  const onCrop = show([original, crop])
+  expect(screen.getByRole('heading', { name: 'Exact file' })).toBeVisible()
+  expect(version('Shown original').getByText('Exact original · ready')).toBeVisible()
+  for (const [name, { id, kind }] of [
+    ['Shown original', original],
+    ['Shown derived', crop],
+  ] as const) {
+    expect(version(name).getByRole('link', { name: `Download retained ${kind}` })).toHaveAttribute(
+      'href',
+      mediaResource(BATCH, 'versions', id),
+    )
+  }
+  expect(version('Shown derived').queryByRole('button', { name: /Prepare crop/ })).toBeNull()
+
+  await userEvent.click(
+    version('Shown original').getByRole('button', { name: 'Prepare crop / rotation' }),
+  )
+  expect(onCrop.mock.calls).toEqual([[original, 1]])
+})
+
+test('each page of a document is cropped on its own', async () => {
+  const [page] = original.pages
+  const document = photoVersion(0x104, 2, {
+    media_type: 'application/pdf',
+    pages: [page, { ...page, page: 2, width: 600, height: 800, preview_id: mediaId(99) }],
+  })
+  const onCrop = show([document])
+  expect(screen.getByText('600 × 800 source pixels · page 2')).toBeVisible()
+  await userEvent.click(screen.getAllByRole('button', { name: 'Prepare crop / rotation' })[1])
+  expect(onCrop.mock.calls).toEqual([[document, 2]])
+})
+
+test('the version a link opened is marked and brought into view, and only it', () => {
+  // jsdom has no scrolling, so the element asked to scroll is recorded.
+  const scrolled: Element[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+  }
+  show([original, crop], crop.id)
+  const marked = screen.getByRole('group', { name: 'Shown derived' })
+  expect(marked).toHaveAttribute('aria-current', 'true')
+  expect(scrolled).toEqual([marked])
+  expect(within(marked).getByText('Linked version: Shown derived')).toBeVisible()
+  expect(screen.getByRole('group', { name: 'Shown original' })).not.toHaveAttribute('aria-current')
+})
+
+test('nothing can be cropped while media can’t be edited', () => {
+  show([original], undefined, true)
+  expect(screen.getByRole('button', { name: 'Prepare crop / rotation' })).toBeDisabled()
+})
+
+test('a file still waiting shows its state in words, with nothing to crop', () => {
+  show([photoVersion(0x102, 2, { state: 'limit_exceeded', pages: [] })])
+  expect(screen.getByText('Exact original · limit exceeded')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Prepare crop/ })).toBeNull()
+})
+
+test('debug mode shows the kept bytes, and the decoder once one has read them', () => {
+  setDebugMode(true)
+  onTestFinished(() => setDebugMode(false))
+  show([photoVersion(0x105, 2, { decoder_build: 'decoder/7' }), crop])
+  expect(version('Shown original').getByText('decoder/7')).toBeInTheDocument()
+  expect(version('Shown derived').getByText('SHA-256')).toBeInTheDocument()
+  expect(version('Shown derived').queryByText('Decoder build')).toBeNull()
+})
