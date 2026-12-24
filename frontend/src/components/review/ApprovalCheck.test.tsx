@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { ManualIssueDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
+import {
+  BATCH_ID,
+  DRAFTS,
+  LOT,
+  catalogueBatch,
+  catalogueIssues,
+  refusedText,
+} from '#/components/changes/fixtures/catalogue-round'
 import { ApprovalCheck } from './ApprovalCheck'
 
 const issue = (code: string, message: string, lot: string | null = IDENTITY_IDS.lot) =>
@@ -39,6 +47,50 @@ describe('ApprovalCheck', () => {
     const batch = within(screen.getByRole('region', { name: 'Batch' }))
     expect(batch.getByText('InvenTree could not be read.')).toBeVisible()
     expect(batch.queryByRole('link')).toBeNull()
+  })
+
+  it('opens the draft an issue is about, and names a template link’s two records', () => {
+    render(<ApprovalCheck batch={catalogueBatch} issues={catalogueIssues} refused />)
+    const [memory, link] = screen.getAllByRole('listitem')
+    expect(memory).toHaveTextContent('it already has this record “Memory”. Use it instead.')
+    expect(within(memory).getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+      'href',
+      `#${BATCH_ID}/review/records/category/${encodeURIComponent(`draft:${DRAFTS.memory}`)}`,
+    )
+    expect(link).toHaveTextContent('Use it instead. The link is Supply voltage in EPROM.')
+    expect(within(link).getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/review/records/parameter_template/draft'),
+    )
+  })
+
+  it('a draft InvenTree would refuse opens in Review, and a retired one opens its lot', () => {
+    const { batch, issue: refused } = refusedText
+    const { unmount } = render(<ApprovalCheck batch={batch} issues={[refused]} />)
+    expect(screen.getByRole('listitem')).toHaveTextContent('its name would be read as HTML')
+    expect(screen.getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/review/records/company/draft'),
+    )
+    unmount()
+    render(<ApprovalCheck batch={{ ...batch, catalogue_drafts: [] }} issues={[refused]} />)
+    expect(screen.getByRole('link', { name: 'Open lot' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/review/lots/${LOT}`),
+    )
+  })
+
+  it('before new catalogue records can be created, says why the lot can’t be approved', () => {
+    // `intake-server/src/review/model.ts` blocks the lot under every capability before `/5`.
+    const message = 'This Part uses a new catalogue record, which this deployment can’t create yet.'
+    render(
+      <ApprovalCheck
+        batch={catalogueBatch}
+        issues={[{ code: 'catalogue_draft_unplanned', message, lot_id: LOT, run_id: null }]}
+      />,
+    )
+    expect(screen.getByText(message)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open lot' })).toBeVisible()
   })
 
   it('counts lots, not issues, and speaks of the batch when no lot is named', () => {

@@ -16,6 +16,8 @@ const SECTIONS: [PreparationNodeKind, string][] = [
   ['stock_item', 'Stock items'],
   ['part', 'Parts'],
   ['category', 'Categories'],
+  ['parameter_template', 'Parameter templates'],
+  ['category_parameter', 'Template links'],
   ['company', 'Companies'],
   ['manufacturer_part', 'Manufacturer parts'],
   ['supplier_part', 'Supplier parts'],
@@ -75,24 +77,36 @@ function nest(roots: Node[], childrenOf: (node: Node) => Node[]): TreeItem[] {
   return roots.map((node) => ({ node, children: nest(childrenOf(node), childrenOf) }))
 }
 
-/** Category › Part › its records and stock; a stock item names its location on its row. */
+/** Records with no place under a category or Part, listed after those that have one. */
+const STANDALONE: readonly string[] = ['parameter_template', 'company']
+
+/** The category view leaves out locations, and companies InvenTree has, which its rows name. */
+const inCategoryTree = ({ kind, state }: Node) =>
+  kind !== 'location' && (kind !== 'company' || state !== 'exists')
+
+/**
+ * Category › Part › its records and stock, then the new parameter templates and companies; a
+ * stock item names its location on its row.
+ */
 export function categoryTree(nodes: Node[]): TreeItem[] {
   const places = new Map(
     nodes.filter((node) => node.kind === 'location').map((node) => [node.key, node.label]),
   )
-  const shown = nodes
-    .filter((node) => node.kind !== 'company' && node.kind !== 'location')
-    .map((node) =>
-      node.kind === 'stock_item' && node.state !== 'not_ticked'
-        ? {
-            ...node,
-            label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
-          }
-        : node,
-    )
+  const shown = nodes.filter(inCategoryTree).map((node) =>
+    node.kind === 'stock_item' && node.state !== 'not_ticked'
+      ? {
+          ...node,
+          label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
+        }
+      : node,
+  )
   const keys = new Set(shown.map((node) => node.key))
+  const roots = shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key))
   return nest(
-    shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key)),
+    [
+      ...roots.filter(({ kind }) => !STANDALONE.includes(kind)),
+      ...roots.filter(({ kind }) => STANDALONE.includes(kind)),
+    ],
     (parent) => shown.filter((node) => node.parent_key === parent.key),
   )
 }
@@ -304,8 +318,8 @@ function stockUnder(nodes: Node[]) {
  * The preparation's records as the operator's ticks leave them, until the new preparation is
  * read. A lot unticked since it was prepared keeps its stock item and attachments, marked Not
  * ticked; so does a record whose stock is all unticked lots', such as a new Part (with its
- * parameters, sourcing and images under it) or a new location. A company has no link to the
- * stock it serves in the tree, so it stays as prepared.
+ * parameters, sourcing and images under it) or a new location. A company or parameter template has
+ * no link to the stock it serves in the tree, so it stays as prepared.
  */
 export function withTicks(nodes: Node[], prepared: readonly string[], ticked: readonly string[]) {
   const unticked = new Set(prepared.filter((lot) => !ticked.includes(lot)))

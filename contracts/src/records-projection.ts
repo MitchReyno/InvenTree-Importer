@@ -712,7 +712,8 @@ function unsupportedValue(
 type Drafts = ReadonlyMap<string, CaptureCatalogueDraftRecordDto>
 type SpecReference = { observation_id: string; pk: string } | DraftReferenceDto
 
-const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDto['type']> = {
+/** The type each draft is listed under in Records. */
+export const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDto['type']> = {
   category: 'category',
   manufacturer: 'company',
   parameter_template: 'parameter_template',

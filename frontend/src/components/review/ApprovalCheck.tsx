@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { Button, HoldIcon, Paragraph, Pill, media, onField, raisedOnField } from '#/components/ui'
+import { issueDraftHref, issueText } from '#/changes/catalogue-issues'
 import { issueFilter } from '#/changes/model'
 import { batchHref } from '#/navigation/batch-route'
 import { reviewHash } from '#/operator/review-model'
@@ -15,12 +16,20 @@ type Props = {
 
 type IssueAction = { label: string; href: string }
 
-/** Where an issue is settled: an agent's values on the lot's record, anything else on the lot. */
-function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): IssueAction | null {
+/**
+ * Where an issue is settled: a catalogue draft on its record, an agent's values on the lot's, and
+ * anything else on the lot.
+ */
+function actionFor(batch: CaptureSnapshotDto, issue: ManualIssueDto): IssueAction | null {
+  const draft = issueDraftHref(batch, issue)
+  if (draft) {
+    return { label: 'Open draft', href: draft }
+  }
+  const { code, lot_id: lotId } = issue
   if (!lotId) {
     return null
   }
-  const record = batchHref(batchId, {
+  const record = batchHref(batch.id, {
     tab: 'review',
     view: 'records',
     recordType: 'stock_item',
@@ -34,7 +43,7 @@ function actionFor(batchId: string, { code, lot_id: lotId }: ManualIssueDto): Is
     default:
       return {
         label: 'Open lot',
-        href: reviewHash(batchId, { lotId, view: 'evidence', filter: issueFilter(code) }),
+        href: reviewHash(batch.id, { lotId, view: 'evidence', filter: issueFilter(code) }),
       }
   }
 }
@@ -76,11 +85,11 @@ export function ApprovalCheck({ batch, issues, refused = false }: Props) {
               </LotHead>
               <List>
                 {found.map((issue, index) => {
-                  const action = actionFor(batch.id, issue)
+                  const action = actionFor(batch, issue)
                   return (
                     <li key={index}>
                       <IssueMark code={issue.code} />
-                      <Message>{issue.message}</Message>
+                      <Message>{issueText(batch, issue)}</Message>
                       {action && (
                         <Button as="a" size="sm" href={action.href}>
                           {action.label}

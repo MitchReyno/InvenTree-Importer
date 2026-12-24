@@ -12,6 +12,14 @@ import { render } from '#/test/render'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { deferred } from '#/test/deferred'
 import { ReadyToAdd } from './ReadyToAdd'
+import {
+  BATCH_ID,
+  DRAFTS,
+  LOT,
+  catalogueBatch,
+  catalogueNodes,
+  cataloguePreview,
+} from './fixtures/catalogue-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -713,5 +721,88 @@ describe('ReadyToAdd', () => {
     expect(
       screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
     ).toBeDisabled()
+  })
+})
+
+describe('ReadyToAdd for new catalogue records', () => {
+  function show() {
+    render(
+      <ReadyToAdd
+        batch={catalogueBatch}
+        workspace={
+          {
+            lots: [{ lot_id: LOT, reviewed: true, issues: [] }],
+            preparations: [cataloguePreview],
+          } as unknown as ManualWorkspaceDto
+        }
+        preview={cataloguePreview}
+        busy={false}
+        choose={vi.fn()}
+        prepareLots={vi.fn()}
+        approve={vi.fn()}
+        readTree={async () => ({
+          preparation_id: cataloguePreview.id,
+          plan_version: 'bench-effects-plan/5',
+          nodes: catalogueNodes,
+          complete: true,
+        })}
+        writesTo={OWNED}
+      />,
+    )
+  }
+
+  const recordHref = (type: string, draftId: string) =>
+    `#${BATCH_ID}/review/records/${type}/${encodeURIComponent(`draft:${draftId}`)}`
+
+  it('By type lists each kind, linked to its draft in Review', async () => {
+    show()
+    const categories = await screen.findByRole('region', { name: 'Categories, 3' })
+    expect(categories).toHaveTextContent('Under Memory (new)')
+    expect(within(categories).getByRole('link', { name: 'Memory' })).toHaveAttribute(
+      'href',
+      recordHref('category', DRAFTS.memory),
+    )
+    // The category InvenTree has is no draft of this batch.
+    expect(
+      within(categories).queryByRole('link', { name: 'Integrated circuits' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Parameter templates, 3' })).toHaveTextContent(
+      'Choices: Commercial, Industrial, Military',
+    )
+    const links = screen.getByRole('region', { name: 'Template links, 4' })
+    expect(links).toHaveTextContent('Adds the parameter Supply voltage to the category EPROM (new)')
+    expect(within(links).getByRole('link', { name: 'Supply voltage in EPROM' })).toHaveAttribute(
+      'href',
+      recordHref('parameter_template', DRAFTS.supplyLink),
+    )
+    expect(document.body).not.toHaveTextContent(DRAFTS.supplyLink)
+  })
+
+  it('a name InvenTree has in another case is noted on its row, and approval isn’t held', async () => {
+    show()
+    const companies = await screen.findByRole('region', { name: 'Companies, 1' })
+    expect(companies).toHaveTextContent('InvenTree already has “Seeq”, which differs only in case')
+    expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
+  })
+
+  it('the tree nests new categories and lists new templates and companies after them', async () => {
+    show()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tree' }))
+    const tree = screen.getByRole('tree', { name: 'By category' })
+    expect(within(tree).getByRole('treeitem', { name: /^CategoryMemory/ })).toHaveAttribute(
+      'aria-level',
+      '2',
+    )
+    expect(within(tree).getByRole('treeitem', { name: /^CategoryEPROM/ })).toHaveAttribute(
+      'aria-level',
+      '3',
+    )
+    for (const name of [
+      /^Parameter templateWindowed.*Checkbox/,
+      /^CompanySEEQ.*differs only in case/,
+    ]) {
+      expect(within(tree).getByRole('treeitem', { name })).toHaveAttribute('aria-level', '1')
+    }
   })
 })

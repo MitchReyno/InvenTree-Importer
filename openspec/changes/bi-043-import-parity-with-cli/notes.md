@@ -798,3 +798,56 @@ The sequence test ran on seeds 1 to 131. It gives each create a lost reply, a re
 - **`part_category.add` isn't checked yet.** InvenTree 1.5.0 needs it to create a category or a category link (`users/ruleset.py`), and answers 403 without it, which leaves the create unknown. Designation and sign-in share `WRITE_ROLES`, which would then refuse `/4` writers for a permission they never use. Task 8, which designates `/5`, adds it. A template needs only a signed-in user, and a manufacturer needs `purchase_order.add`, already listed.
 - **Refused creates (#1244)** can be reached under `/5` by a unit InvenTree doesn't know, or by someone making or deleting a record after the last check. Task 8 needs it fixed first.
 - **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Reported for filing.
+
+## `/5` catalogue creates in the interface (2026-12-24)
+
+What Changes, Review and Added show for the four creates. No server code changed; `contracts` only exports `DRAFT_RECORD_TYPES`, so a draft's link and its record use one list.
+
+### Decisions
+
+- **Names.** The rows use Review's words: "Parameter templates", "Template links". A link's row says "Adds the parameter Access time (new) to the category EPROM (new)". A category's row says what it is under, or "Top level".
+- **New companies are in the category tree.** That view left out every company, so a new manufacturer had no row there. It now leaves out only companies InvenTree has. New supplier companies from Batch settings show there too. New templates and companies follow the categories and Parts. The location tree still holds only locations, stock and attachments.
+- **The case-only note** is part of its record's row, in both views. Nothing reads it to hold approval.
+- **Links to a draft** use the Records address with `draft:<id>`, which the page already used for categories and templates. A retired draft has no link.
+- **An Added row names what was sent**, not what the draft says now, since the two can differ.
+- **A refusal that names no field** says InvenTree may already have the record. The three such refusals recorded in design D4 are all duplicates.
+- **What an unknown create holds back** is listed on that create's row: the catalogue records and Parts not sent, at most eight by name. A Part stands for its records and stock.
+- **A ruled-out Part** said "Not created yet", and its parameters said the Part was deleted, though it never existed. Both now say a record the Part needs was deleted. A stock result doesn't say which Part it is of, so its text covers its Part, its location and what the Part needs.
+- **Parameters, manufacturer parts and supplier parts never sent** now name each record that could have gone, because a `/5` round also rules them out for a deleted template or company.
+
+### Found and fixed
+
+- A template link opened in Records was lost when the page reloaded: Records lists it as a parameter template but keys it by its own kind. `recordForKey` now also finds a record by its draft.
+
+### Open items
+
+- **`prior_record_unconfirmed` and `prior_record_spec_changed` can't name the draft.** The refusal carries only a code. The text now covers all six kinds of record and where each is changed. Naming it needs `priorRecord`'s callers to block the preparation with `draftIssue`, whose `catalogue` field the interface already links.
+- **`prior_part_spec_changed`** has no message of its own either, and predates this change.
+- **Two creates still held by #1244** read as in any round: a refused or lost create can't be settled from the page.
+- Unticking a lot leaves new templates and companies counted until the lots are prepared again, as companies already were. The tree doesn't say which lots use them, and approval waits meanwhile.
+
+### Pre-review impact check
+
+Searches ran over `frontend/src`, leaving out tests.
+
+- `create_location'|create_company'`: only `EffectOutcome.tsx` lists create kinds, and it now covers the four. `RoundOutcome.tsx` picks a refused value's link by kind and does too.
+- `kind === 'company'|kind === 'category'`: the matches outside `changes/` read drafts or observations, not tree rows.
+- `chosenKey|initialRecord`: only `RecordsStage.tsx` compares the address with a record, through `recordForKey`.
+- `issue.message`: `ApprovalCheck.tsx` and `PreparationIssues.tsx` are the two lists of preparation issues, and both use `issueText`. Review's own lot list carries no draft.
+- `STATE_LABELS`, `SECTIONS` and `KIND_LABELS`: every kind in `PREPARATION_NODE_KINDS` but `attachment` has a label; an attachment's falls back to its kind, as before.
+
+### Adversarial pass
+
+| Tried                                                            | Result                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A draft renamed after its round                                  | Its Added row and its links keep the names sent                                |
+| A draft retired after a refusal, or before an issue is opened    | No draft link; the issue opens its lot                                         |
+| A link to a template an earlier round made, never observed       | Named by its draft, or "template #640" once the draft is retired               |
+| A link label that doesn't end with its category                  | No "Adds the parameter" line, rather than a wrong one                          |
+| A new supplier from Batch settings, whose key looks like a draft | No link, since it isn't one of the batch's catalogue drafts                    |
+| The note's create missing from the preview                       | No note                                                                        |
+| A lost category three creates above a Part                       | Everything in between is listed, in the order it would be sent                 |
+| A held-back create that is also ruled out                        | Left out of the list; its own row says it never will be sent                   |
+| A deployment before `/5`                                         | The lot is blocked with the server's reason, and Records keeps its own wording |
+
+The fixture `catalogue-round.ts` is checked against the contracts, and its effects were compared once with `supportedEffectsPreview` of the server's `cataloguePlan` fixture: the same kinds, labels, inputs and dependency rule.

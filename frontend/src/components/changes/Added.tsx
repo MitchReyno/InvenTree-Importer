@@ -148,6 +148,7 @@ export function Added({
           {rounds.map((run) => (
             <RoundOutcome
               key={run.run_id}
+              batch={batch}
               run={run}
               busy={busy}
               command={command}

@@ -22,9 +22,11 @@ import {
   summary,
   withTicks,
 } from '#/changes/model'
+import { draftIdOf, withCatalogueDetails } from '#/changes/catalogue-rows'
 import { MAX_SELECTED_LOTS } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { reviewHash } from '#/operator/review-model'
+import { draftHref } from '#/records/catalogue-drafts'
 import { serverQueryKey } from '#/queries/scope'
 import { color, radius, size, space } from '#/theme/generated/tokens'
 import {
@@ -103,7 +105,9 @@ export function ReadyToAdd({
   const current =
     preview !== null && workspace.preparations.some((value) => value.id === preview.id)
   const tree = treeQuery.data?.preparation_id === preview?.id ? treeQuery.data : undefined
-  const prepared: PreparationNodeDto[] = tree?.nodes ?? (preview ? previewNodes(preview) : [])
+  const prepared: PreparationNodeDto[] = preview
+    ? withCatalogueDetails(tree?.nodes ?? previewNodes(preview), preview)
+    : []
 
   // A current preparation's lots stay listed; a stale one's count only if still ready.
   const ready = [
@@ -133,17 +137,21 @@ export function ReadyToAdd({
 
   const lotHref = (id: string) => batchHref(batch.id, { tab: 'review', view: 'lots', lotId: id })
 
-  const hrefFor = (node: PreparationNodeDto) =>
-    node.lot_id
-      ? lotHref(node.lot_id)
-      : node.part_subject_id
-        ? batchHref(batch.id, {
-            tab: 'review',
-            view: 'records',
-            recordType: 'part',
-            recordId: node.part_subject_id,
-          })
-        : undefined
+  function hrefFor(node: PreparationNodeDto) {
+    if (node.lot_id) {
+      return lotHref(node.lot_id)
+    }
+    if (node.part_subject_id) {
+      return batchHref(batch.id, {
+        tab: 'review',
+        view: 'records',
+        recordType: 'part',
+        recordId: node.part_subject_id,
+      })
+    }
+    const draftId = draftIdOf(node)
+    return draftId ? draftHref(batch, draftId) : undefined
+  }
 
   function toggle(id: string) {
     const next = ticked.includes(id) ? ticked.filter((value) => value !== id) : [...ticked, id]

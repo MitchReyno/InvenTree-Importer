@@ -299,7 +299,15 @@ test('a create or upload deleted on its own names the record that went, with no 
 
 test('an unsent effect names the record it needed, or both when either could have gone', () => {
   for (const [kind, needed] of [
-    ['supplier', 'the Part, or the manufacturer part it names,'],
+    ['supplier', 'the Part, or a company or manufacturer part it names,'],
+    ['manufacturer', 'the Part, or the company it names,'],
+    ['parameter', 'the Part, or the parameter template it names,'],
+    ['create_part', 'its category, or another record it needs,'],
+    ['create_category', 'a category above it'],
+    [
+      'create_category_link',
+      'the category or parameter template it joins, or a category above it,',
+    ],
     ['create_stock', 'its Part, or a location it needs,'],
     ['create_location', 'the location it was to go in'],
     ['stock_attachment', 'its stock item'],
@@ -444,5 +452,43 @@ test('tags left alone say nothing was changed only when no update was sent', () 
   expect(sent).not.toContain('Nothing was changed')
   expect(show(['7101'], 'own_record_missing')).toContain(
     'stock item #7101 was deleted, with any tags this run set on it. They aren’t sent again.',
+  )
+})
+
+test('what was to go on a Part that is never made blames the record its Part needs', () => {
+  const view = render(
+    <EffectOutcome
+      effect={fill({ kind: 'parameter', inputs: {}, target_deleted: true })}
+      partNeverMade
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(screen.getByText(/a record its Part needs was deleted in InvenTree/)).toBeVisible()
+  view.unmount()
+  render(
+    <EffectOutcome
+      effect={fill({ kind: 'create_stock', inputs: {}, target_deleted: true })}
+      partNeverMade
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(/its Part, a location it needs, or a record its Part needs, was deleted/),
+  ).toBeVisible()
+})
+
+test('a long list of records held back ends with a count', () => {
+  render(
+    <EffectOutcome
+      effect={fill({ kind: 'create_category', inputs: { name: 'Memory' }, certainty: 'unknown' })}
+      heldBack={Array.from({ length: 11 }, (_, index) => `category “C${index + 1}”`)}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(screen.getByText(/^Not sent, because they need it: /)).toHaveTextContent(
+    /category “C8” and 3 more\.$/,
   )
 })

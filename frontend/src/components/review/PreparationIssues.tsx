@@ -3,7 +3,8 @@ import type { CaptureSnapshotDto, PreparationIssuePageDto } from '@invimport/con
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
-import { Button, Paragraph } from '#/components/ui'
+import { issueDraftHref, issueText } from '#/changes/catalogue-issues'
+import { Button, Link, Paragraph } from '#/components/ui'
 
 interface Props {
   pageId: string
@@ -58,9 +59,20 @@ export function PreparationIssues({ pageId, batch, read }: Props) {
         </ul>
       ) : (
         <ol>
-          {data.issues.map((issue, index) => (
-            <li key={index}>{issue.message}</li>
-          ))}
+          {data.issues.map((issue, index) => {
+            const draft = issueDraftHref(batch, issue)
+            return (
+              <li key={index}>
+                {issueText(batch, issue)}
+                {draft && (
+                  <>
+                    {' '}
+                    <Link href={draft}>Open draft</Link>
+                  </>
+                )}
+              </li>
+            )
+          })}
         </ol>
       )}
       {data.next &&

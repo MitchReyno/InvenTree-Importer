@@ -13,6 +13,18 @@ import { render } from '#/test/render'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { eventTimeText } from '#/components/ui'
 import { Added } from './Added'
+import {
+  BATCH_ID,
+  DRAFTS,
+  KEYS,
+  LOST,
+  PART_KEY,
+  catalogueBatch,
+  catalogueRun,
+  categoryDeleted,
+  madeBefore,
+  refusal,
+} from './fixtures/catalogue-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -1243,5 +1255,98 @@ describe('Added', () => {
     expect(
       screen.getByText('Nothing has been added to InvenTree from this batch yet.'),
     ).toBeVisible()
+  })
+})
+
+describe('Added for a round that creates catalogue records', () => {
+  function show(results: Parameters<typeof catalogueRun>[0], shown = catalogueBatch) {
+    render(
+      <Added
+        batch={shown}
+        workspace={workspace([catalogueRun(results)])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+        writesTo={OWNED}
+      />,
+    )
+    return within(screen.getByRole('region', { name: 'Round 1' }))
+  }
+
+  /** The row of the effect with this heading. */
+  const row = (round: ReturnType<typeof show>, title: string) =>
+    round.getByText(title, { selector: 'strong' }).parentElement!
+
+  it('names each record created, with its InvenTree number', () => {
+    const round = show(madeBefore(PART_KEY))
+    for (const [title, status] of [
+      ['Create new category: Memory', 'Created new category #601'],
+      ['Create new parameter template: Grade', 'Created new parameter template #605'],
+      ['Add the parameter to the category: Grade in EPROM', 'Created new template link #606'],
+      ['Create new manufacturer company: SEEQ', 'Created new manufacturer #610'],
+    ]) {
+      expect(row(round, title)).toHaveTextContent(status)
+    }
+  })
+
+  it('says a lost create may have landed, where to look, and what it holds back', () => {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })
+    const maker = row(round, 'Create new manufacturer company: SEEQ')
+    expect(maker).toHaveTextContent(
+      'The new manufacturer may have been created; it is never created again for this draft. Look for it in InvenTree.',
+    )
+    expect(maker).toHaveTextContent(
+      'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
+    )
+    expect(within(maker).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('says which field InvenTree refused, and links to the draft in Review', () => {
+    const round = show({
+      ...madeBefore(KEYS.accessTime),
+      [KEYS.accessTime]: refusal('units'),
+    })
+    const template = row(round, 'Create new parameter template: Access time')
+    expect(template).toHaveTextContent('InvenTree refused this parameter template’s units')
+    expect(template).toHaveTextContent('template link “Access time in EPROM”, Part “27C256 EPROM”')
+    expect(
+      within(template).getByRole('link', {
+        name: 'See in Review: Create new parameter template: Access time',
+      }),
+    ).toHaveAttribute(
+      'href',
+      `#${BATCH_ID}/review/records/parameter_template/${encodeURIComponent(`draft:${DRAFTS.accessTime}`)}`,
+    )
+    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('0 uncertain')
+  })
+
+  it('offers no link to a draft retired since', () => {
+    const round = show(
+      { ...madeBefore(KEYS.maker), [KEYS.maker]: refusal() },
+      { ...catalogueBatch, catalogue_drafts: [] },
+    )
+    expect(row(round, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
+      'InvenTree refused this manufacturer without naming a field',
+    )
+    expect(round.queryByRole('link', { name: /See in/ })).not.toBeInTheDocument()
+  })
+
+  it('a deleted category rules out its Part and what goes on it, and promises neither', () => {
+    const round = show(categoryDeleted())
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(
+      'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.',
+    )
+    expect(
+      round.getByText(
+        'Not added: its Part, a location it needs, or a record its Part needs, was deleted in InvenTree.',
+      ),
+    ).toBeVisible()
+    // Its four parameters and its manufacturer part.
+    expect(
+      round.getAllByText(
+        'Not sent, and never will be: a record its Part needs was deleted in InvenTree.',
+      ),
+    ).toHaveLength(5)
+    expect(round.queryByText('Not created yet')).not.toBeInTheDocument()
   })
 })
