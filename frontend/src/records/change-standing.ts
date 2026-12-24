@@ -27,12 +27,12 @@ const NOTHING_LEFT = 'Nothing is left to do here.'
 /** What was read of a list where nothing can be changed, and whether preparing may find it can. */
 export type Blocked<Row> = { rows: readonly Row[] | null; rechecked: boolean }
 
-/** In such a list: what InvenTree has already still stands, and what is found there still counts. */
-export function whereBlocked(found: Found, { rechecked }: Pick<Blocked<unknown>, 'rechecked'>) {
-  if (found.kind === 'held' || (rechecked && found.kind === 'moved')) {
-    return found
-  }
-  return { kind: rechecked ? 'unchecked' : 'blocked' } satisfies Found
+/** In such a list only what InvenTree has already stands: rows it may lack can't show more. */
+export function whereBlocked(
+  found: Found,
+  { rechecked }: Pick<Blocked<unknown>, 'rechecked'>,
+): Found {
+  return found.kind === 'held' ? found : { kind: rechecked ? 'unchecked' : 'blocked' }
 }
 
 /** The server's rules are `heldState` and `parameterFinding`. */
