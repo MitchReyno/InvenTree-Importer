@@ -1,3 +1,9 @@
+import {
+  accessRefusal,
+  classifyFailure,
+  failureMessage,
+  refusedForAccess,
+} from '#/operator/command-failure'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   validate,
@@ -69,7 +75,7 @@ export function matchStanding(
 /** The server read the answer and refused it: the question moved on, or the answer was invalid. */
 export function matchAnswerRefusal(failure: unknown) {
   if (!(failure instanceof IntakeRequestError)) {
-    return null
+    return accessRefusal(failure)
   }
   if (failure.status === 409 && failure.code === 'stale_question') {
     return { kind: 'stale' as const }
@@ -85,7 +91,7 @@ export function matchAnswerRefusal(failure: unknown) {
     return { kind: 'invalid' as const }
   }
 
-  return null
+  return accessRefusal(failure)
 }
 
 /** The option the batch answer picks for each question: add stock to its first, exact Part. */
@@ -143,6 +149,9 @@ export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecor
 
 /** Match commands' own refusals in words; anything else leaves the outcome unknown. */
 export function matchCommandFailure(failure: unknown) {
+  if (refusedForAccess(failure)) {
+    return failureMessage(classifyFailure(failure))
+  }
   if (failure instanceof IntakeRequestError) {
     switch (failure.code) {
       case 'match_waiting':

@@ -1127,3 +1127,30 @@ test('a queued readAgain returns to unread when a boundary halts the active file
     unmount()
   }
 })
+
+test.each([
+  ['the upload is refused for access', 1],
+  ['access is lost and returns while the revision is read', 0],
+])('a file waits for the operator when %s', async (_name, uploads) => {
+  const gate = createWriteGate()
+  const upload = vi.fn(async (file: File) => receipt(file.name))
+  const currentRevision = vi.fn(async () => '1')
+  if (uploads) {
+    upload.mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  } else {
+    currentRevision.mockImplementationOnce(async () => {
+      gate.setAccess(false)
+      gate.setAccess(true)
+      return '1'
+    })
+  }
+  const queuePorts = ports({ upload, currentRevision })
+  const { result } = renderHook(() => useUploadQueue(queuePorts), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  act(() => result.current.add([photo('a.png')], 'photos'))
+  await waitFor(() => expect(result.current.items[0]?.status).toBe('paused'))
+  expect(upload).toHaveBeenCalledTimes(uploads)
+})

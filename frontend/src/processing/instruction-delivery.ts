@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useWriteGate } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import type { ReadRequest } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 
@@ -29,6 +31,7 @@ export function useInstructionDelivery(
   send: ((batchId: string) => Promise<{ sessions: number; woken: number }>) | undefined,
   gate?: DeliveryGate,
 ) {
+  const writes = useWriteGate()
   const [state, setState] = useState<{ batchId: string; delivery: InstructionDelivery }>({
     batchId,
     delivery: { status: 'idle' },
@@ -48,6 +51,12 @@ export function useInstructionDelivery(
       return
     }
     waiting.current?.controller.abort()
+    if (writes?.blocked() === 'no_access') {
+      waiting.current = null
+      setState({ batchId, delivery: { status: 'failed' } })
+      return
+    }
+    const losses = writes?.accessLosses()
     const current: Wait = { controller: new AbortController(), sending: false }
     waiting.current = current
     setState({ batchId, delivery: { status: 'pending' } })
@@ -59,6 +68,10 @@ export function useInstructionDelivery(
         await request.readAgain(current.controller.signal)
         if (current.controller.signal.aborted) {
           return
+        }
+        if (writes?.accessLosses() !== losses) {
+          // The read waited for access, and nothing is sent by itself when that returns.
+          throw new WritesBlocked('no_access')
         }
       }
     } catch (error) {

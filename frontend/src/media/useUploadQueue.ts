@@ -8,7 +8,7 @@ import {
   UnqualifiedHistory,
   WritesBlocked,
 } from '#/lifecycle/write-gate'
-import { classifyFailure } from '#/operator/command-failure'
+import { classifyFailure, refusedForAccess } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 export type UploadKind = 'photos' | 'document'
@@ -230,6 +230,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       if (error instanceof WritesBlocked) {
         return { kind: 'boundary', unconfirmed: false }
       }
+      if (refusedForAccess(error)) {
+        return { kind: 'boundary', unconfirmed: false }
+      }
       const failure = classifyFailure(error)
       if (failure.kind === 'uncertain') {
         return { kind: 'unconfirmed', request }
@@ -246,8 +249,13 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
 
   async function freshRequest(): Promise<RevisionRead> {
     const dispatchedGen = gate?.generation()
+    const losses = gate?.accessLosses()
     try {
       const revision = await latest.current.currentRevision()
+      if (gate?.accessLosses() !== losses) {
+        // The read waited for access, and nothing is sent by itself when that returns.
+        return { kind: 'boundary' }
+      }
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
     } catch (error) {
       if (

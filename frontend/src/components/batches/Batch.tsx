@@ -1,3 +1,5 @@
+import { refusedForAccess } from '#/operator/command-failure'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
 import {
   useCallback,
@@ -54,6 +56,7 @@ import {
   useRetainedPollInterval,
   useReportRefreshing,
   useUpdateHealth,
+  useWriteGate,
   BatchCommandsProvider,
   ReloadContext,
 } from '#/context'
@@ -174,6 +177,7 @@ export function Batch({
   const updateHealth = useUpdateHealth()
   const scope = useServerScope()
   const queryClient = useQueryClient()
+  const gate = useWriteGate()
   const queryKey = serverQueryKey(scope, 'capture', id)
   // Through the fresh-read registry, so a cache write is told from a network read.
   const captureQuery = useFreshRead({
@@ -410,6 +414,8 @@ export function Batch({
       return false
     }
     let reread = false
+    // An earlier send of this intent got no answer, so it may have applied.
+    let unanswered = editIntent.current !== null
     editIntent.current ??= { command, asked: first, request, key: crypto.randomUUID() }
     request = editIntent.current.request as T
     editPending.current = true
@@ -429,7 +435,13 @@ export function Batch({
           }
           // A conflict applied nothing, so the next send is a new command.
           editIntent.current = null
+          unanswered = false
+          const losses = gate?.accessLosses()
           const next = rebased < REBASES ? rebase(await client.read(id)) : undefined
+          if (gate?.accessLosses() !== losses) {
+            // The read waited for access, and nothing is sent by itself when that returns.
+            throw new WritesBlocked('no_access')
+          }
           if (!next) {
             setError(
               'The batch changed while your answer was being saved, so it was not applied. Your answer is kept: check it and save again.',
@@ -457,8 +469,11 @@ export function Batch({
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
       } else if (refusal.kind === 'refused') {
-        // A definite refusal applied nothing, so a corrected edit may be sent with a new key.
-        editIntent.current = null
+        // A definite refusal applied nothing, so a corrected edit may be sent with a new key. One
+        // for access comes before the server looks up an earlier send, so it says nothing of that.
+        if (!unanswered || !refusedForAccess(error)) {
+          editIntent.current = null
+        }
         setError(refusal.message)
       } else {
         setError(

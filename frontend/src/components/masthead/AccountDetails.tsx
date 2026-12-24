@@ -12,7 +12,8 @@ export function AccountDetails({ onDone }: { onDone: () => void }) {
   if (!access) {
     return null
   }
-  const { signOut, signOutState, unsaved } = access
+  const { page, signOut, signOutState, unsaved } = access
+  const ended = page.answer?.status === 'sign_in_required'
 
   function choose() {
     if (unsaved()) {
@@ -24,8 +25,8 @@ export function AccountDetails({ onDone }: { onDone: () => void }) {
 
   return (
     <Details>
-      <strong>Signed in with InvenTree</strong>
-      <Small>Ends after 12 hours without use.</Small>
+      <strong>{ended ? 'Your session has ended' : 'Signed in with InvenTree'}</strong>
+      {!ended && <Small>Ends after 12 hours without use.</Small>}
       <Button busy={signOutState === 'busy'} onClick={choose}>
         Sign out
       </Button>

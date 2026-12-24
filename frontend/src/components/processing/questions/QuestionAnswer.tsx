@@ -1,3 +1,4 @@
+import { accessRefusal } from '#/operator/command-failure'
 import { useEffect, useRef } from 'react'
 import {
   questionView,
@@ -115,5 +116,5 @@ export function QuestionAnswer({
 function sessionAnswerRefusal(failure: unknown): SteppedRefusal | null {
   const refused = confirmedAnswerRefusal(failure)
 
-  return refused ? { kind: 'invalid', stepId: refused.stepId } : null
+  return refused ? { kind: 'invalid', stepId: refused.stepId } : accessRefusal(failure)
 }

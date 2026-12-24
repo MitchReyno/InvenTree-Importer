@@ -86,7 +86,12 @@ const NOTHING_APPLIED: ReadonlySet<Sent['kind']> = new Set(['conflict', 'invalid
  * Refusals made before the save's receipt is looked up. They prove only that this attempt wrote
  * nothing: an earlier attempt of the same save may still have applied.
  */
-const ATTEMPT_REFUSED: ReadonlySet<string> = new Set(['access_denied', 'invalid_contract'])
+const ATTEMPT_REFUSED: ReadonlySet<string> = new Set([
+  'access_denied',
+  'access_unverified',
+  'sign_in_required',
+  'invalid_contract',
+])
 
 /** What the operator is told before leaving: whether a save was sent, and what leaving drops. */
 export type LeavePrompt = {

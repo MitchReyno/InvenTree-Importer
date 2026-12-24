@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
+import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 import {
   classifyCredentialFailure,
   keepsRequestKey,
+  notSentReason,
   requestProblem,
   type CredentialFailure,
 } from './credential-failure'
@@ -107,4 +108,13 @@ describe('requestProblem', () => {
   ])('%s', (_, error, expected) => {
     expect(requestProblem('Couldn’t check', error, 'sign-ins')).toBe(expected)
   })
+})
+
+test.each<[WriteBlock, RegExp]>([
+  ['no_access', /confirm your access/],
+  ['no_database', /without its database/],
+  ['update_required', /needs an update/],
+  ['history_changed', /was restored/],
+])('a change stopped by %s says why', (block, reason) => {
+  expect(notSentReason(block, 'sign-ins')).toMatch(reason)
 })

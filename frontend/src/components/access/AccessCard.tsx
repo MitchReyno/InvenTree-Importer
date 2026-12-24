@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import styled from 'styled-components'
 import { missingByRuleset } from '#/access/missing-permissions'
 import { anotherWorkspace } from '#/access/page-access'
@@ -13,7 +13,8 @@ type AccessCardProps = {
   access: AccessControl
   /** This build can no longer ask for access, only be reloaded. */
   outdated: boolean
-  titleRef?: Ref<HTMLHeadingElement>
+  /** The cover's, which focuses the title itself once nothing hidden can react. */
+  titleRef?: RefObject<HTMLHeadingElement | null>
 }
 
 type Content = { title: string; body: ReactNode; actions: ReactNode }
@@ -227,6 +228,16 @@ export function AccessCard({ access, outdated, titleRef }: AccessCardProps) {
     : contentFor(access, outdated, signOut)
   const refusedWithSession =
     page.answer?.status === 'access_denied' || page.answer?.status === 'access_unverified'
+  const ownTitle = useRef<HTMLHeadingElement>(null)
+  const heading = titleRef ?? ownTitle
+  // Read out what replaced the page, but leave focus alone on a first visit.
+  const readOut = useRef(!covered && page.signedOut === null ? content.title : null)
+  useEffect(() => {
+    if (readOut.current !== content.title) {
+      heading.current?.focus()
+    }
+    readOut.current = content.title
+  }, [content.title, heading])
   const failure = attempt.phase === 'failed' ? SIGN_IN_FAILURES[attempt.reason] : undefined
 
   return (
@@ -237,7 +248,7 @@ export function AccessCard({ access, outdated, titleRef }: AccessCardProps) {
         </div>
       )}
       <Card>
-        <Title ref={titleRef} tabIndex={-1}>
+        <Title ref={heading} tabIndex={-1}>
           {content.title}
         </Title>
         {content.body}

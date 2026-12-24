@@ -84,9 +84,15 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 - **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
 
-- **2026-12-24, PR-E impact check before review:** The write gate, the save queue and retained commands behave as before in development-key mode, because only sign-in mode takes access away. The queue has one user, the batch settings form. `hasUnsavedStores` also counts answers still being sent, so a restore now waits for those too.
+- **2026-12-24, PR-E impact check before review:** In development-key mode the write gate behaves as before, because only sign-in mode takes access away. A stale security token there now leaves settings waiting for **Try again**, and a retried command keeps its key. The queue has one user, the batch settings form. `hasUnsavedStores` also counts answers still being sent, so a restore now waits for those too.
   - Tried: an old allowed answer after a sign-out, a sign-out during the first read, an open dialog and an open menu under the cover, typing as access is lost, a restore that ends the session, another operator, and a stale CSRF token.
   - Found and fixed: a failed sign-out message stayed after access changed. The sequence test missed two of four planted faults until its generator strung refusals together.
+
+- **2026-12-24, PR-E review round 1:** Two blocking findings had one cause: some code that sorts failures didn't know that a refusal for access applied nothing. A logo picked at that moment was dropped, and Batch defaults couldn't be saved again. One rule, `refusedForAccess`, now covers every place that sorts command failures. Such a refusal keeps the input, and keeps the key when an earlier send got no answer.
+  - Searched for `isWriteGateError|instanceof IntakeRequestError|classifyFailure(|blocked()|WritesBlocked` and for every key that is dropped after a refusal. That also found Match, which dropped its key.
+  - A held read can delay a command that reads first. Uploads, instruction delivery and the resend after a conflict now stop if access was lost meanwhile, found by searching for awaited reads before a send.
+
+- **2026-12-24, task 5.7:** With the writer's token revoked partway through a run, four effects were confirmed, the other seven weren't applied, and none were unknown. A queued run waited and wrote nothing. It started by itself within a minute of the token working again.
 
 ## Decisions made during implementation
 

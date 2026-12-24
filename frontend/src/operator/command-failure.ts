@@ -114,6 +114,17 @@ const REJECTION_MESSAGES: Record<string, string> = {
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
+/** An answer refused for want of access: nothing was saved, and it may be sent again. */
+export function accessRefusal(error: unknown) {
+  return refusedForAccess(error)
+    ? {
+        kind: 'retry' as const,
+        beforeLookup: true,
+        message: failureMessage(classifyFailure(error)),
+      }
+    : null
+}
+
 /** Refusals of a stock detail or catalogue draft edit: definite, so nothing was applied. */
 const DEFINITE_REFUSALS = new Set([
   'catalogue_draft_changed',

@@ -104,3 +104,19 @@ test('signing out without edits doesn’t ask', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(access.signOut).toHaveBeenCalledOnce()
 })
+
+test('a first visit keeps focus where it is; signing out and later changes read out the title', () => {
+  const { rerender, unmount } = render(
+    <AccessCard access={accessControl({ page: pageAfter('sign_in_required') })} outdated={false} />,
+  )
+  expect(document.body).toHaveFocus()
+  rerender(
+    <AccessCard access={accessControl({ page: pageAfter('access_denied') })} outdated={false} />,
+  )
+  expect(screen.getByRole('heading')).toHaveFocus()
+  unmount()
+
+  const signedOut = pageAfter({ type: 'cleared', signedOut: 'here' }, 'sign_in_required')
+  render(<AccessCard access={accessControl({ page: signedOut })} outdated={false} />)
+  expect(screen.getByRole('heading')).toHaveFocus()
+})

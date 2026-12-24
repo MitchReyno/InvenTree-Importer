@@ -305,7 +305,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 ## Risks and open decisions
 
 - **Experimental provider.** An InvenTree upgrade could change or remove it. The task 1 checks stay as a repeatable script to run against a new version before relying on it.
-- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. A follow-up change for delegated writes is created before this one is archived, and it owns checks after a run starts.
+- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md) owns delegated writes, and checks after a run starts.
 - **InvenTree 1.5.0 doesn't limit tokens to their scopes.** Its advisory [GHSA-m4r7-7rrj-gfm2](https://github.com/inventree/InvenTree/security/advisories/GHSA-m4r7-7rrj-gfm2) covers versions up to 1.6.4, and 1.7.0 fixes it. With the `OIDC` flag on, a token for any registered client can act with its user's full permissions. Bench Intake encrypts its tokens and asks for the least it can, but it can't protect other clients. The setup guide recommends 1.7.0 or later. Approvals that write currently accept only API 530, which is 1.5.0, so a writable server needs that support first.
 - **A lost refresh response** can cost a sign-in. This is accepted.
 - **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).

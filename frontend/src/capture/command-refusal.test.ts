@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { captureCommandRefusal } from './command-refusal'
 
 describe('captureCommandRefusal', () => {
@@ -8,6 +9,16 @@ describe('captureCommandRefusal', () => {
     expect(captureCommandRefusal(new IntakeRequestError(500, 'internal'))).toEqual({
       kind: 'unknown',
     })
+  })
+
+  it('reads lost access as nothing applied, whether or not the command was sent', () => {
+    for (const error of [
+      new WritesBlocked('no_access'),
+      new IntakeRequestError(401, 'sign_in_required'),
+      new IntakeRequestError(503, 'access_unverified'),
+    ]) {
+      expect(captureCommandRefusal(error)).toMatchObject({ kind: 'refused' })
+    }
   })
 
   it('reads another client’s save first as a conflict', () => {

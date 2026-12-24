@@ -158,6 +158,7 @@ export function createWriteGate(
 ) {
   let blocked: WriteBlock | null = null
   let access = true
+  let accessLosses = 0
 
   const isUpdateRequired = () => blocked === 'update_required'
 
@@ -252,6 +253,7 @@ export function createWriteGate(
   const setAccess = (allowed: boolean) => {
     if (access !== allowed) {
       access = allowed
+      accessLosses += allowed ? 0 : 1
       notify()
     }
   }
@@ -504,6 +506,8 @@ export function createWriteGate(
     },
     latch,
     setAccess,
+    /** Changes when access is lost, so a command can tell that a read it made first waited for it. */
+    accessLosses: () => accessLosses,
     startAgain,
     history: () => (observed.kind === 'history' ? observed.id : undefined),
     hasObserved: () => observed.kind !== 'unobserved',

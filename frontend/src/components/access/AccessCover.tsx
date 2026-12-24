@@ -39,7 +39,14 @@ export function AccessCover({ access, outdated }: AccessCoverProps) {
     DISMISSING.forEach((name) => container.addEventListener(name, keepWithin))
     addEventListener('keydown', swallow, true)
     title.current?.focus()
+    // A dialog that opens underneath hides every other part of the page from screen readers.
+    const exposed = new MutationObserver(() => {
+      container.removeAttribute('aria-hidden')
+      container.removeAttribute('inert')
+    })
+    exposed.observe(container, { attributeFilter: ['aria-hidden', 'inert'] })
     return () => {
+      exposed.disconnect()
       rule.remove()
       container.remove()
       DISMISSING.forEach((name) => container.removeEventListener(name, keepWithin))

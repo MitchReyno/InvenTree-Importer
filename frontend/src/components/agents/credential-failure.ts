@@ -109,13 +109,16 @@ export function refusalReason(code: string) {
 
 /** Why the page's write gate refused a change before sending it. */
 export function notSentReason(block: WriteBlock, subject: string) {
-  if (block === 'update_required') {
-    return `This app needs an update before it can change ${subject}. Nothing was sent.`
+  switch (block) {
+    case 'update_required':
+      return `This app needs an update before it can change ${subject}. Nothing was sent.`
+    case 'history_changed':
+      return `Intake’s database was restored, so ${subject} can’t be changed until the restored data loads. Nothing was sent.`
+    case 'no_access':
+      return `Bench Intake can’t confirm your access, so ${subject} can’t be changed. Nothing was sent.`
+    case 'no_database':
+      return `Intake is running without its database, so ${subject} can’t be changed. Nothing was sent.`
   }
-  if (block === 'history_changed') {
-    return `Intake’s database was restored, so ${subject} can’t be changed until the restored data loads. Nothing was sent.`
-  }
-  return `Intake is running without its database, so ${subject} can’t be changed. Nothing was sent.`
 }
 
 /** What a provider card says of a request that didn't start: a check, or a read of the model list. */

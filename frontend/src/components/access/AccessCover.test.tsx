@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
@@ -80,4 +80,11 @@ test('the workspace’s shortcuts are off while it is covered', () => {
   fireEvent.keyDown(document.body, { key: 'j' })
   expect(shortcut).toHaveBeenCalledOnce()
   document.removeEventListener('keydown', shortcut)
+})
+
+test('a dialog opening underneath can’t hide the cover from screen readers', async () => {
+  render(<AccessCover access={access} outdated={false} />)
+  const container = screen.getByRole('heading').closest('[data-access-cover]')!
+  container.setAttribute('aria-hidden', 'true')
+  await waitFor(() => expect(container).not.toHaveAttribute('aria-hidden'))
 })

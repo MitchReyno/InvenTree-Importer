@@ -361,15 +361,55 @@ test.each(['sign_in_required', 'access_unverified', 'access_denied', 'setup_requ
 
 test('losing access holds a draft not yet sent, which can still be discarded', async () => {
   const value = queue()
-  value.hold()
-  expect(value.state().blocked).toBeNull()
+  value.setAccess(false)
+  expect(value.state()).toMatchObject({ blocked: null, dirty: false })
+  value.setAccess(true)
   value.update('settings', 'b')
-  value.hold()
+  value.setAccess(false)
+  value.setAccess(true)
   await vi.advanceTimersByTimeAsync(5000)
   expect(sent).toHaveLength(0)
+  expect(value.state().blocked).toBe('no_access')
   expect(value.canDiscardLocally()).toBe(true)
   expect(value.discardDrafts()).toBe(true)
   expect(value.state()).toMatchObject({ blocked: null, dirty: false })
+})
+
+test('a draft typed without access is not sent by itself once it returns', async () => {
+  const value = queue()
+  value.setAccess(false)
+  value.setConnected(false)
+  value.update('settings', 'b', { immediate: true })
+  value.tryAgain()
+  value.setAccess(true)
+  value.setConnected(true)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sent).toHaveLength(0)
+  value.tryAgain()
+  expect(sent.map(({ payload }) => payload)).toEqual(['b'])
+})
+
+test('undoing a held draft leaves nothing to save, and the next edit saves by itself', async () => {
+  const value = queue()
+  value.setAccess(false)
+  value.update('settings', 'b')
+  value.setAccess(true)
+  value.update('settings', 'a')
+  expect(value.state()).toMatchObject({ blocked: null, dirty: false })
+  value.update('settings', 'c', { immediate: true })
+  expect(sent.map(({ payload }) => payload)).toEqual(['c'])
+})
+
+test('a lane is not told its payload was rejected when it was refused for access', async () => {
+  const value = queue()
+  const onRejected = vi.fn()
+  value.register('logo', { ...lane('logo'), onRejected }, '')
+  value.update('logo', 'picked', { immediate: true })
+  replies[0].reject(new IntakeRequestError(401, 'sign_in_required'))
+  await settle()
+  expect(onRejected).not.toHaveBeenCalled()
+  value.tryAgain()
+  expect(sent.map(({ payload }) => payload)).toEqual(['picked', 'picked'])
 })
 
 test('an unconfirmed save whose retry is refused for access is still only retried exactly', async () => {
