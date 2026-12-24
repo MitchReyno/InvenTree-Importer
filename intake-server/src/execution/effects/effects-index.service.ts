@@ -17,7 +17,6 @@ import {
   selectSupportedOperations,
 } from './identities.repository.ts'
 import { catalogueCreateKey } from './catalogue-plan.ts'
-import { selectMatchingAssessment } from './supported-assessments.repository.ts'
 import { supportedStates } from './effects-state.service.ts'
 import {
   companyCreateKey,
@@ -82,12 +81,7 @@ export async function requirePriorPart(
 ) {
   const createdParts = await selectCreatedPart(client, plan, subjectId, prior)
   const row = createdParts[0]
-  if (
-    !row ||
-    row.specDigest.toString('hex') !== specDigest ||
-    row.remotePks.length !== 1 ||
-    row.remotePks[0] !== prior.pk
-  ) {
+  if (!row || row.specDigest.toString('hex') !== specDigest) {
     throw new Error('prior_part_binding_invalid')
   }
   const approved = await selectPriorPartRunPlan(client, prior)
@@ -116,12 +110,6 @@ export async function requirePriorPart(
     state.createIntentId !== prior.intentId
   ) {
     throw new Error('prior_part_unconfirmed')
-  }
-  if (row.certainty !== 'confirmed') {
-    const verified = await selectMatchingAssessment(client, prior)
-    if (!verified.length) {
-      throw new Error('prior_part_unconfirmed')
-    }
   }
 }
 

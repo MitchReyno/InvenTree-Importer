@@ -419,7 +419,15 @@ describe('stage-effects-plan', () => {
           remote_pks: [],
           verification: null,
           recovery_action: null,
-          manual_inspection: true,
+          effect_answers: {
+            lost: {
+              not_made_from: '2026-09-01T00:05:00.000Z',
+              not_made_ready: true,
+              matching_stock: [],
+              stock_unread: false,
+            },
+            check: null,
+          },
         },
       ],
       cursor: { stream_id: randomUUID(), sequence: '9' },

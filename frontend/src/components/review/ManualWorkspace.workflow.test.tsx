@@ -8,6 +8,7 @@ import { render } from '#/test/render'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { lostAnswers } from '#/components/changes/fixtures/catalogue-round'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -538,6 +539,60 @@ test('unknown results retain uncertainty without create retry', async () => {
     screen.queryByRole('button', { name: /resume|retry|queue supervised/i }),
   ).not.toBeInTheDocument()
   expect(command).not.toHaveBeenCalled()
+})
+
+test('an answer for a lost create goes to its run, and a refused one says what to do', async () => {
+  const lost = {
+    ...run,
+    capability: 'inventree-effects/1',
+    state: 'recovery_required',
+    dispatch_state: 'finished',
+    part_outputs: [],
+    supported_effects: [
+      {
+        operation_key: partId,
+        part_subject_id: partId,
+        kind: 'create_location',
+        label: 'Create new stock location',
+        dependencies: [],
+        inputs: { name: 'Shelf 4', description: '', parent: '' },
+        certainty: 'unknown',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        effect_answers: lostAnswers(),
+      },
+    ],
+  } satisfies ManualRunDto
+  const client = fakeClient()
+  const workspace = await client.workspace(batchId)
+  vi.mocked(client.workspace).mockResolvedValue(
+    checked<ManualWorkspaceDto>('ManualWorkspace', { ...workspace, runs: [lost] }),
+  )
+  vi.mocked(client.recover).mockRejectedValue(
+    new IntakeRequestError(409, 'record_already_attributed'),
+  )
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="results" />, {
+    cache: connectedCache(),
+    commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
+  })
+  expect(await screen.findByText(/Look there for the location “Shelf 4”/)).toBeVisible()
+  await user.type(
+    screen.getByRole('textbox', { name: 'ID or link of the location in InvenTree' }),
+    '43',
+  )
+  await user.click(screen.getByRole('button', { name: 'Check it' }))
+  expect(client.recover).toHaveBeenCalledWith(
+    runId,
+    {
+      expected_run_revision: run.revision,
+      effect_key: partId,
+      answer: { kind: 'name_record', remote_pk: '43' },
+    },
+    expect.any(String),
+  )
+  expect(await screen.findByText(/That record is already the result of another step/)).toBeVisible()
 })
 
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {

@@ -107,6 +107,10 @@ async function setTags(work: TagsStep, pk: string): Promise<'continue' | 'stop'>
       () => transport.sendStockTags(context.plan, pk, tags),
       recovery,
     )
+    // A refused update left the item as it was, so whatever it holds now is someone else's.
+    if ((await freshState(work)).rejected) {
+      return 'continue'
+    }
   }
   await readBack(work, pk)
   return 'continue'
@@ -143,10 +147,13 @@ function settleOtherTags({ context, step }: TagsStep, intentId: string) {
  * item now reads as deleted (`targetDeleted`). The step's state is read again, since this attempt
  * may have sent its first update.
  */
-async function settleGone({ deps, context, step }: TagsStep, read: OwnRecordRead) {
+async function settleGone(work: TagsStep, read: OwnRecordRead) {
+  await settleDeletedCreate(work.deps, work.context, await freshState(work), read)
+}
+
+async function freshState({ context, step }: TagsStep) {
   const states = await supportedStates(context.pool, context.runId, context.plan)
-  const state = states.find((item) => item.operationKey === step.operationKey)!
-  await settleDeletedCreate(deps, context, state, read)
+  return states.find((item) => item.operationKey === step.operationKey)!
 }
 
 async function readBack(work: TagsStep, pk: string) {

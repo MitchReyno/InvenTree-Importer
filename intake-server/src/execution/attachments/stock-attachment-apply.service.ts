@@ -1,6 +1,8 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { acceptsNamedRecord } from '#/execution/effects/answer-apply.service.ts'
+import { checksRecord, recordToCheck } from '#/execution/effects/create-answers.ts'
 import type {
   SupportedJournalContext,
   SupportedRecovery,
@@ -53,13 +55,14 @@ export async function applyStockAttachmentEffect(
     const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
       (item) => item.operationKey === step.operationKey,
     )!
-    if (!stockPk || state.remotePks.length !== 1 || !state.createIntentId) {
+    const checked = recordToCheck(state, recovery)
+    if (!stockPk || !checked) {
       return
     }
     const verification = await verifyPartAttachment({
       transfer: { version: version as MediaPlanEvidence },
       partPk: stockPk,
-      remotePk: state.remotePks[0],
+      remotePk: checked.remotePk,
       artifactKey,
       modelType: 'stockitem',
       request: (requestKind, spec, send, max) =>
@@ -72,11 +75,16 @@ export async function applyStockAttachmentEffect(
         deps.pool,
         context.runId,
         step.operationKey,
-        state.createIntentId,
-        state.remotePks[0],
+        checked.createIntentId,
+        checked.remotePk,
         stockPk,
         verification,
+        acceptsNamedRecord(context, recovery, state),
       )
+    }
+    // The 404 of a record the operator named proves nothing about this upload.
+    if (recovery?.kind === 'name_record') {
+      return
     }
     await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
       kind: 'get_stock',
@@ -85,7 +93,7 @@ export async function applyStockAttachmentEffect(
     })
   }
 
-  if (recovery?.kind === 'verify_effect') {
+  if (checksRecord(recovery)) {
     await verify()
     return 'continue'
   }

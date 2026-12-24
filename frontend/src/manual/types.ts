@@ -1,5 +1,6 @@
 import type {
   ApprovalDto,
+  EffectAnswerDto,
   ManualAcceptedDto,
   ManualActivityDto,
   ManualPreparationResultDto,
@@ -42,7 +43,7 @@ export const MAX_SELECTED_LOTS = 10
 
 export type ManualStage = 'capture' | 'review' | 'approve' | 'results'
 
-export type RunRecoverySelection = {
-  kind: 'stock' | 'attachment' | 'effect' | 'assessment'
-  keys: string[]
-}
+export type RunRecoverySelection =
+  | { kind: 'stock' | 'attachment' | 'effect' | 'assessment'; keys: string[] }
+  /** The operator's answer for one effect whose result nothing else can settle. */
+  | { kind: 'answer'; key: string; answer: EffectAnswerDto }

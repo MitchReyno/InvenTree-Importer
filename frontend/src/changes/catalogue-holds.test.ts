@@ -127,7 +127,6 @@ describe('what holds a supplier part added to an existing Part', () => {
     const ruledOut: ChangeResults = {
       maker,
       manufacturerPart: { conflict: 'company_role_missing' },
-      supplierPart: { dependency_conflict: true },
     }
     expect(held(ruledOut, true).size).toBe(0)
   })

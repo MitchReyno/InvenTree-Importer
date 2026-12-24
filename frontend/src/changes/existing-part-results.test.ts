@@ -10,6 +10,7 @@ import {
 import {
   changeConflict,
   changeMade,
+  changeUnknown,
   changedPart,
   isPartChange,
   neededPart,
@@ -95,6 +96,17 @@ it('says what a confirmed change did', () => {
   )
   expect(changeMade(effectOf('supplierPart', MADE))).toBe(
     'Added to the Part as supplier part #8201',
+  )
+})
+
+it('says what a change without a result may have done, and offers no check while it may be sent', () => {
+  const value = 'It isn’t known whether the value changed from “5%” to “1%”.'
+  expect(changeUnknown(effectOf('tolerance'), true)).toBe(value)
+  expect(changeUnknown(effectOf('tolerance'), false)).toBe(
+    `${value} An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. It is never sent again.`,
+  )
+  expect(changeUnknown(effectOf('supplierPart'), false)).toBe(
+    'This supplier part may have been added to the Part. It is never sent again.',
   )
 })
 

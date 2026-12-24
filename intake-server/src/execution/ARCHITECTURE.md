@@ -39,7 +39,7 @@ The delivery grant is read-only over executor authority, with only shared outbox
 
 Original approved contributions stay pinned even after cancellation, safe partial settlement, a later round, stock consumption or deletion.
 Safe new contributions may proceed only after no unresolved source history remains. Original pending/proven-not-sent work uses `selectRecovery`, not a fresh preparation/run.
-Unknown creates block siblings, old recovery selections and later source rounds. No barcode/payload search, broad retry or replacement-stock action exists.
+Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-refused-write-and-a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
 
 `deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
 Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write.
@@ -73,7 +73,7 @@ Guard-establishing upserts, exact cancellation/attempt aggregates and compare-an
 Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces.
 No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
 
-Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, and `effects/identities`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
+Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
 The writer's advisory lock and ping are in `writer-lock.repository.ts` and still run on the dedicated writer connection.
 Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
 Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts`, `attachments/model.ts` and `effects/model.ts`, since a repository imports no service.
@@ -89,7 +89,7 @@ Already authorized/in-flight work can finish after cancellation/connection loss;
 The transport uses core Node HTTP with no proxy discovery, pooling, retry or redirect following. Native Fetch was rejected because an observed HTTP421 implicitly replayed a POST despite `redirect: manual`.
 The reviewed loopback alias protection is unchanged. Requests have a five-second transport deadline, and `response.ts` caps response bytes at 64 KiB with a separate five-second body deadline.
 Only complete HTTP201 stock identity, Part, exact quantity, location and barcode confirmation yields `confirmed`. A valid returned PK is retained even when other response fields are incomplete.
-Lost/malformed/redirected create outcomes remain unknown; error status alone is not a no-effect proof.
+Lost/malformed/redirected create outcomes remain unknown. An error status alone is not a no-effect proof, except an effects plan's create or update [InvenTree refused](effects.md#a-refused-write-and-a-create-with-no-retained-record).
 
 `snapshot` reports original run, per-operation certainty, `confirmedStockIds` and all trustworthy `attributedStockIds`.
 It is a journal summary, never retry permission. `verifyKnownStock` is an explicit original confirmed-output GET, retaining a committed intent/result/receipt and using only a read closure.
@@ -136,7 +136,7 @@ A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is s
 
 An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
 Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
-A check may always run. A barcode link's `resend_link` or `settle_without_link`, or a tags step's `resend_tags`, may run while `stepRecovery` still offers it. Anything else may not run while a result is unknown or once the run is complete.
+A check may always run. A barcode link's `resend_link` or `settle_without_link`, or a tags step's `resend_tags`, may run while `stepRecovery` still offers it, and an operator's answer while `answerOffered` does. Anything else may not run while a result is unknown or once the run is complete.
 Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
 
 The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim. One that lands after the claim authorises no further request, and apply still ends normally and releases a settled source.
@@ -160,7 +160,7 @@ Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each o
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
-Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags), [catalogue creates](effects.md#effects-plan-5-catalogue-creates) and [changes to an existing Part](effects.md#effects-plan-5-changes-to-an-existing-part).
+Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md) have their own guide.
 
 ## Qualification on a real server
 

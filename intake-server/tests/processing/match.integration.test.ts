@@ -52,6 +52,7 @@ import { database, transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { processingFixture } from '#test/support/processing.ts'
+import { approveContribution } from '#test/support/contribution-approval.ts'
 import {
   formedBatch,
   photoWithNote,
@@ -749,82 +750,19 @@ describe('match', () => {
     )
   })
 
-  /**
-   * A representative approval of a lot's original contribution in the execution journal, written
-   * with constraint triggers off: only the rows the import reference lookup reads.
-   */
-  async function approveContribution(
-    fixture: Fixture,
-    lotId: string,
-    { actorId, stockPk }: { actorId: string; stockPk?: string },
-  ) {
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const ids = {
-        approval: randomUUID(),
-        preparation: randomUUID(),
-        run: randomUUID(),
-        operation: randomUUID(),
-        key: randomUUID(),
-      }
-      const bytes = "'\\x7b7d'"
-      await client.query(
-        `INSERT INTO manual_preparation(id,batch_id,prepare_command_id,actor_id,target_revision,plan_bytes,plan_digest,
-         review_bytes,review_digest,dependency_bytes,dependency_digest,preview_bytes)
-       SELECT $1,l.batch_id,$2,$3,1,${bytes},sha256(${bytes}),${bytes},sha256(${bytes}),${bytes},sha256(${bytes}),${bytes}
-       FROM capture_lot l WHERE l.id=$4`,
-        [ids.preparation, randomUUID(), actorId, lotId],
-      )
-      await client.query(
-        `INSERT INTO executor_approval(id,preparation_id,actor_id,deployment_id,target_id,context_id,source_id,original_key,plan_bytes,plan_digest)
-       SELECT $1,$2,$3,$4,$5,$6,l.source_id,$7,'\\x7b7d',sha256('\\x7b7d') FROM capture_lot l WHERE l.id=$8`,
-        [
-          ids.approval,
-          ids.preparation,
-          actorId,
-          randomUUID(),
-          fixture.config.targetId,
-          fixture.config.targetContextId,
-          ids.key,
-          lotId,
-        ],
-      )
-      await client.query(
-        'INSERT INTO executor_run(id,approval_id,command_id,target_id,original_key) VALUES ($1,$2,$3,$4,$5)',
-        [ids.run, ids.approval, randomUUID(), fixture.config.targetId, ids.key],
-      )
-      await client.query(
-        `INSERT INTO executor_operation(run_id,operation_key,target_id,original_key,contribution_key,request_bytes,request_digest)
-       SELECT $1,$2,$3,$4,l.contribution_key,'\\x7b7d',sha256('\\x7b7d') FROM capture_lot l WHERE l.id=$5`,
-        [ids.run, ids.operation, fixture.config.targetId, ids.key, lotId],
-      )
-      if (stockPk) {
-        await client.query(
-          "INSERT INTO executor_effect(intent_id,run_id,operation_key,certainty,remote_pk) VALUES ($1,$2,$3,'confirmed',$4)",
-          [randomUUID(), ids.run, ids.operation, stockPk],
-        )
-      }
-      await client.query('COMMIT')
-      return ids.run
-    } catch (error) {
-      await client.query('ROLLBACK')
-      throw error
-    } finally {
-      client.release()
-    }
-  }
-
   test('an approved original contribution is a hit that offers only already imported, whatever its stock', async (t) => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a, b } = await operatorLots(fixture, MPN)
     // A's stock was created and later deleted; B was approved by another operator.
-    const run = await approveContribution(fixture, a.id, {
+    const run = await approveContribution(fixture.db.pool, fixture.config.targetId, a.id, {
       actorId: fixture.config.actorId,
+      contextId: fixture.config.targetContextId,
       stockPk: '7999',
     })
-    await approveContribution(fixture, b.id, { actorId: randomUUID() })
+    await approveContribution(fixture.db.pool, fixture.config.targetId, b.id, {
+      actorId: randomUUID(),
+      contextId: fixture.config.targetContextId,
+    })
     await settleMatch(fixture, reader)
     const match = await readMatch(fixture, capture.batch.id)
     const hitA = openQuestion(match, a.id)!

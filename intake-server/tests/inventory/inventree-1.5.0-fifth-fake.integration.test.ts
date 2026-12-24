@@ -2724,6 +2724,33 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
+  test('a Part’s newest stock is its own items in full, the latest created first', async () => {
+    await fake.seedMatch({ parts: [{ pk: 4402, name: 'Stocked twice', image: null }] })
+    const item = { part: '4402', location: null, quantity: '5' }
+    const older = await fake.addItem({ ...item, created: new Date('2026-01-02T03:04:05Z') })
+    const newer = await fake.addItem(item)
+    const list = (offset: number) =>
+      '/api/stock/?part=4402&include_variants=false&ordering=-creation_date&limit=1' +
+      `&offset=${offset}`
+
+    const [first, second] = [await send('GET', list(0)), await send('GET', list(1))]
+
+    const page = (reply: typeof first) => reply.body as { count: number; results: Json[] }
+    assert.deepEqual(
+      [page(first), page(second)].map(({ count, results }) => [
+        count,
+        results.map((row) => row.pk),
+      ]),
+      [
+        [2, [Number(newer)]],
+        [2, [Number(older)]],
+      ],
+    )
+    const listed = page(second).results[0]!
+    assert.strictEqual(listed.creation_date, '2026-01-02 03:04')
+    assert.deepEqual((await send('GET', `/api/stock/${older}/`)).body, listed)
+  })
+
   test('a write with any one field missing, extra or of another type is refused', async () => {
     await fake.seedMatch({
       categories: [{ pk: 4301, name: 'Shaped' }],

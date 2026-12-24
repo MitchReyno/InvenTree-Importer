@@ -9,25 +9,12 @@ export function selectContributionApprovals(
 ) {
   return client.query<{
     run_id: string
+    operation_key: string
     batch_id: string
     readable: boolean
-    confirmed: string[] | null
-    uncertain: boolean
   }>(
-    `SELECT o.run_id, p.batch_id,
-       (a.actor_id=$2 AND a.context_id=$3) AS readable,
-       array_remove(array_cat(
-         ARRAY(SELECT e.remote_pk FROM public.executor_effect e
-               WHERE e.run_id=o.run_id AND e.operation_key=o.operation_key
-                 AND e.certainty='confirmed' AND e.remote_pk IS NOT NULL),
-         ARRAY(SELECT unnest(se.remote_pks) FROM public.executor_supported_effect se
-               WHERE se.run_id=o.run_id AND se.operation_key=o.operation_key
-                 AND se.certainty='confirmed')), NULL) AS confirmed,
-       (EXISTS (SELECT 1 FROM public.executor_effect e
-                WHERE e.run_id=o.run_id AND e.operation_key=o.operation_key AND e.certainty='unknown')
-        OR EXISTS (SELECT 1 FROM public.executor_supported_effect se
-                WHERE se.run_id=o.run_id AND se.operation_key=o.operation_key AND se.certainty='unknown'))
-         AS uncertain
+    `SELECT o.run_id, o.operation_key, p.batch_id,
+       (a.actor_id=$2 AND a.context_id=$3) AS readable
      FROM public.capture_lot l
      JOIN public.executor_operation o
        ON o.contribution_key=l.contribution_key AND o.target_id=$4

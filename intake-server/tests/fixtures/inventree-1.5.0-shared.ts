@@ -208,6 +208,19 @@ export async function locationDeleted(client: Client, pk: string) {
   return found.rowCount === 1
 }
 
+/** DRF's refusal of an image it can't open (`ImageField`, rest_framework/fields.py; not recorded). */
+export const IMAGE_REFUSED = {
+  image: [
+    'Upload a valid image. The file you uploaded was either not an image or a corrupted image.',
+  ],
+}
+
+/**
+ * A validation plugin's refusal of a whole record (`run_validation`, InvenTree/serializers.py; read
+ * from the source, not recorded).
+ */
+export const RECORD_REFUSED = { non_field_errors: ['Not allowed'] }
+
 /** DRF's refusal of a related field that names no row (rest_framework/relations.py; not recorded). */
 export function missingPk(pk: string) {
   return `Invalid pk "${pk}" - object does not exist.`

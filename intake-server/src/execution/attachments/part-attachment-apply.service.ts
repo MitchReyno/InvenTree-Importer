@@ -4,9 +4,13 @@ import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
-import type {
-  SupportedJournalContext,
-  SupportedRecovery,
+import { acceptsNamedRecord } from '#/execution/effects/answer-apply.service.ts'
+import { checksRecord, recordToCheck } from '#/execution/effects/create-answers.ts'
+import {
+  acceptsAny,
+  type AcceptsCheck,
+  type SupportedJournalContext,
+  type SupportedRecovery,
 } from '#/execution/effects/effects-journal.service.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
 import type { EffectStep } from '#/execution/effects/effects-step.ts'
@@ -126,9 +130,13 @@ export async function recordPartAttachmentAssessment(
   remotePk: string,
   partPk: string,
   verification: Omit<NonNullable<Awaited<ReturnType<typeof verifyPartAttachment>>>, 'record'>,
+  accepts: AcceptsCheck = acceptsAny,
 ) {
   await executorTransaction(pool, async (client) => {
     await lockRun(client, runId)
+    if (!(await accepts(client, verification.outcome))) {
+      return
+    }
     await insertPartAttachmentAssessment(
       client,
       randomUUID(),
@@ -164,13 +172,14 @@ export async function applyPartAttachmentEffect(
     const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
       (item) => item.operationKey === step.operationKey,
     )!
-    if (state.remotePks.length !== 1 || !state.createIntentId) {
+    const checked = recordToCheck(state, recovery)
+    if (!checked) {
       return
     }
     const verification = await verifyPartAttachment({
       transfer,
       partPk,
-      remotePk: state.remotePks[0],
+      remotePk: checked.remotePk,
       artifactKey: transfer.artifactKey,
       request: (requestKind, spec, send, max) =>
         performSupportedRequest(deps, context, step, requestKind, spec, send, recovery, max),
@@ -182,11 +191,16 @@ export async function applyPartAttachmentEffect(
         deps.pool,
         context.runId,
         step.operationKey,
-        state.createIntentId,
-        state.remotePks[0],
+        checked.createIntentId,
+        checked.remotePk,
         partPk,
         verification,
+        acceptsNamedRecord(context, recovery, state),
       )
+    }
+    // The 404 of a record the operator named proves nothing about this upload.
+    if (recovery?.kind === 'name_record') {
+      return
     }
     await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
       kind: 'get_part',
@@ -195,7 +209,7 @@ export async function applyPartAttachmentEffect(
     })
   }
 
-  if (recovery?.kind === 'verify_effect') {
+  if (checksRecord(recovery)) {
     await verify()
     return 'continue'
   }

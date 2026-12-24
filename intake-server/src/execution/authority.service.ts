@@ -7,7 +7,7 @@ import { lockTarget } from '#/db/targets.repository.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.service.ts'
 import { stockIndexBytes } from './effects/effects-output.service.ts'
-import { supportedStates } from './effects/effects-state.service.ts'
+import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
 import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
 import { canonical as canonicalStock } from '@invimport/contracts/json'
 import { randomUUID } from 'node:crypto'
@@ -352,24 +352,70 @@ export interface StockSnapshot {
   attributedStockIds: string[]
   cancellationRequested: boolean
   attachments: AttachmentState[]
-  operations: {
-    operationKey: string
-    certainty: 'confirmed' | 'unknown' | 'none'
-    remotePk: string | null
-  }[]
+  operations: StockOutcome[]
+}
+
+/** What became of one approved stock line, and the item it made or was kept as. */
+interface StockOutcome {
+  operationKey: string
+  certainty: 'confirmed' | 'unknown' | 'none'
+  remotePk: string | null
+}
+
+const stockOf = (states: readonly SupportedState[]): StockOutcome[] =>
+  states
+    .filter((state) => state.kind === 'create_stock')
+    .map((state) => ({
+      operationKey: state.operationKey,
+      certainty: state.certainty,
+      remotePk: state.remotePks.length === 1 ? state.remotePks[0] : null,
+    }))
+
+/** The same for a plan from before effects plans, whose stock has its own journal. */
+async function journalledStock(
+  client: Pool | PoolClient,
+  runId: string,
+  plan: ExecutablePlan,
+): Promise<StockOutcome[]> {
+  const effects = await selectStockCreateEffects(client, runId)
+  return plan.operations.map((operation) => {
+    const rows = effects.filter((value) => value.operation_key === operation.operationKey)
+    const confirmed = rows.find((value) => value.certainty === 'confirmed')
+    const certainty: 'confirmed' | 'unknown' | 'none' = rows.some(
+      (value) => !value.certainty || value.certainty === 'unknown',
+    )
+      ? 'unknown'
+      : confirmed
+        ? 'confirmed'
+        : 'none'
+    return {
+      operationKey: operation.operationKey,
+      certainty,
+      remotePk: confirmed?.remote_pk ?? rows.find((value) => value.remote_pk)?.remote_pk ?? null,
+    }
+  })
+}
+
+/**
+ * What became of each stock line of a run, for a reader that only reports it: the run's deployment
+ * and command aren't checked, so nothing may be sent on this alone.
+ */
+export async function approvedStock(client: PoolClient, runId: string) {
+  const [row] = await selectRunAuthority(client, runId)
+  if (!row) {
+    throw new Error('run_authority_missing')
+  }
+  const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
+  return isEffectsPlan(plan)
+    ? stockOf(await supportedStates(client, runId, plan))
+    : journalledStock(client, runId, plan)
 }
 
 export async function snapshot(client: Pool | PoolClient, runId: string): Promise<StockSnapshot> {
   const authority = await loadRun(client, runId)
   if (isEffectsPlan(authority.plan)) {
     const states = await supportedStates(client, runId, authority.plan)
-    const operations = states
-      .filter((state) => state.kind === 'create_stock')
-      .map((state) => ({
-        operationKey: state.operationKey,
-        certainty: state.certainty,
-        remotePk: state.remotePks.length === 1 ? state.remotePks[0] : null,
-      }))
+    const operations = stockOf(states)
     const attachments = await attachmentStates(client, runId, authority.plan, operations)
     const supportedRequests = await selectFirstSupportedIntent(client, runId)
     const hasRequests = supportedRequests.length
@@ -394,23 +440,7 @@ export async function snapshot(client: Pool | PoolClient, runId: string): Promis
         .flatMap((state) => state.remotePks),
     }
   }
-  const effects = await selectStockCreateEffects(client, runId)
-  const operations = authority.plan.operations.map((operation) => {
-    const rows = effects.filter((value) => value.operation_key === operation.operationKey)
-    const confirmed = rows.find((value) => value.certainty === 'confirmed')
-    const certainty: 'confirmed' | 'unknown' | 'none' = rows.some(
-      (value) => !value.certainty || value.certainty === 'unknown',
-    )
-      ? 'unknown'
-      : confirmed
-        ? 'confirmed'
-        : 'none'
-    return {
-      operationKey: operation.operationKey,
-      certainty,
-      remotePk: confirmed?.remote_pk ?? rows.find((value) => value.remote_pk)?.remote_pk ?? null,
-    }
-  })
+  const operations = await journalledStock(client, runId, authority.plan)
   const attachments = await attachmentStates(client, runId, authority.plan, operations)
   const cancelled = (await selectCancels(client, runId)).length
   const hasRequests = (await selectFirstStockIntent(client, runId)).length

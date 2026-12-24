@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { validate } from '@invimport/contracts'
-import { KEYS, MADE, partIssues, partNodes, partPreview, partRun } from './existing-part-round'
+import { LOST, kept, refusal } from './catalogue-round'
+import { KEYS, MADE, partIssues, partNodes, partPreview, partRun, type Results } from './existing-part-round'
 
 test('the existing Part round’s fixtures are shapes the server can send', () => {
   const read = {
@@ -28,4 +29,31 @@ test('the existing Part round’s fixtures are shapes the server can send', () =
     KEYS.manufacturerPart,
     KEYS.supplierPart,
   ])
+})
+
+test('a round works out what is ruled out and offered, as the server does', () => {
+  const supplierPart = (results: Results) => partRun(results).supported_effects!.at(-1)!
+
+  expect(supplierPart({ manufacturerPart: refusal() }).not_sent_because).toBe('not_made')
+  expect(supplierPart({ manufacturerPart: kept('8101') }).not_sent_because).toBe('kept_as_found')
+  expect(supplierPart({ tolerance: { conflict: 'part_locked' } }).not_sent_because).toBeUndefined()
+  expect(supplierPart({ manufacturerPart: MADE.manufacturerPart }).recovery_action).toBe(
+    'resume_effect',
+  )
+  expect(supplierPart({ manufacturerPart: LOST }).recovery_action).toBeNull()
+  expect(() => partRun({ tolerance: { certainty: 'unknown', rejected: true } })).toThrow(
+    'a refusal is never unknown',
+  )
+})
+
+test('the stock is added once each change is made or over, as the server goes on', () => {
+  expect(partRun(MADE)).toMatchObject({ state: 'settled_complete', confirmed_stock_ids: ['7101'] })
+  const short = { ...MADE, tolerance: refusal('data') }
+  expect(partRun(short)).toMatchObject({
+    state: 'settled_incomplete',
+    confirmed_stock_ids: ['7101'],
+  })
+  expect(partRun({})).toMatchObject({ state: 'settled_incomplete', confirmed_stock_ids: [] })
+  const lost = { ...MADE, supplierPart: LOST }
+  expect(partRun(lost)).toMatchObject({ state: 'recovery_required', confirmed_stock_ids: [] })
 })

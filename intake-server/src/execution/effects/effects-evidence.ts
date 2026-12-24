@@ -69,16 +69,22 @@ function samePrice(observed: unknown, expected: string) {
     : sameDecimal(observed, expected)
 }
 
-export function fieldsMatch(
-  value: unknown,
-  body: Record<string, string | string[] | null | boolean>,
-  rules: ReplyRules = EXACT_REPLIES,
-) {
+type SentFields = Record<string, string | string[] | null | boolean>
+
+export function fieldsMatch(value: unknown, body: SentFields, rules: ReplyRules = EXACT_REPLIES) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false
   }
-  const row = value as Record<string, unknown>
-  return Object.entries(body).every(([key, expected]) => {
+  return differingFields(value as Record<string, unknown>, body, rules).length === 0
+}
+
+/** The sent fields a record holds another value for, or doesn't have. */
+export function differingFields(
+  row: Record<string, unknown>,
+  body: SentFields,
+  rules: ReplyRules = EXACT_REPLIES,
+) {
+  const matches = ([key, expected]: [string, SentFields[string]]) => {
     if (key === 'tags' && Array.isArray(expected)) {
       return approvedTagsPresent(expected, row.tags)
     }
@@ -100,7 +106,9 @@ export function fieldsMatch(
     const observed =
       typeof row[key] === 'number' && Number.isSafeInteger(row[key]) ? String(row[key]) : row[key]
     return observed === expected
-  })
+  }
+
+  return Object.entries(body).flatMap((field) => (matches(field) ? [] : [field[0]]))
 }
 
 export function supportedResponseEvidence(

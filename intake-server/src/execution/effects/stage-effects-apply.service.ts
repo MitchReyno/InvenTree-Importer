@@ -21,6 +21,8 @@ import {
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
+import { acceptsNamedRecord } from './answer-apply.service.ts'
+import { checksRecord, recordToCheck } from './create-answers.ts'
 import { settleDeletedParent, type OwnRecordRead } from './deleted-parent.service.ts'
 import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
 import {
@@ -137,7 +139,7 @@ export async function applyStageEffect(
   states: SupportedState[],
 ): Promise<'continue' | 'stop'> {
   const effect = stageEffect(context.plan, step)
-  const verifying = recovery?.kind === 'verify_effect'
+  const verifying = checksRecord(recovery)
   const part = await targetPart(context, effect, current, verifying)
   if (!part) {
     return 'continue'
@@ -150,10 +152,21 @@ export async function applyStageEffect(
       read: () => transport.read(context.plan, { kind: 'get_part', pk: part }),
     })
 
-  if (verifying) {
-    await settle(
-      await verifyStageEffect(deps, context, transport, step, effect, part, recovery, current),
+  if (recovery && verifying) {
+    const own = await verifyStageEffect(
+      deps,
+      context,
+      transport,
+      step,
+      effect,
+      part,
+      recovery,
+      current,
     )
+    // The 404 of a record the operator named proves nothing about this fill.
+    if (recovery.kind !== 'name_record') {
+      await settle(own)
+    }
     return 'continue'
   }
   if (current.conflict || current.certainty === 'confirmed') {
@@ -471,7 +484,7 @@ async function sendStageWrite(
       () => transport.sendPartImage(context.plan, part, multipart.body, multipart.contentType),
       recovery,
     )
-    // As with an attachment, only the downloaded image can confirm the upload.
+    // As with an attachment, only the downloaded image can confirm the upload, unless it was refused.
     await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
     return null
   }
@@ -519,13 +532,14 @@ async function verifyDatasheet(
   const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
     (item) => item.operationKey === step.operationKey,
   )!
-  if (state.remotePks.length !== 1 || !state.createIntentId) {
+  const checked = recordToCheck(state, recovery)
+  if (!checked) {
     return null
   }
   const verification = await verifyPartAttachment({
     transfer: { version: fill.version },
     partPk: part,
-    remotePk: state.remotePks[0],
+    remotePk: checked.remotePk,
     artifactKey: fill.artifactKey,
     comment: DATASHEET_COMMENT,
     request: (requestKind, spec, send, max) =>
@@ -538,10 +552,11 @@ async function verifyDatasheet(
       deps.pool,
       context.runId,
       step.operationKey,
-      state.createIntentId,
-      state.remotePks[0],
+      checked.createIntentId,
+      checked.remotePk,
       part,
       verification,
+      acceptsNamedRecord(context, recovery, state),
     )
   }
   return verification?.record ?? null
@@ -561,10 +576,14 @@ async function verifyStageEffect(
   recovery: SupportedRecovery,
   current: SupportedState,
 ): Promise<OwnRecordRead | null> {
-  if (current.remotePks.length !== 1 || !current.createIntentId) {
+  const checked = recordToCheck(current, recovery)
+  if (!checked) {
     throw new Error('unattributed_effect_not_verifiable')
   }
-  await closeInterruptedWrites(context, step, current.remotePks[0])
+  const { remotePk, createIntentId } = checked
+  if (recovery.kind !== 'name_record') {
+    await closeInterruptedWrites(context, step, remotePk)
+  }
   if (effect.kind === 'datasheet_fill') {
     return verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
   }
@@ -572,7 +591,6 @@ async function verifyStageEffect(
     await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
     return null
   }
-  const remotePk = current.remotePks[0]
   const result = await performSupportedRequest(
     deps,
     context,
@@ -604,9 +622,10 @@ async function verifyStageEffect(
     context.runId,
     step.operationKey,
     result.intentId,
-    current.createIntentId,
+    createIntentId,
     outcome,
     remotePk,
+    acceptsNamedRecord(context, recovery, current),
   )
   return result
 }
@@ -665,7 +684,7 @@ async function verifyPartImage(
   const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
     (item) => item.operationKey === step.operationKey,
   )!
-  if (state.remotePks.length !== 1 || !state.createIntentId) {
+  if (state.rejected || state.remotePks.length !== 1 || !state.createIntentId) {
     return
   }
   const createIntentId = state.createIntentId

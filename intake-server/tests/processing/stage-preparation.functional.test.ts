@@ -857,8 +857,8 @@ describe('stage-preparation', () => {
     const [item] = await fixture.fake.items()
     const upload = lost.supported_effects?.find((effect) => effect.kind === 'stock_attachment')
     assert.deepEqual(
-      [upload?.certainty, upload?.manual_inspection, upload?.stock_item],
-      ['unknown', true, item.pk],
+      [upload?.certainty, upload?.effect_answers?.lost?.not_made_ready, upload?.stock_item],
+      ['unknown', false, item.pk],
     )
 
     const taken = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')

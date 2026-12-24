@@ -22405,6 +22405,14 @@
           {
             "const": "part_not_purchaseable",
             "type": "string"
+          },
+          {
+            "const": "create_not_made",
+            "type": "string"
+          },
+          {
+            "const": "record_kept_as_found",
+            "type": "string"
           }
         ]
       },
@@ -22546,6 +22554,157 @@
               {
                 "const": "unavailable",
                 "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "MatchingStock": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pk",
+          "quantity",
+          "location_pk",
+          "batch",
+          "inventree_created"
+        ],
+        "properties": {
+          "pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "quantity": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "location_pk": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            ]
+          },
+          "batch": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "inventree_created": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        }
+      },
+      "EffectRecordCheck": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "remote_pk",
+          "found",
+          "fields",
+          "keepable"
+        ],
+        "properties": {
+          "remote_pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "const": "differs",
+                "type": "string"
+              },
+              {
+                "const": "elsewhere",
+                "type": "string"
+              },
+              {
+                "const": "older",
+                "type": "string"
+              },
+              {
+                "const": "missing",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ]
+          },
+          "fields": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "pattern": "^[A-Za-z_]{1,64}$",
+              "type": "string"
+            }
+          },
+          "keepable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EffectAnswers": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lost",
+          "check"
+        ],
+        "properties": {
+          "lost": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "not_made_from",
+                  "not_made_ready",
+                  "matching_stock",
+                  "stock_unread"
+                ],
+                "properties": {
+                  "not_made_from": {
+                    "maxLength": 40,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                    "type": "string"
+                  },
+                  "not_made_ready": {
+                    "type": "boolean"
+                  },
+                  "matching_stock": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MatchingStock"
+                    }
+                  },
+                  "stock_unread": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EffectRecordCheck"
               }
             ]
           }
@@ -22699,9 +22858,13 @@
           "conflict": {
             "$ref": "#/components/schemas/SupportedEffectConflict"
           },
-          "manual_inspection": {
-            "const": true,
-            "type": "boolean"
+          "effect_answered_at": {
+            "maxLength": 40,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+            "type": "string"
+          },
+          "effect_answers": {
+            "$ref": "#/components/schemas/EffectAnswers"
           },
           "key_owner": {
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
@@ -22742,9 +22905,17 @@
             "const": true,
             "type": "boolean"
           },
-          "dependency_conflict": {
-            "const": true,
-            "type": "boolean"
+          "not_sent_because": {
+            "anyOf": [
+              {
+                "const": "not_made",
+                "type": "string"
+              },
+              {
+                "const": "kept_as_found",
+                "type": "string"
+              }
+            ]
           },
           "parent_deleted": {
             "const": true,
@@ -23967,6 +24138,72 @@
       "ManualRunCommand": {
         "$ref": "#/components/schemas/Cancellation"
       },
+      "EffectAnswer": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "remote_pk"
+            ],
+            "properties": {
+              "kind": {
+                "const": "name_record",
+                "type": "string"
+              },
+              "remote_pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "not_these"
+            ],
+            "properties": {
+              "kind": {
+                "const": "settle_not_made",
+                "type": "string"
+              },
+              "not_these": {
+                "maxItems": 100,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "remote_pk"
+            ],
+            "properties": {
+              "kind": {
+                "const": "keep_as_found",
+                "type": "string"
+              },
+              "remote_pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
       "ManualRecoveryCommand": {
         "anyOf": [
           {
@@ -24066,6 +24303,29 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                   "type": "string"
                 }
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "expected_run_revision",
+              "effect_key",
+              "answer"
+            ],
+            "properties": {
+              "expected_run_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "effect_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "answer": {
+                "$ref": "#/components/schemas/EffectAnswer"
               }
             }
           }

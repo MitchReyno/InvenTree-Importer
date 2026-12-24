@@ -43,6 +43,15 @@ describe('inventree-1.5.0-fake', () => {
     return copy
   }
 
+  /** A reply whose items' creation times keep only their form, since each run makes new items. */
+  function untimed(value: unknown): unknown {
+    return JSON.parse(JSON.stringify(value), (key, field: unknown) =>
+      key === 'creation_date' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(field))
+        ? 'YYYY-MM-DD HH:MM'
+        : field,
+    )
+  }
+
   function barcodeHash(data: string) {
     return createHash('md5').update(data).digest('hex')
   }
@@ -193,8 +202,8 @@ describe('inventree-1.5.0-fake', () => {
       const recordedRows = recorded.response.body as Json[]
       assert.strictEqual(rows.length, 1, name)
       assert.deepEqual(
-        without(rows[0], ['pk']),
-        without(recordedRows[0], ['pk', ...OMITTED_STOCK_KEYS]),
+        untimed(without(rows[0], ['pk'])),
+        untimed(without(recordedRows[0], ['pk', ...OMITTED_STOCK_KEYS])),
         name,
       )
     }
@@ -232,8 +241,8 @@ describe('inventree-1.5.0-fake', () => {
       assert.strictEqual(read.status, 200)
       // The recorded item carried a key; this one is fresh.
       assert.deepEqual(
-        without(read.body, ['pk', 'barcode_hash']),
-        without(recorded.response.body, ['pk', 'barcode_hash', 'part_detail']),
+        untimed(without(read.body, ['pk', 'barcode_hash'])),
+        untimed(without(recorded.response.body, ['pk', 'barcode_hash', 'part_detail'])),
         name,
       )
       assert.strictEqual((read.body as Json).barcode_hash, '')
@@ -261,11 +270,11 @@ describe('inventree-1.5.0-fake', () => {
         mapped(recorded.request.body, recordedPk, fakePk),
       )
       assert.deepEqual(
-        reply,
-        {
+        untimed(reply),
+        untimed({
           status: recorded.response.status,
           body: withoutPartDetail(mapped(recorded.response.body, 5, item)),
-        },
+        }),
         name,
       )
     }
@@ -431,7 +440,6 @@ describe('inventree-1.5.0-fake', () => {
       ['GET', '/api/build/', undefined, 'unknown-token'],
       // InvenTree's own JSON barcode is recorded, but the `/4` steps only scan their own keys.
       ['POST', '/api/barcode/', { barcode: '{"stockitem":1}' }, FAKE_WRITER_TOKEN],
-      ['POST', '/api/barcode/link/', { barcode: 'bi1:x:y', stockitem: 99999 }, FAKE_WRITER_TOKEN],
       ['POST', '/api/barcode/unlink/', { stockitem: item }, FAKE_WRITER_TOKEN],
       ['POST', '/api/stock/', ITEM_BODY, FAKE_READER_TOKEN],
       ['POST', '/api/stock/', { ...ITEM_BODY, batch: 'B7' }, FAKE_WRITER_TOKEN],
@@ -446,6 +454,15 @@ describe('inventree-1.5.0-fake', () => {
       assert.strictEqual(reply.status, 501, `${method} ${path}`)
       assert.ok((reply.body as Json).fake_unmodelled, `${method} ${path}`)
     }
+  })
+
+  test('a link to an item that isn’t there is refused, naming the item', async () => {
+    const link = { barcode: 'bi1:x:y', stockitem: 99999 }
+    const reply = await send('POST', '/api/barcode/link/', link)
+    assert.strictEqual(reply.status, 400)
+    assert.deepEqual(reply.body, {
+      stockitem: ['Invalid pk "99999" - object does not exist.'],
+    })
   })
 
   test('a deleted stock item, Part or attachment reads as recorded', async () => {

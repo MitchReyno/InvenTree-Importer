@@ -11,9 +11,11 @@ import {
   type SupportedJournalContext,
 } from '#/execution/effects/effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import {
+  selectSupportedRecovery,
+  type RecoverySelection,
+} from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { EXISTING_PART, fileBytes } from './effects-run-plan.ts'
 import { ownedProfile } from './executor-run.ts'
 import { approvedRows, fakeExecutor, RUN, type FakeExecutor } from './fake-executor.ts'
@@ -112,7 +114,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
       tables.executor_guard![0]!.active_run = LATER_RUN.runId
       await retainSupportedIndex(client, LATER_RUN.runId, later)
     },
-    recover: (key: string, kind: SupportedRecoveryKind) =>
+    recover: (key: string, kind: RecoverySelection) =>
       selectSupportedRecovery(client, RUN.runId, key, RUN.actorId, kind),
     states,
     state: async (key: string) =>
@@ -122,9 +124,13 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
 }
 
 /** An approved run of a plan that makes `records`. */
-export async function newRecordsRun(records: NewRecords = {}, instead?: Instead) {
+export async function newRecordsRun(
+  records: NewRecords = {},
+  instead?: Instead,
+  state?: FakeExecutor,
+) {
   const planned = newRecordsPlan(records)
-  return { ...planned, ...(await effectsRun(planned.plan, instead)) }
+  return { ...planned, ...(await effectsRun(planned.plan, instead, state)) }
 }
 
 /** Journals a datasheet fill that found a datasheet already on its Part, so sent nothing. */

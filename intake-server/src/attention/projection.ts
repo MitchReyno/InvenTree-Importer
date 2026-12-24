@@ -1,7 +1,9 @@
 import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
+  onlyKept,
   questionView,
+  recoverable,
   type QuestionViewStep,
   type AttentionItemDto,
   type BatchAttentionDto,
@@ -219,6 +221,16 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
     }))
 }
 
+function runTitle(run: ManualWorkspaceDto['runs'][number]) {
+  if (!FAILED_RUN_STATES.has(run.state)) {
+    return 'Some changes may or may not have been applied'
+  }
+  if (recoverable(run)) {
+    return 'A run needs recovery'
+  }
+  return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
+}
+
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
   return manual.runs
     .filter(
@@ -228,9 +240,7 @@ function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] 
       key: `result:${run.run_id}`,
       group: 'result' as const,
       tab: 'changes' as const,
-      title: FAILED_RUN_STATES.has(run.state)
-        ? 'A run needs recovery'
-        : 'Some changes may or may not have been applied',
+      title: runTitle(run),
       detail: null,
       route: `${batchId}/changes/added/${run.run_id}`,
     }))

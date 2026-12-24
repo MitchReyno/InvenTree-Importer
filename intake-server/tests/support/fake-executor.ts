@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { Route } from '@invimport/test-kit/fake-pool'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/digest.ts'
 import { attachmentOperations, encodeExecutablePlan } from '#/execution/media-plan.ts'
@@ -261,6 +261,48 @@ export interface FakeExecutor {
   defaults?: (table: string, written: number) => Row
   /** The triggers of tables `tables` adds. */
   written?: (table: string, row: Row) => void
+  /** The stock items each of the preparation's list reads found (`listReceipt`, match-gate). */
+  heldStock?: readonly (readonly string[])[]
+}
+
+/** One list read of a Part's stock as preparation keeps it (`match-gate.service.ts`). */
+function preparationRead(pks: readonly string[]) {
+  const page = { limit: 100, offset: 0 }
+  const intent = Buffer.from(
+    canonicalRecord({ schema_version: 1, read: 'list_stock', filters: { part: '29' }, page }),
+  )
+  const receipt = Buffer.from(canonicalRecord({ outcome: 'found', count: pks.length, pks }))
+  return {
+    intent_bytes: intent,
+    intent_digest: sha256(intent),
+    receipt_bytes: receipt,
+    receipt_digest: sha256(receipt),
+  }
+}
+
+/** Which of `pks` another effect of `kinds` has, by its reply, its check or a kept record. */
+function takenBy(tables: Tables, asked: Record<'runId' | 'key' | 'kinds' | 'pks', unknown>) {
+  const others = tables.executor_supported_operation!.filter(
+    (row) =>
+      (asked.kinds as unknown[]).includes(row.kind) &&
+      !(row.run_id === asked.runId && row.operation_key === asked.key),
+  )
+  const about = (table: string) =>
+    tables[table]!.filter((row) =>
+      others.some(
+        ({ run_id, operation_key }) => run_id === row.run_id && operation_key === row.operation_key,
+      ),
+    )
+  const kept = about('executor_supported_conflict')
+    .filter((row) => row.reason === 'record_kept_as_found')
+    .map((row) => row.intent_id)
+  const taken = new Set([
+    ...about('executor_supported_effect').flatMap((row) => row.remote_pks as string[]),
+    ...about('executor_supported_assessment')
+      .filter((row) => row.outcome === 'matches' || kept.includes(row.intent_id))
+      .map((row) => row.remote_pk as string),
+  ])
+  return (asked.pks as string[]).filter((pk) => taken.has(pk)).map((pk) => ({ pk }))
 }
 
 /**
@@ -279,6 +321,7 @@ export function fakeExecutor({
   keys = {},
   defaults = () => ({}),
   written: trigger,
+  heldStock = [],
 }: FakeExecutor = {}) {
   const deployment = {
     id: plan.deploymentId,
@@ -440,6 +483,16 @@ export function fakeExecutor({
         find('executor_supported_intent', 'id', id).filter(
           (row) => row.run_id === runId && row.kind === 'create',
         ),
+    },
+    // `selectPreparationReads`: a run of these tables approved a preparation that kept `heldStock`.
+    {
+      match: 'JOIN public.manual_list_read_intent i',
+      reply: () => heldStock.map(preparationRead),
+    },
+    // `selectTakenRecords`: the records other effects of the given kinds have on the target.
+    {
+      match: 'AS taken(pk)',
+      reply: ([, runId, key, kinds, pks]) => takenBy(tables, { runId, key, kinds, pks }),
     },
     // `selectWitnessedCreate`
     {
