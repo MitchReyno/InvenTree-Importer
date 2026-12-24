@@ -24,6 +24,7 @@ import { transaction } from '#/db/database.ts'
 import {
   batchReadConfig,
   identityHoldsStages,
+  readStageHolds,
   lotFieldState,
 } from '#/processing/field-questions.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
@@ -608,6 +609,19 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
     }
     await checkInvariants(batch, trace)
   }
+  await checkSharedHolds(batch)
+}
+
+/** One read of many lots gives each the hold a fresh check gives it. */
+async function checkSharedHolds(batch: Batch) {
+  const { lots } = await freshState(batch)
+  await transaction(batch.fixture.db.pool, async (client) => {
+    const shared = readStageHolds(client)
+    for (const { lot, holds } of lots) {
+      assert.strictEqual(await shared(lot.id), holds, `lot ${lot.label}: the shared hold`)
+      saw(`shared ${holds ? 'held' : 'free'}`)
+    }
+  })
 }
 
 /** What an attempt's session has sent so far: a held turn sends nothing. */

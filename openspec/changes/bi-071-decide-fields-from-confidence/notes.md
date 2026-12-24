@@ -1316,6 +1316,12 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - Impact of the fixes: `readStageHolds` is the only code changed. Its readers are the same reads as before, each inside one call that writes nothing, so a kept answer cannot go stale in it. A failed ask is kept too, and fails the read as it did.
 
+### PR-D: review round 2 of the read fix (Claude Opus 5.6, `2890b4fdf`)
+
+- Nothing blocking; merged as #1389. Its three small points went to the next PR: the field outcomes sequence test compares the shared holds with fresh ones at the end of each run (once per run, since every step would add a batch read each time), a comment was rewrapped, and the session list has its own `TODO(#1390)`.
+
+- The first full CI run failed one integration shard before any test ran, because its database container did not start. The rerun passed.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
