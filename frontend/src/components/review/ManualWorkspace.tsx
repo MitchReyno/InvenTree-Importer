@@ -3,6 +3,7 @@ import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { answerReadIn } from '#/changes/answer-due'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
@@ -154,7 +155,7 @@ export function ManualWorkspace({
   const workspaceFresh = useFreshRead({
     queryKey: workspaceKey,
     queryFn: () => client.workspace(batch.id),
-    refetchInterval: pollInterval,
+    refetchInterval: (read) => pollInterval || answerReadIn(read?.runs ?? [], Date.now()),
     // The stored projection keeps Review's lots only; Changes waits for its own read.
     restored: stage === 'review' ? restoredWorkspace : undefined,
   })

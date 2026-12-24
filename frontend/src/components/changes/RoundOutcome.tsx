@@ -103,6 +103,12 @@ function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: Appr
   return lostCreate(run, operation, writesTo)
 }
 
+/** Where InvenTree has an item whose lot gives no location: it uses the Part's default one. */
+function placedText(pk: string, locationName: (pk: string) => string | undefined) {
+  const name = locationName(pk)
+  return `The lot has no location. InvenTree has the item in ${name ? `${name} (#${pk})` : `location #${pk}`}.`
+}
+
 /** Why a round needs checking. */
 const RECOVERY_NOTE =
   'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.'
@@ -424,6 +430,9 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
   const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
   const held = heldRecords(run, batch, named)
 
+  const locationName = (pk: string) =>
+    batch.observations.findLast((item) => item.model === 'location' && item.pk === pk)?.label
+
   function neededBy(effect: SupportedEffectResultDto) {
     const needed = neededPart(effect, effects)
     const name = needed && written(needed, named, batch)
@@ -493,10 +502,7 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
           answer={(answer) =>
             command(run, 'recover', { kind: 'answer', key: effect.operation_key, answer })
           }
-          locationName={(pk) =>
-            batch.observations.findLast((item) => item.model === 'location' && item.pk === pk)
-              ?.label
-          }
+          locationName={locationName}
           targetUrl={targetUrl}
         />
       ))}
@@ -519,6 +525,9 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
               notAdded(run, operation, held.get(operation.operation_key))
             )}
           </Paragraph>
+          {operation.unplaced?.location_pk && (
+            <Small>{placedText(operation.unplaced.location_pk, locationName)}</Small>
+          )}
           {operation.certainty === 'unknown' && operation.remote_pk && (
             <Small>
               Matched stock item {operation.remote_pk}; its full result is not confirmed yet.

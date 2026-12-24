@@ -45,6 +45,18 @@ describe('what to look for in InvenTree', () => {
     expect(lost(LOT)!.look).toBe('a stock item of 27C256 EPROM in Drawer 43, quantity 12')
   })
 
+  it('says where InvenTree may put stock its lot gives no location', () => {
+    const stock = made.supported_effects!.find((effect) => effect.operation_key === LOT)!
+    const operations = made.operations.map((line) => ({
+      ...line,
+      location_label: 'No location',
+      unplaced: { location_pk: null },
+    }))
+    expect(lostFor(stock, { ...made, operations })!.look).toBe(
+      'a stock item of 27C256 EPROM in the Part’s default location, or with none, quantity 12',
+    )
+  })
+
   it('names an uploaded file by the start of its name and what it is on', () => {
     const upload = { artifact_key: 'a1' }
     expect(lostFor(onPart({ kind: 'part_attachment', inputs: upload }))!.look).toBe(

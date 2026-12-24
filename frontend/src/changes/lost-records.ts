@@ -99,8 +99,11 @@ function partOf(effect: Effect, run: ManualRunDto) {
 const stockLine = (effect: Effect, run: ManualRunDto) =>
   run.operations.find((item) => item.operation_key === effect.operation_key)
 
-/** A stock line's item, as its plan names it. */
+/** A stock line's item, as its plan names it. InvenTree gives a line with no location its Part's. */
 export function stockSought(line: ManualRunDto['operations'][number] | undefined) {
+  if (line?.unplaced) {
+    return `a stock item of ${line.part_label ?? 'its Part'} in the Part’s default location, or with none`
+  }
   return line?.part_label && line.location_label
     ? `a stock item of ${line.part_label} in ${line.location_label}`
     : 'a stock item of its Part in its location'

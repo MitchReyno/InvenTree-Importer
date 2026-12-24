@@ -21,6 +21,7 @@ import {
 } from './inventree-1.5.0-fake.ts'
 import {
   admit,
+  day,
   filtered,
   id,
   is,
@@ -269,7 +270,10 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'stock',
-    [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text }), paged(NEWEST_STOCK)],
+    [
+      filtered(STOCK_LIST, { part: id, batch: text, tags__name: text }),
+      paged(NEWEST_STOCK, { created_after: day }),
+    ],
     TRANSPORT,
   ),
   reads('stock', 'stock_read.json, stock_read_tags.json, D3', undefined, TAGS),

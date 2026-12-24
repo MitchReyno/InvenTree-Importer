@@ -44,6 +44,7 @@ The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, 
 
 **Seed what a write names.** Seed categories, links, Parts and existing company parts with `fake.seedMatch`, and templates and companies with `fake.seedCatalogue`. `fake.holdTag(name)` has another record hold a tag. These get 501 when a record they name isn't held: a link, a child category, a manufacturer or supplier part, an attachment on one, on a company or on a stock item, a Part image, a parameter create or `PATCH` (its template), a category list's unseeded parent below the generated range, and a list with `part_detail`.
 Reads of unseeded Parts, categories, templates, links, companies and locations below the generated ranges still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. A Part in the generated range that no create made is missing: its read is a 404 and a stock create on it a 400.
+A create under a held tag, in any case, stores and answers InvenTree's spelling of it, for a Part as for a stock item.
 A deleted category, template, category link, location, company, manufacturer part or supplier part is missing too, as is one in the generated range that no create made: its read is a 404, recorded for a location and a company. A create that names a missing record in a related field gets DRF's 400 `Invalid pk`. To reach a 501 for an unseeded record, name a PK below the generated range.
 `fake.deleteCatalogue(model, pk)` deletes a category, template, category link or company as InvenTree does (`inventree-1.5.0-catalogue-delete.ts`, read from the source): a category's Parts and children move to its parent, and what InvenTree cascades goes too. `fake.renameCatalogue(model, pk, name)` renames a category, template or company.
 `fake.lockPart(pk, locked)` locks a Part, whose parameter writes then get the 400 of `check_parameter_save` (part/models.py, read from the source). `fake.setCompanyRoles` changes whether a seeded company is a manufacturer or supplier.
@@ -78,7 +79,7 @@ Category, template, link, company and location creates, attachment uploads and a
 **Writes answer more than reads.** InvenTree puts every optional field in a write's reply, and in a read's only those asked for or on by default (`is_field_included`, InvenTree/serializers.py; read from the source). So a category's `path` or a company's `tags` come back from its create and not from a plain read.
 
 **Refused with 501**, because nobody recorded InvenTree's answer: units other than `ohm` on a new template (except the two recorded refusals, `bogons` and units on a checkbox), a partial detail `PATCH`, a repeated Part, parameter, company part or location, and an attachment whose file name is taken. Record the real answer before modelling one.
-A few answers come from 1.5.0's source instead, each cited as not recorded. Besides the filters above, a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values. A value outside a template's choices, and a company part for a company without the role or a Part that isn't purchaseable, get InvenTree's 400.
+A few answers come from 1.5.0's source instead, each cited as not recorded. Besides the filters above, a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values. A checkbox's value is stored as `True` or `False`, as `str2bool` reads the word sent. A value outside a template's choices, and a company part for a company without the role or a Part that isn't purchaseable, get InvenTree's 400.
 
 These faults store the write, then lose its reply: `category_create_lost`, `template_create_lost`, `category_link_lost`, `manufacturer_create_lost`, `manufacturer_part_create_lost`, `supplier_part_create_lost`, `parameter_update_lost`, `stock_tags_lost`, and `attachment_drop_<model_type>` for one kind of record where `attachment_drop` takes every upload. A refused request answers as it would without the fault.
 `category_malformed`, `template_malformed`, `category_link_malformed` and `maker_malformed` store the create and answer with its `pk` alone, so the record's key is kept but nothing confirms it.
@@ -101,6 +102,16 @@ The `/5` tables live in a test's own database:
 | `fake_locked_part`                   | `fake.lockPart(pk)`                                                                       | `fake.lockPart(pk, false)`                             | Part detail reads, parameter creates and `PATCH`       |
 | `fake_unpurchaseable_part`           | `fake.setPurchaseable(pk, false)`                                                         | `fake.setPurchaseable(pk, true)`                       | Part detail reads, company part lists and creates      |
 | `fake_deleted_catalogue`             | `fake.deleteCatalogue`                                                                    | Never                                                  | Catalogue reads and lists, creates that name one       |
+
+### What InvenTree changes before it answers
+
+Both 1.5.0 behaviours do what `StockList.create` and its filters do, read from the source and not recorded:
+
+- `fake.setDefaultLocation(part, location)` gives a Part a default location, where a stock create that sends `null` puts its item. Deleting the location clears it.
+- One Part's newest stock is refused with a 400 once the Part is deleted. It is never an empty list.
+- `fake.addItem` takes `created: null` for an item with no creation date. PostgreSQL lists those first, and `created_after` leaves them out.
+
+A reply that only repeats what was sent hides a comparison that is too strict. When a write gains a field, check what InvenTree makes of it first.
 
 ### Faults and changes by others
 

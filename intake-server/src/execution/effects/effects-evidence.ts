@@ -1,4 +1,5 @@
 import { attributionJson, strictJson } from '@invimport/contracts/json'
+import { holdsValue } from '#/inventory/parameter-values.ts'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { responsePk } from '#/execution/response.ts'
@@ -23,7 +24,8 @@ export function attributedPks(value: unknown): string[] {
 /**
  * How a create's reply is read. `/1`–`/3` compare sent values exactly. Later ones follow InvenTree
  * 1.5.0 (design D5): a stock create answers a one-element list, a quantity comes back as a number
- * and is compared as a decimal, and a model sent as `part` reads back as `part.part`.
+ * and is compared as a decimal, and a model sent as `part` reads back as `part.part`. It puts an
+ * item sent with no location in its Part's default one (`StockList.create`, stock/api.py:1150).
  */
 export interface ReplyRules {
   real: boolean
@@ -102,6 +104,13 @@ export function differingFields(
     }
     if (rules.real && key === 'model_type' && typeof expected === 'string') {
       return row.model_type === (MODEL_LABELS[expected] ?? expected)
+    }
+    if (rules.real && key === 'data' && typeof expected === 'string') {
+      return holdsValue(row, expected)
+    }
+    // Only a stock create sends `location`; a new location's own is `parent`.
+    if (rules.real && key === 'location' && expected === null) {
+      return 'location' in row
     }
     const observed =
       typeof row[key] === 'number' && Number.isSafeInteger(row[key]) ? String(row[key]) : row[key]

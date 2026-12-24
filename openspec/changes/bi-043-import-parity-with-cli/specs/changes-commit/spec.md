@@ -84,7 +84,7 @@ An uncertain stock result SHALL be checked as the run's own plan allows, whateve
 
 ### Requirement: Added answers for a lost create
 
-A create with no retained record SHALL take an InvenTree ID or link, or "Nothing was made". Added SHALL say from the server's own answer when "Nothing was made" becomes available. For stock that may be the item, it SHALL show each one's ID with a link, quantity, location, batch and creation time, labelled as InvenTree's own time, and offer to use it or to rule out every item shown.
+A create with no retained record SHALL take an InvenTree ID or link, or "Nothing was made". Added SHALL say from the server's own answer when "Nothing was made" becomes available, and offer it from then without a reload. For stock that may be the item, it SHALL show each one's ID with a link, quantity, location, batch and creation time, labelled as InvenTree's own time, and offer to use it or to rule out every item shown.
 
 #### Scenario: Stock that may be the item
 

@@ -381,6 +381,18 @@ The answer is then refused, and the row shows each such item: its ID with a link
 
 An item's own read counts only when it answers 200 with the item asked for, or 404. If any read of the look fails, the answer settles nothing and the row says so.
 
+**What the list leaves out.** It asks for items created since the day before the send, so it holds none that lacks a creation date. InvenTree dates every item it creates, so an undated one isn't what the create made. Without the day, PostgreSQL lists undated items first, and 100 of them would hide the new one.
+
+**A deleted Part finishes the look.** InvenTree answers 400 for good to a stock list that names a Part it no longer has. When the list isn't a 200, the app reads the Part. Only its own deleted-record 404 counts: InvenTree deletes a Part's stock with it, so nothing is left to contradict the answer. Any other reply is a failed read.
+
+**A comparison allows what InvenTree makes of a value.** From `/4` on, one set of rules (`differingFields`) serves the create's reply, a check, an answer and the stock read:
+
+- a stock item sent with no location may be in any, since InvenTree gives it the Part's default one. The page then says where InvenTree has it;
+- a checkbox value sent as `Yes` or `1` is held as `True`, and `No` or `0` as `False`;
+- a tag has the spelling InvenTree already had for it, in any case.
+
+Every other sent field must read back as it was sent. `notes.md` lists each write, what InvenTree 1.5.0 can change in it, and the source.
+
 **For every answer:**
 
 - **An ID already attributed** to another effect on the target, for the same model, is refused in the command and again under the target lock before the match is recorded.
@@ -403,7 +415,7 @@ An item's own read counts only when it answers 200 with the item asked for, or 4
 - **Refused:** "InvenTree refused this parameter template's units, so nothing was created. It isn't sent again.", then how else to add it, and the link to where the value is set. Until task 15 that is a new draft or lot; a value for a Part already made is added in InvenTree.
 - **Refused update:** "InvenTree refused the new value, so the value wasn't changed. It isn't sent again.", then where to set it instead. A Part image, barcode or tags each say what wasn't changed. What a refused link rules out says the item was never linked to its intake barcode, not that a record was never made.
 - **Lost, and every upload InvenTree didn't confirm:** "It isn't known whether InvenTree kept this. Look there for the category "Memory". It is never sent again.", then the ID field with **Check it**, and **Nothing was made**. A 500 or a 403 ends here too, so the text doesn't claim the answer was lost. A template, link, parameter or upload has no page that shows its ID, so the row links InvenTree's own list of them.
-- **Not yet:** the server says when "Nothing was made" becomes available, so the page doesn't use its own clock.
+- **Not yet:** the server says when "Nothing was made" becomes available, and only its answer opens the button. The page shows that time, rounded up to the minute, and reads the run again just after it. The browser's clock may be wrong, so the page also reads every minute before then, and every ten seconds while the server still says it is too early.
 - **Maybe being sent:** "InvenTree may be adding this now. Its result isn't known yet.", with nothing to look for.
 - **After an answer:** the usual created text, or "You said nothing was made" or "You kept #42 as it is", each with the time.
 - **Counts:** a refusal no longer counts as unknown, and a round with only refusals reads as stopped, not as needing a check. Its item in the needs-you list says "Some changes weren't made", not that a run needs recovery.

@@ -68,14 +68,20 @@ describe('transport-fifth', () => {
   test('a Part’s newest stock is one page of its own items, not its variants’', async () => {
     const { calls, transport } = recording('inventree-effects/1')
 
-    await transport.listNewestStock(binding, { part: '29', offset: 25 })
+    await transport.listNewestStock(binding, {
+      part: '29',
+      createdAfter: '2026-01-02',
+      offset: 25,
+    })
 
     assert.deepEqual(calls, [
-      'GET /api/stock/?part=29&include_variants=false&ordering=-creation_date&limit=25&offset=25',
+      'GET /api/stock/?part=29&include_variants=false&created_after=2026-01-02' +
+        '&ordering=-creation_date&limit=25&offset=25',
     ])
     for (const input of [
-      { part: '29&location=1', offset: 0 },
-      { part: '29', offset: -1 },
+      { part: '29&location=1', createdAfter: '2026-01-02', offset: 0 },
+      { part: '29', createdAfter: '2026-01-02', offset: -1 },
+      { part: '29', createdAfter: '2026-01-02&location=1', offset: 0 },
     ]) {
       await expect(transport.listNewestStock(binding, input)).rejects.toThrow(
         'list_operation_refused',

@@ -251,7 +251,8 @@ export function existingPartPlan() {
       ...target,
       kind: 'parameter',
       template: '202',
-      value: '1%',
+      // A checkbox's word, which InvenTree 1.5.0 stores as `True`.
+      value: 'Yes',
       expected: { row: EMPTY_PARAMETER, data: '' },
     },
   } satisfies Record<string, GapsFill>

@@ -44,9 +44,11 @@ describe('LostRecordAnswers', () => {
   })
 
   it('takes “Nothing was made” only once the server does, and says when that is', async () => {
-    const { answer } = show({ not_made_ready: false })
+    const { answer } = show({ not_made_ready: false, not_made_from: '2026-12-20T11:05:30.000Z' })
     expect(screen.getByRole('button', { name: 'Nothing was made' })).toBeDisabled()
     expect(screen.getByText(/so this can be answered from/)).toBeVisible()
+    // The text shows no seconds, so it gives the minute after.
+    expect(screen.getByRole('time')).toHaveAttribute('datetime', '2026-12-20T11:06:00.000Z')
     expect(answer).not.toHaveBeenCalled()
   })
 

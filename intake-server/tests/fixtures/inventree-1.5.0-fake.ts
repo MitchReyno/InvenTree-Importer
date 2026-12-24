@@ -7,6 +7,7 @@ import { pickerRead } from './inventree-1.5.0-pickers.ts'
 import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   answer,
+  INVALID_CHOICE,
   notFound,
   locationDeleted,
   missingPk,
@@ -182,7 +183,9 @@ function barcodeHash(data: string) {
 export async function initializeInventreeFake(pool: Pool) {
   await pool.query(
     `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
-     ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz NOT NULL DEFAULT now();
+     -- \`creation_date\` can be null (stock/models.py:1315), though a create always sets it.
+     ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz DEFAULT now();
+     CREATE TABLE IF NOT EXISTS fake_part_default (part text PRIMARY KEY, location text NOT NULL);
      -- An item someone adds by hand (addItem) answers no request of the app's.
      ALTER TABLE fake_stock ALTER COLUMN request_id DROP NOT NULL;
      CREATE TABLE IF NOT EXISTS fake_deferred_link (
@@ -243,15 +246,25 @@ export async function takeFromItem(pool: Pool, item: string) {
   ])
 }
 
+/** Someone gives a Part a default location, where a create that names none then puts its item. */
+export async function setDefaultLocation(pool: Pool, part: string, location: string) {
+  await pool.query(
+    `INSERT INTO fake_part_default (part, location) VALUES ($1, $2)
+     ON CONFLICT (part) DO UPDATE SET location = EXCLUDED.location`,
+    [part, location],
+  )
+}
+
 /** Someone adds an item in InvenTree, now unless `created` says when. Returns its PK. */
 export async function addItem(
   pool: Pool,
-  item: { part: string; location: string | null; quantity: string; created?: Date },
+  /** A null `created` is an item with no creation date, as the field allows. */
+  item: { part: string; location: string | null; quantity: string; created?: Date | null },
 ) {
   const stored = await pool.query<{ pk: string }>(
     `INSERT INTO fake_stock (part, location, quantity, barcode, created)
-     VALUES ($1, $2, $3, '', COALESCE($4, now())) RETURNING pk`,
-    [item.part, item.location, item.quantity, item.created ?? null],
+     VALUES ($1, $2, $3, '', CASE WHEN $5 THEN now() ELSE $4 END) RETURNING pk`,
+    [item.part, item.location, item.quantity, item.created ?? null, item.created === undefined],
   )
   return stored.rows[0]!.pk
 }
@@ -369,6 +382,8 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
         pk,
         parent === null ? null : String(parent),
       ])
+      // `on_delete=SET_NULL` (Part.default_location, part/models.py:1198).
+      await pool.query('DELETE FROM fake_part_default WHERE location = $1', [pk])
       // `/5` keeps a parent's PK as a number, and earlier behaviours as the text that was sent.
       await pool.query(
         `UPDATE fake_record SET body = jsonb_set(body, '{parent}', $2::jsonb)
@@ -443,7 +458,7 @@ interface StockRow {
   location: string | null
   quantity: string
   barcode_hash: string
-  creation_date: string
+  creation_date: string | null
   /** `/5` only: the details a create or `PATCH` stored, in the reply's own fields. */
   details?: Json
   /** `/5` only: whether a `PATCH` changed the item. */
@@ -771,7 +786,8 @@ function ownedRead(path: string) {
  * `stock_create_*.json`: 201 with a one-element list, the quantity as a number, `barcode_hash`
  * empty however a `barcode` was sent, and `tags` echoed but not stored
  * (`sequence_stock_tag_writes.json`), with or without `?tags=true`. A deleted Part is refused with
- * 400 (`StockList.create`, stock/api.py; not recorded). `/5` also stores the item's details
+ * 400 (`StockList.create`, stock/api.py; not recorded). One sent with no location goes to its Part's
+ * own default, if it has one (stock/api.py:1150; not recorded). `/5` also stores the item's details
  * (`stockDetails`); a refused detail stores nothing.
  */
 async function stockCreate(
@@ -835,9 +851,10 @@ async function stockCreate(
     if (fifth && location !== null && !(await locationKnown(client, location))) {
       return unmodelledAnswer('stock_location_missing')
     }
+    const placed = location ?? (await defaultLocation(client, part))
     const rows: Json[] = []
     for (let count = fault === 'stock_two_rows' ? 2 : 1; count > 0; count -= 1) {
-      const created = await insertStock(client, requestId, part, location, quantity)
+      const created = await insertStock(client, requestId, part, placed, quantity)
       if (fifth) {
         await storeStockDetails(client, created.pk, details.stored, false)
       }
@@ -856,6 +873,14 @@ async function stockCreate(
     return
   }
   answer(response, outcome)
+}
+
+async function defaultLocation(client: Client, part: string) {
+  const found = await client.query<{ location: string }>(
+    'SELECT location FROM fake_part_default WHERE part = $1',
+    [part],
+  )
+  return found.rows[0]?.location ?? null
 }
 
 /** `StockItem.quantity` (stock/models.py): 15 digits, five of them decimal. Zero is unrecorded. */
@@ -909,8 +934,11 @@ async function stockReadRequest(
 
 /**
  * One Part's own items, newest first, each a whole item (`stock_list_for_part.json`). `StockList`
- * orders by `creation_date` when asked (stock/api.py:1344); items of one time are in the order the
- * database gives, here by PK. A seeded item has no creation time to order by.
+ * orders by `creation_date` when asked (stock/api.py:1344), then by PK the same way
+ * (`InvenTreeOrderingFilter`, InvenTree/filters.py), and PostgreSQL puts an item with no date first.
+ * `created_after` is a day's midnight in the server's zone (`InvenTreeDateFilter`), here UTC, and
+ * leaves out items with no date. A Part that isn't there is refused (stock/api.py:644). None of this
+ * is recorded. A seeded item has no creation time to order by.
  */
 async function newestStock(
   pool: Pool,
@@ -920,13 +948,20 @@ async function newestStock(
   fifth: boolean,
 ) {
   const part = relatedPk(query.get('part') ?? '')
+  const after = query.get('created_after')
   if (!part || query.get('include_variants') !== 'false') {
     unmodelled(response, 'stock_newest_query')
     return
   }
+  if (await (fifth ? partMissing : partDeleted)(pool, part)) {
+    reply(response, 400, { part: [INVALID_CHOICE] })
+    return
+  }
   const items = await pool.query<StockRow>(
-    `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE part = $1 ORDER BY created DESC, pk`,
-    [part],
+    `SELECT ${STOCK_COLUMNS} FROM fake_stock
+     WHERE part = $1 AND ($2::date IS NULL OR created > $2::date::timestamp AT TIME ZONE 'UTC')
+     ORDER BY created DESC, pk DESC`,
+    [part, after],
   )
   const [limit, offset] = [Number(query.get('limit')), Number(query.get('offset') ?? '0')]
   const results: Json[] = []

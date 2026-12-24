@@ -30,7 +30,7 @@ const batch = {
   id: id(1),
   archived: false,
   parts: [],
-  observations: [],
+  observations: [{ model: 'location', pk: '43', label: 'Drawer 1' }],
   lots: [{ id: LOT, label: 'Packet A', part_subject_id: PART }],
 } as unknown as CaptureSnapshotDto
 
@@ -329,6 +329,37 @@ test('added stock links to its item', () => {
   )
 })
 
+test.each<[string, string, string]>([
+  [
+    'names the location',
+    '43',
+    'The lot has no location. InvenTree has the item in Drawer 1 (#43).',
+  ],
+  [
+    'numbers one the batch never read',
+    '55',
+    'The lot has no location. InvenTree has the item in location #55.',
+  ],
+])('added stock whose lot gives no location %s InvenTree has it in', (_case, pk, words) => {
+  show(
+    round({
+      operations: [line({ certainty: 'confirmed', remote_pk: '7', unplaced: { location_pk: pk } })],
+    }),
+  )
+  expect(screen.getByText(words)).toBeVisible()
+})
+
+test('added stock says nothing of a location that InvenTree gave it none of', () => {
+  show(
+    round({
+      operations: [
+        line({ certainty: 'confirmed', remote_pk: '7', unplaced: { location_pk: null } }),
+      ],
+    }),
+  )
+  expect(screen.queryByText(/The lot has no location/)).toBeNull()
+})
+
 const lost = { certainty: 'unknown' } as const
 
 test.each<[string, Partial<ManualRunDto>, Partial<Operation>, RegExp]>([
@@ -343,6 +374,12 @@ test.each<[string, Partial<ManualRunDto>, Partial<Operation>, RegExp]>([
     {},
     { part_label: 'Resistor', location_label: 'Drawer 1' },
     /Look there for a stock item of Resistor in Drawer 1\./,
+  ],
+  [
+    'says InvenTree may have placed it, when its lot gives no location',
+    {},
+    { part_label: 'Resistor', location_label: 'No location', unplaced: { location_pk: null } },
+    /Look there for a stock item of Resistor in the Part’s default location, or with none\./,
   ],
   ['says where in general', {}, {}, /Look there for a stock item of its Part in its location\./],
   [

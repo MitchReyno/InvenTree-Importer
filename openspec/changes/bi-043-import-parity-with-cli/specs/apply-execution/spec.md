@@ -555,6 +555,28 @@ Before "nothing was made" settles a stock create, the run SHALL read the Part's 
 - **WHEN** the operator says nothing was made
 - **THEN** the item doesn't contradict the answer, and it can't be given as the record.
 
+#### Scenario: Part deleted since
+
+- **GIVEN** a lost stock create, whose Part someone has since deleted with its stock
+- **WHEN** the operator says nothing was made
+- **THEN** the Part's own deleted-record reply ends the read of its stock, and the create settles.
+
+### Requirement: Apply values InvenTree rewrites
+
+From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree 1.5.0 makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
+
+#### Scenario: Part with a default location
+
+- **GIVEN** a lot with no location, whose Part has a default location in InvenTree
+- **WHEN** its stock is created
+- **THEN** the create is confirmed by its own reply, and the result names the location InvenTree put the item in.
+
+#### Scenario: Lost item in the default location
+
+- **GIVEN** the same lot, whose create lost its reply
+- **WHEN** the operator says nothing was made
+- **THEN** the item in the Part's default location contradicts the answer, and can be named as the record.
+
 ### Requirement: Apply keeping a changed record
 
 When the latest check of an unknown effect read a record of its kind, on its Part or stock item, that differs from what was sent, the run SHALL name each field that differs and offer to keep the record as it is. That answer SHALL name the record the operator was shown, settle the effect with it, and send nothing. It SHALL NOT be offered for a link or tags, which settle by their own reads, or for a stock item proven older than the send.

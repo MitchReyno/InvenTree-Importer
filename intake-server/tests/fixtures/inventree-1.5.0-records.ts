@@ -12,6 +12,7 @@ import {
   FIRST_PKS,
   hasFields,
   IMAGE_REFUSED,
+  INVALID_CHOICE,
   missingPk,
   notFoundAnswer,
   optionalText,
@@ -194,7 +195,8 @@ export async function partDetail({ client, pk, query, fault }: Turn): Promise<An
 /**
  * A Part create: the app's fields, with `sequence_part_tag_writes.json`'s `component`. InvenTree
  * refuses a Part whose name, IPN and revision another has (`unique_part`, part/models.py) in
- * words nobody recorded. Its tags share the server's spellings, recorded only for a stock item.
+ * words nobody recorded. Its tags share the server's spellings: a Part and a stock item have one
+ * serializer for them (`InvenTreeTaggitSerializer`, InvenTree/serializers.py), recorded for the item.
  * The reply lists them in the order sent. `fail_parameter_after_part` then makes template reads
  * unavailable.
  */
@@ -222,10 +224,10 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
     return unmodelledAnswer('part_repeated')
   }
   const spelled = await spelledTags(client, tags)
-  if (spelled?.join() !== tags.join()) {
+  if (!spelled) {
     return unmodelledAnswer('part_tag_spelling')
   }
-  const stored = { name, description, category: Number(category), tags }
+  const stored = { name, description, category: Number(category), tags: spelled }
   const made = await client.query(
     'INSERT INTO fake_part (request_id, body) VALUES ($1, $2) RETURNING pk',
     [requestId, stored],
@@ -234,7 +236,7 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
     await client.query("UPDATE fake_control SET fault = 'parameter_read_unavailable' WHERE id = 1")
   }
   const part = await recordReply(client, '/api/part/', made.rows[0].pk as string)
-  return { status: 201, body: { ...part, tags }, stored: 'part_create' }
+  return { status: 201, body: { ...part, tags: spelled }, stored: 'part_create' }
 }
 
 /**
@@ -266,7 +268,7 @@ export async function choiceRefusal({ client, request, query }: Turn): Promise<A
   const refused: Json = {}
   for (const [name, value] of query) {
     if (Object.hasOwn(choices, name) && !(await choices[name]!(client, value))) {
-      refused[name] = ['Select a valid choice. That choice is not one of the available choices.']
+      refused[name] = [INVALID_CHOICE]
     }
   }
   return Object.keys(refused).length > 0 ? { status: 400, body: refused } : null
