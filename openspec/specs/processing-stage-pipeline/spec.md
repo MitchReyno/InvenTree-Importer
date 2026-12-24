@@ -141,20 +141,12 @@ Each proposal SHALL record the observations, evidence versions, notes and answer
 
 For `/7` work, outputs that establish the identity and outputs that depend on it SHALL record different pins. An `examine-identity/2` proposal and an `examine-facts/1` have no further pins. A `research-identity/1` amendment SHALL also pin the identity revision it was based on when published (the sealed starting revision, the merged revision a later `match` item delivered, or the applied revision a `revision/2` delivered to the amending session), with the sealed starting revision recorded separately, and SHALL stay current when its own merge, a later amendment of the same session, or Match's decision advances the revision; it becomes stale when a change by anyone else advances it. Each merged field SHALL keep its source amendment. While one of a session's amendments for a lot awaits the app, another for that lot SHALL be refused as correctable. A `research/1` or `images/1` proposal SHALL also pin the identity revision and the Match outcome revision (a recorded decision, or a clear verdict) and stage mode it was produced under, which an equivalent repeat search keeps, and becomes stale when any of them changes.
 
-A `/7` `examine-identity/2` that gives anything beyond its markings (a candidate, the maker, an NSN, match notes or a field it could not determine) SHALL rely on `identity` and on its lot's current observation set. One that does not SHALL be refused with a correctable validation result.
-
 Every `/7` `examine-identity/2` SHALL keep, when published, its lot as it was: each active member's revision and same-item mark. When a successor pinned to it is claimed, and when Review reads it, the app SHALL check it against Capture: every observation it cites is active and at the revision cited, every observation set it cites is at the version cited, and its lot's members, their revisions and their same-item marks match what it kept. An identity that fails is stale: Review shows it as stale, and a claimed successor does not start from it but waits for a fresh identity, as for any stale pin, while the session that published it is told to publish the lot's identity again. The check is a backstop; each change still makes stale, when it is made, what relied on it.
 
 #### Scenario: Identity changes during a running lot’s turn
 
 - **WHEN** a count correction invalidates the Examine identity sealed for a running Research or Images lot, and the lot publishes using only an unchanged photo
 - **THEN** the app SHALL refuse publication as stale until a fresh identity is available, and a peer whose own identity is current MAY still publish.
-
-#### Scenario: Undetermined identity without its observation set
-
-- **GIVEN** a lot whose MPN the `/7` lead could not read
-- **WHEN** the lead publishes the lot's identity with no candidate and the MPN undetermined, relying only on `markings`
-- **THEN** the publish is refused with a validation result that says to name `identity` and cite the lot's observation set, nothing is stored, and the lead can publish it again citing the set, which starts the lot's Match search.
 
 #### Scenario: Edit no stale write covers, caught at claim
 
@@ -339,6 +331,16 @@ When a revision's values would make its item larger than the session inbox holds
 - **GIVEN** Research and Images relying on a lot's identity
 - **WHEN** the operator answers a question about it with text whose values, with the stale proposals, would pass the inbox's bound
 - **THEN** each session receives one item that names the answered fields and the stale proposals, the operator and the new brief revision, without the values, and the session reads the answer from its brief.
+
+### Requirement: An identity rests on its lot's observation set
+
+A `/7` `examine-identity/2` that gives anything beyond its markings (a candidate, the maker, an NSN, match notes or a field it could not determine), or that names `identity` among the fields it relies on, SHALL rely on `identity` and cite its lot's observation set. One that does not SHALL be refused with a correctable validation result. One that cites an earlier version of the set SHALL be refused as stale.
+
+#### Scenario: Undetermined identity without its observation set
+
+- **GIVEN** a lot whose MPN the `/7` lead could not read
+- **WHEN** the lead publishes the lot's identity with no candidate and the MPN undetermined, relying only on `markings`
+- **THEN** the publish is refused with a validation result that says to name `identity` and cite the lot's observation set, nothing is stored, and the lead can publish it again citing the set, which starts the lot's Match search.
 
 ### Requirement: One current facts record for each lot
 

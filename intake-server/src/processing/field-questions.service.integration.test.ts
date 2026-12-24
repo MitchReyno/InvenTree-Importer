@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
   lotStockSelections,
@@ -20,7 +19,7 @@ import {
   temporaryStore,
 } from '#test/support/field-figures.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
-import { mediaRole } from '#test/support/question-figures.ts'
+import { mediaRole, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
@@ -735,16 +734,22 @@ describe('field questions', () => {
           : { determined: false, why: 'The label is torn.', question }
       return { proposal: { ...facts(led, estimate(led, '50', 'high')).proposal, nos_signals } }
     }
+    const store = await temporaryStore(t, fixture.db.pool)
+    const unread = await seedPages(fixture, store, batch.batchId, {
+      label: 'Never fetched',
+      mediaType: 'image/png',
+      pages: [await patternedPage(384, 256)],
+    })
     const undelivered = {
       ...reel,
-      source: { ...reel.source, evidence_id: randomUUID(), version_id: randomUUID() },
+      source: { ...reel.source, evidence_id: unread.evidence, version_id: unread.version },
     }
     for (const level of ['low', 'undetermined'] as const) {
       const unseen = await result(session.propose(lead, signals(level, [reel, undelivered])))
       assert.strictEqual(unseen.error, 'source_not_delivered', JSON.stringify(unseen))
       assert.deepEqual(
         (unseen.issues as { path: string }[]).map((issue) => issue.path),
-        ['/proposal/nos_signals/question/figures/1/source'],
+        ['/proposal/nos_signals/question/figures/1/source/version_id'],
       )
       const noPage = await result(
         session.propose(lead, signals(level, [{ ...reel, source: { ...reel.source, page: 2 } }])),
