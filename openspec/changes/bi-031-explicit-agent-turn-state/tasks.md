@@ -211,11 +211,11 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - Risks and decisions: none.
 
-- [ ] 6.1 Map each path to the tests that already assert it and list the gaps.
+- [x] 6.1 Map each path to the tests that already assert it and list the gaps.
 
-- [ ] 6.2 Write the missing tests; run them on the pre-refactor code.
+- [x] 6.2 Write the missing tests; run them on the pre-refactor code.
 
-- [ ] 6.3 Show one discriminates, restoring the code from a backup.
+- [x] 6.3 Show one discriminates, restoring the code from a backup.
 
 ## 7. One retention decision for settled turns
 
