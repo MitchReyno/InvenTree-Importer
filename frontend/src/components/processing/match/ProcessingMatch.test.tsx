@@ -15,7 +15,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { matchLot, matchOutcome, matchPart, matchQuestion } from '#/test/match'
 import { render } from '#/test/render'
-import { H } from '#/test/session-history'
+import { at, H } from '#/test/session-history'
 import { ProcessingMatch } from './ProcessingMatch'
 
 const question = matchQuestion()
@@ -211,8 +211,17 @@ test.each([
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test.each(['decided', 'held'] as const)('a %s lot can be decided again', async (state) => {
-  const { client } = await show({ lots: [matchLot({ state })] })
+test.each<[MatchLotDto['state'], Partial<MatchLotDto>]>([
+  [
+    'decided',
+    {
+      outcome: matchOutcome({ basis: { kind: 'decision', decision: 'new_part' } }),
+      decided_at: at(3),
+    },
+  ],
+  ['held', { waits: ['research', 'images'] }],
+])('a %s lot can be decided again', async (state, settled) => {
+  const { client } = await show({ lots: [matchLot({ state, ...settled })] })
   await press('Change: Packet A')
   expect(client.reopenMatch).toHaveBeenCalledExactlyOnceWith(H.batch, LOT_A, expect.any(String))
 })
