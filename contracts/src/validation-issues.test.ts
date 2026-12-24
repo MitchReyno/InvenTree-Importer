@@ -97,6 +97,15 @@ test('an unavailable choice is never offered, and selects no shape', () => {
   assert.deepEqual(told(shape({ url: text, pages: text }, []), { page: 1 }, ['url']), [
     ' additionalProperties: Unsupported field. Use only: pages.',
   ])
+  const address = shape({ url: { type: 'string', pattern: '^https://' } }, [])
+  for (const [url, fault] of [
+    [3, 'type: Use a value of type: string.'],
+    ['x', 'pattern: Use the required text format.'],
+  ]) {
+    assert.deepEqual(told(address, { url }), [`/url ${fault}`])
+    const [rule] = String(fault).split(':')
+    assert.deepEqual(told(address, { url }, ['url']), [`/url ${rule}: Leave this field out.`])
+  }
 })
 
 test('a second discriminator separates branches the first one shares', () => {

@@ -114,6 +114,14 @@ Operator answers, chat messages and new-evidence notices SHALL be accepted and p
 
 A running session SHALL be able to read pending items with read_inbox. Where the provider supports in-turn input, the adapter SHALL also deliver them that way. Delivery SHALL be at least once: each item has a stable ID and sequence, an item counts as delivered only once the session acknowledges its sequence, and unacknowledged items SHALL be redelivered after a lost response or crash. A redelivered item MUST NOT produce a second distinct answer or chat entry. A lot group's session SHALL acknowledge by the token its last read_inbox returned, since its items come from several inboxes, and its read_inbox description SHALL say so.
 
+#### Scenario: Lot group acknowledges by token
+
+- **GIVEN** a lot group's session whose `read_inbox` returned an item with a `read_token`
+- **WHEN** it reads again with a later sequence and no token
+- **THEN** the item is given again
+- **WHEN** it reads passing the token
+- **THEN** the item is acknowledged and not given again.
+
 #### Scenario: Answer while the agent is running
 
 - **GIVEN** a running Examine session that asked a quantity question and continued
@@ -629,6 +637,8 @@ A proposal MAY cite a web page by URL in its top-level sources, with an optional
 - **GIVEN** a `native-agent/3` Research session
 - **WHEN** it proposes `research/1` with a source whose `kind` is missing, unknown or `web_page` without its URL
 - **THEN** the validation result names the kinds that session can cite and not `web_page`, while a VM session's missing or unknown kind is still answered with `web_page` among them.
+- **WHEN** it proposes a datasheet URL that is not a web address
+- **THEN** the validation result says to leave the URL out.
 
 ### Requirement: Lot-forming calls record what they did
 

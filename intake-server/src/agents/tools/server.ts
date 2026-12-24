@@ -167,7 +167,7 @@ const HOST_PROPOSE = {
 const GROUP_READ_INBOX = {
   schema: TOOLS.read_inbox.schema,
   description:
-    'Read the pending inbox items of this session and of the lots it can work on now. Always pass after_seq "0": a sequence acknowledges nothing here. Pass the read_token your last read_inbox returned to acknowledge the items that read gave; until you do, they are given again.',
+    'Read the pending inbox items of this session and of the lots it can work on now. Always pass after_seq "0": a sequence acknowledges nothing here. Pass the read_token your last read_inbox returned to acknowledge the items that read gave. Unacknowledged items may be given again.',
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
 const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'regroup'])

@@ -158,11 +158,15 @@ describe('host-stage-profile', () => {
           output({ datasheet: { link: PAGE.url, sources: [note] } }),
           'Use only: version, pages, sources.',
         ],
+        'a malformed datasheet address': [
+          output({ datasheet: { url: 'maker.example/x.pdf', sources: [note] } }),
+          'Leave this field out.',
+        ],
       }
       for (const [name, [proposal, offered]] of Object.entries(malformed)) {
         const reply = await call(client, 'propose', { proposal })
         assert.strictEqual(reply.error, 'validation_failed', `${name}: ${JSON.stringify(reply)}`)
-        const told = JSON.stringify(reply.issues)
+        const told = JSON.stringify(reply.issues?.map((issue) => issue.reason))
         assert.include(told, offered, name)
         assert.notMatch(told, /web_page|\burl\b/, name)
       }

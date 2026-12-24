@@ -340,7 +340,10 @@ function describe(
   }
   const general = reasons[keyword] ?? 'This field does not match its schema.'
   let reason = general
-  if (keyword === 'additionalProperties') {
+  if (unavailable.has(tokens.at(-1))) {
+    // No value would be accepted here, so a better one is not asked for.
+    reason = 'Leave this field out.'
+  } else if (keyword === 'additionalProperties') {
     const fields = Object.keys(node(owner.properties))
     reason = naming('Unsupported field. Use only: ', fields, general, unavailable)
   } else if (keyword === 'type') {

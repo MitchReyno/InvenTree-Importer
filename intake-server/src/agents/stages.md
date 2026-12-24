@@ -102,7 +102,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 `native-agent/3` runs the same stages, tools and groups with the host CLI (`hostAgentProfile` in `processing/sessions/session-policy.ts`).
 
-- **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. The issues of a malformed `propose` name neither (`validated`'s `unavailable`). A URL written as words in a note is not checked.
+- **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. The issues of a malformed `propose` offer neither, and answer a malformed datasheet URL with leaving it out (`validated`'s `unavailable`). A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
 - **Texts** (migrations `0086`, `0090` and `0096`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.

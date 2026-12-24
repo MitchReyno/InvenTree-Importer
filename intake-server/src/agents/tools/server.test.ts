@@ -10,7 +10,7 @@ import { stageLeadInputFixture } from '#test/support/processing-input.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { groupedLots } from '#test/support/session-principals.ts'
+import { groupedLots, sessionPrincipal } from '#test/support/session-principals.ts'
 import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -232,9 +232,12 @@ describe('session tool server', () => {
     const grouped = await readInbox(group)
     assert.include(grouped, 'Pass the read_token your last read_inbox returned')
     assert.notInclude(grouped, 'acknowledges every item up to it')
-    const alone = await readInbox(lot)
-    assert.include(alone, 'Passing a sequence acknowledges every item up to it')
-    assert.notInclude(alone, 'read_token')
+    const lead = sessionPrincipal({ stage: 'examine' })
+    for (const session of [lead, lot]) {
+      const alone = await readInbox(session)
+      assert.include(alone, 'Passing a sequence acknowledges every item up to it')
+      assert.notInclude(alone, 'read_token')
+    }
   })
 
   test('a host session that ends before its tool runs is refused, not failed', async (t) => {
