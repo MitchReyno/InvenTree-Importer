@@ -165,7 +165,7 @@ export function ReviewTable({
           disabled,
           onToggle: toggle,
           onToggleAll: () =>
-            toggleAll(lots.filter((lot) => !lot.approved).map((lot) => lot.lot_id)),
+            toggleAll(rows.filter((row) => !row.unselectable).map((row) => row.id)),
         }}
       />
       {!lots.length && <Empty>No lots match this filter.</Empty>}

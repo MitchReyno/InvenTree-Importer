@@ -55,14 +55,14 @@ test('a blocking problem comes before a warning', () => {
   expect(within(shown).queryByText('Needs review')).toBeNull()
 })
 
-test('an excluded lot says why, whatever else it has', () => {
+test('an excluded lot says why, not that it is blocked', () => {
   const shown = packet({
-    ...approvedLot(packetA),
     excluded: { reason: 'Broken leads', at: '2026-11-02T12:00:00Z' },
+    issues: [{ ...packetB.issues[0], code: 'lot_excluded', severity: 'blocking' }],
   })
   expect(within(shown).getByText('Excluded')).toBeVisible()
   expect(within(shown).getByText('Broken leads')).toBeVisible()
-  expect(within(shown).queryByText('Approved')).toBeNull()
+  expect(within(shown).queryByText('1 blocking')).toBeNull()
 })
 
 test('the Part names its record, or says none is chosen', () => {

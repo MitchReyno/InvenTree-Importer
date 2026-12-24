@@ -48,6 +48,7 @@ export function DefaultLocationField({
   onTextEdit,
 }: Props) {
   const [problem, setProblem] = useState('')
+  const [parentProblem, setParentProblem] = useState('')
   // Selection and parent choices are ordered separately; typing a draft name supersedes neither.
   const selection = useIntentTicket()
   const parentChoice = useIntentTicket()
@@ -58,22 +59,33 @@ export function DefaultLocationField({
       ? (drafts.find((item) => item.draft_id === value.draft_id) as LocationDraft | undefined)
       : undefined
 
+  /** A parent still being read, or refused, belongs to the draft it was chosen for. */
+  function dropParentChoice() {
+    parentChoice.take()
+    setParentProblem('')
+  }
+
   function select(next: CaptureDefaultLocationSettingDto, nextDrafts: CaptureReferenceDraftDto[]) {
     selection.take()
     setProblem('')
+    dropParentChoice()
     onChange(next, nextDrafts)
   }
 
   /** Resolves to null when observation fails or a newer intent superseded this choice. */
-  async function observed(record: CatalogueRecordDto, intent: ReturnType<typeof useIntentTicket>) {
-    setProblem('')
+  async function observed(
+    record: CatalogueRecordDto,
+    intent: ReturnType<typeof useIntentTicket>,
+    report: (problem: string) => void,
+  ) {
+    report('')
     const ticket = intent.take()
     const observation = await observe('location', record.pk)
     if (!intent.isCurrent(ticket)) {
       return null
     }
     if (!observation) {
-      setProblem('The selected location could not be confirmed. The previous choice is kept.')
+      report('The selected location could not be confirmed. The previous choice is kept.')
       return null
     }
     return {
@@ -85,8 +97,9 @@ export function DefaultLocationField({
   }
 
   async function choose(record: CatalogueRecordDto) {
-    const reference = await observed(record, selection)
+    const reference = await observed(record, selection, setProblem)
     if (reference) {
+      dropParentChoice()
       onChange({ mode: 'set', value: reference }, currentDrafts())
     }
   }
@@ -113,7 +126,7 @@ export function DefaultLocationField({
 
   async function chooseParent(record: CatalogueRecordDto) {
     const draftId = draft?.draft_id
-    const reference = await observed(record, parentChoice)
+    const reference = await observed(record, parentChoice, setParentProblem)
     if (!reference) {
       return
     }
@@ -198,13 +211,13 @@ export function DefaultLocationField({
             onChange={(record) => void chooseParent(record)}
             disabled={disabled}
           />
+          {parentProblem && <Small role="alert">{parentProblem}</Small>}
           {parent && (
             <Button
               type="button"
               disabled={disabled}
               onClick={() => {
-                parentChoice.take()
-                setProblem('')
+                dropParentChoice()
                 editDraft({ parent: null })
               }}
             >

@@ -206,6 +206,23 @@ test('a parent that can’t be read keeps the one before, until that is taken aw
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+test('a parent refused after its draft was removed says nothing', async () => {
+  const read = deferred<CaptureObservationDto | null>()
+  show(drafted, [draft()], () => read.promise)
+  await pick('Parent location', /^Drawer 4/)
+  await userEvent.click(button('Remove default location')!)
+  await searchAndPick(userEvent.setup(), 'Default location', 'Shelf 10', /New location/)
+  await act(async () => read.resolve(null))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('taking the parent away leaves the location’s own refusal', async () => {
+  show(drafted, [draft({ parent: reference('43') })], async () => null)
+  await pick('Default location', /^Shelf 5/)
+  await userEvent.click(button('No parent location')!)
+  expect(screen.getByRole('alert')).toHaveTextContent('The previous choice is kept.')
+})
+
 test.each([
   ['unknown', /^Saved as explicitly unknown/],
   ['clear', /^Saved as explicitly no location/],
