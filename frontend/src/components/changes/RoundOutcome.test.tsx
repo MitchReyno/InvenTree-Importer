@@ -160,11 +160,11 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['2 stock items added', { confirmed_stock_ids: ['7', '8'] }],
   ['stopped, 1 stock item added', { state: 'settled_incomplete', confirmed_stock_ids: ['7'] }],
   [
-    'InvenTree refused a value',
+    'stopped, 0 stock items added',
     {
-      state: 'recovery_required',
+      state: 'settled_incomplete',
       effect_certainty: 'none',
-      supported_effects: [effect({ certainty: 'unknown', rejected: true })],
+      supported_effects: [effect({ rejected: true })],
     },
   ],
 ])('a round is summed up as “%s”', (summary, state) => {
@@ -186,8 +186,8 @@ test('a refused stock line is counted as refused, not as unknown twice', () => {
     supported_effects: [effect({ ...stock, certainty: 'unknown' })],
   }
   expect(uncertain(round(unknown))).toBe(1)
-  const refusal = { ...unknown.supported_effects[0], rejected: true as const }
-  const run = round({ ...unknown, supported_effects: [refusal] })
+  const refusal = effect({ ...stock, rejected: true })
+  const run = round({ operations: [line()], supported_effects: [refusal] })
   expect(uncertain(run)).toBe(0)
   expect(refused(run)).toEqual([refusal])
 })
@@ -292,7 +292,7 @@ test('a Part that is ready links to it', () => {
 })
 
 test.each<[string, Partial<SupportedEffectResultDto>, RegExp]>([
-  ['refused', { certainty: 'unknown', rejected: true }, /^InvenTree refused this Part/],
+  ['refused', { rejected: true }, /^InvenTree refused this Part/],
   ['ruled out', { target_deleted: true }, /^Not created, and never will be/],
 ])('a Part whose create was %s says so', (_case, step, words) => {
   show(round({ part_outputs: [output()], supported_effects: [effect(step)] }))
@@ -341,8 +341,8 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
   ['not sent yet', [], {}, 'Not added yet'],
   [
     'refused',
-    [stockStep({ certainty: 'unknown', rejected: true })],
-    lost,
+    [stockStep({ rejected: true })],
+    {},
     'InvenTree refused this stock item, so it was not created.',
   ],
   [
@@ -360,7 +360,7 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
 ])('a stock line %s says so', (_case, steps, operation, words) => {
   show(
     round({
-      state: steps.some((step) => step.rejected) ? 'recovery_required' : 'settled_incomplete',
+      state: 'settled_incomplete',
       supported_effects: steps,
       operations: [line(operation)],
     }),
@@ -384,12 +384,12 @@ test('an unknown result, which nobody refused, links to nothing to correct', () 
   expect(screen.queryByRole('link', { name: /^See in/ })).toBeNull()
 })
 
-test('a refusal is explained apart from an unknown result', () => {
-  const refusal = effect({ certainty: 'unknown', rejected: true })
+test('a refusal says so, and doesn’t warn of an unconfirmed change', () => {
+  const refusal = effect({ rejected: true })
   show(
-    round({ state: 'recovery_required', effect_certainty: 'none', supported_effects: [refusal] }),
+    round({ state: 'settled_incomplete', effect_certainty: 'none', supported_effects: [refusal] }),
   )
-  expect(screen.getByText(/InvenTree refused a value in this round/)).toBeVisible()
+  expect(screen.getByText(/InvenTree refused/)).toBeVisible()
   expect(screen.queryByText(/InvenTree may have made a change/)).toBeNull()
 })
 
@@ -403,7 +403,6 @@ const partPlace = batchHref(batch.id, {
 
 test.each<[string, SupportedEffectResultDto, string, string]>([
   ['Part', effect(), 'Review', partPlace],
-  ['Part’s attachment', effect({ kind: 'part_attachment' }), 'Review', partPlace],
   ['stock item', stockStep({}), 'Review', lotPlace],
   [
     'stock location',
@@ -412,9 +411,9 @@ test.each<[string, SupportedEffectResultDto, string, string]>([
     batchHref(batch.id, { tab: 'capture' }),
   ],
 ])('a refused %s links to where its value is set', (_case, step, place, href) => {
-  const refusal = { ...step, certainty: 'unknown' as const, rejected: true as const }
+  const refusal = { ...step, rejected: true as const }
   show(
-    round({ state: 'recovery_required', effect_certainty: 'none', supported_effects: [refusal] }),
+    round({ state: 'settled_incomplete', effect_certainty: 'none', supported_effects: [refusal] }),
   )
   expect(screen.getByRole('link', { name: new RegExp(`^See in ${place}`) })).toHaveAttribute(
     'href',

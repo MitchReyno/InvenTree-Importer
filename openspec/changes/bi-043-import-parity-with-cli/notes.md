@@ -1457,6 +1457,8 @@ Task 11's branch (`3e59ff058`) merged into task 14's, with everything past the c
 - **It ends with nothing unknown** and a later round accepted, for every seed.
 - **It must reach** a refusal of each of the three kinds, a named, a not made and a kept record, and a supplier part made on a named manufacturer part.
 
-**Unit coverage.** Run on this branch with `written-lines.cjs`, unit tests cover 91.5% of the lines both branches write. Each file task 14 adds is over 80%. The two that fell short are task 11's, and `c524b1087` covers them.
+**Unit coverage.** Measured with `written-lines.cjs` after main was merged: unit tests run 97.4% of the lines task 14 writes, and over 80% of each file it adds.
 
 **`uncertain()` in `RoundOutcome.tsx`** was suspected of counting a stock photo twice, as a result and as an attachment. It doesn't: `attachmentOperations` gives none for `/4` and `/5`, the only plans whose photos are effects, and earlier plans' photos are attachments alone.
+
+**Main's tests of a refused round (#1422)** merged without a conflict but failed. They were written for the page before refusals settled, and gave a refused result as still unknown in a round that needs checking. The server no longer sends that. Five tests now use a settled round. Their expected text changed only where this change removed it: the round is summed up as stopped, with no banner. The case of a refused upload went, since an upload is never refused.
