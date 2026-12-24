@@ -159,13 +159,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: a case that calls `pairedCertificates` twice uses pairing `b` for its second call (design D2), and its impostor assertions must still fail the handshake.
 
-- [ ] 3.1 Find every case that calls `pairedCertificates` more than once, and give its second call pairing `b`.
+- [x] 3.1 Find every case that calls `pairedCertificates` more than once, and give its second call pairing `b`.
 
-- [ ] 3.2 Add the fixture, its README, the regeneration script and the chain unit test.
+- [x] 3.2 Add the fixture, its README, the regeneration script and the chain unit test.
 
-- [ ] 3.3 Switch `pairedCertificates` to the fixture.
+- [x] 3.3 Switch `pairedCertificates` to the fixture.
 
-- [ ] 3.4 Move the cases that now start no process; update the register.
+- [x] 3.4 Move the cases that now start no process; update the register.
 
 - [ ] 3.5 Run the shared verification and record the speed comparison.
 

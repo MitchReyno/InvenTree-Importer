@@ -13,6 +13,7 @@ import {
   lotAgentOutcomes,
   lotFieldState,
   proposalFigureStates,
+  readStageHolds,
 } from './field-questions.service.ts'
 
 const CONFIG = { ...FAKE_BINDING, profileId: 'shared-vm-agent/4' as const, channelSecret: '' }
@@ -211,5 +212,24 @@ describe('field questions service reads', () => {
       held: false,
       settings: false,
     })
+  })
+
+  test('holds shared by one read ask about each lot once and read their batch once', async () => {
+    const row = {
+      undetermined: true,
+      low: false,
+      batch_id: FAKE_BATCH,
+      actor_id: FAKE_BINDING.actorId,
+      target_id: FAKE_BINDING.targetId,
+      target_context_id: FAKE_BINDING.targetContextId,
+    }
+    const reader = await client(undefined, [{ match: 'AS undetermined', reply: () => [row] }])
+    const holds = readStageHolds(reader.client)
+    for (const lotId of [TEST_IDS.lot, testId('9', 9), TEST_IDS.lot]) {
+      assert.isFalse(await holds(lotId))
+    }
+    const asked = (part: string) => reader.queries.filter(({ text }) => text.includes(part)).length
+    assert.strictEqual(asked('AS undetermined'), 2, 'one per lot')
+    assert.strictEqual(asked('agent_settings'), 1, 'one per batch')
   })
 })
