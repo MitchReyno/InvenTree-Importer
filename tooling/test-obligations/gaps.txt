@@ -26,17 +26,7 @@ flows/settings-inventory ui-flow-test
 flows/vm-setup server-flow-test
 flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
-frontend/src/components/masthead/ActivityIndicator.tsx unit-test
-frontend/src/components/media/EvidenceDropZone.tsx unit-test
-frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
-frontend/src/components/review/ReviewWorkspace.tsx unit-test
-frontend/src/electronics-current/parts/integrated.ts unit-test
-frontend/src/electronics-current/parts/nixie.ts unit-test
-frontend/src/electronics-current/parts/passives.ts unit-test
-frontend/src/electronics-current/parts/semiconductors.ts unit-test
-frontend/src/electronics-current/parts/tubes.ts unit-test
 frontend/src/main.tsx unit-test
-frontend/src/media/pan-zoom-controller.ts unit-test
 intake-server/src/agents/agent-readiness.repository.ts integration-test
 intake-server/src/agents/agent-readiness.service.ts integration-test
 intake-server/src/agents/credentials/credential-cleanup.repository.ts integration-test

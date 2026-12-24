@@ -73,6 +73,13 @@ const output = (extra: Partial<PartOutputDto> = {}): PartOutputDto => ({
   ...extra,
 })
 
+/** One word for what a round's stock lines came to (`effectCertainty`, `runs.service.ts`). */
+function certaintyOf(operations: Operation[]): ManualRunDto['effect_certainty'] {
+  const [first, ...rest] = operations.map((operation) => operation.certainty)
+
+  return rest.some((certainty) => certainty !== first) ? 'mixed' : (first ?? 'none')
+}
+
 /** A finished round, changed as a case needs and checked against its contract. */
 function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
   const run: ManualRunDto = {
@@ -83,8 +90,7 @@ function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
     revision: '3',
     round_number: '1',
     state: 'settled_complete',
-    // The server works this out from what the round sent.
-    effect_certainty: extra.operations ? 'confirmed' : 'none',
+    effect_certainty: certaintyOf(extra.operations ?? []),
     confirmed_stock_ids: [],
     attributed_stock_ids: [],
     cancellation_requested: false,
@@ -99,7 +105,7 @@ function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
 }
 
 const queued = { state: 'queued', effect_certainty: 'none' } as const
-const checking = { state: 'recovery_required', effect_certainty: 'unknown' } as const
+const checking = { state: 'recovery_required' } as const
 
 function show(
   run: ManualRunDto,
@@ -186,7 +192,15 @@ test('a refused stock line is counted as refused, not as unknown twice', () => {
 test.each<[string, Partial<ManualRunDto>, boolean]>([
   ['a finished round', {}, false],
   ['a stopped round', { state: 'settled_incomplete' }, true],
-  ['a step to check', { supported_effects: [effect({ recovery_action: 'verify_effect' })] }, true],
+  [
+    'a step to check',
+    {
+      supported_effects: [
+        effect({ certainty: 'confirmed', remote_pks: ['55'], recovery_action: 'verify_effect' }),
+      ],
+    },
+    true,
+  ],
 ])('%s needs attention: %s', (_case, state, needs) => {
   expect(needsAttention(round(state))).toBe(needs)
 })
