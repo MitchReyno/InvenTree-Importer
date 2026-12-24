@@ -220,7 +220,7 @@ export async function toolWorkerListening(
     runNative: turn(port, events),
     rawOutputHandshake,
   })
-  return { socketPath, events, running, port, credential }
+  return { socketPath, events, running, port, proxy, credential }
 }
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */

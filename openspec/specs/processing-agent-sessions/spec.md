@@ -112,7 +112,15 @@ Operator answers, chat messages and new-evidence notices SHALL be accepted and p
 
 ### Requirement: Inbox delivery to running sessions
 
-A running session SHALL be able to read pending items with read_inbox. Where the provider supports in-turn input, the adapter SHALL also deliver them that way. Delivery SHALL be at least once: each item has a stable ID and sequence, an item counts as delivered only once the session acknowledges its sequence, and unacknowledged items SHALL be redelivered after a lost response or crash. A redelivered item MUST NOT produce a second distinct answer or chat entry.
+A running session SHALL be able to read pending items with read_inbox. Where the provider supports in-turn input, the adapter SHALL also deliver them that way. Delivery SHALL be at least once: each item has a stable ID and sequence, an item counts as delivered only once the session acknowledges its sequence, and unacknowledged items SHALL be redelivered after a lost response or crash. A redelivered item MUST NOT produce a second distinct answer or chat entry. A lot group's session SHALL acknowledge by the token its last read_inbox returned, since its items come from several inboxes, and its read_inbox description SHALL say so.
+
+#### Scenario: Lot group acknowledges by token
+
+- **GIVEN** a lot group's session whose `read_inbox` returned an item with a `read_token`
+- **WHEN** it reads again with a later sequence and no token
+- **THEN** the item is given again
+- **WHEN** it reads passing the token
+- **THEN** the item is acknowledged and not given again.
 
 #### Scenario: Answer while the agent is running
 
@@ -604,7 +612,7 @@ Each image delivered by `fetch_evidence` SHALL be recorded in the session's hist
 
 ### Requirement: Agent-reported web page sources
 
-A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that carries a web address in any field SHALL be refused as `web_source_unavailable`, a correctable result: a `web_page` source anywhere (top-level sources, a value's or an alternative's sources, identity evidence) or a `datasheet.url`. Its `propose` description SHALL NOT offer web-page sources or a datasheet URL.
+A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that carries a web address in any field SHALL be refused as `web_source_unavailable`, a correctable result: a `web_page` source anywhere (top-level sources, a value's or an alternative's sources, identity evidence) or a `datasheet.url`. Its `propose` description, and the issues a malformed publication is answered with, SHALL NOT offer web-page sources or a datasheet URL.
 
 #### Scenario: Cited datasheet
 
@@ -623,6 +631,14 @@ A proposal MAY cite a web page by URL in its top-level sources, with an optional
 - **GIVEN** a `native-agent/3` Research session
 - **WHEN** it proposes `research/1` listing a web page in its top-level sources with a value citing that page, or with a `datasheet.url`
 - **THEN** the tool server returns `web_source_unavailable`, nothing is stored, and a synthetic or VM session's identical proposal is still accepted, since the page it cites is listed among its own sources
+
+#### Scenario: Host session's malformed source
+
+- **GIVEN** a `native-agent/3` Research session
+- **WHEN** it proposes `research/1` with a source whose `kind` is missing, unknown or `web_page` without its URL
+- **THEN** the validation result names the kinds that session can cite and not `web_page`, while a VM session's missing or unknown kind is still answered with `web_page` among them.
+- **WHEN** it proposes a datasheet URL that is not a web address
+- **THEN** the validation result says to leave the URL out.
 
 ### Requirement: Lot-forming calls record what they did
 

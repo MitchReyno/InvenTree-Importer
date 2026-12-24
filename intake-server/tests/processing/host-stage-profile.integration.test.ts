@@ -147,6 +147,29 @@ describe('host-stage-profile', () => {
           `${name}: ${JSON.stringify(reply)}`,
         )
       }
+      // A malformed source or datasheet is answered with nothing the session would be refused for.
+      const kinds = 'Use one of: note, media_version.'
+      const malformed: Record<string, [object, string]> = {
+        'no kind': [output({ sources: [{ url: PAGE.url }] }), kinds],
+        'an unknown kind': [output({ sources: [{ ...PAGE, kind: 'web' }] }), kinds],
+        'a page without its URL': [output({ sources: [{ kind: 'web_page' }] }), kinds],
+        'a value’s source': [output(described({ url: PAGE.url })), kinds],
+        'an unknown datasheet field': [
+          output({ datasheet: { link: PAGE.url, sources: [note] } }),
+          'Use only: version, pages, sources.',
+        ],
+        'a malformed datasheet address': [
+          output({ datasheet: { url: 'maker.example/x.pdf', sources: [note] } }),
+          'Leave this field out.',
+        ],
+      }
+      for (const [name, [proposal, offered]] of Object.entries(malformed)) {
+        const reply = await call(client, 'propose', { proposal })
+        assert.strictEqual(reply.error, 'validation_failed', `${name}: ${JSON.stringify(reply)}`)
+        const told = JSON.stringify(reply.issues?.map((issue) => issue.reason))
+        assert.include(told, offered, name)
+        assert.notMatch(told, /web_page|\burl\b/, name)
+      }
       // The address may still be mentioned in a note: text is not a source.
       const kept = await call(client, 'propose', {
         proposal: output({
