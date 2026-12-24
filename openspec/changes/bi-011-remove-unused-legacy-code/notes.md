@@ -644,9 +644,15 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 
 - **Before round 2.** Searched the guides and open plans for "plain", "tool-less", "tool-capable" and "without tools". What is left is the requirements PR-Z owns. The `guest` rename reaches every reader of the Codex policy and changes no value.
 
+- **Round 2 (`bebc188e`).** 0 blocking, 4 non-blocking: an outdated PR text, a `guestTools` harness option and six comments that implied a guest without tools, all fixed; and two harmless leftovers, kept: `install.sh`'s wider `bench-t` prefix and `turnPolicy`'s second profile check.
+
 - **CI on round 2's commit.** Every functional and integration job passed. Coverage failed: unit tests ran 21 of the 39 lines written, because only functional tests reach the coordinator. The turn greeting's checks, the lane check and the reason a turn got no connection moved to `bridge/turn-peers.ts`, the tool reply to `evidence/tool-reply.ts`, and the Codex thread check to `codex-thread-policy.ts`, each with unit tests. The tool worker's own turn has one too. The coordinator otherwise keeps its order and state. BI-031 still owns its turn lanes.
 
 - **Before round 3.** Compared each moved check with the code it replaces, in order. A refused greeting now notes no abilities, and nothing reads them: its connection closes. A thread with no sandbox still fails as `agent_protocol_invalid`. Tried every pair of route flags, a lane whose route differs from its greeting's, and each way a wait can end. Took out the `builtinTools` check, the lane check, the busy case and the fetch-only release in turn: a unit test failed each time.
+
+- **Round 3 (`f2547dc1`).** 0 blocking, 4 non-blocking: the PR text, round 2's missing entry above, two tool-reply cases and a greeting that names no route. All fixed.
+
+- **Before round 4.** `main` moved most VM functional tests to the unit and integration tiers (#1309), so this branch's changes to them followed each test to its new file. Compared the lanes test names before and after: the same. `main` changed nothing inside the moved lanes tests. The sign-in refusal test, now in the integration tier, uses profile 4 and an Examine lead. Searched the merged tree for plain offers and `/1` configurations: only refusal tests and the profile PR-G removes are left.
 
 New rows for the design's "Deferred spec deltas", for PR-Z:
 

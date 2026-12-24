@@ -101,6 +101,9 @@ describe('turn-peers', () => {
     // Its lane says one route and its greeting's flags another.
     assert.throws(() => peers.boundLane(peer, { ...lane, route: 'claude-key' }, other), mismatch)
     assert.throws(() => peers.boundLane(peer, { ...lane, extra: 1 }, waiter), 'invalid_lane')
+    // A greeting that names no route serves none.
+    const routeless = greeted({})
+    assert.throws(() => routeless.peers.boundLane(routeless.peer, lane, waiter), mismatch)
   })
 
   test('each optional ability is noted only when the greeting offers it', () => {

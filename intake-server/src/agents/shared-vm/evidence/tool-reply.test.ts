@@ -10,6 +10,9 @@ function call(name: string, args: object = {}) {
   return JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params })
 }
 
+/** A notification, which the tool server accepts without a body. */
+const NOTIFICATION = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+
 /** A fetched photo's reply, as the tool server sends one (`agents/tools/server.ts`). */
 const FETCHED = JSON.stringify({
   jsonrpc: '2.0',
@@ -51,6 +54,7 @@ describe('tool-reply', () => {
   })
 
   test('a preview and an image tool get the image limit but no release', async () => {
+    // A fetch's body, which would earn a release if the call's kind went unchecked.
     for (const mcp of [call('ask', { preview: true }), call('inspect_region')]) {
       assert.deepEqual(await reply(mcp, answered(FETCHED)), {
         reply: { status: 200, body: FETCHED },
@@ -68,7 +72,7 @@ describe('tool-reply', () => {
       status: 503,
       body: 'busy',
     })
-    assert.deepEqual((await reply(call('read_guide'), answered(null, 202))).reply, {
+    assert.deepEqual((await reply(NOTIFICATION, answered(null, 202))).reply, {
       status: 202,
       body: '',
     })
