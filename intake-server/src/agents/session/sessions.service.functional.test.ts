@@ -1201,19 +1201,26 @@ describe('sessions', () => {
           void onRefused().then(() => writeFileSync(join(context.cwd, 'release-end'), ''))
         }
       })()
-      const nextDelivery = async () => {
-        // Handed out only once the CLI has closed its input, so its write is refused.
-        while (!(await h.events()).some((event) => event.event === 'stdin-closed')) {
+
+      const logged = async (name: string) => {
+        const until = Date.now() + 20_000
+        while (!(await h.events()).some((event) => event.event === name)) {
+          if (Date.now() > until) {
+            throw new Error(`fixture_never_logged_${name}`)
+          }
           await delay(10)
         }
+      }
+
+      const nextDelivery = async () => {
+        // Handed out only once the CLI has closed its input, so its write is refused.
+        await logged('stdin-closed')
         const item = await turn.nextDelivery()
         if (item && 'agent' in settings) {
           // The agent acts on the item handed out before the write is refused, so its tool calls
           // take none of the time the turn then waits for the CLI's exit.
           writeFileSync(join(context.cwd, 'handed-out'), '')
-          while (!(await h.events()).some((event) => event.event === 'inbox-acted')) {
-            await delay(10)
-          }
+          await logged('inbox-acted')
         }
         return item
       }

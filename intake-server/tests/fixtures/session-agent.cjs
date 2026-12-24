@@ -854,7 +854,7 @@ async function claudeOrderingMode(sessionId, init, deliveries, opening) {
       return true
     case 'output-after-refused-write': {
       // A success and a later refusal in one chunk, written once the test has confirmed the
-      // refused write, or on a SIGTERM (a Codex refusal's, or the end of Claude's wait). Logged only
+      // refused write, or on the app's SIGTERM once its wait for the exit ends. Logged only
       // once the pipe has taken them.
       let writing
       const writeResults = () =>

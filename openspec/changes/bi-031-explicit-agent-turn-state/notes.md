@@ -1300,3 +1300,8 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 - **The Linux `--init` loop found a race in a test, once in 30 runs.** A second send after a failing CLI's refusal is refused with the exit's own code when the exit was seen first. The code is right; the test accepted only `agent_input_closed`. `child.test.ts` still pins the latch.
 - **Impact of the fixes:** tests, a fixture and notes only. `inboxActions` has one caller, and modes without `agent` skip the new wait.
 - **Open: the guest-side turn on the real VM.** It launches through the VM's shared turn keeper, which needs Mitch's go-ahead each time. Task 5.5 stays unticked until it has run.
+
+### PR-D review round 2 (Claude Opus 5.6, at `cc119b771`)
+
+- **2026-12-24T15:18+11:00: nothing blocking.** Two small findings on the round 1 fixes, both fixed: a fixture comment named a Codex path that mode doesn't have, and the runner test's waits for the fake CLI had no limit. They now fail with a named error after 20 s.
+- **Impact of the fixes:** one test helper and one comment.
