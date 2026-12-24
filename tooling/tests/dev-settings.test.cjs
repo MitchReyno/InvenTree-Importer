@@ -834,6 +834,11 @@ test('sign-in mode is refused where it cannot work, naming the setting and never
       'INTAKE_ACCESS_MODE',
     ],
     [
+      { ...signIn, INTAKE_INVENTREE_URL: 'http://other.example', INTAKE_INVENTREE_TOKEN: 'token' },
+      'invalid_development_setting',
+      'INTAKE_INVENTREE_URL',
+    ],
+    [
       { ...local, ...signIn, INTAKE_PUBLIC_ORIGINS: 'https://other.example' },
       'invalid_development_setting',
       'INTAKE_PUBLIC_ORIGINS',

@@ -342,6 +342,12 @@ function resolveCatalogueCreation(settings, targetSettings) {
   return true
 }
 
+/** HTTPS, or an address on this computer, as the API requires of the server users sign in to. */
+function isPrivateAddress(address) {
+  const { protocol, hostname } = new URL(address)
+  return protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(hostname)
+}
+
 /**
  * How browsers get access. The API checks the values; here only what the launcher alone can tell
  * is refused, so a requested sign-in mode never starts as anything else.
@@ -362,6 +368,12 @@ function resolveAccess(settings, targetKind) {
         name: 'INTAKE_ACCESS_MODE',
         hint: 'the mock inventory has no sign-in; use the local or an external InvenTree',
       },
+    ])
+  }
+  const inventory = settings.INTAKE_INVENTREE_URL
+  if (targetKind === 'read-only' && URL.canParse(inventory) && !isPrivateAddress(inventory)) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_INVENTREE_URL', hint: 'signing in needs an HTTPS address' },
     ])
   }
   if (present(settings, 'INTAKE_PUBLIC_ORIGINS')) {

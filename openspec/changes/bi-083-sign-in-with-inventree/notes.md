@@ -74,6 +74,14 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 - **2026-12-24, PR-D impact check before review:** `createServer`, `registerReadiness` and `startWeb` keep their old behaviour when the new argument is absent. The gateway now sends its address header in both modes, and only the sign-in gate reads it. The header reaches no other service.
   - Tried: a forged header through the gateway, sign-in with the mock inventory, an unknown mode, sign-in values without the mode, a missing client secret and owner ID, and a user without the write permissions.
 
+- **2026-12-24, PR-D review round 1 (`2f2cca21a`):** No blocking finding. Fixed:
+  - A server without a deployment checks only the read permissions, but accepted Start and Recover for a run approved earlier. A writable server would have carried it out later. Both are now refused there.
+  - Vite logged a sign-in's code when InvenTree returned the browser while the API was restarting.
+  - The dev server's guard now knows the two sign-in secret files.
+  - A plain HTTP InvenTree is refused by name before setup.
+
+- **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
+
 ## Decisions made during implementation
 
 - **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
