@@ -823,7 +823,7 @@ What Changes, Review and Added show for the four creates. No server code changed
 
 - **`prior_record_unconfirmed` and `prior_record_spec_changed` can't name the draft.** The refusal carries only a code. The text now covers all six kinds of record and where each is changed. Naming it needs `priorRecord`'s callers to block the preparation with `draftIssue`, whose `catalogue` field the interface already links.
 - **`prior_part_spec_changed`** has no message of its own either, and predates this change.
-- **Two creates still held by #1244** read as in any round: a refused or lost create can't be settled from the page.
+- **Refused creates (#1244)** still can't be settled from the page. The row names the refused fields and links to the draft, and the round stays open.
 - Unticking a lot leaves new templates and companies counted until the lots are prepared again, as companies already were. The tree doesn't say which lots use them, and approval waits meanwhile.
 
 ### Pre-review impact check
@@ -850,4 +850,4 @@ Searches ran over `frontend/src`, leaving out tests.
 | A held-back create that is also ruled out                        | Left out of the list; its own row says it never will be sent                   |
 | A deployment before `/5`                                         | The lot is blocked with the server's reason, and Records keeps its own wording |
 
-The fixture `catalogue-round.ts` is checked against the contracts, and its effects were compared once with `supportedEffectsPreview` of the server's `cataloguePlan` fixture: the same kinds, labels, inputs and dependency rule.
+The fixture `catalogue-round.ts` is checked against the contracts, and its effects were compared once by hand with `supportedEffectsPreview` of the server's `cataloguePlan` fixture: the same kinds, labels, input names, order and dependency rule. Its node keys follow `preparation-tree.ts`. The existing `changes` proof page renders the same as before this change.
