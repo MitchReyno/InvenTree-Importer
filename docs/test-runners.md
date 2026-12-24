@@ -81,7 +81,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
   An `allow.json` entry exempts every test in its file, as it does a file budget.
 - A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
   A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
-- **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them.
+- **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them, and its summary says so when it has fewer.
   Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets as strict as they were.
 - **The intake server's factor** is the median time of its unit files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), with at least 20 such files. Its slower tiers do not count, so they cannot loosen a budget.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.

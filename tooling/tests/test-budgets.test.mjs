@@ -481,6 +481,9 @@ test('a package with reference times is judged by the same files, whatever else 
   assert.equal(factor(files.slice(5)), 2)
   // Too few of its reference files, or none slower than there.
   assert.equal(factor([...files.slice(6), ...quick]), undefined)
+  const notices = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).notices
+  assert.deepEqual(notices(files), [])
+  assert.match(notices(files.slice(6))[0], /^frontend: too few of its files are in reference\.json/)
   assert.equal(factor(files.map((file) => ({ ...file, seconds: 0.1 }))), 1)
 })
 
@@ -523,6 +526,18 @@ test('a new reference keeps the budgets as strict, and takes in new files', () =
   assert.throws(
     () => nextReference('frontend', [files.slice(6)], runSpeed, reference),
     /too few of frontend's reference files/,
+  )
+
+  // A file the runs lack is dropped once it is gone, but not while it only ran in another job.
+  const wider = { frontend: { ...reference.frontend, 'frontend/src/other.test.ts': 1 } }
+  const refresh = (exists) => nextReference('frontend', [files], runSpeed, wider, exists)
+  assert.deepEqual(
+    refresh(() => false),
+    reference.frontend,
+  )
+  assert.throws(
+    () => refresh(() => true),
+    /no run has 1 reference files, such as .*other\.test\.ts/,
   )
 })
 

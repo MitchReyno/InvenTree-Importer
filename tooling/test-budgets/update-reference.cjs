@@ -8,7 +8,7 @@
 // runs the package. A run's times are divided by its speed under the present reference, so the new
 // one keeps the budgets as strict as they are.
 
-const { readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { percentile, runSpeedFactors } = require('./report.cjs')
 
@@ -17,18 +17,30 @@ const BUDGETS = join(__dirname, 'budgets.json')
 /** A quicker file's time says more of the machine's jitter than of its speed. */
 const MINIMUM_SECONDS = 0.1
 
+const inRepository = (file) => existsSync(join(__dirname, '../..', file))
+
 /** The package's new reference from its files' times in each run. */
-function nextReference(packageName, runs, runSpeed, reference) {
+function nextReference(packageName, runs, runSpeed, reference, exists = inRepository) {
   const times = new Map()
   for (const files of runs) {
     const own = files.filter((file) => file.package === packageName)
     const factor = runSpeedFactors(own, runSpeed, reference, { fastest: 0 })[packageName]
     if (factor === undefined) {
-      throw new Error(`a run has too few of ${packageName}'s reference files to tell its speed`)
+      throw new Error(
+        `a run has too few of ${packageName}'s reference files to tell its speed; use runs from before they were removed`,
+      )
     }
     for (const { file, seconds } of own) {
       times.set(file, [...(times.get(file) ?? []), seconds / factor])
     }
+  }
+  const missing = Object.keys(reference[packageName]).filter(
+    (file) => !times.has(file) && exists(file),
+  )
+  if (missing.length > 0) {
+    throw new Error(
+      `no run has ${missing.length} reference files, such as ${missing[0]}; give the reports of every job that runs ${packageName}`,
+    )
   }
   return Object.fromEntries(
     [...times]

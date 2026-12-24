@@ -217,6 +217,13 @@ function evaluate(files, elapsed, budgets, allow, reference) {
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
   const runSpeed = runSpeedFactors(files, budgets.runSpeed, reference)
+  for (const packageName of new Set(files.map((file) => file.package))) {
+    if (reference?.[packageName] && runSpeed[packageName] === undefined) {
+      notices.push(
+        `${packageName}: too few of its files are in reference.json to tell this run's speed, so its budgets are not scaled`,
+      )
+    }
+  }
 
   function record(target, kind, message, enforcedHere) {
     const exception = allowedFor(allow, target)
