@@ -1324,19 +1324,27 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 ### PR-D: the live VM check (task 9)
 
-- **Setup.** One batch of four photos on the real VM agents, through the running app, on 2026-12-24. Low values were provisional and quantity was the only important field, as saved. Inventory writes were off.
+- **Setup.** One batch of four photos on the real VM agents, through the running app, on 2026-12-24. The settings were left as saved: Low values provisional, and quantity the only field marked important (the MPN and manufacturer always are). Inventory writes were off.
 
 - **What Examine gave.** Four lots and eight records. 18 values carried a level: 7 High, 10 Medium, 1 Low. MPN was High on 1 of 4, quantity on 1 of 4, packaging on 3 of 4, NOS signals on 1 of 2, and the one NSN was High. Both date codes and the one condition were Medium. It left 9 values undetermined: all four manufacturers, two date codes and three conditions.
 
-- **Material for its doubtful fields.** Every undetermined value, and the one Low value (a quantity of 150, "very rough visual estimate"), had a question with its own prompt, reason and cropped picture. The two lots Research then identified no longer asked for the manufacturer. No pack wording needed changing.
+- **Material for its doubtful fields.** Every undetermined value, and the one Low value (a quantity of 150, "very rough visual estimate"), had a question with a prompt, a reason and a cropped picture. The date code and condition prompts were generic; the manufacturer and quantity ones named the lot. The two lots Research then identified no longer asked for the manufacturer. No pack wording needed changing.
 
-- **Asking and using.** Review showed the Low quantity as unconfirmed and used it until answered. Answering 220 saved it as the operator's and closed the question. High values that the plan can use counted as settled. Changes blocked each lot with Medium values, naming them, and not the lot whose quantity the operator had set.
+- **Asking and using.** Review showed the Low quantity as unconfirmed and used it until answered. Answering 220 saved it as the operator's and closed the question. High values that the plan can use counted as settled. Changes asked for the unconfirmed Medium values that block (quantity, packaging, date code and condition) to be confirmed, naming them, on three lots. The fourth, whose Low quantity the operator had answered, had none left. All four were still blocked for a Part, a location and a target that can take stock.
 
-- **Answering an identity.** The manufacturer question's form started the lot's Part with the MPN and manufacturer as the operator's. Match cleared, and that lot's Research and Images, which had been waiting, started. Those two had not finished when this was written.
+- **Answering an identity.** The manufacturer question's form started the lot's Part, and Records then showed its name, MPN and manufacturer as the operator's. Match cleared, and the lot's full Research and its Images started, finished and each published.
 
 - **Not seen live.** The hold of an undetermined or Low identity (design D8) did not act by itself: both lots without an identity were already waiting on Match's own question. The PostgreSQL tests cover it. Low values set to hold were not tried, since that would have changed the saved settings.
 
 - **Found.** The Processing read's cost, fixed in #1389. After it the read took 3.8 to 6.7 s on this batch with the machine busy, and once met its 10 s limit; the rest is #1097, where the measurements are. #1407: a new batch has no categories, so Research proposed one InvenTree already has, and the identity form had none to pick until one was read in by its ID.
+
+### PR-D: review round 1 of the live check (Claude Opus 5.6, `a3ca485d8`)
+
+- One blocking finding: the notes said Changes blocked only the lots with Medium values, when all four were blocked for other reasons too. Corrected, with the smaller overstatements in the same section. #1407 and #1097 were raised to High, since both are reached in normal use, and the open items now say where each issue came from.
+
+- Accepted as is: the sequence test's comparison asks about each lot once and does not require a held lot; the unit test covers the repeat ask.
+
+- My pass: read each sentence of the live check section against the saved output again, and read the answered lot's record and sessions afresh.
 
 ## Open items
 
@@ -1352,11 +1360,11 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - \#1317 (Low): an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
 
-- \#1390 (Low): the doubtful-identity check decodes every proposal, and session reads repeat it; found in PR-D's review.
+- \#1390 (Low), introduced by #1138: the doubtful-identity check decodes every proposal, and session reads repeat it.
 
-- \#1407 (Medium): a new batch has no InvenTree categories to choose from; found in the live check.
+- \#1407 (High), introduced in part: a new batch has no InvenTree categories to choose from, which the identity form (#1287) now needs.
 
-- \#1097 (Medium): the Processing read runs hundreds of queries; predates this change, measured again in the live check.
+- \#1097 (High), an older problem this change adds to: the Processing read runs hundreds of queries, and working out the holds adds one more read of the batch.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 
