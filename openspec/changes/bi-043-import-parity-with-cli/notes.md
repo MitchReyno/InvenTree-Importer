@@ -1227,6 +1227,10 @@ Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated 
 - **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
 - **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
 
+### After review: unit coverage (2026-12-24)
+
+CI's Coverage job holds each new file to 80% from unit tests alone. `existing-part-choices.service.ts` had 27.5% and `company-part-absence.service.ts` 52%, since database tests cover them. Unit tests now run every line of both. No product code changed.
+
 ## Settling a create with no record ID: investigation for #1244 (2026-12-24)
 
 Design D11. Read from the code and from InvenTree 1.5.0's source; nothing was run. Paths are under `intake-server/src` unless they name InvenTree.

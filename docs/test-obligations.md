@@ -14,9 +14,11 @@ Its summary lists each violation with the file and what to add. Run `pnpm test:o
 The **Coverage** job checks [the written-lines rule](#written-lines-are-covered) on a pull request and fails on a violation.
 It is not a required check.
 
-**Every source file with logic has a unit test beside it, except an intake-server repository or a route module that only registers routes.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code.
+**Every source file with logic has a unit test beside it, except an intake-server repository or a route module that only registers routes.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `fixtures/` directories and `src/test-setup.ts`, and generated code.
 Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it.
 The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
+
+A `fixtures/` directory holds the proof pages and the made-up data they show. Lint refuses an import from one in code the app runs, so nothing that needs a test can move there.
 
 The check reads each file's top-level statements with the TypeScript parser:
 
