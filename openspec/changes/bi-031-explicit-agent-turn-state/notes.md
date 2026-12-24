@@ -1244,3 +1244,14 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - File names, test commands and test paths follow the source and test moves since. Full PG and functional tiers run in CI, as `AGENTS.md` now requires.
   - PR-A's delivery box was unticked although #375 merged on 2026-12-08.
 - `pnpm openspec:overlap` reports that BI-032 also changes "Memory exhaustion is its own failure". Known: BI-032's design already says whichever change syncs second merges the two blocks.
+
+### Plan refresh review round 1
+
+- **2026-12-24T13:55+11:00, Codex GPT-6.2 Sol, on `31fddd68e`:** five blocking and two non-blocking findings, all valid, all fixed in the plan.
+  - The stdin `error` rule took an error with no write in flight as an opted-in refusal. It now needs an `'awaitExit'` write in flight.
+  - The login row named only the subscription route; API-key turns give it too.
+  - The plan said a failed poll always fails the delivery; after a success it is only noted.
+  - The raw-output column is the writer's eligibility, not the capture. The observer is separate and is now pinned on its own.
+  - `openingManifest` is exported, not private.
+  - The finished-slice prerequisite on BI-029 is dropped from `.openspec.yaml`, and the design names the core flows.
+  - Impact check: searched the plan for every other statement about in-flight writes, login, failed polls, `stores` and the shared helpers; the design, tasks and spec delta agree.
