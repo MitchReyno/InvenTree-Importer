@@ -34,7 +34,6 @@ function failed(attempt: EarlierAttempt) {
 /** The session states a replaced attempt can hold without having finished. */
 const REPLACED_AS = new Set([
   'queued',
-  'waiting_for_login',
   'waiting_for_capacity',
   'waiting_input',
   'superseded',

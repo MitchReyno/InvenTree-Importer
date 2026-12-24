@@ -26,6 +26,8 @@ export type DataRow = {
   cells: Record<string, DataCell>
   /** A full-width sub-row under the row, such as its question. */
   below?: ReactNode
+  /** The row can't be selected, and selecting all rows passes over it. */
+  unselectable?: boolean
 }
 
 export type TableSelection = {
@@ -49,8 +51,9 @@ type DataTableProps = {
 
 function SelectAll({ rows, selection }: { rows: DataRow[]; selection: TableSelection }) {
   const box = useRef<HTMLInputElement>(null)
-  const count = rows.filter((row) => selection.selected.has(row.id)).length
-  const all = rows.length > 0 && count === rows.length
+  const selectable = rows.filter((row) => !row.unselectable)
+  const count = selectable.filter((row) => selection.selected.has(row.id)).length
+  const all = selectable.length > 0 && count === selectable.length
 
   useEffect(() => {
     if (box.current) {
@@ -65,7 +68,7 @@ function SelectAll({ rows, selection }: { rows: DataRow[]; selection: TableSelec
         type="checkbox"
         aria-label="Select all rows"
         checked={all}
-        disabled={selection.disabled || rows.length === 0}
+        disabled={selection.disabled || selectable.length === 0}
         onChange={selection.onToggleAll}
       />
     </Hit>
@@ -141,7 +144,7 @@ export function DataTable({
                           type="checkbox"
                           aria-label={`Select ${row.label}`}
                           checked={selected}
-                          disabled={selection.disabled}
+                          disabled={selection.disabled || row.unselectable}
                           onChange={() => selection.onToggle(row.id)}
                         />
                       </Hit>

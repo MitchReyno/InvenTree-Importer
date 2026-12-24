@@ -63,6 +63,7 @@ export function SupplierField({
 
   function emit(next: Supplier, nextDrafts: CaptureReferenceDraftDto[]) {
     intent.take()
+    setProblem('')
     onChange(next, nextDrafts)
   }
 

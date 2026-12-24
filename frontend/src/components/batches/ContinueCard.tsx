@@ -8,10 +8,11 @@ import { Card, CardTitle } from './Card'
 
 /** Where the batch's work picks up: its questions, then its lots to check, then Capture. */
 function resumeAction(batch: InboxBatch) {
-  if (batch.workflow?.open_questions) {
+  const questions = batch.workflow?.open_questions
+  if (questions) {
     return {
       href: batchHref(batch.id, { tab: 'processing', step: 'overview' }),
-      label: `Open ${batch.workflow.open_questions} questions`,
+      label: `Open ${questions} ${questions === 1 ? 'question' : 'questions'}`,
     }
   }
   if (batch.workflow?.lots) {
