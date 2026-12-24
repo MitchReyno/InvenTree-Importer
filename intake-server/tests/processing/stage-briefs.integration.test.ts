@@ -26,8 +26,8 @@ import { BRIEF_OPENING_MAX_BYTES, pageToken } from '#/processing/brief/brief-pag
 import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
+import { openingManifest } from '#/agents/session/turn/turn-opening.service.ts'
 import {
-  openingManifest,
   openingText,
   queueSessionResume,
   runSessionTurn,

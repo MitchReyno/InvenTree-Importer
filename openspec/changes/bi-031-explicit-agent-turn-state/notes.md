@@ -1330,3 +1330,32 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - Tasks 7.3 and 7.5 stay open until CI has run the full tiers.
   - The reap diagnostic's stage, which no test checked before, is asserted.
 - **Impact of the fixes:** tests and plan only; no production line moved.
+
+## PR-G: the claim and the worker's configuration
+
+- **2026-12-24T15:35+11:00, task 9, what the moved code depends on.** Derived with the typecheck and the runner's imports.
+  - **Claim:** free variables are `pool`, `config`, `deps.fence`, `deps.turnCapacity` and `attemptId`, now the argument and `TurnClaimDeps`. The wait uses only the claim and the shutdown signal.
+  - **Throws:** the fence's `SupervisorLockLostError`, `session_not_queued`, `session_command_binding_invalid` and `agent_input_invalid`. All reach the caller unchanged; the wait catches none of them.
+  - **Shared helpers:** the plan listed six. `openQuestionsOf` is a seventh, as `stateBeforeWake` and settlement both use it. `setSessionState`, `publish` and `transitionHint` moved to `session/session-transition.service.ts`; `openingManifest`, `openingBriefForInput`, `turnPending` and `openQuestionsOf` to `session/turn/turn-opening.service.ts`.
+  - **Imports:** the runner imports the claim, and both import the two lower modules. Neither lower module nor the claim imports the runner, so there is no cycle. `openingManifest`'s one outside importer, `stage-briefs.integration.test.ts`, follows it.
+  - **Configuration:** free variables are the environment only. The function returns `channelSecret` separately, so its caller keeps the checked type.
+- **Departures:** none in behaviour. A line-by-line comparison of the old runner with the four files shows only new exports, signatures and the wait's wrapper.
+- **Pre-review impact and adversarial pass, task 9:**
+  - Searched every use of the moved names. `isIdleClaim`, `claimTurn` and `waitForClaim` have one caller each.
+  - The wait returns `queued` for a shutdown and for its limit, and the runner returns it before it reads any claim. Both are tested through `runSessionTurn` as well as on the wait, and the session is left unclaimed.
+  - Order: configuration refusals keep today's order, tested by making each setting and all later ones invalid at once. The writer's URL and the evidence modes are still read in `main`, after the first pool opens.
+  - Tried: a claim that throws, a shutdown before the second claim, the limit reached exactly and just passed, a pairing on a host profile and a VM profile without one.
+
+### PR-G review round 1 (Claude Opus 5.6, at `c9cfee541`)
+
+- **2026-12-24T15:41+11:00: nothing blocking, five small findings.** Four fixed:
+  - The move left three doc comments on the wrong code. `runSessionTurn` has its own back.
+  - The configuration tests left out the VM bridge's place in the order, its protected hosts and its missing-origins refusal. The bridge's order against the channel secret can't be tested, as both refuse with the same code.
+  - Two frontend fixtures and the BI-048 plan cited the claim's old file.
+- **Accepted:** the `/7` opening unit test uses a partial manifest. The function only maps its pages, and `stage-briefs.integration.test.ts` runs it on a real one.
+- **Impact of the fixes:** comments, tests and plans only.
+
+### Open items from PR-D and PR-E
+
+- **#1406, pre-existing:** a rerun intake shard still reports its first attempt's failure. Found in #1396's CI.
+- **#420, pre-existing:** Codex's refused steer still fails the turn. The issue now covers Codex only.
