@@ -14,7 +14,8 @@ export interface CommandFailure {
   code: string | null
 }
 
-const ACCESS_REFUSALS = new Set([
+/** The sign-in gate's answers, given before any route runs. */
+export const ACCESS_REFUSALS: ReadonlySet<string> = new Set([
   'sign_in_required',
   'access_unverified',
   'access_denied',

@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { ACCESS_REFUSALS } from '#/operator/command-failure'
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 /**
@@ -24,7 +25,7 @@ export type CredentialFailure =
  * `credential_outcome_unknown` or a server error, may follow a check that held a credential.
  */
 const NOTHING_HELD = new Set([
-  'access_denied',
+  ...ACCESS_REFUSALS,
   'invalid_request',
   'not_found',
   'payload_conflict',
@@ -41,14 +42,14 @@ const NOTHING_HELD = new Set([
 ])
 
 /**
- * Refusals that say nothing of an earlier attempt of the same request. The intake API gives the
- * first three before it reads the request's receipt: with no agent sessions configured, or with
+ * Refusals that say nothing of an earlier attempt of the same request. The sign-in gate refuses
+ * before any route runs. The intake API gives the next two before it reads the request's receipt: with no agent sessions configured, or with
  * the receipt read itself failing (`checkCredential` and `mutateCredential` in the intake
  * server's credential services). A busy worker refuses before it looks at the request's key
  * (`perform` in its credential command channel).
  */
 const EARLIER_ATTEMPT_OPEN = new Set([
-  'access_denied',
+  ...ACCESS_REFUSALS,
   'credential_not_configured',
   'credential_unavailable',
   'credential_busy',
@@ -100,6 +101,15 @@ export function refusalReason(code: string) {
   }
   if (code === 'credential_not_configured') {
     return 'Intake isn’t set up to run agents in the VM, so sign-ins can’t be changed here.'
+  }
+  if (code === 'sign_in_required') {
+    return 'Your session has ended. Sign in, then try again.'
+  }
+  if (code === 'access_unverified') {
+    return 'InvenTree can’t confirm your access. Try again once it can.'
+  }
+  if (code === 'setup_required') {
+    return 'This server isn’t fully set up. Try again once it is.'
   }
   if (code === 'access_denied') {
     return 'Intake refused the request. Reload the page, then try again.'

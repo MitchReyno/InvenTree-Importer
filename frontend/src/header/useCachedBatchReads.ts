@@ -24,6 +24,7 @@ export function useCachedBatchReads(batchId: string | undefined) {
 }
 
 /** The batch's title as last read, kept while its screen is closed and nothing refreshes it. */
+// TODO(#1440): the cache drops an unused read after five minutes, and the title with it.
 export function useKnownBatchTitle(batchId: string | undefined) {
   const scope = useServerScope()
   return useCachedData<CachedBatch>(

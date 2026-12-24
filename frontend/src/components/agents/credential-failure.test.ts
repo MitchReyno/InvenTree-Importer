@@ -5,6 +5,7 @@ import {
   classifyCredentialFailure,
   keepsRequestKey,
   notSentReason,
+  refusalReason,
   requestProblem,
   type CredentialFailure,
 } from './credential-failure'
@@ -82,6 +83,21 @@ describe('keepsRequestKey', () => {
     expect(keepsRequestKey(afterReceipt, true)).toBe(false)
     expect(keepsRequestKey({ kind: 'spent' }, true)).toBe(false)
     expect(keepsRequestKey({ kind: 'boundary' }, true)).toBe(false)
+  })
+})
+
+describe('a request the sign-in gate refused', () => {
+  test.each([
+    [401, 'sign_in_required', 'Your session has ended.'],
+    [403, 'access_unverified', 'InvenTree can’t confirm your access.'],
+    [403, 'access_denied', 'Intake refused the request.'],
+    [503, 'setup_required', 'This server isn’t fully set up.'],
+  ])('%i %s holds nothing, keeps a resend’s key and says why', (status, code, reason) => {
+    const failure = classifyCredentialFailure(refusal(code, status))
+    expect(failure).toEqual({ kind: 'refused', code })
+    expect(keepsRequestKey(failure, false)).toBe(false)
+    expect(keepsRequestKey(failure, true)).toBe(true)
+    expect(refusalReason(code)).toContain(reason)
   })
 })
 

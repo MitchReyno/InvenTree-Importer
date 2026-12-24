@@ -128,8 +128,12 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 - **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.
 
-- **Pre-existing, fixed here:** [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395). Settings' back link lost the batch's name after a live refresh, which failed CI twice on PR-E. The link now keeps the last title it read.
+- **Pre-existing, fixed here:** [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395). Settings' back link lost the batch's name after a live refresh, which failed CI twice on PR-E. The link now keeps the last title while the cache holds it.
 
 - **Merge review of PR-E (round 7):** nothing blocking. Two wording faults fixed: `setup_required` arrives as a 503 and was called unconfirmed, and choosing a record without access blamed the inventory. The tests now give each refusal the status the server sends.
 
-- **Round 8 of PR-E:** nothing blocking. The image redo form and the new batch form also gave the wrong reason for an access refusal. Both now say why. Every other form that writes its own failure text was checked, and what it says holds for these refusals.
+- **Rounds 8 and 9 of PR-E:** nothing blocking. The image redo form, the new batch form and the agent sign-in dialogs also gave the wrong reason for an access refusal. All three now say why.
+
+- **Introduced, Low:** [#1439](https://github.com/MitchReyno/InvenTree-Importer/issues/1439). Four forms call a request refused for access unconfirmed. Left because the text is cautious and a resend is safe.
+
+- **Pre-existing:** [#1440](https://github.com/MitchReyno/InvenTree-Importer/issues/1440). A closed batch's name still drops out of the back link after five minutes, and out of the activity pill after one refresh.
