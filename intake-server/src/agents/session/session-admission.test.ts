@@ -8,6 +8,7 @@ import {
   requireCodexSessionVersion,
   requireClaudeSessionConfig,
   requireCodexSessionConfig,
+  requireCodexThreadPolicy,
   rememberAdmission,
   hasAdmission,
 } from '#/agents/session/session-admission.ts'
@@ -55,6 +56,29 @@ describe('session-admission', () => {
       { ...config, approval_policy: 'on-request' },
     ])
       assert.throws(() => requireCodexSessionConfig(change), /agent_policy_refused/)
+  })
+
+  test('a thread is admitted only with the sandbox and provider its session asked for', () => {
+    const selection = { provider: 'codex', authentication: 'subscription', model: 'm' } as const
+    const keyed = { ...selection, authentication: 'api_key' } as const
+    const host = {
+      approvalPolicy: 'never',
+      sandbox: { type: 'readOnly' },
+      modelProvider: 'openai',
+    }
+    const guest = { ...host, sandbox: { type: 'dangerFullAccess' } }
+    requireCodexThreadPolicy(host, selection)
+    requireCodexThreadPolicy(guest, selection, true)
+    requireCodexThreadPolicy({ ...guest, modelProvider: 'bench_openai' }, keyed, true)
+
+    const refused = /agent_policy_refused/
+    assert.throws(() => requireCodexThreadPolicy(guest, selection), refused)
+    assert.throws(() => requireCodexThreadPolicy(host, selection, true), refused)
+    assert.throws(() => requireCodexThreadPolicy(host, keyed), refused)
+    const asking = { ...host, approvalPolicy: 'on-request' }
+    assert.throws(() => requireCodexThreadPolicy(asking, selection), refused)
+    const unnamed = { ...host, sandbox: undefined }
+    assert.throws(() => requireCodexThreadPolicy(unnamed, selection), /agent_protocol_invalid/)
   })
 
   test('a guest tool session is admitted with live web search and the shell proxy only', () => {

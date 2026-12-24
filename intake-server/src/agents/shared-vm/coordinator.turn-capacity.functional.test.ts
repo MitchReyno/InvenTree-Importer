@@ -24,7 +24,7 @@ import { captureLogs, type CapturedLogs } from '#test/support/logs.ts'
 useSystemClock()
 
 describe('shared-vm-turn-capacity', () => {
-  /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
+  /** A Claude guest's greeting, as the paired supervisor sends it. */
   const CLAUDE_TOOL_GUEST = {
     ready: protocol,
     reapProof: true,

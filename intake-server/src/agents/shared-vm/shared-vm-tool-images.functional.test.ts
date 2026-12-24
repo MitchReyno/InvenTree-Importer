@@ -264,7 +264,7 @@ describe('shared-vm-tool-images', () => {
     assert.strictEqual(requests.length, 1)
   })
 
-  /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
+  /** A Claude guest's greeting, as the paired supervisor sends it. */
   const CLAUDE_TOOL_GUEST = {
     ready: protocol,
     reapProof: true,

@@ -31,6 +31,7 @@ import {
   GUEST_SHELL_PROXY,
   requireCodexSessionConfig,
   requireCodexSessionVersion,
+  requireCodexThreadPolicy,
   requireClaudeSessionVersion,
 } from './session-admission.ts'
 import { claudeBareMode } from './claude-auth.ts'
@@ -580,14 +581,7 @@ export async function runCodexSession(
     if (typeof threadId !== 'string' || typeof thread.model !== 'string') {
       throw new NativeSessionError('agent_protocol_invalid')
     }
-    // The effective policy: no approvals, read-only, the chosen provider.
-    if (
-      thread.approvalPolicy !== 'never' ||
-      record(thread.sandbox).type !== (host.guest ? 'dangerFullAccess' : 'readOnly') ||
-      thread.modelProvider !== (selection.authentication === 'api_key' ? 'bench_openai' : 'openai')
-    ) {
-      throw new NativeSessionError('agent_policy_refused')
-    }
+    requireCodexThreadPolicy(thread, selection, host.guest)
     const effective = record((await request('config/read', { includeLayers: false, cwd })).config)
     requireCodexSessionConfig(effective, host.guest)
     const servers = record(effective.mcp_servers ?? {})

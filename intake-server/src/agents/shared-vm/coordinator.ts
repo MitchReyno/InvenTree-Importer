@@ -1,11 +1,7 @@
 import { holdForReleases } from '#/agents/tools/release-hold.ts'
 import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
-import {
-  evidenceFormatHeader,
-  requireReleasedView,
-  TurnEvidenceReleases,
-} from './evidence/evidence-release.ts'
-import { evidenceRequest } from './evidence/evidence-request.ts'
+import { requireReleasedView, TurnEvidenceReleases } from './evidence/evidence-release.ts'
+import { sendToolReply } from './evidence/tool-reply.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { createServer as createTcpServer, type Socket } from 'node:net'
 import { once } from 'node:events'
@@ -14,13 +10,7 @@ import type {
   SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
-import {
-  coordinatorEvidenceReplyLimit,
-  Frames,
-  RunnerFrameError,
-  protocol,
-  readBounded,
-} from './frames.ts'
+import { coordinatorEvidenceReplyLimit, Frames, RunnerFrameError, protocol } from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
@@ -30,10 +20,8 @@ import {
   INBOX_READ_FAILED,
   logSettledInterruption,
   probeRefusals,
-  speaksTurnFaults,
   stoppedTurnInterruption,
   throwRefusal,
-  TURN_FAULTS_FIELD,
   turnInbox,
   turnInterruption,
 } from './turns/turn-faults.ts'
@@ -50,8 +38,6 @@ import {
 } from './lane-offers.ts'
 import {
   isVersionId,
-  laneBinding,
-  providerRoute,
   commandCredential,
   turnCredential,
   type LaneBinding,
@@ -78,6 +64,7 @@ import { CATALOG_PROTOCOL } from './model-catalog.ts'
 import { MAX_PEERS, MAX_TURN_PEERS } from './bridge/limits.ts'
 import { BridgePeers, type BeginObservation } from './bridge/peers.ts'
 import { serviceProvider } from './bridge/greeting.ts'
+import { noConnection, TurnPeers } from './bridge/turn-peers.ts'
 import { STATUS_TIMING, StatusService, type StatusTiming } from './bridge/status-service.ts'
 import { CATALOG_TIMING, CatalogService, type CatalogTiming } from './bridge/catalog-service.ts'
 import { CommandService } from './bridge/command-service.ts'
@@ -172,17 +159,11 @@ export async function startSessionBridge(
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
   const reportDrop = dropReporter()
   const idle = new Map<TLSSocket, Frames>()
-  // Guests that send a turn's raw output record after its final frame when asked.
-  const trailerPeers = new WeakSet<TLSSocket>()
-  // Guests that say why they refuse, and that take a failed inbox read as a reply.
-  const faultPeers = new WeakSet<TLSSocket>()
+  const turnPeers = new TurnPeers<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
   const routeAdmissions = new Map<string, number>()
-  const reapPeers = new WeakSet<TLSSocket>()
-  const probePeers = new WeakSet<TLSSocket>()
-  const providerRoutes = new WeakMap<TLSSocket, string>()
   const peers = new BridgePeers()
   const turnSockets = new Set<TLSSocket>()
   const offers = new LaneOffers(
@@ -263,62 +244,14 @@ export async function startSessionBridge(
             throw new Error('runner_capacity')
           }
           turnSockets.add(socket)
-          if (greeting.reapProof === true && greeting.terminalProbe === true) {
-            reapPeers.add(socket)
-          }
-          if (greeting.terminalProbe === true) {
-            probePeers.add(socket)
-          }
-          if (greeting[RAW_OUTPUT_FIELD] === true) {
-            trailerPeers.add(socket)
-          }
-          if (speaksTurnFaults(greeting[TURN_FAULTS_FIELD])) {
-            faultPeers.add(socket)
-          }
-          // A turn greeting's service flags say nothing about support: each service's own
-          // connection decides it.
-          const keyProvider = greeting.apiKeyProvider
-          if (keyProvider !== undefined) {
-            if (
-              (keyProvider !== 'claude' && keyProvider !== 'codex') ||
-              greeting.claudeSubscription === true ||
-              greeting.codexSubscription === true
-            ) {
-              throw new Error('runner_lane_mismatch')
-            }
-            providerRoutes.set(socket, providerRoute(keyProvider, 'api_key'))
-          }
-          if (greeting.claudeSubscription === true && greeting.codexSubscription === true) {
-            throw new Error('runner_lane_mismatch')
-          }
-          if (greeting.claudeSubscription === true) {
-            providerRoutes.set(socket, 'claude')
-          }
-          if (greeting.codexSubscription === true) {
-            providerRoutes.set(socket, 'codex')
-          }
-          // Only a tool worker's supervisor runs turns.
-          if (greeting.builtinTools !== true) {
-            throw new Error('runner_lane_mismatch')
-          }
-          // An older supervisor would ignore protected_hosts and the sealed web setting, so it
-          // never receives a command.
-          if (greeting.turnPolicy !== true) {
-            throw new Error('runner_turn_policy_unsupported')
-          }
-          if (greeting.evidenceRelease !== 1 || greeting.evidenceFiles !== true) {
-            throw new Error('runner_evidence_release_unsupported')
-          }
-          if (greeting.ready !== protocol) {
-            throw new Error('runner_protocol_mismatch')
-          }
+          turnPeers.greet(socket, greeting)
           // Only a guest started from an offer, greeting with that offer's lane, is a turn peer.
           const binding = boundLane(socket, greeting, startedFor)
           socket.setTimeout(0) // The greeting deadline ends once the peer is admitted.
           // Only an admitted guest's report counts, so a refused greeting changes no capacity.
           noteMemory(greeting.memoryBytes)
           admittedTurns.add(socket)
-          const key = socketRouteKey(socket)
+          const key = turnPeers.routeKey(socket)
           routeAdmissions.set(key, (routeAdmissions.get(key) ?? 0) + 1)
           lanes.set(socket, { waiter: startedFor!, binding })
           idle.set(socket, frames)
@@ -361,15 +294,7 @@ export async function startSessionBridge(
       noteOutdatedLane(startedFor.route, 'greeting')
       throw new Error('runner_lane_outdated')
     }
-    const binding = laneBinding(greeting.lane)
-    const [route] = startedFor.route.split(':')
-    if (binding.selector !== startedFor.selector || binding.route !== route) {
-      throw new Error('runner_lane_mismatch')
-    }
-    if (socketRouteKey(socket) !== startedFor.route) {
-      throw new Error('runner_lane_mismatch')
-    }
-    return binding
+    return turnPeers.boundLane(socket, greeting.lane, startedFor)
   }
 
   /** Reports once per route that its relay or guest is from before lanes were bound. */
@@ -525,11 +450,6 @@ export async function startSessionBridge(
   front.listen(port, '127.0.0.1')
   await once(front, 'listening')
 
-  /** Whether an admitted turn connection serves `route`. */
-  function servesRoute(socket: TLSSocket, route: GuestRoute) {
-    return providerRoutes.get(socket) === route.providerRoute
-  }
-
   /**
    * The idle turn connection started for `waiter`, of the manifest's route; `probe` and `reap`
    * ask for those proofs.
@@ -544,9 +464,9 @@ export async function startSessionBridge(
     return [...idle].find(
       ([socket]) =>
         lanes.get(socket)?.waiter === waiter &&
-        (!probe || probePeers.has(socket)) &&
-        (!reap || reapPeers.has(socket)) &&
-        servesRoute(socket, route),
+        (!probe || turnPeers.probe.has(socket)) &&
+        (!reap || turnPeers.reap.has(socket)) &&
+        turnPeers.serves(socket, route),
     )
   }
 
@@ -554,17 +474,13 @@ export async function startSessionBridge(
   function routeConnected(route: GuestRoute) {
     return (
       offers.hasOffer(routeKey(route)) ||
-      [...admittedTurns].some((socket) => servesRoute(socket, route))
+      [...admittedTurns].some((socket) => turnPeers.serves(socket, route))
     )
-  }
-
-  function socketRouteKey(socket: TLSSocket) {
-    return routeKey({ providerRoute: providerRoutes.get(socket) })
   }
 
   /** Whether an admitted turn connection of the route is open, so its turns are busy. */
   function busyConnection(route: GuestRoute) {
-    return [...admittedTurns].some((socket) => servesRoute(socket, route))
+    return [...admittedTurns].some((socket) => turnPeers.serves(socket, route))
   }
 
   /** Connections admitted and offers made for the route so far, which only ever grow. */
@@ -614,7 +530,7 @@ export async function startSessionBridge(
         command,
         AbortSignal.any([signal, closing.signal]),
         true,
-        faultPeers,
+        turnPeers.faults,
       )
       return proof?.terminalOutcome === 'worker_removed'
     } finally {
@@ -654,14 +570,12 @@ export async function startSessionBridge(
         if (clock.now() >= deadline) {
           // So does one admitted or offered during the wait, even if it closed between samples.
           relaySeen ||= admissionsOf(route) !== admittedBefore
-          // But a relay none of whose guests greeted during the whole wait, one failing or still
-          // starting at its end, can't run turns now; this turn's leaving stops a starting one.
-          const startsFailed = offers.failedStarts(key) !== failedBefore || offers.hasStarting(key)
-          const unusable =
-            startsFailed &&
-            (routeAdmissions.get(key) ?? 0) === greetedBefore &&
-            !busyConnection(route)
-          throw noConnection(relaySeen && !unusable)
+          throw noConnection({
+            relaySeen,
+            startsFailed: offers.failedStarts(key) !== failedBefore || offers.hasStarting(key),
+            greeted: (routeAdmissions.get(key) ?? 0) !== greetedBefore,
+            busy: busyConnection(route),
+          })
         }
         demand(waiter, { kind: 'turn', sampleId })
         await sleep(100, { signal: waiting }).catch((error: unknown) => {
@@ -794,13 +708,13 @@ export async function startSessionBridge(
     // Asked for only from a guest that offers it, for a turn whose runner keeps a record.
     const rawOutput = context.rawOutput
     const selection = context.manifest.agent
-    const trailer = rawOutput && selection && trailerPeers.has(socket) ? rawOutput : undefined
+    const trailer = rawOutput && selection && turnPeers.trailer.has(socket) ? rawOutput : undefined
     // Set once the trailer reader owns the connection; nothing here closes it after that.
     let handedOff = false
 
     const inbox = turnInbox({
       attemptId: context.identity.attemptId,
-      reportsFailure: faultPeers.has(socket),
+      reportsFailure: turnPeers.faults.has(socket),
       signal: context.signal,
       nextDelivery: () => turn.nextDelivery(),
     })
@@ -854,7 +768,7 @@ export async function startSessionBridge(
         await frames.send({
           ...command,
           ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
-          ...askTurnFaults(faultPeers.has(socket)),
+          ...askTurnFaults(turnPeers.faults.has(socket)),
         })
       }
 
@@ -967,18 +881,7 @@ export async function startSessionBridge(
             },
             body: msg.mcp,
           })
-          const maxBytes = evidenceRequest(msg.mcp) ? evidenceReplyMaxBytes : undefined
-          const body = response.body
-            ? await readBounded(response.body as unknown as AsyncIterable<Uint8Array>, maxBytes)
-            : ''
-          // Only a fetched image can become citable; a preview's or an image tool's images get no release.
-          const evidence = evidenceRequest(msg.mcp)
-          const fetchRequest = evidence?.kind === 'fetch' ? evidence : undefined
-          const envelope =
-            response.status === 200 && fetchRequest
-              ? releases.prepare(fetchRequest.id, body, response.headers.get(evidenceFormatHeader))
-              : {}
-          await frames.send({ status: response.status, body, ...envelope }, maxBytes)
+          await sendToolReply(frames, msg.mcp, response, releases, evidenceReplyMaxBytes)
           continue
         }
         if (end?.outcome === 'done') {
@@ -1007,7 +910,7 @@ export async function startSessionBridge(
             command,
             proofTimeout.signal,
             true,
-            faultPeers,
+            turnPeers.faults,
           ).finally(() => {
             proofTimeout.cancel()
             probe.leave()
@@ -1015,7 +918,7 @@ export async function startSessionBridge(
           if (proof?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
-        } else if (probePeers.has(socket)) {
+        } else if (turnPeers.probe.has(socket)) {
           // The probe guest reads the exact turn journal, after the run's removal record: a
           // terminal journal settles as recorded; with none, a removal record settles the turn as
           // interrupted with its worker gone. Neither leaves the original interruption path in
@@ -1031,7 +934,7 @@ export async function startSessionBridge(
             command,
             probeTimeout.signal,
             false,
-            faultPeers,
+            turnPeers.faults,
           ).finally(() => {
             probeTimeout.cancel()
             probe.leave()
@@ -1109,16 +1012,6 @@ function turnSelector(context: SessionDriverContext): LaneSelector {
     throw new Error('invalid_credential_version')
   }
   return version
-}
-
-/**
- * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
- * or none was open, so its relay isn't running.
- */
-function noConnection(relaySeen: boolean) {
-  return relaySeen
-    ? new SessionCapacityUnavailable()
-    : new NativeSessionError('agent_vm_unavailable')
 }
 
 async function probeTerminal(

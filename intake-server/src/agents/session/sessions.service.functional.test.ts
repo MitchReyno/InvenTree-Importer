@@ -30,7 +30,7 @@ useSystemClock()
 describe('sessions', () => {
   type Provider = 'claude' | 'codex'
 
-  async function sessionHarness(provider: Provider, { guestTools = false } = {}) {
+  async function sessionHarness(provider: Provider, { guest = false } = {}) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
       pool: fixture.runner.pool,
@@ -64,7 +64,7 @@ describe('sessions', () => {
       codexExecutable: executable,
       claudeExecutable: executable,
       // As the VM's guest sets them (`shared-vm/turns/native-turn.ts`).
-      ...(guestTools ? { guest: true, guestKey: { provider, key: 'synthetic-only' } } : {}),
+      ...(guest ? { guest: true, guestKey: { provider, key: 'synthetic-only' } } : {}),
       stateRoot,
       env: {
         PATH: process.env.PATH,
@@ -143,19 +143,19 @@ describe('sessions', () => {
   }
 
   // These only test the output limits: the CLI makes the images up. Each case is over the 256 KiB
-  // line and 2 MiB total of a session without tools.
-  for (const [provider, guestTools, mode, shown] of [
+  // line and 2 MiB total of a session whose results carry no images.
+  for (const [provider, guest, mode, shown] of [
     ['claude', true, 'guest-image-echo', 'image results'],
     ['claude', false, 'image-echo', 'image results'],
     ['claude', false, 'preview-echo', 'a full question preview'],
     ['codex', false, 'image-echo', 'image results'],
   ] as const) {
     test(
-      `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} takes ${shown} its CLI repeats`,
+      `${provider}: a session ${guest ? 'with VM tools' : 'on the host'} takes ${shown} its CLI repeats`,
       { timeout: 60000 },
       async (t) => {
         const own = ownedResources(t)
-        const harness = await sessionHarness(provider, { guestTools })
+        const harness = await sessionHarness(provider, { guest })
         own(() => harness.dispose())
         const outcome = await ownedTask(own, (signal) =>
           runSessionTurn(harness.deps(mode), harness.session.attempt, signal),
@@ -169,7 +169,7 @@ describe('sessions', () => {
     'claude: a guest tool session starts with exactly the guest tools and refuses another',
     { timeout: 60000 },
     async () => {
-      const admitted = await sessionHarness('claude', { guestTools: true })
+      const admitted = await sessionHarness('claude', { guest: true })
       try {
         const outcome = await runSessionTurn(
           admitted.deps('guest-tools'),
@@ -192,7 +192,7 @@ describe('sessions', () => {
       } finally {
         await admitted.dispose()
       }
-      const widened = await sessionHarness('claude', { guestTools: true })
+      const widened = await sessionHarness('claude', { guest: true })
       try {
         const outcome = await runSessionTurn(
           widened.deps('guest-extra-tool'),
@@ -211,7 +211,7 @@ describe('sessions', () => {
     { timeout: 60000 },
     async (t) => {
       const own = ownedResources(t)
-      const harness = await sessionHarness('claude', { guestTools: true })
+      const harness = await sessionHarness('claude', { guest: true })
       own(() => harness.dispose())
       const outcome = await ownedTask(own, (signal) =>
         runSessionTurn(
@@ -229,28 +229,28 @@ describe('sessions', () => {
     },
   )
 
-  for (const guestTools of [false, true]) {
+  for (const guest of [false, true]) {
     test(
-      `claude: an API-key session ${guestTools ? 'on the VM' : 'on the host'} runs only on the key`,
+      `claude: an API-key session ${guest ? 'on the VM' : 'on the host'} runs only on the key`,
       { timeout: 60000 },
       async () => {
-        const keyed = await sessionHarness('claude', { guestTools })
+        const keyed = await sessionHarness('claude', { guest })
         try {
           const outcome = await runSessionTurn(
-            keyed.deps(guestTools ? 'guest-tools' : 'normal'),
+            keyed.deps(guest ? 'guest-tools' : 'normal'),
             keyed.session.attempt,
             new AbortController().signal,
           )
           assert.strictEqual(outcome, 'finished', JSON.stringify(await keyed.events()))
           const started = (await keyed.events()).find((event) => event.event === 'builtins')
-          assert.strictEqual(started?.bare, !guestTools)
+          assert.strictEqual(started?.bare, !guest)
         } finally {
           await keyed.dispose()
         }
-        const signedIn = await sessionHarness('claude', { guestTools })
+        const signedIn = await sessionHarness('claude', { guest })
         try {
           const outcome = await runSessionTurn(
-            signedIn.deps(guestTools ? 'guest-tools' : 'normal', undefined, {
+            signedIn.deps(guest ? 'guest-tools' : 'normal', undefined, {
               apiKeySource: 'none',
             }),
             signedIn.session.attempt,

@@ -59,7 +59,7 @@ exit 2
   /** How long cleanup waits for the relay to exit. */
   const STOP_MS = 30_000
 
-  /** A real tool-capable Claude relay whose whole process group is killed and reaped afterwards. */
+  /** A real Claude relay whose whole process group is killed and reaped afterwards. */
   function startRelay(
     own: Own,
     root: string,

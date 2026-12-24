@@ -1,3 +1,4 @@
+import { record } from '#/agents/child/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -74,6 +75,21 @@ export function requireCodexSessionConfig(value: unknown, guest = false) {
     disabledFeatures.some((key) => features[key] !== false) ||
     policyRecord(skills.bundled).enabled !== false ||
     skills.include_instructions !== false
+  ) {
+    throw new NativeSessionError('agent_policy_refused')
+  }
+}
+
+/** A thread's effective policy: no approvals, the session's own sandbox and the chosen provider. */
+export function requireCodexThreadPolicy(
+  thread: Record<string, unknown>,
+  selection: AgentSelectionDto,
+  guest = false,
+) {
+  if (
+    thread.approvalPolicy !== 'never' ||
+    record(thread.sandbox).type !== (guest ? 'dangerFullAccess' : 'readOnly') ||
+    thread.modelProvider !== (selection.authentication === 'api_key' ? 'bench_openai' : 'openai')
   ) {
     throw new NativeSessionError('agent_policy_refused')
   }

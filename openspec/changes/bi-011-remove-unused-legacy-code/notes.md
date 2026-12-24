@@ -644,6 +644,10 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 
 - **Before round 2.** Searched the guides and open plans for "plain", "tool-less", "tool-capable" and "without tools". What is left is the requirements PR-Z owns. The `guest` rename reaches every reader of the Codex policy and changes no value.
 
+- **CI on round 2's commit.** Every functional and integration job passed. Coverage failed: unit tests ran 21 of the 39 lines written, because only functional tests reach the coordinator. The turn greeting's checks, the lane check and the reason a turn got no connection moved to `bridge/turn-peers.ts`, the tool reply to `evidence/tool-reply.ts`, and the Codex thread check to `session-admission.ts`, each with unit tests. The tool worker's own turn has one too. The coordinator otherwise keeps its order and state. BI-031 still owns its turn lanes.
+
+- **Before round 3.** Compared each moved check with the code it replaces, in order. A refused greeting now notes no abilities, and nothing reads them: its connection closes. A thread with no sandbox still fails as `agent_protocol_invalid`. Tried every pair of route flags, a lane whose route differs from its greeting's, and each way a wait can end. Took out the `builtinTools` check, the lane check, the busy case and the fetch-only release in turn: a unit test failed each time.
+
 New rows for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                                                             | Holder | Removed family |
