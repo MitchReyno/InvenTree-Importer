@@ -669,6 +669,49 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.strictEqual((await send('POST', '/api/company/part/', seller)).status, 201)
   })
 
+  test('a Part that isn’t purchaseable refuses its company parts, listed or created', async () => {
+    // `limit_choices_to` on both `part` fields (company/models.py): read from 1.5.0's source, not
+    // recorded.
+    await fake.seedCatalogue({
+      companies: [{ pk: 3190, name: 'Both', is_manufacturer: true, is_supplier: true }],
+    })
+    await fake.seedMatch({
+      parts: [{ pk: 3191, name: 'Made here' }],
+      manufacturerParts: [
+        { pk: 3192, part: 3191, mpn: 'M', manufacturer: 3190, manufacturer_name: 'Both' },
+      ],
+    })
+    const requests = [
+      ['/api/company/part/manufacturer/', MAKER_LIST, { manufacturer: '3190', MPN: 'N' }],
+      ['/api/company/part/', SUPPLIER_LIST, { supplier: '3190', SKU: 'N' }],
+    ] as const
+    const page = '&part=3191&limit=100&offset=0'
+    const flag = async () => ((await send('GET', '/api/part/3191/')).body as Json).purchaseable
+    await fake.setPurchaseable('3191', false)
+    assert.strictEqual(await flag(), false)
+    for (const [path, list, fields] of requests) {
+      const invalid = 'Select a valid choice. That choice is not one of the available choices.'
+      assert.deepEqual(await send('GET', `${path}?${list}${page}`), {
+        status: 400,
+        body: { part: [invalid] },
+      })
+      assert.deepEqual(await send('POST', path, { part: '3191', ...fields }), {
+        status: 400,
+        body: { part: ['Invalid pk "3191" - object does not exist.'] },
+      })
+    }
+    // A part it already had can still be read, and stock isn't limited to purchaseable Parts.
+    assert.strictEqual((await send('GET', '/api/company/part/manufacturer/3192/')).status, 200)
+    const stock = `/api/stock/?include_variants=false&part_detail=true&ordering=part${page}`
+    assert.strictEqual((await send('GET', stock)).status, 200)
+    await fake.setPurchaseable('3191', true)
+    assert.strictEqual(await flag(), true)
+    for (const [path, list, fields] of requests) {
+      assert.strictEqual((await send('GET', `${path}?${list}${page}`)).status, 200)
+      assert.strictEqual((await send('POST', path, { part: '3191', ...fields })).status, 201)
+    }
+  })
+
   test('manufacturer and supplier parts created on a Part are listed, paged as recorded', async () => {
     const part = 3113
     const pks: Pks = { 13: part, 7: 3107, 9: 3109, 10: 3110 }

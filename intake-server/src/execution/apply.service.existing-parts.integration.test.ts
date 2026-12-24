@@ -229,15 +229,113 @@ describe('existing-part-changes', () => {
     })
   })
 
-  test('a company without the role is never sent to', async () => {
+  const NOT_SENT = { certainty: 'none', recovery_action: null } as const
+  const notStock = (path: string) => !/stock|barcode/.test(path)
+
+  test('a company that lost its role is a conflict, and the stock is still added', async () => {
     await withFixture(async (f) => {
-      const changes = [supplierPartAddition()]
+      const maker = manufacturerPartAddition()
+      const changes = [maker, suppliedBy(maker), supplierPartAddition({ supplier: '74' })]
+      await f.fixture.fake.seedCatalogue({
+        companies: [{ pk: 74, name: 'Mouser', is_manufacturer: false, is_supplier: true }],
+      })
       const { runId } = await reserveChanges(f, changes)
-      await f.fixture.fake.setCompanyRoles('72', { manufacturer: true, supplier: false })
-      await f.apply(runId)
-      assert.deepEqual(await writesSent(f, runId), [])
-      const [supplier] = await results(f, runId, changes)
-      assert.strictEqual(supplier!.recovery_action, 'resume_effect')
+      const { fake } = f.fixture
+      await fake.setCompanyRoles(String(HELD.maker), { manufacturer: false, supplier: true })
+      await fake.setCompanyRoles('74', { manufacturer: true, supplier: false })
+
+      assert.strictEqual((await f.apply(runId)).state, 'settled_incomplete')
+
+      assert.deepEqual(await results(f, runId, changes), [
+        { ...NOT_SENT, conflict: 'company_role_missing' },
+        { ...NOT_SENT, dependency_conflict: true },
+        { ...NOT_SENT, conflict: 'company_role_missing' },
+      ])
+      const sent = await writesSent(f, runId)
+      assert.isEmpty(sent.filter(notStock))
+      assert.include(sent, 'POST /api/stock/')
+    })
+  })
+
+  test('a Part no longer purchaseable takes no company part, and still takes the rest', async () => {
+    await withFixture(async (f) => {
+      const changes = [changeOf(HELD.value, '4.7 kΩ'), supplierPartAddition()]
+      const { runId } = await reserveChanges(f, changes)
+      await f.fixture.fake.setPurchaseable('144', false)
+
+      assert.strictEqual((await f.apply(runId)).state, 'settled_incomplete')
+
+      const [value, supplier] = await results(f, runId, changes)
+      assert.strictEqual(value!.certainty, 'confirmed')
+      assert.deepEqual(supplier, { ...NOT_SENT, conflict: 'part_not_purchaseable' })
+      const sent = await writesSent(f, runId)
+      assert.deepEqual(sent.filter(notStock), [PARAMETER])
+      assert.include(sent, 'POST /api/stock/')
+    })
+  })
+
+  describe('a list over the 64 KiB the journal keeps', () => {
+    /** InvenTree keeps 500 characters a value (`Parameter.data`, common/models.py). */
+    async function seedLargeList(f: FourthEffects) {
+      const templates = Array.from({ length: 95 }, (_, index) => 6000 + index)
+      await f.fixture.fake.seedCatalogue({
+        templates: [
+          ...templates.map((pk) => ({ pk, name: `Note ${pk}` })),
+          { pk: 13, name: 'Package' },
+        ],
+      })
+      await f.fixture.fake.seedMatch({
+        parameters: templates.map((template) => ({
+          pk: template + 1000,
+          template,
+          data: 'Ω'.repeat(500),
+          model_type: 'part',
+          model_id: 144,
+        })),
+      })
+    }
+
+    test('still proves what a change and a fill need', async () => {
+      await withFixture(async (f) => {
+        await seedLargeList(f)
+        const changes = [changeOf(HELD.value, '4.7 kΩ')]
+        const { runId } = await f.reserve({
+          existingPartChanges: changes,
+          gapsFills: [
+            {
+              kind: 'parameter',
+              partSubjectId: changes[0]!.partSubjectId,
+              part: '144',
+              template: '13',
+              value: 'Reel',
+              expected: { row: null },
+            },
+          ],
+        })
+
+        assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
+
+        const { rows } = await f.fixture.db.pool.query(
+          `SELECT DISTINCT response_bytes IS NULL AS dropped, response_size > 65536 AS large
+           FROM executor_supported_result result
+           JOIN executor_supported_intent intent ON intent.id = result.intent_id
+           WHERE convert_from(intent.request_bytes, 'UTF8') LIKE '%list_part_parameters%'`,
+        )
+        assert.deepEqual(rows, [{ dropped: true, large: true }])
+      })
+    })
+
+    test('still shows a changed value, though not what it is now', async () => {
+      await withFixture(async (f) => {
+        await seedLargeList(f)
+        const changes = [changeOf(HELD.value, '4.7 kΩ')]
+        const { runId } = await reserveChanges(f, changes)
+        await f.fixture.fake.changeOwnRecord('parameter', String(HELD.value.pk))
+        await f.apply(runId)
+        assert.deepEqual(await results(f, runId, changes), [
+          { ...NOT_SENT, conflict: 'existing_value_changed' },
+        ])
+      })
     })
   })
 

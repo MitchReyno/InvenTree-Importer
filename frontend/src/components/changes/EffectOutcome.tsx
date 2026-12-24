@@ -38,6 +38,10 @@ const CONFLICTS: Record<Conflict, string> = {
   parameter_value_refused: 'the parameter no longer takes this value',
   manufacturer_part_present: 'the Part already had a manufacturer part from this company',
   supplier_part_present: 'the Part already had a supplier part from this company',
+  company_role_missing:
+    'the company was no longer a manufacturer or supplier in InvenTree, as this needs',
+  part_not_purchaseable:
+    'the Part was not purchaseable in InvenTree, which refuses manufacturer and supplier parts of it',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */

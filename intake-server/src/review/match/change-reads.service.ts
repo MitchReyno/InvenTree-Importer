@@ -1,7 +1,16 @@
-import { parameterFinding } from '#/execution/effects/parameter-change.ts'
+import { parameterFinding, partLockFinding } from '#/execution/effects/parameter-change.ts'
 import { absenceFinding } from '#/execution/effects/company-part-absence.service.ts'
+import {
+  companyRoleFinding,
+  partPurchaseableFinding,
+} from '#/execution/effects/company-part-target.ts'
 import { valueRefusal } from '#/inventory/parameter-values.ts'
-import type { MatchListResult, MatchParameter, MatchReader } from '#/inventory/match-reads.ts'
+import type {
+  MatchListResult,
+  MatchPartFlags,
+  MatchParameter,
+  MatchReader,
+} from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
 import { eachOf } from '#/review/each-of.ts'
@@ -30,7 +39,7 @@ const PAGE = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
 const LIST_TIMEOUT_MS = 5000
 
 /**
- * Reads the Part's parameters, lock, templates and company parts as they are now. A read that
+ * Reads the Part's parameters, flags, templates and company parts as they are now. A read that
  * fails leaves its own fact unknown, which blocks the change it is for and nothing else.
  */
 export async function readChangeFacts(
@@ -50,20 +59,23 @@ export async function readChangeFacts(
   const listed = parameters.some(({ expected }) => expected !== null)
     ? await reader.list({ kind: 'list_part_parameters', part, ...PAGE }, timeout())
     : null
-  const lock = parameters.length ? await reader.partLock(part) : null
+  const read = parameters.length || companies.length ? await reader.partFlags(part) : null
+  const flags = read?.kind === 'found' ? read.value : null
   const states = await eachOf(parameters, async (read) => {
     const state = heldState(part, read, listed)
     if (state !== 'expected') {
       return state
     }
-    if (lock?.kind !== 'found') {
+    if (!flags) {
       return 'unknown'
     }
-    return lock.value.locked ? 'locked' : templateState(reader, read)
+    return partLockFinding(flags) === 'held' ? templateState(reader, read) : 'locked'
   })
   return {
     parameters: parameters.map(({ template }, index) => ({ template, state: states[index]! })),
-    companies: await eachOf(companies, (company) => companyFact(reader, part, company, timeout())),
+    companies: await eachOf(companies, (company) =>
+      companyFact(reader, flags, part, company, timeout()),
+    ),
   }
 }
 
@@ -98,18 +110,26 @@ async function templateState(
     return 'unknown'
   }
   if (found.kind === 'not_found') {
-    return 'changed'
+    return 'template_deleted'
   }
   return valueRefusal(found.value.values, value) ? 'refused' : 'expected'
 }
 
 async function companyFact(
   reader: MatchReader,
+  flags: MatchPartFlags | null,
   part: string,
   { role, pk, name, number }: CompanyRead,
   timeoutMs: number,
 ): Promise<CompanyFact> {
   const none = { role, row: null, number: null }
+  if (!flags) {
+    return { ...none, state: 'unknown' }
+  }
+  // Read first: InvenTree refuses this Part's lists and creates, even for a company not made yet.
+  if (partPurchaseableFinding(flags) !== 'held') {
+    return { ...none, state: 'not_purchaseable' }
+  }
   if (pk === null) {
     return { ...none, state: 'absent' }
   }
@@ -120,7 +140,7 @@ async function companyFact(
   }
   const chosen =
     company.kind === 'found' &&
-    company.value[role] &&
+    companyRoleFinding(company.value, role) === 'held' &&
     (name === null || company.value.name === name)
   if (!chosen) {
     return { ...none, state: 'changed' }

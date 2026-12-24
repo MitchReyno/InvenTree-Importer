@@ -1,12 +1,13 @@
 import { assert, describe, expect, test } from 'vitest'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import { LIST_BODY_MAX_BYTES } from '#/inventory/match-reads.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { EMPTY_PARAMETER, EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import type { EffectStep } from './effects-step.ts'
-import { performSupportedRequest } from './effects-request.service.ts'
+import { performListRead, performSupportedRequest } from './effects-request.service.ts'
 
 useSystemClock()
 
@@ -215,5 +216,23 @@ describe('effects-request.service', () => {
     assert.strictEqual(sent.count, 0)
     assert.lengthOf(tables.executor_supported_result!, 0)
     assert.strictEqual((await snapshot()).state, 'recovery_required')
+  })
+
+  test('a list is read up to the bound preparation reads it to, whatever the journal keeps', async () => {
+    const operation = { kind: 'list_part_parameters', part: '9', limit: 100, offset: 0 } as const
+    for (const [size, outcome] of [
+      [LIST_BODY_MAX_BYTES, 'response'],
+      [LIST_BODY_MAX_BYTES + 1, 'transport_loss'],
+    ] as const) {
+      const { deps, context, plan, keys, tables } = await sending()
+      const step = plan.effects.find((item) => item.operationKey === keys.createLocation)!
+      const transport = { matchList: async () => new Response(Buffer.alloc(size, ' ')) }
+
+      const reply = await performListRead(deps, context, step, transport, operation, undefined)
+
+      assert.strictEqual(reply?.bytes.length, outcome === 'response' ? size : undefined)
+      const kept = tables.executor_supported_result!.at(-1)!
+      assert.deepEqual([kept.outcome, kept.response_bytes], [outcome, null])
+    }
   })
 })

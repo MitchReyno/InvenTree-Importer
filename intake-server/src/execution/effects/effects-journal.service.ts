@@ -190,7 +190,13 @@ export async function recordSupportedAssessment(
   })
 }
 
-/** Records that the re-read `readIntentId` found the field filled, so the write is never sent. */
+/** What the reads before a write say: send it, a conflict that settles it unsent, or nothing. */
+export type Precondition =
+  | { state: 'expected' }
+  | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
+  | { state: 'unavailable' }
+
+/** Records what the re-read `readIntentId` found in the way, so the write is never sent. */
 export async function recordSupportedConflict(
   pool: Pool,
   runId: string,

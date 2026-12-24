@@ -9712,7 +9712,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;

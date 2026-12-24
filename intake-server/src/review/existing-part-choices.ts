@@ -20,16 +20,18 @@ export interface LotPartChanges {
 
 /**
  * What preparation read of one confirmed parameter: still what the confirmation expects, already
- * the confirmed value, no longer either, on a locked Part, a value InvenTree wouldn't keep as
- * confirmed, or unproved because a read failed.
+ * the confirmed value, no longer either, on a locked Part, of a template deleted since, a value
+ * InvenTree wouldn't keep as confirmed, or unproved because a read failed.
  */
-export type ParameterState = 'expected' | 'held' | 'changed' | 'locked' | 'refused' | 'unknown'
+export type ParameterState =
+  'expected' | 'held' | 'changed' | 'locked' | 'template_deleted' | 'refused' | 'unknown'
 
 /**
  * What preparation read of one company: no part of it on this Part, one with the chosen number,
- * one with another, a company that is no longer the one chosen, or absence it couldn't prove.
+ * one with another, a company that is no longer the one chosen, a Part that takes no company parts,
+ * or absence it couldn't prove.
  */
-export type CompanyState = 'absent' | 'held' | 'other' | 'changed' | 'unknown'
+export type CompanyState = 'absent' | 'held' | 'other' | 'changed' | 'not_purchaseable' | 'unknown'
 
 /** Retained with the lot's validation, so approval rebuilds the same plan without reading again. */
 export interface ChangeFacts {

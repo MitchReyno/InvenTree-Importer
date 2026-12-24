@@ -1137,7 +1137,7 @@ Each was taken out alone, the named test failed, and it was put back.
 
 ### Seed search
 
-The sequence test (`apply.service.existing-parts-sequence.integration.test.ts`) lands 31 kinds of event before the run or between a step's last read and its write, then random ones between any two calls. Its default seeds, 1 to 39, reach every kind of outcome.
+The sequence test (`apply.service.existing-parts-sequence.integration.test.ts`) lands 31 kinds of event before the run or between a step's last read and its write, then random ones between any two calls. Its default seeds, 1 to 39 then, reach every kind of outcome.
 
 The wide search ran seeds 29 to 68 and 101 to 458, in parts. Two failed, both on the test's own model, and both pass since:
 
@@ -1155,3 +1155,57 @@ Read the executor's rules, the plan decoder, Capture's edits, the migration, pre
 - **A deleted template with an expected row** goes on to the parameter list, which settles it as `parameter_missing`. A fill of a new row has nothing to name, so nothing is sent and the run stops.
 
 Nothing needed a fix. The sequence test's 39 default seeds took about four and a half minutes on a loaded machine, in line with the longest sequence tests in the integration tier.
+
+### Review round 1 (2026-12-24)
+
+On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by this change except where said.
+
+| Finding                                                                                                                                                       | What was done                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 🟠 A parameter change InvenTree refuses never settles ([#1417](https://github.com/MitchReyno/InvenTree-Importer/issues/1417)).                                | Left, with its reason and owner in the open items below. D5 no longer says a change's own read settles every reply. The sequence test counts a refused update apart from a lost reply.                                                                                                                 |
+| 🟡 Preparation read a list of up to 512 KiB, and the executor 64 KiB, so a Part between them stopped every run without a reason. Pre-existing for gaps fills. | One bound, `LIST_BODY_MAX_BYTES`, and one function for the executor's list reads (`performListRead`), fills included. The journal already keeps the size and digest alone of a reply over 64 KiB, so a conflict found on one has no `existing_record`.                                                 |
+| 🟡 A company that lost its role, or a Part no longer purchaseable, stopped the run without a reason, before its stock.                                        | `company_role_missing` and `part_not_purchaseable`, recorded against the read that showed it. The run goes on. New-Part creates still stop.                                                                                                                                                            |
+| 🟡 A Part that isn't purchaseable got `absence_unproved` and "prepare again".                                                                                 | Preparation reads the flag by the executor's rule (`company-part-target.ts`) and blocks with `part_not_purchaseable`, a drafted manufacturer's part included. The changes are now read even when the lot's Match validation is incomplete, or this Part's would never be reached (see the open items). |
+| ⚪ A fill whose template was deleted was called a changed value.                                                                                               | Its own state and issue, `parameter_template_deleted`, for a change too.                                                                                                                                                                                                                               |
+
+**Impact check.** Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a conflict** (`manufacturer_part_present`, `EffectConflict`, `SupportedConflictReason`): `effects.ts`, `schema.ts`, migration 0098 and `EffectOutcome.tsx` name both new reasons. `existing-record.ts` gives them no record, since the cause is the company or the Part itself. `effects-state.service`, `effects-journal.service`, `supported-assessments.repository`, `parameter-change`, `company-part-absence.service` and `stage-effects-apply.service` pass any reason through, or name only their own.
+- **The executor's list reads** (`matchList`): the fills, the parameter change and the company parts all go through `performListRead`. No other call remains. Their retained request bytes are the same.
+- **Readers of a kept reply:** `existing-record.ts` treats a missing one as nothing to name. The rest read replies to creates, scans, tags and 404s, whose bound hasn't changed.
+- **Callers of the create preconditions:** `effects-apply.service.ts` alone. A `/1` to `/4` plan and a new Part's company parts can't get a conflict from it, since the rule asks for the two new kinds.
+- **Readers of a Part's flags** (`partLock`, now `partFlags`): what Records shows of a Part, and preparation. Both take the flags from one Part detail read.
+- **Order.** The company is read before the Part, and both before the list, as before. Preparation reads the Part once, before any company, also for a lot with only company parts, which didn't read it before.
+- **What clears a conflict:** nothing, as for the others. Giving the role back no longer resumes the step, and a later round plans it again.
+
+**Adversarial pass.**
+
+- **The role or flag goes between the detail read and the list:** the list is refused, nothing is sent, and resuming reads the cause. **Between the list and the create:** InvenTree refuses it and it stays unknown (#1244).
+- **A drafted manufacturer** this run made loses its role before its manufacturer part: a conflict, and the supplier part is ruled out as `dependency_conflict`.
+- **The supplier loses its role** after the manufacturer part was added: only the supplier part conflicts.
+- **A Part detail without `purchaseable`** is unusable, so the run stops and preparation can't prove anything.
+- **A list of 97 parameters of 500 two-byte characters** proves a change and a fill, and shows a changed value.
+- **One byte over 512 KiB** is lost in the executor and unavailable in preparation.
+- **A Part Match itself found.** This is where preparation still said `absence_unproved`: Match's own lists are refused, the validation is incomplete, and the changes weren't read. Fixed as above.
+
+**Guards proved by removing them.** Each was put back.
+
+| Guard removed                                             | Fails                       |
+| --------------------------------------------------------- | --------------------------- |
+| The executor's role conflict                              | Scenario and sequence tests |
+| Its purchaseable check                                    | Scenario and sequence tests |
+| Going on after such a conflict                            | Scenario tests              |
+| The shared list bound                                     | Scenario tests              |
+| Preparation's purchaseable check                          | Preparation test            |
+| Reading the changes when Match's validation is incomplete | Preparation test            |
+| The deleted template's own state                          | Unit test                   |
+
+**Seed search.** The test gained two events, the manufacturer losing its role and the Part no longer being purchaseable, and an outcome for a refused update. It no longer waits for a role to be given back: once nothing is unknown, nothing may be left to resume. The default seeds, now 1 to 42, reach every outcome in about five minutes, and seeds 43 to 132 pass.
+
+**Open items, introduced:**
+
+- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check can't succeed, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
+
+**Open items, pre-existing:**
+
+- **Match can't read a Part that isn't purchaseable.** It lists the Part's manufacturer and supplier parts to say what it lacks (`partGaps`, #305), InvenTree refuses both lists, and the lot's whole Match is unavailable, for stock alone too. A Part the operator chose by hand is not affected. It needs its own issue: Match has no way yet to say that company parts don't apply, and leaving them out would tell the operator the Part has them.

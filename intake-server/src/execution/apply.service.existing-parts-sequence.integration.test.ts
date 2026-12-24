@@ -46,7 +46,9 @@ describe('existing-part-changes-sequence', () => {
     | 'supplier_part_added'
     | 'maker_deleted'
     | 'supplier_deleted'
+    | 'maker_role_lost'
     | 'supplier_role_lost'
+    | 'part_unpurchaseable'
     | 'made_maker_part_deleted'
 
   type Event =
@@ -95,7 +97,9 @@ describe('existing-part-changes-sequence', () => {
       supplier_part_added: { supplierPart: SUPPLIER_PARTS },
       maker_deleted: { makerPart: `/api/company/${world.maker}/` },
       supplier_deleted: { supplierPart: SUPPLIER },
+      maker_role_lost: { makerPart: `/api/company/${world.maker}/` },
       supplier_role_lost: { supplierPart: SUPPLIER },
+      part_unpurchaseable: { makerPart: PART, supplierPart: PART },
       made_maker_part_deleted: { supplierPart: `${MAKER_PARTS}${world.madeMakerPart}/` },
     }
     return reads[change]?.[step] ?? null
@@ -113,6 +117,8 @@ describe('existing-part-changes-sequence', () => {
     part_missing: ['part_deleted'],
     manufacturer_part_present: ['maker_part_added'],
     supplier_part_present: ['supplier_part_added'],
+    company_role_missing: ['maker_role_lost', 'supplier_role_lost'],
+    part_not_purchaseable: ['part_unpurchaseable'],
     own_record_missing: [
       'value_deleted',
       'template_deleted',
@@ -131,6 +137,14 @@ describe('existing-part-changes-sequence', () => {
     'part_locked',
     'manufacturer_part_present',
     'supplier_part_present',
+    'company_role_missing',
+    'part_not_purchaseable',
+  ]
+  /** What keeps a manufacturer part from being added, so its supplier part has nothing to name. */
+  const MAKER_CONFLICTS = [
+    'manufacturer_part_present',
+    'company_role_missing',
+    'part_not_purchaseable',
   ]
   const DELETIONS: readonly Change[] = [
     'template_deleted',
@@ -203,7 +217,9 @@ describe('existing-part-changes-sequence', () => {
       does('maker_part_added'),
       does('supplier_part_added'),
       does('maker_deleted'),
+      does('maker_role_lost'),
       does('supplier_role_lost'),
+      does('part_unpurchaseable'),
     ),
     ...at('drafted', 'run', does('value_deleted'), does('choices_changed'), { kind: 'stop' }),
     ...at(
@@ -219,7 +235,13 @@ describe('existing-part-changes-sequence', () => {
     ...at('existing', 'note', does('part_locked'), does('note_added'), loses('note')),
     ...at('drafted', 'makerPart', does('maker_deleted'), does('maker_part_added')),
     ...at('existing', 'makerPart', does('part_deleted'), loses('makerPart')),
-    ...at('drafted', 'supplierPart', does('made_maker_part_deleted'), does('supplier_role_lost')),
+    ...at(
+      'drafted',
+      'supplierPart',
+      does('made_maker_part_deleted'),
+      does('supplier_role_lost'),
+      does('part_unpurchaseable'),
+    ),
     ...at('existing', 'supplierPart', does('supplier_part_added'), loses('supplierPart')),
   ]
   const REACHED = [
@@ -229,6 +251,7 @@ describe('existing-part-changes-sequence', () => {
     'dependency_conflict',
     'barred',
     'refused',
+    'update_refused',
     'lost',
     'complete',
   ]
@@ -285,13 +308,19 @@ describe('existing-part-changes-sequence', () => {
       case 'value_matched':
       case 'value_deleted':
         return !done('value_deleted', 'template_deleted')
+      // InvenTree refuses anyone a company part without the role, or of a Part it can't buy.
       case 'maker_part_added':
-        return world.maker !== null && !done('maker_deleted')
+        return (
+          world.maker !== null && !done('maker_deleted', 'maker_role_lost', 'part_unpurchaseable')
+        )
       case 'maker_deleted':
         return world.maker !== null
+      case 'maker_role_lost':
+        return world.maker !== null && !done('maker_deleted')
       case 'supplier_part_added':
+        return !done('supplier_deleted', 'supplier_role_lost', 'part_unpurchaseable')
       case 'supplier_role_lost':
-        return !done('supplier_deleted', 'supplier_role_lost')
+        return !done('supplier_deleted')
       case 'made_maker_part_deleted':
         return world.madeMakerPart !== null && !done('maker_deleted')
       default:
@@ -358,6 +387,10 @@ describe('existing-part-changes-sequence', () => {
         return fake.deleteCatalogue('company', String(HELD.supplier))
       case 'supplier_role_lost':
         return fake.setCompanyRoles(String(HELD.supplier), { manufacturer: true, supplier: false })
+      case 'maker_role_lost':
+        return fake.setCompanyRoles(world.maker!, { manufacturer: false, supplier: true })
+      case 'part_unpurchaseable':
+        return fake.setPurchaseable(EXISTING_PART, false)
       case 'made_maker_part_deleted':
         return fake.deleteOwnRecord('manufacturer', world.madeMakerPart!)
     }
@@ -416,7 +449,9 @@ describe('existing-part-changes-sequence', () => {
     supplier_part_added: true,
     maker_deleted: true,
     supplier_deleted: true,
+    maker_role_lost: true,
     supplier_role_lost: true,
+    part_unpurchaseable: true,
     made_maker_part_deleted: true,
   }
 
@@ -512,6 +547,10 @@ describe('existing-part-changes-sequence', () => {
           `${step} has a cause for ${state.conflict}`,
         )
       }
+      if (state.conflict === 'company_role_missing') {
+        const lost = step === 'makerPart' ? 'maker_role_lost' : 'supplier_role_lost'
+        assert.ok(world.changes.has(lost), `${step}'s own company lost its role`)
+      }
       if (state.conflict?.endsWith('_part_present')) {
         assert.strictEqual(state.existingRecord?.value, 'OTHER')
       }
@@ -521,13 +560,13 @@ describe('existing-part-changes-sequence', () => {
       if (state.dependencyConflict) {
         assert.strictEqual(step, 'supplierPart')
         const { conflict } = stateOf(states, world, 'makerPart')
-        assert.strictEqual(conflict, 'manufacturer_part_present')
+        assert.include(MAKER_CONFLICTS, conflict)
       }
       if (state.targetDeleted || state.dependencyConflict || state.conflict) {
         assert.ok(!choices.some((choice) => choice.key === state.operationKey), `${step} is over`)
       }
       if (state.certainty === 'unknown' && step && !state.conflict) {
-        world.reached.add(state.rejected ? 'refused' : 'lost')
+        world.reached.add(await unknownKind(f, state))
       }
     }
     const unknowns = states.filter((state) => state.certainty === 'unknown')
@@ -542,6 +581,18 @@ describe('existing-part-changes-sequence', () => {
       )
     }
     return states
+  }
+
+  /** Whether an unknown write was refused, a create's or an update's, or its reply was lost. */
+  async function unknownKind(f: FourthEffects, state: SupportedState) {
+    if (state.rejected) {
+      return 'refused'
+    }
+    const { rows } = await f.fixture.db.pool.query(
+      'SELECT status FROM executor_supported_result WHERE intent_id = $1',
+      [state.createIntentId],
+    )
+    return rows[0]?.status === 400 ? 'update_refused' : 'lost'
   }
 
   const describeStates = (states: SupportedState[]) =>
@@ -616,8 +667,8 @@ describe('existing-part-changes-sequence', () => {
 
   /**
    * Once events stop, following what the run offers ends it: every effect is confirmed, settled or
-   * barred. What can still hold it is an unknown with no attributed record (#1244), an attributed
-   * value that isn't the one sent, or a company that lost its role, until it is given back.
+   * barred. What can still hold it is an unknown with no attributed record (#1244), or an attributed
+   * value that isn't the one sent.
    */
   async function drain(f: FourthEffects, runId: string, world: World, log: string[]) {
     let states = await follow(f, runId, world, log)
@@ -625,9 +676,10 @@ describe('existing-part-changes-sequence', () => {
       states.find((state) => state.certainty === 'unknown' && state.remotePks.length === 1)
     for (let left = attributed(); left; left = attributed()) {
       // TODO(#1328): a value that isn't the one sent settles only once its row is deleted.
+      // TODO(#1417): so does an update InvenTree refused, whose check can never find its value.
       const step = world.names.get(left.operationKey)!
       assert.include(['value', 'grade'], step)
-      log.push(`drain: delete ${step}`)
+      log.push(`drain: delete ${step}, ${await unknownKind(f, left)}`)
       world.changes.set('value_deleted', (await f.requests()).length)
       await f.fixture.fake.deleteOwnRecord('parameter', left.remotePks[0]!)
       states = await follow(f, runId, world, log)
@@ -640,11 +692,10 @@ describe('existing-part-changes-sequence', () => {
     log.push(`drained -> ${(await f.snapshot(runId)).state} ${describeStates(states)}`)
     const unknown = states.find((state) => state.certainty === 'unknown')
     const waiting = offered(states, false).filter((choice) => choice.action === 'resume_effect')
-    for (const { key } of unknown ? [] : waiting) {
-      const step = world.names.get(key)
-      assert.ok(
-        step === 'supplierPart' && world.changes.has('supplier_role_lost'),
-        `${step ?? key} is offered, so it is sent, settled or barred`,
+    if (!unknown) {
+      assert.isEmpty(
+        waiting.map(({ key }) => world.names.get(key) ?? key),
+        'whatever is offered is sent, settled or barred',
       )
     }
     if (states.every((state) => state.certainty === 'confirmed')) {

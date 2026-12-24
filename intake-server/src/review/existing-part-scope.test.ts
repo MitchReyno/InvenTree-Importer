@@ -140,12 +140,20 @@ describe('existing-part-scope', () => {
   })
 
   test('each thing read otherwise blocks its lot by name', () => {
-    const parameters = ['1', '2', '3', '4', '5'].map((template) => value(template, 'new'))
-    const states = ['changed', 'locked', 'refused', 'unknown', 'changed'] as const
+    const states = [
+      'changed',
+      'locked',
+      'template_deleted',
+      'refused',
+      'unknown',
+      'changed',
+    ] as const
+    const parameters = states.map((_, index) => value(String(index + 1), 'new'))
     const [lot] = LOTS
     assert.deepEqual(scope(lots({ parameters, states: [...states] })).codes, [
       ['existing_value_changed', lot],
       ['part_locked', lot],
+      ['parameter_template_deleted', lot],
       ['parameter_value_refused', lot],
       ['inventory_read_unavailable', lot],
     ])
@@ -155,6 +163,7 @@ describe('existing-part-scope', () => {
       [other, 'company_part_present'],
       [{ ...other, number: null }, 'company_part_present'],
       [{ state: 'changed' }, 'target_choice_changed'],
+      [{ state: 'not_purchaseable' }, 'part_not_purchaseable'],
       [{ state: 'unknown' }, 'absence_unproved'],
     ] as const) {
       for (const choice of [maker(), supplier()]) {

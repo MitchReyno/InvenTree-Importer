@@ -267,7 +267,7 @@ export function journalledReader(
     category: (pk) => record('get_category', pk, () => reader.category(pk)),
     part: (pk) => record('get_part', pk, () => reader.part(pk)),
     stock: (pk) => record('get_stock', pk, () => reader.stock(pk)),
-    partLock: (pk) => record('get_part', pk, () => reader.partLock(pk)),
+    partFlags: (pk) => record('get_part', pk, () => reader.partFlags(pk)),
     template: (pk) => record('get_parameter_template', pk, () => reader.template(pk)),
     company: (pk) => record('get_company', pk, () => reader.company(pk)),
   }
@@ -436,15 +436,16 @@ export async function runValidations(
       : undefined
     let search: ValidationSearch
     let stage: StageFacts | null
-    // A change's own failed read blocks that change, by name, and not the rest of the validation.
     let incomplete: boolean
     try {
       search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
       stage = await stageFactsOf(standing, search, journal?.reader, deadline)
       // Any read pass 3 couldn't complete, a follow-up read included, leaves it unavailable.
       incomplete = stage === null || journal?.anyUnavailable() === true
+      // Read even then, since each says by name what blocks a change. A failed read here blocks only
+      // the change it is for.
       const reads = changes.get(standing.lotId)
-      if (stage && reads && !incomplete) {
+      if (stage && reads) {
         stage = {
           ...stage,
           changes: await readChangeFacts(journal?.reader, reads, deadline),

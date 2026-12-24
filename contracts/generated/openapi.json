@@ -22375,6 +22375,14 @@
           {
             "const": "supplier_part_present",
             "type": "string"
+          },
+          {
+            "const": "company_role_missing",
+            "type": "string"
+          },
+          {
+            "const": "part_not_purchaseable",
+            "type": "string"
           }
         ]
       },

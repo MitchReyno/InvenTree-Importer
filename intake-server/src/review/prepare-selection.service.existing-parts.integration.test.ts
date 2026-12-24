@@ -116,6 +116,38 @@ describe('changes to an existing Part through review, preparation and apply', ()
     assert.deepEqual(await codes(), ['target_choice_changed'])
   })
 
+  test('a Part that isn’t purchaseable blocks its company parts, by name', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { fake, a, accepted, valueChange, companyPart, company, prepared } = batch
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: DRAFT, kind: 'manufacturer', value: { name: 'Acme' } }],
+    })
+    // A maker not made yet has no list to be refused, but its part would be.
+    const acme = { draft_id: DRAFT, kind: 'manufacturer' as const }
+    await accepted(companyPart('manufacturer', { company: acme, number: 'MPN-1' }))
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    await accepted(valueChange(tolerance, '1%'))
+    await prepared()
+    await fake.setPurchaseable('144', false)
+    // InvenTree refuses Match's own lists of the Part's company parts too, so the lot is blocked
+    // for that as well. The cause is still named, for each company part and nothing else.
+    const issues = await batch.issues()
+    const named = issues.filter(({ code }) => !/^(match_validation|part_image)_/.test(code))
+    assert.deepEqual(
+      named.map(({ code, lot_id }) => [code, lot_id]),
+      [
+        ['part_not_purchaseable', a],
+        ['part_not_purchaseable', a],
+      ],
+    )
+    assert.include(named[1]!.message, 'Mark the Part purchaseable')
+    await fake.setPurchaseable('144', true)
+    await prepared()
+  })
+
   test('a list InvenTree doesn’t answer never reads as nothing there', async (t) => {
     let refuse = false
     const reader = (inner: MatchReader): MatchReader => ({

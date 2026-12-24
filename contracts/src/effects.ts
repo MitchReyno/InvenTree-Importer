@@ -103,7 +103,8 @@ export const MAX_SUPPORTED_EFFECTS = 410
  * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
  * whose own record it has since deleted. A `/5` change to an existing Part stops when the parameter
  * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
- * value, or the Part already has a manufacturer or supplier part of that company.
+ * value, the Part already has a manufacturer or supplier part of that company, the company is no
+ * longer a manufacturer or supplier, or the Part is no longer purchaseable.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -127,6 +128,8 @@ export const SupportedEffectConflict = Type.Union(
       'parameter_value_refused',
       'manufacturer_part_present',
       'supplier_part_present',
+      'company_role_missing',
+      'part_not_purchaseable',
     ] as const
   ).map((value) => Type.Literal(value)),
 )

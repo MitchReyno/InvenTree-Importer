@@ -17,7 +17,7 @@ export type ChangeFinding = 'held' | SupportedConflictReason | 'unknown'
  * InvenTree refuses to save a locked Part's parameters (`Part.check_parameter_save` in 1.5.0) while
  * its `PART_ENABLE_LOCKING` setting is on. The app doesn't read it, so a lock always counts.
  */
-export function partLockFinding(part: Record<string, unknown>): ChangeFinding {
+export function partLockFinding(part: { locked?: unknown }): ChangeFinding {
   if (typeof part.locked !== 'boolean') {
     return 'unknown'
   }

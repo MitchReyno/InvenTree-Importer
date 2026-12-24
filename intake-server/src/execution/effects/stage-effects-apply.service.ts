@@ -10,7 +10,7 @@ import {
   verifyPartAttachment,
 } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
-import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
+import type { inventoryTransport } from '#/inventory/transport.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import {
@@ -27,11 +27,12 @@ import {
   closeInterruptedWrites,
   recordSupportedAssessment,
   recordSupportedConflict,
+  type Precondition,
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
-import { performSupportedRequest } from './effects-request.service.ts'
+import { performListRead, performSupportedRequest } from './effects-request.service.ts'
 import { FIFTH_EFFECTS_VERSION } from './effects-version.ts'
 import { existingPartChangeKey, type ParameterChange } from './existing-part-changes.ts'
 import {
@@ -62,11 +63,7 @@ type StageEffect =
 
 /** The largest retained original, which is the most a Part image download can need. */
 const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
-
-type Precondition =
-  | { state: 'expected' }
-  | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
-  | { state: 'unavailable' }
+const PAGE = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
 
 export function isStageStep(step: { kind?: string }): step is StageStep {
   return (
@@ -203,6 +200,9 @@ async function rereadPrecondition(
   const read = (specification: unknown, send: () => Promise<Response>) =>
     performSupportedRequest(deps, context, step, 'read', specification, send, recovery)
 
+  const list = (operation: Parameters<typeof performListRead>[4]) =>
+    performListRead(deps, context, step, transport, operation, recovery)
+
   const destination = await read({ kind: 'get_part', pk: part }, () =>
     transport.read(context.plan, { kind: 'get_part', pk: part }),
   )
@@ -244,19 +244,13 @@ async function rereadPrecondition(
     }
   }
   if (effect.kind === 'parameter_change') {
-    const scope = { kind: 'list_part_parameters' as const, part }
-    const listed = await read({ ...scope, limit: String(LIST_MAX_PAGE_SIZE), offset: '0' }, () =>
-      transport.matchList(context.plan, { ...scope, limit: LIST_MAX_PAGE_SIZE, offset: 0 }),
-    )
+    const listed = await list({ kind: 'list_part_parameters', part, ...PAGE })
     return listed?.status === 200
       ? asPrecondition(parameterChangeFinding(effect.change, listed.bytes), listed.intentId)
       : { state: 'unavailable' }
   }
   const kind = effect.kind === 'datasheet_fill' ? 'list_part_attachments' : 'list_part_parameters'
-  const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
-  // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
-  const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: '0' }
-  const listed = await read(specification, () => transport.matchList(context.plan, operation))
+  const listed = await list({ kind, part, ...PAGE })
   const page = listed?.status === 200 ? fillPage(effect, part, listed.bytes) : null
   if (!listed || !page) {
     return { state: 'unavailable' }
@@ -327,7 +321,7 @@ function fillPage(
   part: string,
   bytes: Buffer,
 ) {
-  const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
+  const bounds = { part, ...PAGE }
   if (effect.kind === 'datasheet_fill') {
     const page = decodeMatchListPage({ kind: 'list_part_attachments', ...bounds }, bytes)
     if (!page) {

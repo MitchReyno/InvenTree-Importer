@@ -365,9 +365,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Outcome: An operator confirms a new value, or a manufacturer or supplier part, for an existing Part in Review, and Changes shows each in Ready to add and Added.
 
 - Scope and approach:
-  - **Records actions:** compare the chosen value with the read of what the Part holds, send that row and value as `expected`, and pick a company the batch has observed or drafted. A list that is null or incomplete offers nothing and says why.
+  - **Records actions:** compare the chosen value with the read of what the Part holds, send that row and value as `expected`, and pick a company the batch has observed or drafted. A list that is null or incomplete offers nothing and says why. A Part that isn't purchaseable has null company lists, and the read doesn't say so yet.
   - **Ready to add:** rows for the three kinds, and the blocking issues PR-J adds.
-  - **Added:** rows and texts for the five new conflicts, `existing_record` and `dependency_conflict`, each naming the record to blame.
+  - **Added:** rows and texts for the seven new conflicts, `existing_record` and `dependency_conflict`, each naming the record to blame.
   - **From task 11:** the preparation tree names a parameter only when the batch has observed its template, so the page observes the template when it confirms a change to one.
 
 - Prerequisites: task 11.
@@ -473,7 +473,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7 and 13; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. #1244 is fixed before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
+- Prerequisites: tasks 6, 7 and 13; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. #1244 is fixed before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1417 is fixed too, by the task that fixes #1244: a change to a parameter that InvenTree refuses, such as a value that doesn't fit its template's units, otherwise leaves the run waiting on a check that can't succeed. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 

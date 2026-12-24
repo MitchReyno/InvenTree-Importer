@@ -2,11 +2,7 @@ import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import { proveCompleteList, type ListPage } from '#/inventory/complete-list.ts'
 import { decodeMatchListPage } from '#/inventory/match-reads.ts'
-import {
-  LIST_MAX_PAGE_SIZE,
-  type inventoryTransport,
-  type MatchListOperation,
-} from '#/inventory/transport.ts'
+import { LIST_MAX_PAGE_SIZE, type inventoryTransport } from '#/inventory/transport.ts'
 import type { SupportedCreateBody } from './effects-body.service.ts'
 import {
   recordSupportedConflict,
@@ -14,7 +10,7 @@ import {
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { EffectOperation } from './effects-plan.ts'
-import { performSupportedRequest } from './effects-request.service.ts'
+import { performListRead } from './effects-request.service.ts'
 import { isCompanyPartKind, type CompanyPartKind } from './existing-part-changes.ts'
 
 export type CompanyPartStep = EffectOperation & { kind: CompanyPartKind }
@@ -36,10 +32,10 @@ const PRESENT: Readonly<Record<CompanyPartKind, SupportedConflictReason>> = {
 }
 
 /** The Part's company parts of the company a create names, whatever their numbers. */
-function companyPartList(kind: CompanyPartKind, part: string, company: string): MatchListOperation {
+function companyPartList(kind: CompanyPartKind, part: string, company: string) {
   return kind === 'add_manufacturer_part'
-    ? { kind: 'list_manufacturer_parts', part, manufacturer: company, ...PAGE }
-    : { kind: 'list_supplier_parts', part, supplier: company, ...PAGE }
+    ? { kind: 'list_manufacturer_parts' as const, part, manufacturer: company, ...PAGE }
+    : { kind: 'list_supplier_parts' as const, part, supplier: company, ...PAGE }
 }
 
 /** That list's rows, or null when the reply is unusable. */
@@ -53,9 +49,6 @@ export function companyPartRows(
   if (operation.kind === 'list_manufacturer_parts') {
     const page = decodeMatchListPage(operation, bytes)
     return page && { ...page, rows: page.rows.map((row) => ({ pk: row.pk, number: row.MPN })) }
-  }
-  if (operation.kind !== 'list_supplier_parts') {
-    return null
   }
   const page = decodeMatchListPage(operation, bytes)
   return page && { ...page, rows: page.rows.map((row) => ({ pk: row.pk, number: row.SKU })) }
@@ -87,17 +80,7 @@ export async function companyPartAbsent(
   const part = body.part as string
   const company = (body.manufacturer ?? body.supplier) as string
   const operation = companyPartList(step.kind, part, company)
-  // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
-  const specification = { ...operation, limit: String(PAGE.limit), offset: String(PAGE.offset) }
-  const listed = await performSupportedRequest(
-    deps,
-    context,
-    step,
-    'read',
-    specification,
-    () => transport.matchList(context.plan, operation),
-    recovery,
-  )
+  const listed = await performListRead(deps, context, step, transport, operation, recovery)
   const found =
     listed?.status === 200 ? companyPartRows(step.kind, part, company, listed.bytes) : null
   const finding = found ? absenceFinding(found) : 'unknown'

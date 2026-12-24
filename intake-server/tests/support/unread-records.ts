@@ -7,7 +7,7 @@ export const unreadRecords: Omit<MatchReader, 'targetContextId' | 'list'> = {
   category: unavailable,
   part: unavailable,
   stock: unavailable,
-  partLock: unavailable,
+  partFlags: unavailable,
   template: unavailable,
   company: unavailable,
 }

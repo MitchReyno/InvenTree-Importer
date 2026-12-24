@@ -55,9 +55,10 @@ export function parameterStateIssues(
   const of = (state: ParameterState) =>
     states.filter((item) => item.state === state).map(({ template }) => template)
 
-  const [changed, locked, refused, unknown] = [
+  const [changed, locked, deleted, refused, unknown] = [
     of('changed'),
     of('locked'),
+    of('template_deleted'),
     of('refused'),
     of('unknown'),
   ]
@@ -76,6 +77,15 @@ export function parameterStateIssues(
       issue(
         'part_locked',
         `This lot’s Part is locked in InvenTree, which would refuse ${named(locked)}. Unlock the Part there, or clear the confirmed values in Records.`,
+        lotId,
+      ),
+    )
+  }
+  if (deleted.length) {
+    issues.push(
+      issue(
+        'parameter_template_deleted',
+        `InvenTree no longer has the template of ${named(deleted)}, so the Part can’t hold a value for it. Clear the confirmed value in Records.`,
         lotId,
       ),
     )
@@ -119,6 +129,12 @@ function companyIssue(
       return issue(
         'target_choice_changed',
         `${company} is no longer the ${role} chosen for this lot’s Part. Read it again in Records and choose again.`,
+        lotId,
+      )
+    case 'not_purchaseable':
+      return issue(
+        'part_not_purchaseable',
+        `This lot’s Part isn’t purchaseable in InvenTree, which refuses its ${partOf(role)} from ${company}. Mark the Part purchaseable there, or clear the choice in Records.`,
         lotId,
       )
     case 'unknown':

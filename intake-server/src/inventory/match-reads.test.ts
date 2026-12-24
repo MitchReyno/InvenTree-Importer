@@ -744,9 +744,9 @@ describe('match-reads', () => {
     )
     assert.strictEqual(reads.length, 6)
   })
-  test('a change reads the Part’s lock, the template’s rules and the company’s roles', async () => {
+  test('a change reads the Part’s flags, the template’s rules and the company’s roles', async () => {
     const answers: Record<string, unknown> = {
-      get_part: { pk: 1, name: 'Part', locked: true },
+      get_part: { pk: 1, name: 'Part', locked: true, purchaseable: false },
       get_parameter_template: { pk: 1, checkbox: false, choices: 'a, b', selectionlist: null },
       get_company: { pk: 1, name: 'Yageo', is_manufacturer: true, is_supplier: false },
     }
@@ -756,9 +756,9 @@ describe('match-reads', () => {
         async ({ kind }) => json(rows[kind]),
       )
     const reader = readerOf(answers)
-    assert.deepEqual(await reader.partLock('1'), {
+    assert.deepEqual(await reader.partFlags('1'), {
       kind: 'found',
-      value: { pk: '1', locked: true },
+      value: { pk: '1', locked: true, purchaseable: false },
     })
     assert.deepEqual(await reader.template('1'), {
       kind: 'found',
@@ -772,7 +772,7 @@ describe('match-reads', () => {
     const bare = { pk: 1, name: 'Bare' }
     const silent = readerOf({ get_part: bare, get_parameter_template: bare, get_company: bare })
     const malformed = { kind: 'unavailable', reason: 'malformed' } as const
-    assert.deepEqual(await silent.partLock('1'), malformed)
+    assert.deepEqual(await silent.partFlags('1'), malformed)
     assert.deepEqual(await silent.template('1'), malformed)
     assert.deepEqual(await silent.company('1'), malformed)
   })

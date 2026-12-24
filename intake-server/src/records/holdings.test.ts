@@ -33,7 +33,10 @@ const page = (rows: unknown[], count = rows.length) => json({ count, results: ro
 
 type Lists = Partial<Record<MatchListOperation['kind'], () => Response>>
 
-async function holdings(lists: Lists = {}, part = json({ pk: 144, locked: true })) {
+async function holdings(
+  lists: Lists = {},
+  part = json({ pk: 144, locked: true, purchaseable: true }),
+) {
   const reader = matchReader({
     targetContextId: TEST_IDS.targetContext,
     read: async () => part,

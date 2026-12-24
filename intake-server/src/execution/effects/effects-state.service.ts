@@ -185,6 +185,7 @@ export async function supportedStates(
     const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
     const certainty = unresolved ? 'unknown' : confirmed ? 'confirmed' : 'none'
     const latest = rows.at(-1)
+    // TODO(#1417): an update always has a PK, so one InvenTree refuses stays unknown for good.
     const rejected =
       certainty !== 'confirmed' &&
       remotePks.length === 0 &&

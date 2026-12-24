@@ -91,10 +91,11 @@ export interface MatchCategory {
   parent: string | null
 }
 
-/** A Part's lock, which stops its parameters being saved. */
-export interface MatchPartLock {
+/** What a Part refuses: a locked one its parameters' writes, one not purchaseable company parts. */
+export interface MatchPartFlags {
   pk: string
   locked: boolean
+  purchaseable: boolean
 }
 
 /** What a parameter template restricts its values to, as its own read gives it. */
@@ -162,7 +163,7 @@ export interface MatchReader {
   category(pk: string): Promise<MatchRecordResult<MatchCategory>>
   part(pk: string): Promise<MatchRecordResult<MatchPart>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
-  partLock(pk: string): Promise<MatchRecordResult<MatchPartLock>>
+  partFlags(pk: string): Promise<MatchRecordResult<MatchPartFlags>>
   template(pk: string): Promise<MatchRecordResult<MatchTemplateRules>>
   company(pk: string): Promise<MatchRecordResult<MatchCompanyRoles>>
 }
@@ -177,7 +178,8 @@ export const PART_PARAMETER_MODEL = 'part.part'
 /** InvenTree's model name for a Part's attachments. */
 export const PART_ATTACHMENT_MODEL = 'part'
 
-const PAGE_BODY_MAX_BYTES = 512 * 1024
+/** The largest list page read, which preparation and the executor share. */
+export const LIST_BODY_MAX_BYTES = 512 * 1024
 const DETAIL_BODY_MAX_BYTES = 64 * 1024
 const TEXT_MAX_CHARACTERS = 2048
 const MAX_PK = 9223372036854775807n
@@ -422,9 +424,9 @@ function flag(value: unknown): boolean {
   return typeof value === 'boolean' ? value : malformed()
 }
 
-function projectPartLock(value: unknown): MatchPartLock {
+function projectPartFlags(value: unknown): MatchPartFlags {
   const row = object(value)
-  return { pk: pk(row.pk), locked: flag(row.locked) }
+  return { pk: pk(row.pk), locked: flag(row.locked), purchaseable: flag(row.purchaseable) }
 }
 
 function projectTemplateRules(value: unknown): MatchTemplateRules {
@@ -584,7 +586,7 @@ export function decodeMatchListPage<K extends MatchListKind>(
 ): { count: number; rows: MatchRowsByKind[K][] } | null {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return decodeRows(operation, strictJson(text, PAGE_BODY_MAX_BYTES))
+    return decodeRows(operation, strictJson(text, LIST_BODY_MAX_BYTES))
   } catch {
     return null
   }
@@ -622,7 +624,7 @@ export function matchReader(target: MatchTarget): PartReader {
     matchListPath(operation, timeoutMs)
     try {
       const response = await target.matchList(operation, timeoutMs)
-      const body = await jsonBody(response, PAGE_BODY_MAX_BYTES, timeoutMs)
+      const body = await jsonBody(response, LIST_BODY_MAX_BYTES, timeoutMs)
       const { count, rows } = decodeRows(operation, body)
       // Mappings come in one response; more than it holds (rows ≤ the bound) is never paged.
       if (
@@ -644,7 +646,7 @@ export function matchReader(target: MatchTarget): PartReader {
     matchListPath(operation)
     try {
       const response = await target.matchList(operation, LIST_MAX_TIMEOUT_MS)
-      const body = await jsonBody(response, PAGE_BODY_MAX_BYTES, LIST_MAX_TIMEOUT_MS)
+      const body = await jsonBody(response, LIST_BODY_MAX_BYTES, LIST_MAX_TIMEOUT_MS)
       const { count, rows } = decodeRows(operation, body, projectHeldParameter)
       return { kind: 'found', count, rows: rows as HeldParameter[] }
     } catch (error) {
@@ -684,7 +686,7 @@ export function matchReader(target: MatchTarget): PartReader {
     part: (pkText) => record('get_part', pkText, projectPart),
     stock: (pkText) => record('get_stock', pkText, projectStock),
     heldParameters,
-    partLock: (pkText) => record('get_part', pkText, projectPartLock),
+    partFlags: (pkText) => record('get_part', pkText, projectPartFlags),
     template: (pkText) => record('get_parameter_template', pkText, projectTemplateRules),
     company: (pkText) => record('get_company', pkText, projectCompanyRoles),
   }

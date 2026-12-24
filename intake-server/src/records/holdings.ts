@@ -5,7 +5,7 @@ import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 
 const PAGE = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
 
-type HeldReads = Pick<PartReader, 'targetContextId' | 'partLock' | 'heldParameters' | 'list'>
+type HeldReads = Pick<PartReader, 'targetContextId' | 'partFlags' | 'heldParameters' | 'list'>
 
 /** The rows a list gave, and whether they are all there are; null when it gave none it can use. */
 function held<Row extends { pk: string }, Shown>(
@@ -30,9 +30,9 @@ export function partHoldingsReader(reader: HeldReads) {
       manufacturer_parts: null,
       supplier_parts: null,
     }
-    const lock = await reader.partLock(part)
-    if (lock.kind !== 'found') {
-      return { ...base, status: lock.kind, ...nothing }
+    const flags = await reader.partFlags(part)
+    if (flags.kind !== 'found') {
+      return { ...base, status: flags.kind, ...nothing }
     }
     const [parameters, manufacturerParts, supplierParts] = await Promise.all([
       reader.heldParameters(part),
@@ -42,7 +42,7 @@ export function partHoldingsReader(reader: HeldReads) {
     return {
       ...base,
       status: 'found',
-      locked: lock.value.locked,
+      locked: flags.value.locked,
       parameters: held(parameters, ({ pk, template, name, data }) => ({
         row_pk: pk,
         template_pk: template,

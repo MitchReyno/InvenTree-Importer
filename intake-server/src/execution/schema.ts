@@ -172,6 +172,8 @@ export type SupportedConflictReason =
   | 'parameter_value_refused'
   | 'manufacturer_part_present'
   | 'supplier_part_present'
+  | 'company_role_missing'
+  | 'part_not_purchaseable'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

@@ -19,6 +19,9 @@ interface Held {
   /** Lists that fail. */
   refused?: string[]
   locked?: boolean
+  purchaseable?: boolean
+  /** The Part's own detail fails. */
+  unread?: boolean
   template?: MatchRecordResult<{ pk: string; values: typeof RULES }>
   roles?: { name?: string; manufacturer?: boolean; supplier?: boolean } | null
 }
@@ -41,9 +44,10 @@ function target({ parameters = [], company = {}, count, refused = [], ...held }:
       const scoped = rows.map((row) => ({ ...row, model_type: 'part.part', model_id: '144' }))
       return { kind: 'found', count: count ?? rows.length, rows: scoped }
     },
-    async partLock(pk: string) {
-      read.push('lock')
-      return { kind: 'found', value: { pk, locked: held.locked ?? false } }
+    async partFlags(pk: string) {
+      read.push('part')
+      const { locked = false, purchaseable = true } = held
+      return held.unread ? FAILED : { kind: 'found', value: { pk, locked, purchaseable } }
     },
     async template(pk: string) {
       read.push('template')
@@ -96,7 +100,8 @@ describe('change-reads.service', () => {
       [{ parameters: [], count: 101 }, 'unknown'],
       [{ parameters: [row], refused: [list] }, 'unknown'],
       [{ parameters: [row], locked: true }, 'locked'],
-      [{ parameters: [row], template: { kind: 'not_found' } }, 'changed'],
+      [{ parameters: [row], unread: true }, 'unknown'],
+      [{ parameters: [row], template: { kind: 'not_found' } }, 'template_deleted'],
       [{ parameters: [row], template: FAILED }, 'unknown'],
     ]
     for (const [held, state] of cases) {
@@ -118,13 +123,16 @@ describe('change-reads.service', () => {
       )
     }
     assert.strictEqual(await parameterState({}, fill), 'expected')
+    // Nothing was there to change, so its template is what went.
+    const gone = { template: { kind: 'not_found' } } as const
+    assert.strictEqual(await parameterState(gone, fill), 'template_deleted')
   })
 
-  test('nothing more is read of a value already held, nor of a Part’s lock for a company', async () => {
+  test('nothing more is read of a value already held', async () => {
     const held = target({ parameters: [{ ...row, data: '4.7 kΩ' }] })
     const reads = { part: '144', parameters: [change], companies: [] }
     await readChangeFacts(held.reader, reads, DEADLINE)
-    assert.deepEqual(held.read, ['list_part_parameters', 'lock'])
+    assert.deepEqual(held.read, ['list_part_parameters', 'part'])
 
     const companies = target()
     await readChangeFacts(
@@ -132,7 +140,7 @@ describe('change-reads.service', () => {
       { part: '144', parameters: [], companies: [maker] },
       DEADLINE,
     )
-    assert.deepEqual(companies.read, ['company', 'list_manufacturer_parts'])
+    assert.deepEqual(companies.read, ['part', 'company', 'list_manufacturer_parts'])
   })
 
   test('only a whole empty list proves a company has no part', async () => {
@@ -174,12 +182,25 @@ describe('change-reads.service', () => {
     assert.strictEqual((await company(renamed, { ...maker, name: null })).state, 'absent')
   })
 
-  test('a maker not made yet has no parts, without a read', async () => {
+  const drafted = { ...maker, pk: null, name: null }
+
+  test('a maker not made yet has no parts, so only the Part is read', async () => {
     const { reader, read } = target()
-    const reads = { part: '144', parameters: [], companies: [{ ...maker, pk: null, name: null }] }
+    const reads = { part: '144', parameters: [], companies: [drafted] }
     const { companies } = await readChangeFacts(reader, reads, DEADLINE)
     assert.strictEqual(companies[0]!.state, 'absent')
-    assert.isEmpty(read)
+    assert.deepEqual(read, ['part'])
+  })
+
+  test('a Part that isn’t purchaseable takes no company’s part, made yet or not', async () => {
+    const none = { row: null, number: null }
+    for (const choice of [maker, supplier, drafted]) {
+      const refused = await company({ purchaseable: false }, choice)
+      assert.deepEqual(refused, { ...none, state: 'not_purchaseable' })
+      assert.deepEqual(await company({ unread: true }, choice), { ...none, state: 'unknown' })
+    }
+    const parameters = { parameters: [row], purchaseable: false }
+    assert.strictEqual(await parameterState(parameters), 'expected')
   })
 
   test('without a reader, or once the budget is spent, nothing is proved', async (t) => {
