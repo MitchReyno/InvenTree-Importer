@@ -39,7 +39,6 @@ frontend/src/components/changes/PreparationTreeView.tsx unit-test
 frontend/src/components/changes/RoundOutcome.tsx unit-test
 frontend/src/components/changes/fixtures/ChangesProof.tsx unit-test
 frontend/src/components/masthead/ActivityIndicator.tsx unit-test
-frontend/src/components/masthead/ConnectionDetails.tsx unit-test
 frontend/src/components/masthead/DevTools.tsx unit-test
 frontend/src/components/masthead/ElectronicsCurrent.tsx unit-test
 frontend/src/components/masthead/MastheadField.tsx unit-test
@@ -52,7 +51,6 @@ frontend/src/components/media/fixtures/EvidenceDragProof.tsx unit-test
 frontend/src/components/media/fixtures/GroupedCaptureProof.tsx unit-test
 frontend/src/components/operations/LiveUpdates.tsx unit-test
 frontend/src/components/operator/IssuePanel.tsx unit-test
-frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/fixtures/EvidenceViewerProof.tsx unit-test
 frontend/src/components/processing/figures/FigureMarks.tsx unit-test
 frontend/src/components/processing/figures/QuestionFigureDialog.tsx unit-test
@@ -65,12 +63,9 @@ frontend/src/components/processing/match/ProcessingMatch.tsx unit-test
 frontend/src/components/processing/questions/StepInput.tsx unit-test
 frontend/src/components/processing/session/DrawerAnswers.tsx unit-test
 frontend/src/components/processing/session/SessionPage.tsx unit-test
-frontend/src/components/processing/session/SessionRowItem.tsx unit-test
 frontend/src/components/query/ServerStateProvider.tsx unit-test
 frontend/src/components/review/ManualWorkspace.tsx unit-test
-frontend/src/components/review/ReviewQueue.tsx unit-test
 frontend/src/components/review/ReviewWorkspace.tsx unit-test
-frontend/src/components/review/records/ParameterEditor.tsx unit-test
 frontend/src/components/review/records/PartEditor.tsx unit-test
 frontend/src/components/review/records/StockDetailsEditor.tsx unit-test
 frontend/src/components/settings/ApiTokenRow.tsx unit-test
