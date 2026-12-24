@@ -1,0 +1,66 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import { validate, type PreparationIssuePageDto } from '@invimport/contracts'
+import { a, batch } from '#/test/operator-review'
+import { render } from '#/test/render'
+import { PreparationIssues } from './PreparationIssues'
+
+const page = (n: number) => `c4000000-0000-4000-8000-00000000000${n}`
+
+const GONE = '3f000000-0000-4000-8000-00000000000f'
+
+const issue = (message: string) => ({ code: 'no_quantity', message, lot_id: a, run_id: null })
+
+const PAGES: Record<string, PreparationIssuePageDto> = {
+  [page(1)]: {
+    kind: 'groups',
+    groups: [
+      { lot_id: a, code: 'no_quantity', count: 2, details: page(2) },
+      { lot_id: null, code: 'no_location', count: 1, details: page(3) },
+    ],
+    next: page(4),
+  },
+  [page(2)]: { kind: 'details', issues: [issue('Set a quantity.')], next: page(5) },
+  [page(3)]: { kind: 'details', issues: [issue('Choose a location.')], next: null },
+  [page(4)]: {
+    kind: 'groups',
+    groups: [{ lot_id: GONE, code: 'retired', count: 1, details: page(3) }],
+    next: null,
+  },
+  [page(5)]: { kind: 'details', issues: [issue('Count it again.')], next: null },
+}
+Object.values(PAGES).forEach((value) => validate('PreparationIssuePage', value))
+
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+
+test('reasons are read only as they are opened, and more only when asked for', async () => {
+  const read = vi.fn(async (id: string) => PAGES[id])
+  render(<PreparationIssues pageId={page(1)} batch={batch} read={read} />)
+  expect(screen.getByText('Loading issues…')).toBeVisible()
+  const quantity = await screen.findByRole('button', { name: 'Packet A · no quantity (2)' })
+  expect(read.mock.calls).toEqual([[page(1)]])
+
+  await userEvent.click(quantity)
+  expect(await screen.findByText('Set a quantity.')).toBeVisible()
+  await press('Show more issues')
+  expect(await screen.findByText('Count it again.')).toBeVisible()
+  // Opening one reason closes the other, and pressing it again closes it.
+  await press('Batch · no location (1)')
+  expect(await screen.findByText('Choose a location.')).toBeVisible()
+  expect(screen.queryByText('Set a quantity.')).toBeNull()
+  await press('Batch · no location (1)')
+  expect(screen.queryByText('Choose a location.')).toBeNull()
+
+  await press('Show more reasons')
+  expect(await screen.findByRole('button', { name: `${GONE} · retired (1)` })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull()
+})
+
+test('a read that failed can be tried again', async () => {
+  const read = vi.fn(async (id: string) => PAGES[id]).mockRejectedValueOnce(new Error('offline'))
+  render(<PreparationIssues pageId={page(3)} batch={batch} read={read} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Retry loading issues' }))
+
+  expect(await screen.findByText('Choose a location.')).toBeVisible()
+})

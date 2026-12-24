@@ -32,7 +32,7 @@ export function CaptureContextSummary({ batch, subjectId }: Props) {
   )
 }
 
-const Context = styled.div`
+const Context = styled.section`
   min-width: 0;
   overflow-wrap: anywhere;
 `
