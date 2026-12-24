@@ -260,6 +260,10 @@
     "issue": 643
   },
   {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-fault-sequence.test.ts",
+    "issue": 643
+  },
+  {
     "file": "intake-server/src/agents/shared-vm/shared-vm-lane-sequence.test.ts",
     "issue": 643
   },
