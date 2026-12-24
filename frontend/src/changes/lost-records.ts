@@ -92,8 +92,8 @@ function partOf(effect: Effect, run: ManualRunDto) {
   const output = run.part_outputs?.find((item) => item.part_subject_id === effect.part_subject_id)
   const pk = effect.inputs.part ?? upload?.part_id ?? output?.remote_pks[0]
   const label = output?.label ?? upload?.part_label
-  const id = pk ? `#${pk}` : ''
-  return { pk, text: label ? `Part “${label}”${id && ` (${id})`}` : `Part ${id || 'it is for'}` }
+  const unnamed = pk ? `Part #${pk}` : 'the Part it is for'
+  return { pk, text: label ? `Part “${label}”${pk ? ` (#${pk})` : ''}` : unnamed }
 }
 
 const stockLine = (effect: Effect, run: ManualRunDto) =>

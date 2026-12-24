@@ -22,3 +22,28 @@ export function recoverable(run: Outcome) {
     )
   )
 }
+
+/**
+ * Changes that are over without being made as approved, InvenTree's refusals among them. A record
+ * the operator kept as it is isn't one: it is in InvenTree, and leaving it so was their choice.
+ */
+export function notMade(run: Pick<Outcome, 'supported_effects'>) {
+  return (run.supported_effects ?? []).filter(
+    (effect) =>
+      effect.certainty === 'none' &&
+      effect.conflict !== 'record_kept_as_found' &&
+      Boolean(
+        effect.rejected || effect.conflict || effect.target_deleted || effect.not_sent_because,
+      ),
+  )
+}
+
+/** Whether a run fell short only in records the operator kept as they are. */
+export function onlyKept(run: Outcome) {
+  return (
+    run.state === 'settled_incomplete' &&
+    !recoverable(run) &&
+    notMade(run).length === 0 &&
+    (run.supported_effects ?? []).some((effect) => effect.conflict === 'record_kept_as_found')
+  )
+}

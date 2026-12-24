@@ -16,6 +16,7 @@ import {
   PageStack,
 } from '#/components/ui'
 import { leftOutLots, readyLotIds } from '#/changes/model'
+import { notMade } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
@@ -25,7 +26,6 @@ import {
   activeRun,
   uncertain,
   needsAttention,
-  notMade,
   refused,
   roundSummary,
   RoundOutcome,

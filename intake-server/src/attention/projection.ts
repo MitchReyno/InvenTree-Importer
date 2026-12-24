@@ -1,6 +1,7 @@
 import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
+  onlyKept,
   questionView,
   recoverable,
   type QuestionViewStep,
@@ -224,7 +225,10 @@ function runTitle(run: ManualWorkspaceDto['runs'][number]) {
   if (!FAILED_RUN_STATES.has(run.state)) {
     return 'Some changes may or may not have been applied'
   }
-  return recoverable(run) ? 'A run needs recovery' : 'Some changes weren’t made'
+  if (recoverable(run)) {
+    return 'A run needs recovery'
+  }
+  return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
 }
 
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {

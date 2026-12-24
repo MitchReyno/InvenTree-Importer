@@ -318,6 +318,8 @@ describe('projection', () => {
     ]) {
       assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
     }
+    const kept = effect({ certainty: 'none', conflict: 'record_kept_as_found' })
+    assert.deepEqual(read(kept), { title: 'You kept what InvenTree had', failed: 1 })
     for (const run of [
       effect({ recovery_action: 'resume_effect' }),
       effect({ recovery_action: 'resend_tags' }),

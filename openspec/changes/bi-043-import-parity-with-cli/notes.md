@@ -1727,8 +1727,8 @@ A row that is over links to the choice in Review. One that is lost, or waits, do
 **The round itself.** In the running app, a round with one change stopped by the re-read was headed "Stopped before every record was added", over "0 uncertain" and "0 refused by InvenTree". Nothing in the summary said a change wasn't made.
 
 - **The heading and Activity** say "Some changes weren’t made" when nothing is left to recover. The rule, `recoverable`, moved from the needs-you list to the contracts package, so the two can't differ. A cancelled round that can be resumed keeps the old heading.
-- **A "not made" pill** counts every change that is over without being made: refused, stopped, ruled out or answered. "Refused by InvenTree" stays, and counts those among them.
-- **The header still says "Import failed".** It is left: the header read sends only a run's state, and `header-workflow-status` requires those words for any run settled incomplete. Pre-existing (#255, required since #1333).
+- **A "not made" pill** counts every change that is over without being made: refused, stopped, ruled out or said never to have been made. A record the operator kept isn't one. "Refused by InvenTree" stays, and counts those among them.
+- **The header still says "Import failed" (#1433).** It is left: the header read sends only a run's state, and `header-workflow-status` requires those words for any run settled incomplete. Pre-existing (#255, required since #1333).
 
 **Fixtures.** `partRun` now works out what is ruled out and offered with the same helper as `catalogueRun`, refuses a refusal that is unknown, and adds the stock once every change is made or over.
 
@@ -1757,3 +1757,34 @@ A row that is over links to the choice in Review. One that is lost, or waits, do
 | A waiting catalogue create                                           | Reads as before; only changes to an existing Part gained the waiting text                    |
 
 **Guards.** 16 were removed one at a time from the row texts. Fourteen failed a test. One was redundant and is gone, and the other, which keeps catalogue rows as they were, has a test now. Eight more, on the heading, the summary and the pill, each failed a test.
+
+### Second merge of the existing-Part pages (2026-12-25)
+
+Task 13's branch at `8c556cdbf`, with its round 3 and the fixes from the first look in a browser. Only these notes conflicted.
+
+**After the coordinator's read of the pages**
+
+- **A lost record on a Part with no known name or number** read "on Part it is for". It now reads "the Part it is for".
+- **A kept record was counted as not made,** though it is in InvenTree and the operator chose to leave it. It no longer is. What it rules out still is.
+- **A round short only of kept records** would then have said "Some changes weren’t made" over "0 not made". Its heading is now "Finished; you kept what InvenTree had", and the needs-you list says "You kept what InvenTree had". `notMade` and `onlyKept` sit beside `recoverable`, so the pill, the heading and the list can't differ.
+
+**The new outcomes beside Records' pill and sentence,** which `changeStanding` works out from what InvenTree has now.
+
+| Outcome in Added                | Records then says                                    | Reads well together |
+| ------------------------------- | ---------------------------------------------------- | ------------------- |
+| Made                            | InvenTree has this already                           | Yes                 |
+| Stopped, since the value moved  | Needs confirming again, with what InvenTree has now  | Yes                 |
+| Kept as it is, with other data  | Needs confirming, or choosing, again                 | Yes                 |
+| Refused, or said not to be made | Confirmed. One approval changes it, or adds the part | No                  |
+
+**Open item, introduced by task 13's pages.** The last row: the Added row says the change isn't sent again and to make it in InvenTree, while its "See in Review" link leads to a green "Confirmed" that promises one approval will do it. Records isn't told what a round did, so this needs a fact added to its contract. It is the same gap as #1432's second point, for changes instead of fills. No issue covers it yet.
+
+**Impact check.** Searched `partOf\(`, `notMade|onlyKept|recoverable\(`, `Some changes weren` and `record_kept_as_found` over `frontend`, `contracts` and `intake-server`.
+
+- **`notMade`** is read by the pill and `onlyKept`. **`onlyKept`** is read by the heading, Activity's line and the needs-you title.
+- **`partOf`** in `lost-records.ts` gives text to four sentences, all "on" or "of" the Part, and its number to the list link, which is unchanged.
+- **The needs-you item's** group, route and count are the same; only its title differs.
+
+**Adversarial pass.** Tried a kept record beside a refused change, one that rules out its supplier part, one beside a step to resume, a round still running, and an older plan with no results for its effects. Only a round with nothing else unmade or left to do says it finished.
+
+**Guards.** Nine were removed one at a time, and each failed a test.

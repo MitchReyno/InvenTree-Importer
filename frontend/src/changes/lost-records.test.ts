@@ -63,6 +63,15 @@ describe('what to look for in InvenTree', () => {
     })
   })
 
+  it('says a Part it can’t name or number is the one it is for', () => {
+    const unknown = onPart({
+      kind: 'manufacturer',
+      part_subject_id: LOT,
+      inputs: { MPN: 'RC0603' },
+    })
+    expect(lostFor(unknown)!.look).toBe('the manufacturer part “RC0603” of the Part it is for')
+  })
+
   it('links InvenTree’s own list for a record whose page shows no ID', () => {
     expect(lost(KEYS.accessTime)!.listPath).toBe('api/parameter/template/?search=Access%20time')
     expect(lost(KEYS.gradeLink)!.listPath).toBe('api/part/category/parameters/?category=602')

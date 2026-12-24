@@ -1765,4 +1765,19 @@ describe('Added for a round that changes an existing Part', () => {
       'Round 1 · Some changes weren’t made',
     )
   })
+
+  it('a record kept as it is isn’t counted as not made, but what it rules out is', () => {
+    const strip = () => screen.getByRole('region', { name: 'Outcome' })
+
+    const heading = () => screen.getByRole('heading', { name: /^Round 1/ })
+
+    show({ ...MADE, tolerance: kept('3001') })
+    expect(strip()).toHaveTextContent('0 not made')
+    expect(heading()).toHaveTextContent('Round 1 · Finished; you kept what InvenTree had')
+    cleanup()
+
+    show({ ...MADE, manufacturerPart: kept('8101'), supplierPart: {} })
+    expect(strip()).toHaveTextContent('1 not made')
+    expect(heading()).toHaveTextContent('Round 1 · Some changes weren’t made')
+  })
 })

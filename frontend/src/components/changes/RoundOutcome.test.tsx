@@ -15,7 +15,6 @@ import {
   activeRequest,
   activeRun,
   needsAttention,
-  notMade,
   refused,
   RoundOutcome,
   roundStatus,
@@ -141,6 +140,12 @@ const refusedRound: Partial<ManualRunDto> = {
   effect_certainty: 'none',
   supported_effects: [effect({ rejected: true })],
 }
+/** A round whose operator kept the one record that differed. */
+const keptRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ conflict: 'record_kept_as_found', remote_pks: ['55'] })],
+}
 /** A round the operator cancelled, whose unsent change can still be resumed. */
 const cancelledRound: Partial<ManualRunDto> = {
   state: 'settled_incomplete',
@@ -164,6 +169,7 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['Added', {}],
   ['Some changes weren’t made', refusedRound],
   ['Stopped before every record was added', cancelledRound],
+  ['Finished; you kept what InvenTree had', keptRound],
 ])('a round reads “%s”', (status, state) => {
   expect(roundStatus(round(state))).toBe(status)
 })
@@ -174,6 +180,10 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['needs checking', checking],
   ['1 stock item added', { confirmed_stock_ids: ['7'] }],
   ['2 stock items added', { confirmed_stock_ids: ['7', '8'] }],
+  [
+    'finished, and you kept what InvenTree had, 1 stock item added',
+    { ...keptRound, confirmed_stock_ids: ['7'] },
+  ],
   ['stopped, 1 stock item added', { ...cancelledRound, confirmed_stock_ids: ['7'] }],
   [
     'some changes weren’t made, 1 stock item added',
@@ -181,24 +191,6 @@ test.each<[string, Partial<ManualRunDto>]>([
   ],
 ])('a round is summed up as “%s”', (summary, state) => {
   expect(roundSummary(round(state))).toBe(summary)
-})
-
-test('what a round didn’t make counts each change that is over, and none that may still be made', () => {
-  const over = [
-    effect({ rejected: true }),
-    effect({ conflict: 'existing_value_changed' }),
-    effect({ target_deleted: true }),
-    effect({ not_sent_because: 'not_made' }),
-  ]
-  const others = [
-    effect({ certainty: 'confirmed', remote_pks: ['55'] }),
-    effect({ certainty: 'unknown' }),
-    // A link whose item carries another barcode stays unknown while a sent link may still land.
-    effect({ certainty: 'unknown', conflict: 'attribution_conflict' }),
-    effect({ recovery_action: 'resume_effect' }),
-  ]
-  expect(notMade(round({ supported_effects: [...over, ...others] }))).toEqual(over)
-  expect(notMade(round())).toEqual([])
 })
 
 test('a round is active while the runner holds or will take it', () => {
