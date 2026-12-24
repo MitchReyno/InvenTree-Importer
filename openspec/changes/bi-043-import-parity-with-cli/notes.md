@@ -1395,3 +1395,16 @@ Reading them against the code found five more, all fixed:
 - **A lot retired as well as away** is named "a retired lot", which reads in each sentence and heading.
 
 Nothing needed a fix.
+
+### After review, round 3
+
+Nothing blocked. Three of its four points are fixed, and one is filed.
+
+1. **A fill confirmed before the lot was decided again can block a change,** and Records doesn't list it for an "Add stock" lot. Filed as #1428 (introduced here, Low): it needs a value set outside the app and a second decision on one parameter, and showing it needs a new field on the Records contract. Deciding "Fill what's missing" again and clearing it gets around it.
+2. **An editor's own Discard could close a dropped record** and leave focus on `body`. It now goes to the record list.
+3. **A dropped Part's record still said approval applies its changes.** It now shows only what is unsaved, for changes and fills alike.
+4. **A comment in the sequence test** is back above the line it explains.
+
+**Impact check.** `dropped` is set by `RecordsStage` alone and read by the two sections. `RecordDetail` has no other caller that can keep a record the batch lost.
+
+**Adversarial pass.** Four breaks were tried one at a time, and each failed the new test: no focus on the list, lots or fills left current, and the approval line kept. The focus moves only when nothing else has it.

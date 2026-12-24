@@ -30,6 +30,8 @@ type Props = {
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
+  /** The batch no longer has this record, so only unsaved changes show, and nothing is applied. */
+  dropped?: boolean
   /** The record's title, which takes the focus when this section goes with it. */
   recordTitle: RefObject<HTMLElement | null>
 }
@@ -59,6 +61,7 @@ export function ExistingPartChanges({
   save,
   disabled,
   reportFor,
+  dropped = false,
   recordTitle,
 }: Props) {
   const title = useRef<HTMLHeadingElement>(null)
@@ -131,7 +134,7 @@ export function ExistingPartChanges({
           </Button>
         )}
       </Head>
-      {!unapplied && shown.some(({ current }) => current) && (
+      {!dropped && !unapplied && shown.some(({ current }) => current) && (
         <Small>
           One approval makes the changes confirmed here to the Part InvenTree already has.
         </Small>
@@ -162,7 +165,7 @@ export function ExistingPartChanges({
           key={partLotKey(row)}
           batch={batch}
           lot={row}
-          current={current}
+          current={current && !dropped}
           heading={headingOf(row, current, isUndecided(row, record))}
           fills={record.fills ?? []}
           held={current ? held : UNKNOWN}

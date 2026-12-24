@@ -19,6 +19,8 @@ type Props = {
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
+  /** The batch no longer has this record, so only unsaved changes show, and nothing is applied. */
+  dropped?: boolean
   /** The record's title, which takes the focus when this section goes with it. */
   recordTitle: RefObject<HTMLElement | null>
 }
@@ -67,14 +69,15 @@ export function ExistingPartFills({
   save,
   disabled,
   reportFor,
+  dropped = false,
   recordTitle,
 }: Props) {
   const target = record.match_target
   const { ref, section } = useFocusOnLeaving(recordTitle)
   const drafts = useDirtySources(reportFor('fills'))
-  const rows = useLastShown(record, shownFills, fillKey).filter(
-    ({ row, current }) => (current && target) || drafts.isDirty(fillKey(row)),
-  )
+  const rows = useLastShown(record, shownFills, fillKey)
+    .map(({ row, current }) => ({ row, current: current && !dropped }))
+    .filter(({ row, current }) => (current && target) || drafts.isDirty(fillKey(row)))
   if (!target && !rows.length) {
     return null
   }

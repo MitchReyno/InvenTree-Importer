@@ -115,6 +115,7 @@ type OnParameter = {
  * keeps one confirmation for a lot's parameter, whichever kind it is. The one confirmed never
  * waits, so its Clear button is always a way out.
  */
+// TODO(#1428): a fill confirmed before the lot was decided again isn't listed, so this misses it.
 export const waitsFor = (item: OnParameter, others: readonly OnParameter[]) =>
   item.confirmed === undefined &&
   others.some(

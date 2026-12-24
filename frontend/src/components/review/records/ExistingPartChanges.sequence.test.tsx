@@ -371,7 +371,6 @@ async function run(seed: number, reached: Set<string>) {
 
   function check() {
     const on = editors(target, members)
-    // Its editor may take the saved record or the reply first, so it is either way until then.
     for (const away of document.querySelectorAll('[role=status] > *')) {
       const text = away.textContent
       if (/no Match decision|no longer uses/.test(text)) {
@@ -399,6 +398,7 @@ async function run(seed: number, reached: Set<string>) {
         expect(section, 'the heading over a lot').toBe(`Changes to ${PARTS[target]}`)
       }
     }
+    // Its editor may take the saved record or the reply first, so it is either way until then.
     const waiting = reply && drafts.get(reply.key) === reply.sent ? reply.key : undefined
     expect(problems).toEqual([])
     for (const [key, { text }] of drafts) {
