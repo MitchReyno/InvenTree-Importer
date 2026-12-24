@@ -1,6 +1,6 @@
 # bi-071-decide-fields-from-confidence
 
-Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](.openspec.yaml).
+Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](.openspec.yaml).
 
 ## Intended outcome
 
@@ -91,9 +91,9 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 ## Relation to other work
 
 - Needs `bi-070-confidence-and-sources-on-every-value`: the levels, the sources summary, a lot's facts apart from its identity, optional `why` and `alternatives` on each field, and "could not determine".
-- [`bi-050-match-provisional-answers`](../bi-050-match-provisional-answers/) (BI-050) plans a provisional answer and a confirm gate in Review › Ready for Match questions only. It should be built on this change's mechanism, so there is one. Whether it folds into this change is open.
-- [`bi-048-match-with-examine`](../bi-048-match-with-examine/) (BI-048) has Examine mark one option of a Match question "Examine suggests" with its reasons. That is the same idea as a Low value with alternatives, for one kind of question. It is independent and can go ahead.
-- Every field that holds later stages makes its lot ready later than the rest of its batch. That is the case [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) exists for.
+- [`bi-050-match-provisional-answers`](../../bi-050-match-provisional-answers/) (BI-050) plans a provisional answer and a confirm gate in Review › Ready for Match questions only. It should be built on this change's mechanism, so there is one. Whether it folds into this change is open.
+- [`bi-048-match-with-examine`](../../bi-048-match-with-examine/) (BI-048) has Examine mark one option of a Match question "Examine suggests" with its reasons. That is the same idea as a Low value with alternatives, for one kind of question. It is independent and can go ahead.
+- Every field that holds later stages makes its lot ready later than the rest of its batch. That is the case [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) exists for.
 
 ## Open decisions
 
