@@ -317,7 +317,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - [x] 9.1 Record Mitch's decision on this task in `notes.md`.
 
-- [ ] 9.2 Derive and record the moved bodies' dependencies; move the shared helpers, then the claim and wait, then the configuration block, with their tests.
+- [x] 9.2 Derive and record the moved bodies' dependencies; move the shared helpers, then the claim and wait, then the configuration block, with their tests.
 
 - [ ] 9.3 Run every check in PR-G's gate and put the results on the PR.
 
