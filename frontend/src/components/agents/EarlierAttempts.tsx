@@ -31,14 +31,29 @@ function failed(attempt: EarlierAttempt) {
   return Boolean(attempt.failure) || NEEDS_RECOVERY.has(attempt.sessionState ?? attempt.state)
 }
 
+/** The session states a replaced attempt can hold without having finished. */
+const REPLACED_AS = new Set([
+  'queued',
+  'waiting_for_login',
+  'waiting_for_capacity',
+  'waiting_input',
+  'superseded',
+  'cancelled',
+])
+
 function attemptText(attempt: EarlierAttempt) {
   if (failed(attempt)) {
     return failureHeadline(attempt.failure)
   }
   const own = attempt.sessionState ?? attempt.state
-  // Replaced before it finished, so its own state says nothing about how it ended.
-  if (attempt.state === 'superseded' && (own === 'queued' || own === 'superseded')) {
+  // Replaced before it finished, so its own state says nothing about how it ended; the server
+  // settles a replaced attempt's session as cancelled.
+  if (attempt.state === 'superseded' && REPLACED_AS.has(own)) {
     return 'Replaced by a later attempt'
+  }
+  // The shared word for its state is what the stage reads now: Not started.
+  if (attempt.state === 'cancelled' || own === 'cancelled') {
+    return 'Cancelled'
   }
   return WORK_STATE[workState(own)].word
 }
