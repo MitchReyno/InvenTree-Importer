@@ -12,7 +12,7 @@ import {
 } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
 import { render } from '#/test/render'
-import { ManualWorkspace } from '#/components/review/ManualWorkspace'
+import { ManualWorkspace } from './ManualWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'

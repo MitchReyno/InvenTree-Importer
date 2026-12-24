@@ -209,6 +209,7 @@ export default defineConfig({
         'src/**/*.test.{ts,tsx}',
         'src/**/*.d.ts',
         'src/test/**',
+        'src/**/fixtures/**',
         'src/test-setup.ts',
         'src/theme/generated/**',
       ],

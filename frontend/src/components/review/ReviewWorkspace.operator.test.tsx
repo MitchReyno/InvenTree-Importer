@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest'
 import { validate, type OperatorImpactDto, type OperatorReviewDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { render } from '#/test/render'
-import { ManualWorkspace } from '#/components/review/ManualWorkspace'
+import { ManualWorkspace } from './ManualWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import {

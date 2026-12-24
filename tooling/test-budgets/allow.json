@@ -68,7 +68,7 @@
     "issue": 643
   },
   {
-    "file": "frontend/src/OperatorReview.test.tsx",
+    "file": "frontend/src/components/review/ReviewWorkspace.operator.test.tsx",
     "issue": 671
   },
   {

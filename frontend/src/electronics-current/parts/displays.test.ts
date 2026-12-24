@@ -1,6 +1,6 @@
 import { Mesh, MeshBasicMaterial, SpriteMaterial } from 'three'
 import { expect, test } from 'vitest'
-import type { DisplayState } from './part-model'
+import type { DisplayState } from '../part-model'
 import {
   DISPLAY_MESSAGE,
   FOURTEEN_SEGMENT_FONT,
@@ -8,7 +8,7 @@ import {
   SEVEN_SEGMENT_FONT,
   charactersAt,
   updateDisplay,
-} from './parts/displays'
+} from './displays'
 
 test('every character the displays can show has a glyph', () => {
   for (const character of DISPLAY_MESSAGE) {

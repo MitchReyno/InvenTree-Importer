@@ -192,6 +192,7 @@ export function PartEditor({
   )
 }
 
+// TODO(#1421): a saved tag that contains a comma is split in two.
 const tagList = (value: string) => [
   ...new Set(
     value

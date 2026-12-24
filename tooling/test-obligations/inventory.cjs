@@ -15,6 +15,8 @@ const PACKAGES = {
       'src/**/*.test.{ts,tsx}',
       'src/**/*.d.ts',
       'src/test/**',
+      // Demo pages for the proof fixtures, and the made-up data they show; no product code runs them.
+      'src/**/fixtures/**',
       'src/test-setup.ts',
       'src/theme/generated/**',
     ],

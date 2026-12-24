@@ -42,7 +42,7 @@ export type SearchablePickerProps<O> = {
   /** The typed search changed; it is cleared when an option is picked, focus leaves or the menu closes. */
   onInputChange: (input: string) => void
   onChange: (option: O) => void
-  /** Each option's text, which is also its accessible name. */
+  /** Each option's text, and its accessible name unless `formatOptionLabel` draws it. */
   getOptionLabel: (option: O) => string
   getOptionValue: (option: O) => string
   isOptionDisabled?: (option: O) => boolean

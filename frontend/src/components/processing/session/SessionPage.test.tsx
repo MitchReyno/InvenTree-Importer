@@ -156,6 +156,10 @@ test('a session its lot has moved on from can be read but not messaged', async (
   expect(screen.queryByText(/Attempt 2/)).toBeNull()
   expect(screen.getByText(/Open its newest session to send a message\./)).toBeInTheDocument()
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+  expect(
+    screen.getByText('This session is kept as history, so it can’t take messages.'),
+  ).toBeVisible()
+  expect(screen.queryByText(/was cancelled/)).toBeNull()
 })
 
 test('a history behind the lot’s newest session waits before sending', async () => {

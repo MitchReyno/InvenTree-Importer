@@ -11,15 +11,18 @@ type Props = Parameters<typeof EvidencePanel>[0]
 
 afterEach(() => setDebugMode(false))
 
-const note = (n: number, text: string, subject: string | null = null) =>
-  ({
-    producer: 'human',
-    actor_id: batch.actor_id,
-    id: `f0000000-0000-4000-8000-00000000000${n}`,
-    subject_id: subject,
-    text,
-    created_at: `2026-11-02T12:0${n}:00Z`,
-  }) as Snapshot['notes'][number]
+const note = (
+  n: number,
+  text: string,
+  subject: string | null = null,
+): Snapshot['notes'][number] => ({
+  producer: 'human',
+  actor_id: batch.actor_id,
+  id: `f0000000-0000-4000-8000-00000000000${n}`,
+  subject_id: subject,
+  text,
+  created_at: `2026-11-02T12:0${n}:00.000Z`,
+})
 
 /** The panel as it is without media storage, over these notes. */
 function show(notes: Snapshot['notes'] = [], props: Partial<Props> = {}) {
