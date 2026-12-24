@@ -195,11 +195,13 @@ describe('session tool server', () => {
       statusIntervalMs: 0,
     })
     testCleanup(t).after(() => server.close())
+    const send = (method: string, params?: object) =>
+      post(server.url, { authorization: `Bearer ${token}` }, method, params)
     const call = async (method: string, params?: object) => {
-      const response = await post(server.url, { authorization: `Bearer ${token}` }, method, params)
+      const response = await send(method, params)
       return ((await response.json()) as { result: Record<string, unknown> }).result
     }
-    return { call, unknown }
+    return { send, call, unknown }
   }
 
   test('only a session with web access is told how to cite a web page', async (t) => {
@@ -237,6 +239,24 @@ describe('session tool server', () => {
       const alone = await readInbox(session)
       assert.include(alone, 'Passing a sequence acknowledges every item up to it')
       assert.notInclude(alone, 'read_token')
+    }
+  })
+
+  // The Codex item policy (session/codex-items.ts) allows its resource listings because of this.
+  test('resource listings are answered as an unknown method, and the session carries on', async (t) => {
+    for (const profileId of ['native-agent/3', 'shared-vm-agent/4'] as const) {
+      const { send, call, unknown } = await leadServer(t, profileId)
+      for (const method of ['resources/list', 'resources/templates/list']) {
+        const response = await send(method, {})
+        assert.strictEqual(response.status, 200, method)
+        assert.deepEqual(await response.json(), {
+          jsonrpc: '2.0',
+          id: 1,
+          error: { code: -32601, message: 'Method not found' },
+        })
+      }
+      assert.isNotEmpty((await call('tools/list')).tools)
+      assert.deepEqual(unknown, [])
     }
   })
 
