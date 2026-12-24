@@ -60,17 +60,19 @@ it('is confirmed but stuck where nothing can be changed, unless InvenTree has it
   expect(whereBlocked(valueNow('1%'), refused)).toEqual(valueNow('1%'))
 })
 
-it('is only unchecked where preparing may find it can be made, unless what was read says more', () => {
+it('is only unchecked where preparing may find it can be made, unless InvenTree has it already', () => {
   const partial = { rechecked: true }
-  expect(changeStanding(change, true, whereBlocked(makerNow(YAGEO, 'RC0603'), partial))).toEqual({
-    tone: 'warn',
-    pill: 'Confirmed; not checked here',
-    text: 'Preparing checks InvenTree again.',
-    moved: false,
-  })
-  for (const found of [makerNow(VISHAY, 'CRCW-10K'), makerNow(VISHAY, 'CRCW-22K')]) {
-    expect(whereBlocked(found, partial)).toEqual(found)
+  // Another number from the company doesn't show that this one isn't among the rows left out.
+  for (const found of [makerNow(YAGEO, 'RC0603'), makerNow(VISHAY, 'CRCW-22K')]) {
+    expect(changeStanding(change, true, whereBlocked(found, partial))).toEqual({
+      tone: 'warn',
+      pill: 'Confirmed; not checked here',
+      text: 'Preparing checks InvenTree again.',
+      moved: false,
+    })
   }
+  const held = makerNow(VISHAY, 'CRCW-10K')
+  expect(whereBlocked(held, partial)).toEqual(held)
 })
 
 it('offers the number InvenTree has only where Records can choose it', () => {
