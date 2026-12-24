@@ -780,7 +780,7 @@ describe('ReadyToAdd for new catalogue records', () => {
 
   it('a name InvenTree has in another case is noted on its row, and approval isn’t held', async () => {
     show()
-    const companies = await screen.findByRole('region', { name: 'Companies, 1' })
+    const companies = await screen.findByRole('region', { name: 'Companies, 2' })
     expect(companies).toHaveTextContent('InvenTree already has “Seeq”, which differs only in case')
     expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
   })

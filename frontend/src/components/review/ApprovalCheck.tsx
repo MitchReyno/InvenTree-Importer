@@ -15,8 +15,8 @@ type Props = {
 }
 
 /**
- * Where an issue is settled: a catalogue draft on its record (and the Part it doesn't fit), an agent's values on the lot's, and
- * anything else on the lot.
+ * Where an issue is settled: a catalogue draft on its record, and on the Part it doesn't fit; an
+ * agent's values on the lot's record; and anything else on the lot.
  */
 function actionsFor(batch: CaptureSnapshotDto, issue: ManualIssueDto): IssueLink[] {
   const onDraft = draftIssueLinks(batch, issue)

@@ -859,7 +859,11 @@ What Changes, Review and Added show for the four creates. No server code changed
 
 - **Refusals that carry only a code** (`prior_record_unconfirmed`, `prior_record_spec_changed`) still come from approval, and from preparing a new location or supplier. The text sends a location or supplier to Batch settings. For any other record it says to prepare the lots again, since preparation names the draft.
 
-- **An unsent effect waiting for a changed record** names it and offers no resume, following the server's `neededCatalogueCreates`. The record's own row offers the inspection that can release it.
+- **An unsent effect waiting for a changed record** names it and offers no resume. As in the server's `withUnconfirmedDependencies`, the hold passes on through steps never sent, and each names the changed record rather than the held step between. The stock line says so on its step and in the lot list. The record's own row offers the inspection that can release it.
+
+- **A stock result names no Part**, so its lot does. The reason is left out when that lot has moved to a Part of another name since.
+
+- **Parameters, manufacturer parts and supplier parts** are named in Added as in the preparation's rows: "Access time: 150 ns", "DQ27C256-15 · SEEQ". This applies to earlier versions' rounds too. A record another round made is named by that round's result, found by its number. The Part's draft isn't used: it can have been edited since, such as to another manufacturer with the same part number, and would then name the wrong record. When nothing names the record, the label stays as it was.
 
 ### Found and fixed
 
@@ -867,7 +871,6 @@ What Changes, Review and Added show for the four creates. No server code changed
 
 ### Open items
 
-- **`prior_part_spec_changed`** has no message of its own either, and predates this change.
 - **Refused creates (#1244)** still can't be settled from the page. The row names the refused fields and links to the draft, and the round stays open.
 - Unticking a lot leaves new templates and companies counted until the lots are prepared again, as companies already were. The tree doesn't say which lots use them, and approval waits meanwhile.
 
@@ -919,3 +922,28 @@ Only `notes.md` conflicted. The other files merged without overlap, and `design.
 | A refused value whose lot has left the batch, or whose draft is retired | The link that still leads somewhere stays; with neither, the lot's link is used                                                 |
 | The proof rounds against `supportedEffectResultState`                   | They offered no action on any effect, which an inactive round never does. The fixture now derives each offer as the server does |
 | Approval refused for a draft another round used meanwhile               | The text's way on works: preparing again returns the issue that names the draft                                                 |
+
+### Merge of the server half's round 2 (`91464ddc4`)
+
+No conflict.
+
+**Impact check**
+
+- `git grep "effectTitle\|waitingFor\|heldRecords"` over `frontend/src`: only `RoundOutcome.tsx` works them out, for every effect of a round. `EffectOutcome.tsx` only shows them.
+- `git grep "Not added yet"`: one place, now in `notAdded` with the reasons that come before it.
+- `git grep "earlier run"`: the issue fixture and two test names followed the server's change to "round". What is left belongs to Match and the header.
+- `git grep "catalogue_value_refused\|its lot is reviewed"`: one fixture comment said Review raises it. It now says preparation.
+
+**Adversarial pass**
+
+| Tried                                                        | Result                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| A supplier part behind a held manufacturer part              | Names the manufacturer that changed                                                |
+| Two changed records above one Part                           | The Part and everything after it name both, once each, in the order they were made |
+| A changed category whose Part was already sent, or was lost  | Nothing on the Part waits for it                                                   |
+| A held step that is also ruled out                           | It says it never will be sent                                                      |
+| A stock line whose lot has moved since                       | "Not added yet", rather than another Part's reason                                 |
+| A manufacturer corrected in the draft after an earlier round | Still named as that round made it, not as the draft is now                         |
+| A round before `/5`                                          | It has no catalogue create, so nothing is said to wait                             |
+
+`prior_part_spec_changed` now has a message beside `prior_part_unconfirmed`, which closes that open item. The proof fixture has a supplier part, and its offers follow the longer hold. Round 4 shows it held.

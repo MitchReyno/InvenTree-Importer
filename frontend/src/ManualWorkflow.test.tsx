@@ -1032,6 +1032,11 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
       'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
   },
   {
+    code: 'prior_part_spec_changed',
+    message:
+      'An earlier round used a new Part these lots need, and that Part has been edited since. Changes › Added shows what was sent for it; to go on, change it back in Review › Records, or choose another Part for its lots in Review › Lots.',
+  },
+  {
     code: 'prior_record_unconfirmed',
     message:
       'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',

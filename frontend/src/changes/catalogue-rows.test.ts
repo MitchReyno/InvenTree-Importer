@@ -67,8 +67,9 @@ describe('new catalogue records in both views', () => {
       ['Categories', 3],
       ['Parameter templates', 3],
       ['Template links', 4],
-      ['Companies', 1],
+      ['Companies', 2],
       ['Manufacturer parts', 1],
+      ['Supplier parts', 1],
       ['Parameters', 4],
       ['Locations', 1],
     ])
@@ -105,6 +106,7 @@ describe('new catalogue records in both views', () => {
                   'Windowed: True',
                   'Supply voltage: 5 V',
                   'DQ27C256-15 · SEEQ',
+                  'DS-27C256 · DigiKey',
                   '27C256 EPROMs (tube) · 12 · Drawer 43',
                 ],
               ],
@@ -113,7 +115,7 @@ describe('new catalogue records in both views', () => {
         ],
       ],
     ])
-    // Every new record is in the tree; only the existing location is left out.
-    expect(flatten(tree)).toHaveLength(rows.length - 1)
+    // Every new record is in the tree; only the existing supplier and location are left out.
+    expect(flatten(tree)).toHaveLength(rows.length - 2)
   })
 })

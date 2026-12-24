@@ -21,8 +21,8 @@ import {
   heldBack,
   isCatalogueCreate,
   partNeverMade,
-  waitingFor,
 } from '#/changes/catalogue-results'
+import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
@@ -35,6 +35,8 @@ import { PartAttachments } from './PartAttachments'
 interface Props {
   batch: CaptureSnapshotDto
   run: ManualRunDto
+  /** Every round of the batch, since one can use what another made. */
+  runs: readonly ManualRunDto[]
   busy: boolean
   command: (
     run: ManualRunDto,
@@ -193,6 +195,17 @@ function stockRuledOut(run: ManualRunDto) {
   return `Not added: ${needed} was deleted in InvenTree.`
 }
 
+/** What a stock line with no item says, given the changed records that hold it, if any. */
+function notAdded(run: ManualRunDto, operation: StockLine, held: readonly string[] | undefined) {
+  if (stockItemDeleted(run, operation.operation_key)) {
+    return `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
+  }
+  if (stockTargetDeleted(run, operation.operation_key)) {
+    return stockRuledOut(run)
+  }
+  return held ? waitingText(held, 'Not added') : 'Not added yet'
+}
+
 /** Results not known yet, leaving out refusals and stock creates counted twice. */
 export function uncertain(run: ManualRunDto) {
   return (
@@ -324,7 +337,7 @@ function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
 }
 
 /** One approval round: what it added, what isn't known yet, and its own recovery actions. */
-export function RoundOutcome({ batch, run, busy, command, targetUrl, writesTo }: Props) {
+export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, writesTo }: Props) {
   // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
   const cancellable =
     ['queued', 'running', 'stopping'].includes(run.state) ||
@@ -335,6 +348,9 @@ export function RoundOutcome({ batch, run, busy, command, targetUrl, writesTo }:
     (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
   const unstarted = neverStarted(run)
   const effects = run.supported_effects ?? []
+  const held = heldRecords(run, batch)
+  const others = runs.filter(({ run_id: id }) => id !== run.run_id)
+  const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
 
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
@@ -374,9 +390,9 @@ export function RoundOutcome({ batch, run, busy, command, targetUrl, writesTo }:
         <EffectOutcome
           key={effect.operation_key}
           effect={effect}
-          title={effectTitle(effect, effects, batch)}
+          title={effectTitle(effect, named, batch)}
           heldBack={heldBack(effect, effects, batch)}
-          waitingFor={waitingFor(effect, effects, batch)}
+          waitingFor={held.get(effect.operation_key)}
           partNeverMade={partNeverMade(effect, effects)}
           busy={busy}
           unstarted={unstarted}
@@ -406,12 +422,8 @@ export function RoundOutcome({ batch, run, busy, command, targetUrl, writesTo }:
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
               uncertainStock(run, operation, writesTo)
-            ) : stockItemDeleted(run, operation.operation_key) ? (
-              `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
-            ) : stockTargetDeleted(run, operation.operation_key) ? (
-              stockRuledOut(run)
             ) : (
-              'Not added yet'
+              notAdded(run, operation, held.get(operation.operation_key))
             )}
           </Paragraph>
           {operation.certainty === 'unknown' && operation.remote_pk && (

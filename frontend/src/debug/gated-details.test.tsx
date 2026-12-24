@@ -81,6 +81,7 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
     ui: () => (
       <RoundOutcome
         batch={{ id: 'batch-1' } as never}
+        runs={[]}
         run={
           {
             run_id: 'run-5d1e',

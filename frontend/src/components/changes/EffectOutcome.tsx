@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
+import { namedList, waitingText } from '#/changes/catalogue-holds'
 import { catalogueNoun, refusalText } from '#/changes/catalogue-results'
 import { Link, Paragraph, Small, Button } from '#/components/ui'
 
@@ -154,19 +155,6 @@ interface Props {
   fix?: { place: 'Review' | 'Capture'; href: string }
 }
 
-/** Records shown by name; a longer list ends with a count. */
-const SHOWN_RECORDS = 8
-
-function named(records: readonly string[]) {
-  const more = records.length - SHOWN_RECORDS
-  return `${records.slice(0, SHOWN_RECORDS).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
-}
-
-function waitingText(records: readonly string[]) {
-  const each = records.length === 1 ? 'it' : 'each'
-  return `Not sent: it waits for ${named(records)}. The latest inspection found ${each} changed in InvenTree, or couldn’t read it. This can be sent once an inspection finds ${each} as it was created.`
-}
-
 export function EffectOutcome({
   effect,
   title = effect.label,
@@ -199,7 +187,7 @@ export function EffectOutcome({
   } else if (effect.target_deleted) {
     status = `Not sent, and never will be: ${deletedTarget(effect, partNeverMade)} was deleted in InvenTree.`
   } else if (waitingFor.length > 0) {
-    status = waitingText(waitingFor)
+    status = waitingText(waitingFor, 'Not sent')
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'
@@ -219,7 +207,7 @@ export function EffectOutcome({
     <EffectRow>
       <strong>{title}</strong>
       <Paragraph>{status}</Paragraph>
-      {heldBack.length > 0 && <Small>Not sent, because they need it: {named(heldBack)}.</Small>}
+      {heldBack.length > 0 && <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>}
       {effect.remote_pks.length > 0 && (
         <Small>Attributed IDs: {effect.remote_pks.join(', ')}</Small>
       )}

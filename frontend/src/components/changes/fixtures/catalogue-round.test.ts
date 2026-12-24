@@ -4,15 +4,16 @@ import {
   LOT,
   LOST,
   KEYS,
+  PARAMETER_KEY,
   catalogueIssues,
   cataloguePreview,
   catalogueNodes,
   catalogueRun,
-  earlierRunIssues,
+  changedBefore,
+  earlierRoundIssues,
   priorDraftIssues,
   refusal,
   refusedText,
-  templateChanged,
   valueIssue,
 } from './catalogue-round'
 
@@ -28,13 +29,14 @@ test('the catalogue round’s fixtures are shapes the server can send', () => {
       }),
     'a lost create': () => validate('ManualRun', catalogueRun({ [KEYS.memory]: LOST })),
     'a refusal': () => validate('ManualRun', catalogueRun({ [KEYS.grade]: refusal('choices') })),
-    'a changed template': () => validate('ManualRun', catalogueRun(templateChanged())),
+    'changed records': () =>
+      validate('ManualRun', catalogueRun(changedBefore(PARAMETER_KEY, 'accessTime', 'maker'))),
     'its issues': () =>
       validate('ManualPreparationResult', {
         status: 'blocked',
         issues: [
           ...catalogueIssues,
-          ...earlierRunIssues,
+          ...earlierRoundIssues,
           ...priorDraftIssues,
           refusedText.issue,
           valueIssue,

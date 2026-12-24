@@ -5,17 +5,19 @@ import {
   KEYS,
   LOST,
   LOT,
+  MANUFACTURER_PART_KEY,
   PARAMETER_KEY,
   PART_KEY,
   RULED_OUT,
+  SUPPLIER_PART_KEY,
+  SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
   categoryDeleted,
   madeBefore,
   refusal,
-  templateChanged,
 } from '#/components/changes/fixtures/catalogue-round'
-import { effectTitle, heldBack, partNeverMade, refusalText, waitingFor } from './catalogue-results'
+import { effectTitle, heldBack, partNeverMade, refusalText } from './catalogue-results'
 
 type Results = Parameters<typeof catalogueRun>[0]
 
@@ -148,40 +150,45 @@ it('a Part’s records and its stock know when that Part will never be made', ()
   expect(partNeverMade(effect, effects)).toBe(false)
 })
 
-describe('what an unsent effect waits for', () => {
-  const waits = (key: string, results: Results) => {
-    const { effect, effects } = resultOf(key, results)
-    return waitingFor(effect, effects, catalogueBatch)
+describe('the heading of what is written to a Part', () => {
+  /** The heading in a later round, whose effect names what an earlier one made by its number. */
+  function laterTitle(key: string, inputs: Record<string, string>, earlier: Results) {
+    const { effect } = resultOf(key)
+    const later = { ...effect, inputs }
+    return effectTitle(later, [later, ...effectsOf(catalogueRun(earlier))], catalogueBatch)
   }
 
-  const inspected = (
-    key: string,
-    verification: 'matches' | 'missing_or_changed' | 'unavailable',
-  ) => {
+  it('names a value’s template, and the company of a manufacturer or supplier part', () => {
+    expect(titleOf(PARAMETER_KEY)).toBe('Create mapped parameter: Access time: 150 ns')
+    expect(titleOf(SUPPLY_VALUE_KEY)).toBe('Create mapped parameter: Supply voltage: 5 V')
+    expect(titleOf(MANUFACTURER_PART_KEY)).toBe(
+      'Create manufacturer relationship: DQ27C256-15 · SEEQ',
+    )
+    expect(titleOf(SUPPLIER_PART_KEY)).toBe('Create supplier relationship: DS-27C256 · DigiKey')
+  })
+
+  it('names a record an earlier round made by that round’s result', () => {
     const made = madeBefore(PART_KEY)
-    return { ...made, [key]: { ...made[key], verification } }
-  }
 
-  it('is a record its input names, once an inspection finds that changed', () => {
-    expect(waits(PARAMETER_KEY, templateChanged())).toEqual([
-      'the new parameter template “Access time”',
-    ])
-    expect(waits(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toEqual([])
+    const pkOf = (key: string) => made[key].remote_pks![0]
+
+    expect(
+      laterTitle(PARAMETER_KEY, { template: pkOf(KEYS.accessTime), data: '70 ns' }, made),
+    ).toBe('Create mapped parameter: Access time: 70 ns')
+    expect(
+      laterTitle(MANUFACTURER_PART_KEY, { manufacturer: pkOf(KEYS.maker), MPN: 'X1' }, made),
+    ).toBe('Create manufacturer relationship: X1 · SEEQ')
   })
 
-  it('is a record it depends on, changed or unreadable, but not one that matches', () => {
-    expect(waits(PART_KEY, inspected(KEYS.gradeLink, 'missing_or_changed'))).toEqual([
-      'the new template link “Grade in EPROM”',
-    ])
-    expect(waits(PART_KEY, inspected(KEYS.maker, 'unavailable'))).toEqual([
-      'the new manufacturer “SEEQ”',
-    ])
-    expect(waits(PART_KEY, inspected(KEYS.maker, 'matches'))).toEqual([])
-  })
-
-  it('is nothing for what never will be sent, or was', () => {
-    const changed = inspected(KEYS.eprom, 'missing_or_changed')
-    expect(waits(PART_KEY, { ...changed, [PART_KEY]: RULED_OUT })).toEqual([])
-    expect(waits(KEYS.gradeLink, changed)).toEqual([])
+  it('stays as it is when nothing names the record', () => {
+    const made = madeBefore(PART_KEY)
+    // The number is another kind of record's, so it names no template.
+    const category = made[KEYS.eprom].remote_pks![0]
+    expect(laterTitle(PARAMETER_KEY, { template: category, data: 'True' }, made)).toBe(
+      'Create mapped parameter',
+    )
+    expect(laterTitle(SUPPLIER_PART_KEY, { supplier: '99', SKU: 'DS-27C256' }, made)).toBe(
+      'Create supplier relationship',
+    )
   })
 })

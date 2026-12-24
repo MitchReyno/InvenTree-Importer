@@ -24,32 +24,52 @@ export function catalogueNoun({ kind }: Pick<Effect, 'kind'>) {
   return draft ? DRAFT_KIND_LABELS[draft] : null
 }
 
-const SIDES = {
-  category: { model: 'category', noun: 'category' },
-  template: { model: 'parameter_template', noun: 'template' },
-} as const
+/** The kind of record an input names, and the creates that make one. */
+const RECORDS = {
+  category: { model: 'category', creates: ['create_category'] },
+  template: { model: 'parameter_template', creates: ['create_template'] },
+  manufacturer: { model: 'company', creates: ['create_manufacturer', 'create_company'] },
+  supplier: { model: 'company', creates: ['create_company', 'create_manufacturer'] },
+} as const satisfies Record<string, { model: string; creates: readonly Effect['kind'][] }>
 
-/** A record a link joins: made in this round, read into the batch, or drafted before it. */
+/**
+ * A record an input names: made in this round, read into the batch, or made in another round.
+ * `effects` are this round's, then the batch's other rounds'.
+ */
+function inputName(
+  input: keyof typeof RECORDS,
+  effect: Effect,
+  effects: Effects,
+  batch: CaptureSnapshotDto,
+): string | undefined {
+  const key = effect.inputs[`${input}_operation_key`]
+  if (key) {
+    return effects.find((item) => item.operation_key === key)?.inputs.name
+  }
+  const pk = effect.inputs[input]
+  const { model, creates } = RECORDS[input]
+  const observed = batch.observations.find((item) => item.model === model && item.pk === pk)
+  const made = effects.find(
+    ({ kind, certainty, remote_pks: pks }) =>
+      creates.some((create) => create === kind) && certainty === 'confirmed' && pks[0] === pk,
+  )
+  return observed?.label ?? made?.inputs.name
+}
+
+/** A record a link joins. The link's own draft names it when no round's result does. */
 function sideName(
-  side: keyof typeof SIDES,
+  side: 'category' | 'template',
   link: Effect,
   effects: Effects,
   batch: CaptureSnapshotDto,
 ) {
-  const { model, noun } = SIDES[side]
-  const key = link.inputs[`${side}_operation_key`]
-  if (key) {
-    return effects.find((effect) => effect.operation_key === key)?.inputs.name ?? `a new ${noun}`
+  const name = inputName(side, link, effects, batch)
+  if (name || link.inputs[`${side}_operation_key`]) {
+    return name ?? `a new ${side}`
   }
-  const pk = link.inputs[side]
-  const observed = (batch.observations ?? []).find((item) => item.model === model && item.pk === pk)
-  if (observed) {
-    return observed.label
-  }
-  // An earlier round can have made it from a draft, which no observation names.
   const draft = draftOf(batch, link.part_subject_id)
   const label = draft?.kind === 'category_parameter' && specReferenceLabel(batch, draft.value[side])
-  return label ? label.replace(/ \(new\)$/, '') : `${noun} #${pk}`
+  return label ? label.replace(/ \(new\)$/, '') : `${side} #${link.inputs[side]}`
 }
 
 /** What a catalogue create's record is called, as it was sent rather than as its draft is now. */
@@ -59,11 +79,27 @@ function recordName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto)
     : effect.inputs.name
 }
 
-/** An effect's heading, which names the record a catalogue create makes. */
+/** What an effect writes, worded as its row in the preparation; undefined when nothing names it. */
+function written(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+  const { inputs, kind } = effect
+  if (kind === 'parameter') {
+    const template = inputName('template', effect, effects, batch)
+    return template && `${template}: ${inputs.data}`
+  }
+  if (kind === 'manufacturer' || kind === 'supplier') {
+    const company = inputName(kind, effect, effects, batch)
+    return company && `${kind === 'supplier' ? inputs.SKU : inputs.MPN} · ${company}`
+  }
+  return isCatalogueCreate(effect) ? recordName(effect, effects, batch) : undefined
+}
+
+/**
+ * An effect's heading, which names the record it makes or the value it writes. `effects` are its
+ * round's, then the batch's other rounds'.
+ */
 export function effectTitle(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
-  return isCatalogueCreate(effect)
-    ? `${effect.label}: ${recordName(effect, effects, batch)}`
-    : effect.label
+  const name = written(effect, effects, batch)
+  return name ? `${effect.label}: ${name}` : effect.label
 }
 
 /** The unsent creates that need this one, directly or through another. */
@@ -82,7 +118,8 @@ function dependantsOf(effect: Effect, effects: Effects) {
   })
 }
 
-const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
+/** A catalogue create's record by kind and name, such as `category “Memory”`. */
+export const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
   `${catalogueNoun(effect)} “${recordName(effect, effects, batch)}”`
 
 /** The records an unknown catalogue create holds back, by name. */
@@ -95,26 +132,6 @@ export function heldBack(effect: Effect, effects: Effects, batch: CaptureSnapsho
       ? `Part “${item.inputs.name}” with its records and stock`
       : quoted(item, effects, batch),
   )
-}
-
-/**
- * The records of this round an unsent effect waits for: each it depends on, or names in its input,
- * that an inspection found changed or couldn't read (`neededCatalogueCreates`, `recordUsable`).
- */
-export function waitingFor(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
-  if (effect.certainty !== 'none' || effect.target_deleted || effect.recovery_action) {
-    return []
-  }
-  const needed = [...effect.dependencies, ...Object.values(effect.inputs)]
-  return effects
-    .filter(
-      (item) =>
-        isCatalogueCreate(item) &&
-        needed.includes(item.operation_key) &&
-        item.certainty === 'confirmed' &&
-        (item.verification === 'missing_or_changed' || item.verification === 'unavailable'),
-    )
-    .map((item) => `the new ${quoted(item, effects, batch)}`)
 }
 
 const FIELDS: Record<string, string> = {

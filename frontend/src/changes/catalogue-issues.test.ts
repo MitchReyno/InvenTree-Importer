@@ -6,7 +6,7 @@ import {
   LOT,
   PART,
   catalogueIssues,
-  earlierRunIssues,
+  earlierRoundIssues,
   priorDraftIssues,
   valueIssue,
 } from '#/components/changes/fixtures/catalogue-round'
@@ -35,8 +35,8 @@ test('an issue opens its draft until the draft is retired', () => {
   expect(draftIssueLinks(catalogueBatch, plain)).toEqual([])
 })
 
-test('an issue about a record an earlier run made opens its draft, whatever its code', () => {
-  const links = [...earlierRunIssues, ...priorDraftIssues].map((issue) =>
+test('an issue about a record an earlier round made opens its draft, whatever its code', () => {
+  const links = [...earlierRoundIssues, ...priorDraftIssues].map((issue) =>
     draftIssueLinks(catalogueBatch, issue),
   )
   expect(links).toEqual([

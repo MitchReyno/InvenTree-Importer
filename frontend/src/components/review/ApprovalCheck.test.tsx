@@ -96,7 +96,7 @@ describe('ApprovalCheck', () => {
     )
   })
 
-  it('a draft an earlier run used opens in Review', () => {
+  it('a draft an earlier round used opens in Review', () => {
     render(<ApprovalCheck batch={catalogueBatch} issues={priorDraftIssues} refused />)
     expect(screen.getAllByRole('link', { name: 'Open draft' })).toHaveLength(2)
     expect(screen.queryByRole('link', { name: 'Open lot' })).not.toBeInTheDocument()

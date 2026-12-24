@@ -150,6 +150,7 @@ export function Added({
               key={run.run_id}
               batch={batch}
               run={run}
+              runs={runs}
               busy={busy}
               command={command}
               targetUrl={targetUrl}

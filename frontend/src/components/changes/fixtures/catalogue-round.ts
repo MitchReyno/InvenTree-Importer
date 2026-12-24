@@ -105,7 +105,7 @@ const SPEC = {
     },
   ],
   manufacturer: { company: drafted('maker', 'manufacturer'), mpn: 'DQ27C256-15' },
-  supplier: null,
+  supplier: { company: mapped(704, 'company', '72'), sku: 'DS-27C256' },
   tags: [],
 }
 
@@ -144,6 +144,7 @@ export const catalogueBatch = {
       enabled: true,
     }),
     observation(703, 'location', '43', 'Drawer 43'),
+    observation(704, 'company', '72', 'DigiKey', { manufacturer: false, supplier: true }),
   ],
   catalogue_drafts: [
     draft('memory', 'category', { name: 'Memory', parent: circuits }),
@@ -227,6 +228,10 @@ const ofPart = (n: number, kind: Effect['kind'], label: string, inputs: Effect['
 })
 
 export const PARAMETER_KEY = id(951)
+export const SUPPLY_VALUE_KEY = id(954)
+export const MANUFACTURER_PART_KEY = id(955)
+export const SUPPLIER_PART_KEY = id(956)
+export const BARCODE_KEY = id(960)
 
 const effects: Effect[] = [
   create('memory', 'create_category', 'Create new category', { name: 'Memory', parent: '81' }),
@@ -275,7 +280,14 @@ const effects: Effect[] = [
     MPN: 'DQ27C256-15',
   }),
   {
-    operation_key: id(960),
+    ...ofPart(956, 'supplier', 'Create supplier relationship', {
+      supplier: '72',
+      SKU: 'DS-27C256',
+    }),
+    dependencies: [PART_KEY, MANUFACTURER_PART_KEY],
+  },
+  {
+    operation_key: BARCODE_KEY,
     part_subject_id: LOT,
     kind: 'link_stock_barcode',
     label: 'Link the stock item to its intake barcode',
@@ -382,6 +394,7 @@ export const catalogueNodes: PreparationNodeDto[] = [
   link('windowedLink', 'Windowed'),
   link('supplyLink', 'Supply voltage'),
   node({ key: NODE_KEYS.maker, kind: 'company', label: 'SEEQ' }),
+  node({ key: 'company:72', kind: 'company', label: 'DigiKey', state: 'exists' }),
   node({ key: 'location:43', kind: 'location', label: 'Drawer 43', state: 'exists' }),
   node({
     key: `part:${PART}`,
@@ -395,6 +408,7 @@ export const catalogueNodes: PreparationNodeDto[] = [
   partRow(`parameter:${PART}:${KEYS.windowed}`, 'parameter', 'Windowed: True'),
   partRow(`parameter:${PART}:205`, 'parameter', 'Supply voltage: 5 V'),
   partRow(`manufacturer_part:${PART}`, 'manufacturer_part', 'DQ27C256-15 · SEEQ'),
+  partRow(`supplier_part:${PART}`, 'supplier_part', 'DS-27C256 · DigiKey'),
   node({
     key: `stock:${LOT}`,
     kind: 'stock_item',
@@ -449,22 +463,40 @@ export function categoryDeleted(): Record<string, Result> {
   }
 }
 
-/** A round stopped once its Part was made, whose new template was then changed and inspected. */
-export function templateChanged(): Record<string, Result> {
-  const made = madeBefore(PARAMETER_KEY)
-  return {
-    ...made,
-    [KEYS.accessTime]: { ...made[KEYS.accessTime], verification: 'missing_or_changed' },
-  }
+/** A round stopped before `key` was sent, whose named records were then changed and inspected. */
+export function changedBefore(key: string, ...names: DraftName[]): Record<string, Result> {
+  const made = madeBefore(key)
+  const changed = names.map((name) => [
+    KEYS[name],
+    { ...made[KEYS[name]], verification: 'missing_or_changed' },
+  ])
+  return { ...made, ...Object.fromEntries(changed) }
 }
 
 const isUsable = ({ certainty, verification }: SupportedEffectResultDto) =>
   certainty === 'confirmed' && (verification === null || verification === 'matches')
 
+/** Whether a step waits for a create or stock line that isn't usable, directly or through a step. */
+function isHeld(
+  effect: SupportedEffectResultDto,
+  all: readonly SupportedEffectResultDto[],
+): boolean {
+  const { operation_key: own, dependencies, inputs } = effect
+  // The plan's stock line names its Part; its result doesn't.
+  const needs = [...dependencies, ...Object.values(inputs), ...(own === LOT ? [PART_KEY] : [])]
+  return all
+    .filter((item) => needs.includes(item.operation_key))
+    .some(
+      (need) =>
+        ((CREATE_KEYS.has(need.operation_key) || need.operation_key === LOT) && !isUsable(need)) ||
+        (need.certainty === 'none' && isHeld(need, all)),
+    )
+}
+
 /**
  * What an inactive round offers for an effect, as `supportedEffectResultState` decides it: nothing
- * to resume while any result is unknown, or while a catalogue create or stock line it needs isn't
- * usable (`withUnconfirmedDependencies`).
+ * to resume while any result is unknown, or while something holds it
+ * (`withUnconfirmedDependencies`).
  */
 function offered(
   effect: SupportedEffectResultDto,
@@ -476,14 +508,7 @@ function offered(
   if (effect.certainty !== 'none') {
     return effect.remote_pks.length === 1 ? 'verify_effect' : null
   }
-  const named = [...effect.dependencies, ...Object.values(effect.inputs)]
-  const held = all.some(
-    (item) =>
-      named.includes(item.operation_key) &&
-      (CREATE_KEYS.has(item.operation_key) || item.operation_key === LOT) &&
-      !isUsable(item),
-  )
-  return held || all.some(({ certainty }) => certainty === 'unknown') ? null : 'resume_effect'
+  return isHeld(effect, all) || all.some(({ certainty }) => certainty === 'unknown') ? null : 'resume_effect'
 }
 
 /** A round that stopped to be checked, with what became of each effect its results name. */
@@ -534,6 +559,8 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
         certainty: 'none',
         remote_pk: null,
         recovery_allowed: false,
+        part_label: '27C256 EPROM',
+        location_label: 'Drawer 43',
       },
     ],
     part_attachments: [],
@@ -592,11 +619,11 @@ export const catalogueIssues: ManualIssueDto[] = [
 ]
 
 /** What blocks a later round whose drafts an earlier one used, and InvenTree or Capture changed. */
-export const earlierRunIssues: ManualIssueDto[] = [
+export const earlierRoundIssues: ManualIssueDto[] = [
   {
     code: 'target_choice_changed',
     message:
-      'The record an earlier run made for the new parameter “Grade” can no longer be used. Look at it in InvenTree, or draft a new one.',
+      'The record an earlier round made for the new parameter “Grade” can no longer be used. Look at it in InvenTree, or draft a new one.',
     lot_id: LOT,
     run_id: null,
     catalogue: { draft_id: DRAFTS.grade, kind: 'parameter_template', existing: null },
@@ -604,19 +631,19 @@ export const earlierRunIssues: ManualIssueDto[] = [
   {
     code: 'inventory_read_unavailable',
     message:
-      'The record an earlier run made for the new manufacturer “SEEQ” couldn’t be read in InvenTree. If it was deleted there, draft a new one.',
+      'The record an earlier round made for the new manufacturer “SEEQ” couldn’t be read in InvenTree. Prepare again. If it was deleted there, draft a new one.',
     lot_id: LOT,
     run_id: null,
     catalogue: { draft_id: DRAFTS.maker, kind: 'manufacturer', existing: null },
   },
 ]
 
-/** What preparation says of a draft an earlier run used that it can't use again. */
+/** What preparation says of a draft an earlier round used that it can't use again. */
 export const priorDraftIssues: ManualIssueDto[] = [
   {
     code: 'prior_record_spec_changed',
     message:
-      'The new category “Memory” was changed after an earlier run used it. Change it back, or draft a new one.',
+      'The new category “Memory” was changed after an earlier round used it. Change it back, or draft a new one.',
     lot_id: LOT,
     run_id: null,
     catalogue: { draft_id: DRAFTS.memory, kind: 'category', existing: null },
@@ -624,14 +651,14 @@ export const priorDraftIssues: ManualIssueDto[] = [
   {
     code: 'prior_record_unconfirmed',
     message:
-      'The new template link was used by an earlier run that hasn’t confirmed its record. Check that run, or draft a new one.',
+      'The new template link was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
     lot_id: LOT,
     run_id: null,
     catalogue: { draft_id: DRAFTS.gradeLink, kind: 'category_parameter', existing: null },
   },
 ]
 
-/** A Part's value that isn't one of its new parameter's choices, found when its lot is reviewed. */
+/** A Part's value that isn't one of its new parameter's choices, found when its lot is prepared. */
 export const valueIssue: ManualIssueDto = {
   code: 'catalogue_value_refused',
   message:
