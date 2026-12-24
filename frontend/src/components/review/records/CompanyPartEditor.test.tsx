@@ -43,6 +43,7 @@ function editor({ role = 'manufacturer', change, rows = makers, save, ready = tr
       ready={ready}
       report={() => {}}
       onGone={() => {}}
+      current
     />
   )
 }

@@ -876,14 +876,13 @@ describe('an existing Part’s changes', () => {
   it('keeps an unsaved one, and the guard, when a read has the record no more', async () => {
     let now = [partRecord([tolerance()])]
     const dirty = vi.fn()
+    // The server refuses one the batch maps no more, as `existing_part_not_used`.
+    const existingPart = vi.fn(async () => holdings())
 
     const page = (revision: string) => (
       <RecordsStage
         batch={{ ...partBatch, revision }}
-        client={{
-          read: async () => ({ ...records, revision, records: now }),
-          existingPart: async () => holdings(),
-        }}
+        client={{ read: async () => ({ ...records, revision, records: now }), existingPart }}
         onDirtyChange={dirty}
         initialType="part"
         initialRecord={partA}
@@ -894,7 +893,10 @@ describe('an existing Part’s changes', () => {
     await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
     now = []
     view.rerender(page('10'))
-    expect(await screen.findByText(/isn’t one of this batch’s records any more/)).toBeVisible()
+    const gone = await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(gone).toHaveTextContent(/shown as it was last read.*Copy any unsaved change you still/)
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+    expect(existingPart).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('New value for Tolerance')).toHaveValue('2%')
     expect(screen.getByRole('button', { name: 'Confirm Tolerance' })).toBeDisabled()
     expect(dirty).toHaveBeenLastCalledWith(true)
@@ -902,5 +904,35 @@ describe('an existing Part’s changes', () => {
     expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
     expect(screen.getByText(/^Choose a record/)).toBeVisible()
     expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
+  })
+
+  it('says no unsaved change stays when the record is gone and values are still to load', async () => {
+    let now = { ...records, revision: '9', records: [partRecord([tolerance()])] }
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{ read: async () => now, existingPart: async () => holdings() }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    now = { ...records, revision: '11', records: [] }
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByText(/^Records may be out of date/)).not.toHaveTextContent(/stay/)
+  })
+
+  it('focuses the record’s title once its changes are discarded to open another', async () => {
+    render(stage(async () => holdings(), false))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    await userEvent.click(screen.getByRole('button', { name: /^RES-0144/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByRole('heading', { name: 'RES-0144', level: 2 })).toHaveFocus()
   })
 })

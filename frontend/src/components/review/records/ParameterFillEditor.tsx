@@ -19,6 +19,8 @@ type Props = {
   disabled: boolean
   /** Records no longer lists the fill, so its draft can only be discarded. */
   gone?: boolean
+  /** A confirmed change to this parameter is to be cleared first. */
+  waits?: boolean
   report: (dirty: boolean) => void
   /** The press removes its own button, and perhaps this editor. */
   onGone: (pressed: HTMLElement) => void
@@ -37,11 +39,12 @@ export function ParameterFillEditor({
   save,
   disabled: held,
   gone = false,
+  waits = false,
   report,
   onGone,
 }: Props) {
   const inputId = useId()
-  const disabled = held || gone
+  const disabled = held || gone || waits
   const saved = fill.confirmed?.value ?? ''
   const draft = useFieldDraft(saved, report, { normalize: trimmed })
   const { value, setValue, dirty, changed, reset } = draft
@@ -155,7 +158,7 @@ export function ParameterFillEditor({
             Clear
           </Button>
         )}
-        {dirty && (gone || !canConfirm) && (
+        {dirty && (gone || waits || !canConfirm) && (
           <Button
             size="sm"
             variant="ghost"

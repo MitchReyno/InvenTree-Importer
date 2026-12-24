@@ -8,6 +8,7 @@ import { useBatchCommands, useRecordSaving } from '#/context'
 import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
+import { NOT_APPLIED_HERE } from '#/records/part-lots'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -24,6 +25,8 @@ type Props = {
   partName: string
   /** The Part's parameters, or null when they aren't known whole. */
   rows: readonly HeldParameter[] | null
+  /** False once Records no longer decides so, when what was confirmed isn't applied here. */
+  current: boolean
   save: Save
   disabled: boolean
   /** `rows` are from a read of this page's own that hasn't failed since. */
@@ -62,7 +65,14 @@ function movedText(
   return `${moved} Confirm it again or clear it before approving.`
 }
 
-function statusOf(change: ParameterChange, held: string | undefined): [PillTone, string] {
+function statusOf(
+  change: ParameterChange,
+  held: string | undefined,
+  current: boolean,
+): [PillTone, string] {
+  if (change.confirmed && !current) {
+    return ['warn', NOT_APPLIED_HERE]
+  }
   if (change.state === 'ready') {
     return ['ok', 'Confirmed']
   }
@@ -83,6 +93,7 @@ export function ParameterChangeEditor({
   change,
   partName,
   rows,
+  current,
   save,
   disabled,
   ready,
@@ -111,7 +122,7 @@ export function ParameterChangeEditor({
   const nothingNew = held !== null && text === held.data
   // A clean confirmed value is sent again only over a value it wasn't confirmed over.
   const unsent = draft.dirty || (confirmed !== undefined && moved !== null)
-  const [tone, status] = statusOf(change, held?.data)
+  const [tone, status] = statusOf(change, held?.data, current)
   const target = {
     kind: 'confirm_fill',
     lot_id: change.lot_id,
@@ -198,7 +209,7 @@ export function ParameterChangeEditor({
       </Head>
       {row && !missing && <span>InvenTree has {row.data}.</span>}
       {missing && <Small>{missing}</Small>}
-      {confirmed && !missing && !moved && <Small>{change.detail}</Small>}
+      {confirmed && current && !missing && !moved && <Small>{change.detail}</Small>}
       {moved && <Moved>{moved}</Moved>}
       {filled && (
         <Small>

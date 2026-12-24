@@ -73,6 +73,7 @@ function editor({
       onEdit={onEdit}
       filled={rest.filled ?? false}
       onGone={() => {}}
+      current
     />
   )
 }

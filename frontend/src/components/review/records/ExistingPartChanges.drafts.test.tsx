@@ -5,6 +5,7 @@ import type { BatchRecordDto, ExistingPartHoldingsDto } from '@invimport/contrac
 import {
   LOT_1,
   LOT_2,
+  YAGEO,
   confirmedTolerance,
   dirtyReports,
   holdings,
@@ -148,7 +149,9 @@ describe('Match looking for the lot’s Part again', () => {
     const page = show(partRecord([confirmedTolerance()]))
     await screen.findByText('InvenTree has 5%.')
     page.now(searchedAgain())
-    expect(screen.getByRole('status')).toHaveTextContent(/confirmed before is shown again/)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'What was confirmed for Lot 1 is shown again if Match decides for RES-0144.',
+    )
     expect(field()).toBeNull()
   })
 
@@ -186,7 +189,7 @@ describe('Match looking for the lot’s Part again', () => {
     expect(old.getByLabelText('New value for Tolerance')).toHaveValue('2%')
     expect(old.getByRole('button', { name: 'Confirm Tolerance' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent(
-      /RES-0144.*unsaved changes below are for RES-0144/,
+      'Unsaved changes to RES-0144 for Lot 1 are kept below and can’t be confirmed now.',
     )
     const values = screen.getAllByLabelText<HTMLInputElement>('New value for Tolerance')
     expect(values.map(({ value }) => value).sort()).toEqual(['', '2%'])
@@ -199,7 +202,97 @@ describe('Match looking for the lot’s Part again', () => {
     const page = show(partRecord([confirmedTolerance()]))
     await screen.findByText('InvenTree has 5%.')
     page.now(otherPart([]))
-    expect(await screen.findByText(/What was confirmed for RES-0144 isn’t applied/)).toBeVisible()
+    expect(
+      await screen.findByText(/What was confirmed for RES-0144 on Lot 1 isn’t applied/),
+    ).toBeVisible()
+  })
+})
+
+describe('a lot that leaves the record', () => {
+  // `bindTarget` (intake-server/src/processing/match/answers.service.ts) moves one lot to another
+  // Part, and its peers keep theirs.
+  const both = [LOT_1, LOT_2].map((lot) => confirmedTolerance('5%', { lot_id: lot }))
+
+  const target = (lots: string[]) =>
+    ({ decision: 'add_stock', part_pk: '144', name: 'RES-0144', lot_ids: lots }) as const
+
+  const without2 = partRecord([both[0]], { lot_ids: [LOT_1], match_target: target([LOT_1]) })
+
+  it('is named, and never said of the lot that stays', async () => {
+    const page = show(partRecord(both, { match_target: target([LOT_1, LOT_2]) }))
+    await screen.findAllByText('InvenTree has 5%.')
+    page.now(without2)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'This record no longer uses RES-0144 for Lot 2. What was confirmed for RES-0144 on Lot 2 isn’t applied from this record.',
+    )
+    expect(screen.getByRole('status')).not.toHaveTextContent('Lot 1')
+    expect(screen.getByText('Confirmed')).toBeVisible()
+  })
+
+  it('has its editors named beside the lot that stays, and says nothing there is applied', async () => {
+    const page = show(partRecord(both, { match_target: target([LOT_1, LOT_2]) }))
+    await screen.findAllByText('InvenTree has 5%.')
+    const second = within(screen.getByRole('group', { name: 'Lot 2' }))
+    await userEvent.type(second.getByLabelText('New value for Tolerance'), '0')
+    page.now(without2)
+    const left = within(screen.getByRole('group', { name: 'Lot 2 · RES-0144' }))
+    expect(left.getByText('Confirmed; not applied here now')).toBeVisible()
+    expect(left.queryByText(/One approval changes/)).toBeNull()
+    const stays = within(screen.getByRole('group', { name: 'Lot 1' }))
+    expect(stays.getByText(/One approval changes/)).toBeVisible()
+  })
+})
+
+describe('what the section says of the Part', () => {
+  it('names the record’s own Part, though a draft for another is still shown', async () => {
+    const page = show(partRecord([tolerance()]))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    page.now(otherPart())
+    await screen.findByText('InvenTree has 5%.')
+    const own = within(screen.getByRole('group', { name: 'Lot 1' }))
+    await userEvent.type(own.getByLabelText('New value for Tolerance'), '3%')
+    page.now(searchedAgain())
+    expect(screen.getByRole('region', { name: 'Changes to RES-0144' })).toBeVisible()
+    expect(screen.getByRole('group', { name: 'Lot 1 · RES-0200' })).toBeVisible()
+  })
+
+  it('promises nothing of approval for a chosen company part on a lot that left', async () => {
+    const chosen = makerPart({
+      state: 'ready',
+      detail: 'One approval adds the manufacturer part RC0603 from Yageo to RES-0144.',
+      chosen: { company: YAGEO, number: 'RC0603' },
+    })
+    const page = show(partRecord([chosen]))
+    await userEvent.type(await screen.findByLabelText('MPN'), '-X')
+    expect(screen.getByText(/One approval adds/)).toBeVisible()
+    page.now(partRecord([], { lot_ids: [LOT_2], match_target: undefined }))
+    expect(mpn()).toHaveValue('RC0603-X')
+    expect(screen.queryByText(/One approval/)).toBeNull()
+    expect(screen.getByText('Confirmed; not applied here now')).toBeVisible()
+  })
+
+  it('promises nothing of approval where this deployment can’t apply changes', () => {
+    const waiting = confirmedTolerance('5%', {
+      state: 'confirmed_unavailable',
+      detail: 'Confirmed, but this deployment can’t change an existing Part yet.',
+    })
+    show(partRecord([waiting], { part_changes_unapplied: true }))
+    expect(screen.getByText(waiting.detail)).toBeVisible()
+    expect(screen.queryByText(/One approval/)).toBeNull()
+  })
+})
+
+describe('focus when a discard leaves nothing to show', () => {
+  const title = () => screen.getByRole('heading', { name: 'RES-0144', level: 2 })
+
+  it('moves to the record’s title from the changes', async () => {
+    const page = show(partRecord([], { part_changes_unapplied: true }))
+    page.now(partRecord([tolerance()]))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    page.now(partRecord([], { mapped: undefined, match_target: undefined }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard Tolerance' }))
+    expect(screen.queryByRole('region', { name: 'Changes to RES-0144' })).toBeNull()
+    expect(title()).toHaveFocus()
   })
 })
 
@@ -235,11 +328,13 @@ describe('a value to fill', () => {
       page.now(next)
       expect(power().map(({ value }) => value)).toEqual(['1/8W'])
       expect(power()[0]).toBeDisabled()
+      expect(screen.getByText('Power · Lot 1')).toBeVisible()
       expect(guarded()).toBe(true)
     }
     await userEvent.click(screen.getByRole('button', { name: 'Discard Power' }))
     expect(power()).toEqual([])
     expect(guarded()).toBe(false)
+    expect(screen.getByRole('heading', { name: 'RES-0144', level: 2 })).toHaveFocus()
   })
 
   it('never carries its draft to another Part', async () => {
@@ -250,5 +345,24 @@ describe('a value to fill', () => {
       ['', false],
       ['1/8W', true],
     ])
+  })
+
+  // `requireFillBase` (intake-server/src/capture/capture.service.ts) keeps one confirmation for a
+  // parameter, whichever kind it is, and refuses an edit made from another.
+  it('waits for a confirmed change to that parameter to be cleared, which stays possible', async () => {
+    const change = confirmedTolerance('1/4W', { template_pk: '213', label: 'Power' })
+    const both = { ...filling([fill]), part_changes: [change] }
+    const save = vi.fn<Save>(async () => true)
+    const page = show(both, holdings(), save)
+    expect(await screen.findByText(/Clear it under “Changes to RES-0144”/)).toBeVisible()
+    expect(power()[0]).toBeDisabled()
+    const fills = within(screen.getByRole('region', { name: 'Match decision' }))
+    expect(fills.getByRole('button', { name: 'Confirm Power' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Power' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'confirm_fill', value: null, base: '1%' }),
+    )
+    page.now(filling([fill]))
+    expect(power()[0]).toBeEnabled()
   })
 })

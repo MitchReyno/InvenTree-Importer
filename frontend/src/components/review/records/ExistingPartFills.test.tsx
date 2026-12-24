@@ -58,6 +58,7 @@ function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill
   })
   render(
     <ExistingPartFills
+      recordTitle={{ current: null }}
       batch={batch}
       record={record}
       save={save}

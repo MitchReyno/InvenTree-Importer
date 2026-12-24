@@ -7,7 +7,7 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { Button, Pill, Small } from '#/components/ui'
+import { Button, Pill, Small, type PillTone } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { useRecordSaving } from '#/context'
@@ -20,6 +20,7 @@ import {
   companyNamed,
   type CompanyReference,
 } from '#/records/company-choices'
+import { NOT_APPLIED_HERE } from '#/records/part-lots'
 import {
   companyPartText,
   heldFrom,
@@ -42,6 +43,8 @@ type Props = {
   change: PartChange | undefined
   /** The Part's company parts of this role, or null when they aren't known whole. */
   rows: readonly HeldCompanyPart[] | null
+  /** False once Records no longer decides so, when what was chosen isn't added from here. */
+  current: boolean
   save: Save
   disabled: boolean
   /** `rows` are from a read of this page's own that hasn't failed since. */
@@ -59,6 +62,13 @@ const ROLES = {
   manufacturer: { title: 'Manufacturer', noun: 'manufacturer part', code: 'MPN' },
   supplier: { title: 'Supplier', noun: 'supplier part', code: 'SKU' },
 } as const
+
+function chosenState(state: PartChange['state'] | undefined, current: boolean): [PillTone, string] {
+  if (!current) {
+    return ['warn', NOT_APPLIED_HERE]
+  }
+  return state === 'ready' ? ['ok', 'Confirmed'] : ['warn', 'Confirmed; not applicable here yet']
+}
 
 function heldText(rows: readonly HeldCompanyPart[], noun: string) {
   return rows.length
@@ -107,6 +117,7 @@ export function CompanyPartEditor({
   role,
   change,
   rows,
+  current,
   save,
   disabled,
   ready,
@@ -117,6 +128,7 @@ export function CompanyPartEditor({
   const { saving } = useRecordSaving()
   const { title, noun, code } = ROLES[role]
   const chosen = change?.chosen
+  const [tone, status] = chosenState(change?.state, current)
   const proposed = change?.proposed
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
   const { value, dirty, changed } = draft
@@ -161,15 +173,11 @@ export function CompanyPartEditor({
     <Editor>
       <Head>
         <strong>{title} part</strong>
-        {chosen && (
-          <Pill tone={change.state === 'ready' ? 'ok' : 'warn'}>
-            {change.state === 'ready' ? 'Confirmed' : 'Confirmed; not applicable here yet'}
-          </Pill>
-        )}
+        {chosen && <Pill tone={tone}>{status}</Pill>}
       </Head>
       {rows && <span>{heldText(rows, noun)}</span>}
       {/* What the Part has already says otherwise. */}
-      {chosen && (dirty || !note) && <Small>{change.detail}</Small>}
+      {chosen && current && (dirty || !note) && <Small>{change.detail}</Small>}
       {proposed && (
         <Small>
           Research proposes {proposed.value} from {proposed.company ?? 'a company it didn’t name'}.{' '}

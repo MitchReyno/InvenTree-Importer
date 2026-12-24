@@ -9,7 +9,7 @@ import {
   type HeldParameter,
   type PartRole,
 } from '#/records/part-holdings'
-import type { PartChange, PartLot } from '#/records/part-lots'
+import { waitsFor, type PartChange, type PartLot } from '#/records/part-lots'
 import { space, type } from '#/theme/generated/tokens'
 import { CompanyPartEditor } from './CompanyPartEditor'
 import { ParameterChangeEditor, type ParameterChange } from './ParameterChangeEditor'
@@ -115,6 +115,7 @@ export function LotPartChanges({
   const shared = {
     batch,
     partName,
+    current,
     save,
     disabled: disabled || !current,
     ready,
@@ -129,9 +130,7 @@ export function LotPartChanges({
           {...shared}
           change={change}
           rows={held.parameters}
-          filled={ownFills.some(
-            (fill) => fill.template_pk === change.template_pk && fill.confirmed !== undefined,
-          )}
+          filled={waitsFor(change, fills)}
           report={drafts.forSource(change.template_pk)}
           onEdit={() => open(change.template_pk, change.label)}
         />

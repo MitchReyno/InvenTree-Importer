@@ -28,6 +28,7 @@ const reportFor = () => report
 function section(record: BatchRecordDto, readPart: Read | undefined, save: Save = vi.fn()) {
   return (
     <ExistingPartChanges
+      recordTitle={{ current: null }}
       batch={partBatch}
       record={record}
       readPart={readPart}

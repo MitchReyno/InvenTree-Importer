@@ -44,27 +44,86 @@ export const isUndecided = (lot: PartLot, record: BatchRecordDto) =>
 
 const listed = new Intl.ListFormat('en')
 
-/** Why nothing can be confirmed for these lots of one Part, which Records had decided for before. */
-export function awayText(
+/**
+ * What became of these lots of one Part, which Records had decided for before. A lot is always
+ * named, since another may still use the Part, and so is each lot that has the changes spoken of.
+ * A lot that left may use the Part in another record, so nothing is said of approval as a whole.
+ */
+export function awayNotice(
   lots: readonly PartLot[],
   record: BatchRecordDto,
-  { nameOf, unsaved }: { nameOf: (lotId: string) => string; unsaved: boolean },
-) {
-  const { partName } = lots[0]
-  const names = listed.format(
-    record.lot_ids.length > 1 ? lots.map(({ lotId }) => nameOf(lotId)) : ['this lot'],
-  )
+  {
+    nameOf,
+    isUnsaved,
+  }: { nameOf: (lotId: string) => string; isUnsaved: (lot: PartLot) => boolean },
+): { tone: 'info' | 'warn'; text: string } {
+  const { partPk, partName } = lots[0]
+
+  const when = (some: readonly PartLot[], sentence: (names: string) => string) =>
+    some.length ? [sentence(listed.format(some.map(({ lotId }) => nameOf(lotId))))] : []
+
+  const confirmed = lots.filter(({ changes }) => changes.some(isConfirmed))
+  const unsaved = lots.filter(isUnsaved)
+  const tone = confirmed.length || unsaved.length ? 'warn' : 'info'
   if (isUndecided(lots[0], record)) {
-    const kept = unsaved ? ' Unsaved changes are kept below.' : ''
-    return `Records has no Match decision to use ${partName} for ${names} now, so nothing can be confirmed there. What was confirmed before is shown again if Match decides for ${partName}.${kept}`
+    return {
+      tone,
+      text: [
+        ...when(
+          lots,
+          (names) =>
+            `Records has no Match decision to use ${partName} for ${names} now, so nothing can be confirmed there.`,
+        ),
+        ...when(
+          confirmed,
+          (names) =>
+            `What was confirmed for ${names} is shown again if Match decides for ${partName}.`,
+        ),
+        ...when(unsaved, (names) => `Unsaved changes for ${names} are kept below.`),
+      ].join(' '),
+    }
   }
   const now = record.match_target
-  const instead = now && now.part_pk !== lots[0].partPk ? ` It uses ${now.name} now.` : ''
-  const confirmed = lots.some(({ changes }) => changes.some(isConfirmed))
-    ? ` What was confirmed for ${partName} isn’t applied.`
-    : ''
-  const kept = unsaved
-    ? ` The unsaved changes below are for ${partName} and can’t be confirmed. Discard them once you no longer need them.`
-    : ''
-  return `This record no longer uses ${partName} for ${names}.${instead}${confirmed}${kept}`
+  const moved = lots.filter(({ lotId }) => now?.part_pk !== partPk && now?.lot_ids.includes(lotId))
+  return {
+    tone,
+    text: [
+      ...when(lots, (names) => `This record no longer uses ${partName} for ${names}.`),
+      ...when(moved, (names) => `It uses ${now!.name} for ${names} now.`),
+      ...when(
+        confirmed,
+        (names) => `What was confirmed for ${partName} on ${names} isn’t applied from this record.`,
+      ),
+      ...when(
+        unsaved,
+        (names) =>
+          `Unsaved changes to ${partName} for ${names} are kept below and can’t be confirmed now. Discard them once you no longer need them.`,
+      ),
+    ].join(' '),
+  }
 }
+
+type OnParameter = {
+  lot_id?: string
+  part_pk?: string
+  template_pk?: string
+  confirmed?: unknown
+}
+
+/**
+ * Whether `item` waits for one of `others`, a value to fill or a change, to be cleared. The server
+ * keeps one confirmation for a lot's parameter, whichever kind it is. The one confirmed never
+ * waits, so its Clear button is always a way out.
+ */
+export const waitsFor = (item: OnParameter, others: readonly OnParameter[]) =>
+  item.confirmed === undefined &&
+  others.some(
+    (other) =>
+      other.confirmed !== undefined &&
+      other.lot_id === item.lot_id &&
+      other.part_pk === item.part_pk &&
+      other.template_pk === item.template_pk,
+  )
+
+/** The state of a confirmed change on a lot Records no longer decides for. */
+export const NOT_APPLIED_HERE = 'Confirmed; not applied here now'

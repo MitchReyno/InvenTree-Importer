@@ -1339,3 +1339,51 @@ Nothing needed a fix.
 - **A reply after the editor closed.** It no longer reports, and the closing itself has already cleared its guard.
 
 Nothing needed a fix. The two older faults above were filed.
+
+### After review, round 2
+
+All six findings held. Each has a regression. All but the fourth's were seen to fail first; the fourth's was written with its fix.
+
+1. **An away lot was called "this lot".** With Lot 2 gone and one lot left, the message read as Lot 1's. A lot is now always named, even a record's only one, and each sentence names only the lots it is true of. A record's only lot is headed too while another lot's changes are still shown.
+2. **The dropped record's alert promised too much.** It now says the record is shown as it was last read, and to copy anything still needed. "Unsaved record changes stay" is left out of the stale banner for such a record. The stock editor's own loss is #1427, marked where it is.
+3. **A dropped Part was still read.** It isn't now. The lookup of current values stays: the server leaves out a record the batch no longer has, and the page then shows nothing.
+4. **The undecided warning said too much.** What was confirmed is mentioned only where something was. With nothing confirmed or unsaved the tone is `info`.
+5. **Focus fell to `body`.** A section that goes while focus is in it hands it to the record's title (`useFocusOnLeaving`). "Discard changes" moves it to the title, or to the record list when the record goes.
+6. **A confirmed change blocked a fill.** The fill is now disabled until the change is cleared. One helper, `waitsFor`, holds the rule for both directions. The confirmed one never waits, so its Clear button is always there.
+
+**Every sentence, by state.** "P" is the Part the lot was decided for, and "names" are the lots the sentence is true of.
+
+| State                              | Nothing done                                  | Confirmed                                                  | Unsaved                                                        |
+| ---------------------------------- | --------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| Undecided: P is still the record's | No Match decision to use P for names (`info`) | Also: shown again if Match decides for P                   | Also: kept below                                               |
+| The lot left, and the record has P | Nothing                                       | No longer uses P for names; isn't applied from this record | No longer uses P for names; kept below, can't be confirmed now |
+| The record uses another Part       | Nothing                                       | The same, and which Part it uses for which of the lots     | The same, and which Part it uses for which of the lots         |
+| The record uses no Part            | Nothing                                       | As for a lot that left                                     | As for a lot that left                                         |
+| The record is gone                 | It closes                                     | It closes                                                  | Shown as last read; copy what you need                         |
+
+One lot or two changes only the names. With one confirmed and the other unsaved, each sentence names its own. The table is a test (`part-lots.test.ts`).
+
+Reading them against the code found five more, all fixed:
+
+- **"Isn't applied" may be untrue** of a lot that uses P in another record, so it says "from this record".
+- **"One approval changes …" and "Confirmed"** still showed in the editor of a lot that is away. It now says "Confirmed; not applied here now".
+- **"One approval makes the changes confirmed here"** showed where the deployment can't apply them, and over away lots alone.
+- **The section's heading** could name a Part whose draft is only being kept, over a lot headed without its Part.
+- **A fill no longer listed** didn't name its lot.
+
+**Impact check.** Searches over `frontend/src`, `contracts/src` and `intake-server/src`.
+
+- **`part-lots`:** read by `ExistingPartChanges`, `LotPartChanges`, `ExistingPartFills` and the two change editors.
+- **Places that say "One approval":** the contracts' `detail` texts and `ExistingPartChanges`. Each editor that shows a `detail` now checks that its lot is current.
+- **`confirmed` on fills and changes:** both directions go through `waitsFor`. Company parts have a table of their own, so nothing else shares a confirmation.
+- **`readPart`, `titleRef`:** passed by `RecordsStage` alone. A `RecordDetail` without a title ref uses its own.
+- **`discardChanges`:** used by both alerts, and no other caller.
+
+**Adversarial pass.**
+
+- **The sequence test** now has a lot leave and return. It checks that a message never names a lot Records decides for, that later sentences name only lots the first does, and that a lot headed without its Part is under its own Part's heading. 300 seeds pass.
+- **A fill and a change** can't both wait, whatever the server sends.
+- **A section that renders again with focus in it** doesn't give it up, nor does one that goes while focus is elsewhere.
+- **Guards proved by removing them:** sixteen, one at a time. Five weren't covered at first and have tests now.
+
+**Limit.** When a clear is accepted and Match withdraws the lot before the next read, the message still counts the cleared change as confirmed, since that is what Records last said.

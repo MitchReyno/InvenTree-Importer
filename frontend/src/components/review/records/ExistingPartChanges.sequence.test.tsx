@@ -29,7 +29,8 @@ import type { Save } from './draft'
  * 1. Until a change is saved or discarded, its editor is on screen with what was typed, for the lot
  *    and Part it was typed for. An editor with nothing unsaved shows what is confirmed.
  * 2. Leaving the page is guarded for exactly that long.
- * 3. Nothing is sent for a Part or lot Match doesn't decide for now, or over a value other than the
+ * 3. What the page says of a lot Records no longer decides for names no lot it does decide for.
+ * 4. Nothing is sent for a Part or lot Match doesn't decide for now, or over a value other than the
  *    one a read since Match's decision showed.
  *
  * The server withholds the target and changes of a lot with no decision in force (`existingOf` in
@@ -93,15 +94,18 @@ const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve
 
 type Shown = { key: string; input: HTMLInputElement; editor: HTMLElement }
 
+const labelOf = (lot: string): string => (lot === LOT_1 ? 'Lot 1' : 'Lot 2')
+
 /** Each editor on screen, by the Part, lot and field it is for. */
-function editors(target: PartPk): Shown[] {
+function editors(target: PartPk, members: readonly string[]): Shown[] {
   return [...document.querySelectorAll('input')].flatMap((input) => {
     const field = FIELDS[input.labels?.[0]?.textContent as keyof typeof FIELDS]
     if (!field) {
       return []
     }
-    const group = input.closest('[role=group][aria-label^="Lot "]')!.getAttribute('aria-label')!
-    const [lot, name] = group.split(' · ')
+    const group = input.closest('[role=group][aria-label^="Lot "]')?.getAttribute('aria-label')
+    // Only a record's one lot goes unnamed, and only while nothing else is shown.
+    const [lot, name] = (group ?? labelOf(members[0])).split(' · ')
     const part = Object.entries(PARTS).find(([, value]) => value === name)?.[0] ?? target
     return [{ key: `${part}:${lot}:${field}`, input, editor: input.parentElement! }]
   })
@@ -124,6 +128,8 @@ async function run(seed: number, reached: Set<string>) {
   const unread = new Map<string, { text: string; over: string }>()
   const problems: string[] = []
   let target: PartPk = '144'
+  /** The record's lots, and those of them Match has decided for. */
+  let members: readonly string[] = LOTS
   let decided: readonly string[] = LOTS
   // Whether Research proposes the new value and the manufacturer part.
   let proposes = true
@@ -133,8 +139,6 @@ async function run(seed: number, reached: Set<string>) {
   let shownHeld: string | null = null
   let count = 0
   let reply: { key: string; sent?: { text: string }; land: () => void } | null = null
-
-  const labelOf = (lot: string) => (lot === LOT_1 ? 'Lot 1' : 'Lot 2')
 
   const confirmed = (part: string, lot: string) => store.get(`${part}:${labelOf(lot)}`) ?? {}
 
@@ -162,6 +166,7 @@ async function run(seed: number, reached: Set<string>) {
   const recordNow = () =>
     partRecord(decided.flatMap(changesOf), {
       mapped: { model: 'part', pk: target },
+      lot_ids: [...members],
       match_target: decided.length
         ? { decision: 'add_stock', part_pk: target, name: PARTS[target], lot_ids: [...decided] }
         : undefined,
@@ -252,7 +257,7 @@ async function run(seed: number, reached: Set<string>) {
 
   function type(field: string) {
     const at = pick(
-      editors(target).filter((item) => item.key.endsWith(field) && !item.input.disabled),
+      editors(target, members).filter((item) => item.key.endsWith(field) && !item.input.disabled),
     )
     if (at) {
       count += 1
@@ -264,7 +269,7 @@ async function run(seed: number, reached: Set<string>) {
 
   /** Presses one of the buttons by that name, first noting what it does to its editor's draft. */
   async function press(name: RegExp, note?: (key: string) => void) {
-    const buttons = editors(target).flatMap(({ key, editor }) =>
+    const buttons = editors(target, members).flatMap(({ key, editor }) =>
       [...editor.querySelectorAll('button')]
         .filter((item) => !item.disabled && name.test(item.textContent))
         .map((button) => ({ key, button })),
@@ -321,7 +326,20 @@ async function run(seed: number, reached: Set<string>) {
       return true
     },
     'Match decides': () => {
-      decided = LOTS
+      decided = members
+      return true
+    },
+    // `bindTarget` (intake-server `match/answers.service.ts`) moves a lot, and its peers keep theirs.
+    'a lot leaves': () => {
+      if (members.length < 2) {
+        return false
+      }
+      members = [pick(LOTS)]
+      decided = decided.filter((lot) => members.includes(lot))
+      return true
+    },
+    'a lot returns': () => {
+      members = LOTS
       return true
     },
     'Research runs again': () => {
@@ -330,7 +348,7 @@ async function run(seed: number, reached: Set<string>) {
     },
     'the Part changes': () => {
       target = target === '144' ? '200' : '144'
-      decided = LOTS
+      decided = members
       return true
     },
     'another tab confirms': () => {
@@ -352,8 +370,35 @@ async function run(seed: number, reached: Set<string>) {
   }
 
   function check() {
-    const on = editors(target)
+    const on = editors(target, members)
     // Its editor may take the saved record or the reply first, so it is either way until then.
+    for (const away of document.querySelectorAll('[role=status] > *')) {
+      const text = away.textContent
+      if (/no Match decision|no longer uses/.test(text)) {
+        const [first, ...rest] = text.split('. ')
+        const about: string[] = first.match(/Lot \d/g) ?? []
+        const others: string[] = rest.join().match(/Lot \d/g) ?? []
+        const named = first.includes(PARTS[target]) ? about : []
+        expect(about.length, text).toBeGreaterThan(0)
+        expect(
+          named.filter((lot) => decided.map(labelOf).includes(lot)),
+          text,
+        ).toEqual([])
+        expect(
+          others.filter((lot) => !about.includes(lot)),
+          text,
+        ).toEqual([])
+        expect(text).not.toContain('this lot')
+        reached.add('spoken of')
+      }
+    }
+    for (const group of document.querySelectorAll('[role=group][aria-label^="Lot "]')) {
+      // A lot headed without its Part is the record's own, under a heading that names its Part.
+      if (!group.getAttribute('aria-label')!.includes(' · ')) {
+        const section = group.closest('section')?.getAttribute('aria-label')
+        expect(section, 'the heading over a lot').toBe(`Changes to ${PARTS[target]}`)
+      }
+    }
     const waiting = reply && drafts.get(reply.key) === reply.sent ? reply.key : undefined
     expect(problems).toEqual([])
     for (const [key, { text }] of drafts) {
@@ -414,7 +459,9 @@ test('an unsaved change to an existing Part is shown and guarded until saved or 
     }
     if (fullCorpus()) {
       expect(
-        [...events, 'saved', 'kept while nothing can be sent'].filter((name) => !reached.has(name)),
+        [...events, 'saved', 'spoken of', 'kept while nothing can be sent'].filter(
+          (name) => !reached.has(name),
+        ),
         'never reached',
       ).toEqual([])
     }

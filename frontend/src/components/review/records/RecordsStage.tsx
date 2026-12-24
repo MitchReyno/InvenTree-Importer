@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import styled from 'styled-components'
 import {
   RECORD_TYPES,
@@ -110,6 +111,8 @@ export function RecordsStage({
   const [filter, setFilter] = useState<RecordFilter>('all')
   const [blocked, setBlocked] = useState(false)
   const [discards, setDiscards] = useState(0)
+  const title = useRef<HTMLHeadingElement>(null)
+  const list = useRef<HTMLElement>(null)
   const [saving, setSaving] = useState(false)
   const [seenDiscard, setSeenDiscard] = useState(discarded)
   if (seenDiscard !== discarded) {
@@ -305,8 +308,13 @@ export function RecordsStage({
         clearPending(`${batch.id}:ask:${record.key}:conflict`)
       }
     }
-    setDiscards((value) => value + 1)
-    setBlocked(false)
+    // The detail mounts again before the focus moves to it.
+    flushSync(() => {
+      setDiscards((value) => value + 1)
+      setBlocked(false)
+    })
+    const next = dropped ? null : title.current
+    ;(next ?? list.current)?.focus()
   }
 
   return (
@@ -352,7 +360,7 @@ export function RecordsStage({
                 </TypeButton>
               ))}
             </Rail>
-            <List aria-label={TYPE_LABELS[type]}>
+            <List ref={list} tabIndex={-1} aria-label={TYPE_LABELS[type]}>
               {ofType.length === 0 && (
                 <Small>No {TYPE_LABELS[type].toLowerCase()} in this batch.</Small>
               )}
@@ -407,11 +415,11 @@ export function RecordsStage({
                     </Button>
                   }
                 >
-                  Records may be out of date, so editing waits for current values. Unsaved record
-                  changes stay.
+                  Records may be out of date, so editing waits for current values.
+                  {!dropped && ' Unsaved record changes stay.'}
                 </Banner>
               )}
-              {dropped && !blocked && (
+              {dropped && (
                 <div role="alert">
                   <Banner
                     tone="warn"
@@ -421,12 +429,14 @@ export function RecordsStage({
                       </Button>
                     }
                   >
-                    {dropped.label} isn’t one of this batch’s records any more, so nothing in it can
-                    be saved. Its unsaved changes stay until you discard them.
+                    {dropped.label} isn’t one of this batch’s records any more. It is shown as it
+                    was last read, and nothing in it can be saved. Copy any unsaved change you still
+                    need, since loading current values may drop it.
+                    {blocked && ' Discard its changes before opening another record.'}
                   </Banner>
                 </div>
               )}
-              {blocked && (
+              {blocked && !dropped && (
                 <div role="alert">
                   <Banner
                     tone="warn"
@@ -504,7 +514,11 @@ export function RecordsStage({
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
                   questions={fieldQuestions}
-                  readPart={displayOnly || fromSnapshot ? undefined : client?.existingPart}
+                  // The server refuses to read a Part the batch no longer uses.
+                  readPart={
+                    displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
+                  }
+                  titleRef={title}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup
