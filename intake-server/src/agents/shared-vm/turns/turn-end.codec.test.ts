@@ -1,7 +1,7 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Table tests of the turn-end codec: one fact per turn end, and per envelope what is sent and
-// what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
+// what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
 import { assert, test, describe } from 'vitest'

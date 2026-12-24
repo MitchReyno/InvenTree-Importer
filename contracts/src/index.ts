@@ -459,11 +459,16 @@ function reportedErrors(name: ContractName, value: unknown) {
 
 /**
  * What to correct in a refused value, bounded, for the shape the value itself selects wherever a
- * contract offers several. Empty when the value matches.
+ * contract offers several. Empty when the value matches. No reason offers a name in `unavailable`,
+ * a value or field of the contract its sender cannot use.
  */
-export function validationIssues(name: keyof typeof schemas, value: unknown) {
+export function validationIssues(
+  name: keyof typeof schemas,
+  value: unknown,
+  unavailable: readonly string[] = [],
+) {
   if (conforms(name, value)) {
     return []
   }
-  return copyValidationIssues(schemas[name], reportedErrors(name, value), value)
+  return copyValidationIssues(schemas[name], reportedErrors(name, value), value, unavailable)
 }

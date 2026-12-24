@@ -544,7 +544,25 @@ const RESOURCE_CALLS = {
     { tool: 'list_mcp_resources', arguments: {}, reply: { resources: [] } },
     { tool: 'list_mcp_resource_templates', arguments: {}, reply: { resourceTemplates: [] } },
   ],
-  'resource-read': [{ tool: 'read_mcp_resource', arguments: { server: 'intake', uri: 'x://y' } }],
+  'named-listings': [
+    {
+      tool: 'list_mcp_resources',
+      arguments: { server: 'intake' },
+      failed: 'resources/list failed: resources/list failed for `intake`',
+    },
+    {
+      tool: 'list_mcp_resource_templates',
+      arguments: { server: 'intake' },
+      failed: 'resources/templates/list failed: resources/templates/list failed for `intake`',
+    },
+  ],
+  'resource-read': [
+    {
+      tool: 'read_mcp_resource',
+      arguments: { server: 'intake', uri: 'x://y' },
+      failed: 'resources/read failed: resources/read failed for `intake` (x://y)',
+    },
+  ],
 }
 
 /** Each call's started and completed frames; one without a reply fails, as the intake server does. */
@@ -568,7 +586,7 @@ function reportResourceCalls(calls, turn) {
     const content = [{ type: 'text', text: JSON.stringify(call.reply) }]
     const end = call.reply
       ? { status: 'completed', result: { content, structuredContent: null, _meta: null } }
-      : { status: 'failed', error: { message: 'Mcp error: -32601: Method not found' } }
+      : { status: 'failed', error: { message: `${call.failed}: Mcp error: -32601: Method not found` } }
     send({ method: 'item/started', params: { ...turn, item } })
     send({
       method: 'item/completed',
@@ -711,7 +729,21 @@ async function laterTurn(sessionId, init, deliveries, success, refusal) {
   await laterTurnWritten
 }
 
-async function claudeOrderingMode(sessionId, init, deliveries) {
+/**
+ * What the settings' `agent` has the agent do with its inbox: `read` it, `acknowledge` what it read
+ * by a second read past it, or also `ask` a question.
+ */
+async function inboxActions(opening) {
+  const read = await callTool('read_inbox', { after_seq: '0' })
+  if (settings.agent !== 'read') {
+    await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
+  }
+  if (settings.agent === 'ask') {
+    await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
+  }
+}
+
+async function claudeOrderingMode(sessionId, init, deliveries, opening) {
   const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
   // A tool the session doesn't allow, which the app refuses.
   const refusal = {
@@ -781,9 +813,48 @@ async function claudeOrderingMode(sessionId, init, deliveries) {
       closeInput()
       await forever()
       return true
+    case 'after-refused-write':
+      // Refuses the app's next write, then ends as the settings' `then` says once the test has
+      // confirmed the refusal. It exits by itself: a SIGTERM would end it with another code.
+      process.on('SIGTERM', () => {
+        log({ event: 'sigterm' })
+        process.exit(9)
+      })
+      closeInput()
+      if (settings.agent) {
+        await released('handed-out')
+        await inboxActions(opening)
+        log({ event: 'inbox-acted' })
+      }
+      await released('release-end')
+      switch (settings.then) {
+        case 'success':
+          send(success)
+          process.exit(0)
+          return true
+        case 'crash':
+          process.exit(3)
+          return true
+        case 'login-then-crash':
+        case 'login-then-kill':
+          process.stdout.write(
+            JSON.stringify({
+              type: 'assistant',
+              error: 'authentication_failed',
+              message: { content: [] },
+            }) + '\n',
+            () =>
+              settings.then === 'login-then-kill'
+                ? process.kill(process.pid, 'SIGKILL')
+                : process.exit(3),
+          )
+          await forever()
+          return true
+      }
+      return true
     case 'output-after-refused-write': {
       // A success and a later refusal in one chunk, written once the test has confirmed the
-      // refused write, or on the app's SIGTERM that follows it, whichever comes first. Logged only
+      // refused write, or on the app's SIGTERM once its wait for the exit ends. Logged only
       // once the pipe has taken them.
       let writing
       const writeResults = () =>
@@ -1195,7 +1266,7 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
     }
-    if (await claudeOrderingMode(sessionId, init, deliveries)) {
+    if (await claudeOrderingMode(sessionId, init, deliveries, text)) {
       return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)

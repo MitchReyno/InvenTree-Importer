@@ -841,6 +841,24 @@ describe('stage-outputs-publication', () => {
       }),
     )
     assert.strictEqual(byNsn.error, 'validation_failed', JSON.stringify(byNsn))
+    // So does a field it could not determine, which Match and the operator's question start from.
+    const undetermined = await result(
+      session.propose(await running(fixture, leadAttempt), {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.id,
+          summary: 'Red 0603 LEDs, part number unread.',
+          sources: [note],
+          relies_on: { fields: ['markings'], sources: [note] },
+          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          candidates: [],
+          undetermined: { mpn: { why: 'The reel label is torn.' } },
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(undetermined.error, 'validation_failed', JSON.stringify(undetermined))
+    assert.match(String(undetermined.message), /observation set/)
     // Review and the queued Research keep the identity they had.
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, pinned),

@@ -31,13 +31,20 @@ import type {
 } from './session-tool-context.ts'
 import { deliverableVersions } from './evidence-scope.service.ts'
 
-/** Listing the issues can compile a large validator, so it waits until the transaction ends. */
-export function validated<T>(name: Parameters<typeof validate>[0], value: unknown): T {
+/**
+ * Listing the issues can compile a large validator, so it waits until the transaction ends.
+ * `unavailable` names what the contract allows and this session cannot use, so no issue offers it.
+ */
+export function validated<T>(
+  name: Parameters<typeof validate>[0],
+  value: unknown,
+  unavailable: readonly string[] = [],
+): T {
   if (!conforms(name, value)) {
     throw new ToolRefusal(
       'validation_failed',
       `Arguments do not match ${name}. Correct the listed fields and retry.`,
-      () => validationIssues(name, value),
+      () => validationIssues(name, value, unavailable),
     )
   }
   return value as T

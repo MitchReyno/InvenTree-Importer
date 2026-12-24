@@ -1143,3 +1143,15 @@ The wide search ran seeds 29 to 68 and 101 to 458, in parts. Two failed, both on
 
 - **Seed 266:** a crash before the send, then someone set the planned value. The check confirmed it (see the deferred limits).
 - **Seed 399:** the Part was deleted between its own read and its parameter list. InvenTree deletes a Part's parameters with it and doesn't check the Part in that list, so the change settles as `parameter_missing`, which is true, and sends nothing.
+
+### Coordinator's pass before review (2026-12-24)
+
+Read the executor's rules, the plan decoder, Capture's edits, the migration, preparation's scope and the review facts, then tried to break them.
+
+- **A change on a lot that isn't selected** can't block the others: material holds only the selected lots' changes.
+- **A manufacturer draft an earlier run made,** beside another lot that names the same company by its record: both have one key, so they become one step.
+- **A lot whose Part is changed after a choice:** the old choice can't be cleared from the new Part, but it counts for nothing until that Part is chosen again.
+- **A manufacturer draft in use** by a choice can't be retired, retired lots aside.
+- **A deleted template with an expected row** goes on to the parameter list, which settles it as `parameter_missing`. A fill of a new row has nothing to name, so nothing is sent and the run stops.
+
+Nothing needed a fix. The sequence test's 39 default seeds took about four and a half minutes on a loaded machine, in line with the longest sequence tests in the integration tier.

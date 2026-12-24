@@ -13,7 +13,7 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 
 - A Vitest package's `vitest.config.ts` takes its projects and reporters from that list. Every project, the frontend's included, uses one runner, `tooling/test-placement/vitest-runner.mjs`.
   It gives the guard's verdict for the file, restores spies, stubbed globals and stubbed environment variables after each test's own teardown, and fails a file with a case Vitest would run concurrently.
-  In a Node package it also puts real timers back with that restoration.
+  In a Node package it also puts real timers back with that restoration. In every project it ends a fake clock a file left on, once the file has finished.
 - `node tooling/test-placement/node-collection.cjs` follows every `test` script of each package and every root script that calls one, checks that `test`, `test:all` and `test:intake` reach every package, and reads the workflows for a call to a missing script, an argument after a script's name and an incomplete shard list.
   It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list.
   A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone.
@@ -76,16 +76,19 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
-- A feature test has a budget of its own: 9.2 s per test, twice the 95th percentile of the feature tests' times in a CI run with coverage on.
+- A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
-- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed: the median time of the package's files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files.
-  Only unit files count towards the intake server's, so its slower tiers cannot loosen a budget. The other Node packages' budgets do not scale. Elapsed gates do not scale either. A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
+- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
+  A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
+- **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them, and its summary says so when it has fewer.
+  Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets as strict as they were.
+- **The intake server's factor** is the median time of its unit files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), with at least 20 such files. Its slower tiers do not count, so they cannot loosen a budget.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit
 
-[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test cannot import them.
+[`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test outside the intake server cannot import them.
 
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.

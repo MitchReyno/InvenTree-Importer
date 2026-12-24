@@ -16,6 +16,7 @@ import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
+import type { StageHolds } from '#/processing/field-questions.service.ts'
 import { memberRunnable, memberWork, type MemberWork } from './group/group-turn.service.ts'
 import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
 import {
@@ -46,10 +47,11 @@ export async function deliveryLineages(
   group: LotGroup,
   started: boolean,
   work?: readonly MemberWork[],
+  holds?: StageHolds,
 ) {
   const lineages = [group.lineageId]
   for (const member of work ?? (await memberWork(client, group.attemptId))) {
-    if (await memberRunnable(client, group.attemptId, member, { started })) {
+    if (await memberRunnable(client, group.attemptId, member, { started, holds })) {
       lineages.push(member.jobId)
     }
   }

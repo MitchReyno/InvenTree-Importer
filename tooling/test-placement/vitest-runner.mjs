@@ -1,4 +1,4 @@
-// The Vitest runner for every project of every package. It does three things:
+// The Vitest runner for every project of every package. It does four things:
 //
 // - It gives the placement guard's file verdict after everything Vitest runs for the file: hooks,
 //   `beforeAll` cleanups, file-scoped fixture teardown and `aroundAll`. A file that recorded a
@@ -7,6 +7,7 @@
 // - It restores stubbed globals, stubbed environment variables and spies when a test has finished
 //   all of its own teardown: after `afterEach`, fixture disposal, `onTestFinished` and the end of
 //   `aroundEach`, so cleanup still sees the test's stubs and no stub outlives its test.
+// - It ends a fake clock a file left on, so none reaches a file that shares its environment.
 // - It refuses concurrent cases, which would undo each other's stubs.
 //
 // A project turns on more rules through `test.env`. `TEST_RUNNER_NODE_PACKAGE` (node-projects.cjs)
@@ -186,6 +187,9 @@ export default class PackageRunner extends TestRunner {
 
   async onAfterRunSuite(suite) {
     if (suite.file === suite) {
+      // The next file may share this environment, so a forgotten fake clock ends here.
+      vi.useRealTimers()
+      putBackRealClock()
       try {
         const problems = fileVerdict(casesRun(suite))
         if (problems.length > 0) {

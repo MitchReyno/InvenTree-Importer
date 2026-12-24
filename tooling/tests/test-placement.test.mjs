@@ -1440,19 +1440,20 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 
 // The guard under Vitest: a probe file run by the real `unit` project config.
 
-function runVitestProbe(source, { project = 'unit' } = {}) {
+/** Runs a probe file in a frontend project; `copies` of it run one after another in one worker. */
+function runVitestProbe(source, { project = 'unit', copies = 1 } = {}) {
   const frontend = join(root, 'frontend')
   const scripts = project === 'scripts'
   const suffixes = { scripts: 'test.mjs', 'unit-dom': 'dom.test.ts', policy: 'policy.test.ts' }
   const suffix = suffixes[project] ?? 'test.ts'
-  const name = `placement-probe-${process.pid}-${Date.now()}.${suffix}`
-  const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
-  const file = join(frontend, relativeFile)
+  const stem = `${scripts ? 'scripts' : 'src'}/placement-probe-${process.pid}-${Date.now()}`
+  const relativeFiles = Array.from({ length: copies }, (_, copy) => `${stem}-${copy}.${suffix}`)
+  const files = relativeFiles.map((relativeFile) => join(frontend, relativeFile))
   const reportDirectory = mkdtempSync(join(tmpdir(), 'placement-probe-report-'))
   const reportFile = join(reportDirectory, 'report.json')
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
-  writeFileSync(file, source)
+  files.forEach((file) => writeFileSync(file, source))
   try {
     const run = spawnSync(
       join(frontend, 'node_modules/.bin/vitest'),
@@ -1462,7 +1463,8 @@ function runVitestProbe(source, { project = 'unit' } = {}) {
         project,
         '--reporter=json',
         `--outputFile.json=${reportFile}`,
-        relativeFile,
+        '--maxWorkers=1',
+        ...relativeFiles,
       ],
       { cwd: frontend, env, encoding: 'utf8', timeout: 120_000 },
     )
@@ -1477,7 +1479,7 @@ function runVitestProbe(source, { project = 'unit' } = {}) {
       output: `${run.stdout}\n${run.stderr}\n${messages.join('\n')}`,
     }
   } finally {
-    rmSync(file, { force: true })
+    files.forEach((file) => rmSync(file, { force: true }))
     rmSync(reportDirectory, { recursive: true, force: true })
   }
 }
@@ -1841,6 +1843,28 @@ afterAll(() => {
     assert.equal(status, 0, `${project}: ${output}`)
     assert.equal(report.numPassedTests, 2, `${project}: ${output}`)
   }
+})
+
+test('Vitest: a fake clock a unit file forgets is gone before the next file in its worker', () => {
+  const { status, report, output } = runVitestProbe(
+    `
+import { expect, test, vi } from 'vitest'
+
+globalThis.probeFiles = (globalThis.probeFiles ?? 0) + 1
+
+test('file ' + globalThis.probeFiles + ' of its worker', () => {
+  expect(vi.isFakeTimers()).toBe(false)
+  vi.useFakeTimers()
+})
+`,
+    { copies: 2 },
+  )
+  assert.equal(status, 0, output)
+  // The names show that the two files did share an environment.
+  const names = report.testResults.flatMap((file) =>
+    file.assertionResults.map(({ title }) => title),
+  )
+  assert.deepEqual(names.sort(), ['file 1 of its worker', 'file 2 of its worker'])
 })
 
 test('Vitest: a guarded call made from inside an assertion is still refused', () => {
