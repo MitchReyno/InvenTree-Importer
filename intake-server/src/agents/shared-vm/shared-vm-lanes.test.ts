@@ -23,7 +23,6 @@ import {
   closes,
   guestRoot,
   pairedGuestSocket,
-  controlledProxy,
   toolWorkerListening,
   viaProxy,
 } from '#test/support/vm-hops.ts'
@@ -35,9 +34,9 @@ import {
   laneRelay,
   laneWorld,
   rawGuest,
+  TOOL_GUEST,
   realGuest,
   type LaneBinding,
-  type LaneKind,
 } from '#test/support/vm-lanes.ts'
 
 useSystemClock()
@@ -65,14 +64,14 @@ describe('shared-vm-lanes', () => {
       assert.deepEqual(kind, { provider: 'codex', authentication: 'api_key' })
       return selected
     })
-    const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), {})
+    const turn = laneContext(laneManifest('codex', 'api_key'), {})
     const sealed = structuredClone(turn.value.manifest)
     selected = null
     const failed = await settledWith(world.bridge.driver(laneTurn, turn.value))
     assert.strictEqual(failureCode(failed), 'agent_login_required')
     assert.deepEqual(turn.children, [])
     selected = V2
-    await world.offer('codex-key', 'plain')
+    await world.offer('codex-key')
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
     assert.strictEqual(started.binding.selector, V2)
@@ -82,7 +81,7 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(turn.children, [])
     selected = V1
     world.keeper.versions.add(V1)
-    await world.offer('codex-key', 'plain')
+    await world.offer('codex-key')
     const retry = settledWith(world.bridge.driver(laneTurn, turn.value))
     const next = await world.started()
     assert.strictEqual(next.binding.selector, V1)
@@ -98,9 +97,9 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(turn.value.manifest, sealed)
   })
 
-  test('an absent plain key relay reports VM unavailable before checking credentials', async (t) => {
+  test('an absent key relay reports VM unavailable before checking credentials', async (t) => {
     const world = await laneWorld(t, {}, { peerWaitMs: 50 })
-    const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), { credentialVersion: V1 })
+    const turn = laneContext(laneManifest('codex', 'api_key'), { credentialVersion: V1 })
     assert.strictEqual(
       failureCode(await settledWith(world.bridge.driver(laneTurn, turn.value))),
       'agent_vm_unavailable',
@@ -109,132 +108,113 @@ describe('shared-vm-lanes', () => {
   })
 
   for (const provider of ['claude', 'codex'] as const) {
-    for (const kind of ['plain', 'tools'] as const) {
-      test(
-        provider + ' ' + kind + ' probes the original key turn after its version is removed',
-        async (t) => {
-          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
-          for (const proof of ['wire', 'removal']) {
-            const world = await laneWorld(t)
-            world.keeper.holdRemovals = true
-            world.keeper.versions.add(V1).add(V2)
-            await world.offer(route, kind)
-            await world.offer(route, kind)
-            const turn = laneContext(laneManifest(provider, kind, 'api_key'), {
-              credentialVersion: V1,
-            })
-            const running = settledWith(world.bridge.driver(laneTurn, turn.value))
-            const first = await world.started()
-            const command = await (await rawGuest(first)).read()
-            const recorded = (turn.children[0] as { command: string }).command
-            assert.strictEqual(JSON.stringify(command), recorded)
-            assert.strictEqual(first.binding.version_id, V1)
-            first.socket.destroy()
-            await closes(first.lane)
-            await world.keeper.remove(first.binding.run_id)
-            world.keeper.versions.delete(V1)
-            world.keeper.defaults[route] = V2
-            const probe = await world.started()
-            assert.strictEqual(probe.selector, 'probe')
-            assert.strictEqual(probe.binding.route, route)
-            assert.deepEqual(
-              [probe.binding.version_id, probe.binding.credential_missing],
-              [null, false],
-            )
-            if (proof === 'wire') {
-              const peer = await rawGuest(probe)
-              assert.strictEqual(JSON.stringify((await peer.read()).inspectTerminal), recorded)
-              await peer.send({ terminalOutcome: 'done' })
-              assert.strictEqual(await running, undefined)
-            } else {
-              await realGuest(world, probe, async () => assert.fail('probe launched a provider'))
-              assert.strictEqual(failureCode(await running), 'agent_process_failed')
-            }
-          }
-        },
-      )
+    test(provider + ' probes the original key turn after its version is removed', async (t) => {
+      const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+      for (const proof of ['wire', 'removal']) {
+        const world = await laneWorld(t)
+        world.keeper.holdRemovals = true
+        world.keeper.versions.add(V1).add(V2)
+        await world.offer(route)
+        await world.offer(route)
+        const turn = laneContext(laneManifest(provider, 'api_key'), {
+          credentialVersion: V1,
+        })
+        const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+        const first = await world.started()
+        const command = await (await rawGuest(first)).read()
+        const recorded = (turn.children[0] as { command: string }).command
+        assert.strictEqual(JSON.stringify(command), recorded)
+        assert.strictEqual(first.binding.version_id, V1)
+        first.socket.destroy()
+        await closes(first.lane)
+        await world.keeper.remove(first.binding.run_id)
+        world.keeper.versions.delete(V1)
+        world.keeper.defaults[route] = V2
+        const probe = await world.started()
+        assert.strictEqual(probe.selector, 'probe')
+        assert.strictEqual(probe.binding.route, route)
+        assert.deepEqual(
+          [probe.binding.version_id, probe.binding.credential_missing],
+          [null, false],
+        )
+        if (proof === 'wire') {
+          const peer = await rawGuest(probe)
+          assert.strictEqual(JSON.stringify((await peer.read()).inspectTerminal), recorded)
+          await peer.send({ terminalOutcome: 'done' })
+          assert.strictEqual(await running, undefined)
+        } else {
+          await realGuest(world, probe, async () => assert.fail('probe launched a provider'))
+          assert.strictEqual(failureCode(await running), 'agent_process_failed')
+        }
+      }
+    })
 
-      test(
-        provider + ' key on ' + kind + ' reaches its provider and resumes across rotation',
-        async (t) => {
-          const world = await laneWorld(t)
-          world.keeper.versions.add(V1).add(V2)
-          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
-          const seen: (string | undefined)[] = []
-          for (const credentialVersion of [V1, V2]) {
-            await world.offer(route, kind)
-            const turn = laneContext(laneManifest(provider, kind, 'api_key'), { credentialVersion })
-            const resume = credentialVersion === V2 ? 'thread-one' : undefined
-            const running = settledWith(world.bridge.driver({ ...laneTurn, resume }, turn.value))
-            const started = await world.started()
-            assert.strictEqual(started.binding.route, route)
-            assert.strictEqual(started.binding.version_id, credentialVersion)
-            const turnThroughProxy =
-              (port: number): NonNullable<Parameters<typeof realGuest>[2]> =>
-              async (context, opening) => {
-                assert.strictEqual(context.manifest.agent?.authentication, 'api_key')
-                assert.strictEqual(await viaProxy(port), 'pong')
-                seen.push(opening.resume)
-              }
-            if (kind === 'tools') {
-              const worker = await toolWorkerListening(
-                t,
-                turnThroughProxy,
-                provider,
-                undefined,
-                'api_key',
-                started.binding,
-              )
-              await realGuest(
-                world,
-                started,
-                isolatedToolTurnAt(worker.socketPath, worker.credential),
-              )
-              await worker.running
-            } else {
-              const { port } = await controlledProxy(t, provider, 'api_key')
-              await realGuest(world, started, turnThroughProxy(port))
-            }
-            assert.strictEqual(await running, undefined)
-          }
-          assert.deepEqual(seen, [undefined, 'thread-one'])
-        },
-      )
-    }
-  }
-
-  for (const kind of ['plain', 'tools'] as const) {
-    test('a lost key file on ' + kind + ' sends no command for the named version', async (t) => {
+    test(provider + ' key reaches its provider and resumes across rotation', async (t) => {
       const world = await laneWorld(t)
       world.keeper.versions.add(V1).add(V2)
-      world.keeper.defaults['codex-key'] = V1
-      world.keeper.lostKeys.add(V2)
-      await world.offer('codex-key', kind)
-      const turn = laneContext(laneManifest('codex', kind, 'api_key'), { credentialVersion: V2 })
-      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
-      const started = await world.started()
-      assert.strictEqual(started.binding.credential_missing, true)
-      assert.strictEqual(started.binding.version_id, null)
-      const frames = await rawGuest(started)
-      await expect(frames.read()).rejects.toThrow()
-      assert.strictEqual(failureCode(await running), 'agent_login_required')
-      assert.deepEqual(turn.children, [])
-    })
-
-    test('a missing key on ' + kind + ' starts no turn even with a subscription', async (t) => {
-      const world = await laneWorld(t)
-      world.keeper.versions.add(V1)
-      world.keeper.defaults.codex = V1
-      await world.offer('codex-key', kind)
-      const turn = laneContext(laneManifest('codex', kind, 'api_key'))
-      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
-      const started = await world.started()
-      assert.strictEqual(started.binding.credential_missing, true)
-      await realGuest(world, started, async () => assert.fail('started')).catch(() => undefined)
-      assert.strictEqual(failureCode(await running), 'agent_login_required')
-      assert.deepEqual(turn.children, [])
+      const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+      const seen: (string | undefined)[] = []
+      for (const credentialVersion of [V1, V2]) {
+        await world.offer(route)
+        const turn = laneContext(laneManifest(provider, 'api_key'), { credentialVersion })
+        const resume = credentialVersion === V2 ? 'thread-one' : undefined
+        const running = settledWith(world.bridge.driver({ ...laneTurn, resume }, turn.value))
+        const started = await world.started()
+        assert.strictEqual(started.binding.route, route)
+        assert.strictEqual(started.binding.version_id, credentialVersion)
+        const turnThroughProxy =
+          (port: number): NonNullable<Parameters<typeof realGuest>[2]> =>
+          async (context, opening) => {
+            assert.strictEqual(context.manifest.agent?.authentication, 'api_key')
+            assert.strictEqual(await viaProxy(port), 'pong')
+            seen.push(opening.resume)
+          }
+        const worker = await toolWorkerListening(
+          t,
+          turnThroughProxy,
+          provider,
+          undefined,
+          'api_key',
+          started.binding,
+        )
+        await realGuest(world, started, isolatedToolTurnAt(worker.socketPath, worker.credential))
+        await worker.running
+        assert.strictEqual(await running, undefined)
+      }
+      assert.deepEqual(seen, [undefined, 'thread-one'])
     })
   }
+
+  test('a lost key file sends no command for the named version', async (t) => {
+    const world = await laneWorld(t)
+    world.keeper.versions.add(V1).add(V2)
+    world.keeper.defaults['codex-key'] = V1
+    world.keeper.lostKeys.add(V2)
+    await world.offer('codex-key')
+    const turn = laneContext(laneManifest('codex', 'api_key'), { credentialVersion: V2 })
+    const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const started = await world.started()
+    assert.strictEqual(started.binding.credential_missing, true)
+    assert.strictEqual(started.binding.version_id, null)
+    const frames = await rawGuest(started)
+    await expect(frames.read()).rejects.toThrow()
+    assert.strictEqual(failureCode(await running), 'agent_login_required')
+    assert.deepEqual(turn.children, [])
+  })
+
+  test('a missing key starts no turn even with a subscription', async (t) => {
+    const world = await laneWorld(t)
+    world.keeper.versions.add(V1)
+    world.keeper.defaults.codex = V1
+    await world.offer('codex-key')
+    const turn = laneContext(laneManifest('codex', 'api_key'))
+    const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const started = await world.started()
+    assert.strictEqual(started.binding.credential_missing, true)
+    await realGuest(world, started, async () => assert.fail('started')).catch(() => undefined)
+    assert.strictEqual(failureCode(await running), 'agent_login_required')
+    assert.deepEqual(turn.children, [])
+  })
 
   test('the relay fixture preserves guest bytes after a split start line', async (t) => {
     // Match relay.mjs awaitStart. Stop before TLS so we can inspect the bytes it inherits.
@@ -244,7 +224,7 @@ describe('shared-vm-lanes', () => {
         throw new Error('before_tls_' + selector)
       },
     })
-    const { lane, started } = await relay.offer('claude', 'plain')
+    const { lane, started } = await relay.offer('claude')
     const payload = Buffer.from([0x16, 0x03, 0x01, 0x00, 0xff])
     lane.emit('data', Buffer.from('go pr'))
     lane.emit('data', Buffer.concat([Buffer.from('obe\n'), payload]))
@@ -256,10 +236,10 @@ describe('shared-vm-lanes', () => {
     const world = await laneWorld(t)
     world.keeper.versions.add(V1)
     world.keeper.defaults.claude = V1
-    await world.offer('claude', 'plain')
+    await world.offer('claude')
     let receivedAtRecord: number | undefined
     let received = 0
-    const turn = laneContext(laneManifest('claude', 'plain'), {
+    const turn = laneContext(laneManifest('claude'), {
       onRecord: () => {
         receivedAtRecord = received
       },
@@ -294,9 +274,9 @@ describe('shared-vm-lanes', () => {
     const world = await laneWorld(t, {}, { startupHoldMs: 500, peerWaitMs: 5000 })
     world.keeper.versions.add(V1).add(V2)
     world.keeper.defaults.claude = V1
-    await world.offer('claude', 'plain')
-    await world.offer('claude', 'plain')
-    const manifest = laneManifest('claude', 'plain')
+    await world.offer('claude')
+    await world.offer('claude')
+    const manifest = laneManifest('claude')
     const first = laneContext(manifest)
     const firstRun = settledWith(world.bridge.driver(laneTurn, first.value))
     const firstLane = await world.started()
@@ -332,9 +312,9 @@ describe('shared-vm-lanes', () => {
     world.keeper.versions.add(V1).add(V2).add(V3)
     world.keeper.defaults.claude = V1
     for (let lane = 0; lane < 3; lane++) {
-      await world.offer('claude', 'plain')
+      await world.offer('claude')
     }
-    const manifest = laneManifest('claude', 'plain')
+    const manifest = laneManifest('claude')
     const first = laneContext(manifest)
     const firstRun = settledWith(world.bridge.driver(laneTurn, first.value))
     const firstLane = await world.started()
@@ -392,9 +372,9 @@ describe('shared-vm-lanes', () => {
     world.keeper.versions.add(V1)
     world.keeper.defaults.claude = V1
     for (let lane = 0; lane < 3; lane++) {
-      await world.offer('claude', 'plain')
+      await world.offer('claude')
     }
-    const manifest = laneManifest('claude', 'plain')
+    const manifest = laneManifest('claude')
     const interrupted = laneContext(manifest)
     const interruptedRun = settledWith(world.bridge.driver(laneTurn, interrupted.value))
     const firstLane = await world.started()
@@ -426,8 +406,8 @@ describe('shared-vm-lanes', () => {
     const world = await laneWorld(t)
     world.keeper.versions.add(V1)
     world.keeper.defaults.claude = V1
-    await world.offer('claude', 'plain')
-    const manifest = laneManifest('claude', 'plain')
+    await world.offer('claude')
+    const manifest = laneManifest('claude')
     const leaving = new AbortController()
     const first = laneContext(manifest, { signal: leaving.signal })
     const firstRun = settledWith(world.bridge.driver(laneTurn, first.value))
@@ -465,8 +445,8 @@ describe('shared-vm-lanes', () => {
       const world = await laneWorld(t)
       world.keeper.versions.add(V1).add(V2)
       world.keeper.defaults.claude = V2
-      await world.offer('claude', 'plain')
-      const turn = laneContext(laneManifest('claude', 'plain'), { credentialVersion: V1 })
+      await world.offer('claude')
+      const turn = laneContext(laneManifest('claude'), { credentialVersion: V1 })
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const started = await world.started()
       const frames = await rawGuest(started, greeting(started.binding))
@@ -479,8 +459,8 @@ describe('shared-vm-lanes', () => {
   test('a guest whose credential is missing greets so, and its attempt waits for login having sent nothing', async (t) => {
     const world = await laneWorld(t)
     // Signed out: the default is none.
-    await world.offer('claude', 'plain')
-    const turn = laneContext(laneManifest('claude', 'plain'))
+    await world.offer('claude')
+    const turn = laneContext(laneManifest('claude'))
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
     assert.strictEqual(started.binding.credential_missing, true)
@@ -499,7 +479,7 @@ describe('shared-vm-lanes', () => {
       run_id: randomUUID(),
       credential_missing: false,
     }
-    const manifest = laneManifest('claude', 'plain')
+    const manifest = laneManifest('claude')
     const command = (credential: Record<string, unknown>) => ({
       protocol,
       attemptId: randomUUID(),
@@ -509,12 +489,13 @@ describe('shared-vm-lanes', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      protected_hosts: [],
+      evidenceRelease: 1,
       credential,
     })
     const runs: string[] = []
     const options: GuestTurnOptions = {
       provider: 'claude',
-      isolated: false,
       reapProof: false,
       sessionsRoot: join(root, 'sessions'),
       reapPath: join(root, 'reap'),
@@ -548,7 +529,7 @@ describe('shared-vm-lanes', () => {
     await mismatch.coordinator.frame()
     mismatch.coordinator.send({
       ...command(own),
-      manifest: laneManifest('claude', 'plain', 'api_key'),
+      manifest: laneManifest('claude', 'api_key'),
     })
     await expect(rejected).rejects.toThrow(/wrong_guest_route/)
     assert.deepEqual(runs, [])
@@ -621,7 +602,6 @@ describe('shared-vm-lanes', () => {
             credential: worker.credential,
             manifest: laneManifest(
               route.startsWith('claude') ? 'claude' : 'codex',
-              'tools',
               route.endsWith('-key') ? 'api_key' : 'subscription',
             ),
             identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
@@ -667,7 +647,6 @@ describe('shared-vm-lanes', () => {
           ...(variant === 'missing' ? {} : { credential }),
           manifest: laneManifest(
             'claude',
-            'tools',
             variant === 'method' ? (method === 'api_key' ? 'subscription' : 'api_key') : method,
           ),
           identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
@@ -686,33 +665,30 @@ describe('shared-vm-lanes', () => {
   })
 
   test('a probe after a rotation starts with go probe and resends the recorded command byte for byte', async (t) => {
-    for (const kind of ['plain', 'tools'] as LaneKind[]) {
-      const world = await laneWorld(t)
-      world.keeper.versions.add(V1).add(V2)
-      world.keeper.defaults.claude = V1
-      await world.offer('claude', kind)
-      await world.offer('claude', kind)
-      const turn = laneContext(laneManifest('claude', kind))
-      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
-      const first = await world.started()
-      const guest = await rawGuest(first)
-      await guest.read()
-      // The default moves on, then the turn's connection drops after dispatch.
-      world.keeper.defaults.claude = V2
-      first.socket.destroy()
-      const probe = await world.started()
-      assert.strictEqual(probe.selector, 'probe')
-      assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
-      const prober = await rawGuest(probe)
-      const inspected = await prober.read()
-      assert.strictEqual(
-        JSON.stringify(inspected.inspectTerminal),
-        (turn.children[0] as { command: string }).command,
-        kind,
-      )
-      await prober.send({ terminalOutcome: 'done' })
-      assert.strictEqual(await running, undefined, kind)
-    }
+    const world = await laneWorld(t)
+    world.keeper.versions.add(V1).add(V2)
+    world.keeper.defaults.claude = V1
+    await world.offer('claude')
+    await world.offer('claude')
+    const turn = laneContext(laneManifest('claude'))
+    const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const first = await world.started()
+    const guest = await rawGuest(first)
+    await guest.read()
+    // The default moves on, then the turn's connection drops after dispatch.
+    world.keeper.defaults.claude = V2
+    first.socket.destroy()
+    const probe = await world.started()
+    assert.strictEqual(probe.selector, 'probe')
+    assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
+    const prober = await rawGuest(probe)
+    const inspected = await prober.read()
+    assert.strictEqual(
+      JSON.stringify(inspected.inspectTerminal),
+      (turn.children[0] as { command: string }).command,
+    )
+    await prober.send({ terminalOutcome: 'done' })
+    assert.strictEqual(await running, undefined)
   })
 
   test('a probe lost before greeting spends its teardown hold inside the journal budget', async (t) => {
@@ -736,9 +712,9 @@ describe('shared-vm-lanes', () => {
       world.keeper.versions.add(V1)
       world.keeper.defaults.claude = V1
       for (let i = 0; i < 3; i++) {
-        await world.offer('claude', 'plain')
+        await world.offer('claude')
       }
-      const turn = laneContext(laneManifest('claude', 'plain'))
+      const turn = laneContext(laneManifest('claude'))
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const lane = await world.started()
       const command = await (await rawGuest(lane)).read()
@@ -761,8 +737,8 @@ describe('shared-vm-lanes', () => {
         // get no start line until the same hold expires, even after Claude settles.
         world.keeper.versions.add(V2)
         world.keeper.defaults.codex = V2
-        await world.offer('codex', 'plain')
-        const other = laneContext(laneManifest('codex', 'plain'))
+        await world.offer('codex')
+        const other = laneContext(laneManifest('codex'))
         const otherRun = settledWith(world.bridge.driver(laneTurn, other.value))
         const result = await Promise.race([
           running,
@@ -789,9 +765,9 @@ describe('shared-vm-lanes', () => {
       world.keeper.versions.add(V1)
       world.keeper.defaults.claude = V1
       for (let i = 0; i < 3; i++) {
-        await world.offer('claude', 'plain')
+        await world.offer('claude')
       }
-      const turn = laneContext(laneManifest('claude', 'plain'))
+      const turn = laneContext(laneManifest('claude'))
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const guest = await world.started()
       const command = await (await rawGuest(guest)).read()
@@ -828,116 +804,123 @@ describe('shared-vm-lanes', () => {
   }
 
   test('an interrupted attempt settles through the exact-journal probe: as recorded, or interrupted from the removal record, never as done', async (t) => {
-    for (const kind of ['plain', 'tools'] as LaneKind[]) {
-      for (const found of ['journal', 'record', 'neither', 'unreadable'] as const) {
-        const world = await laneWorld(t)
-        world.keeper.versions.add(V1)
-        world.keeper.defaults.claude = V1
-        world.keeper.holdRemovals = found === 'neither'
-        await world.offer('claude', kind)
-        await world.offer('claude', kind)
-        const turn = laneContext(laneManifest('claude', kind))
-        const running = settledWith(world.bridge.driver(laneTurn, turn.value))
-        const first = await world.started()
-        // The guest leaves without reading its command.
-        await rawGuest(first)
-        while (turn.children.length === 0) {
-          await delay(10)
-        }
-        const command = JSON.parse((turn.children[0] as { command: string }).command)
-        if (found === 'journal') {
-          await journal(world.sessionsRoot, command, 'done')
-        } else if (found === 'unreadable') {
-          // A directory in place of the journal makes the read fail even when running as root.
-          await mkdir(
-            join(world.sessionsRoot, command.lineage, `${command.attemptId}-${command.turn}`),
-            { recursive: true },
-          )
-        }
-        first.socket.destroy()
-        await closes(first.lane)
-        // The keeper has removed the run by the time the probe looks, unless held.
-        await delay(100)
-        const probe = await world.started()
-        const serving = realGuest(world, probe).catch((error: NodeJS.ErrnoException) => {
-          // guest-main.ts closes a failed guest's connection, so the coordinator can reconcile.
-          probe.socket.destroy()
-          return error.code
-        })
-        const settled = await running
-        const failure = await serving
-        if (found === 'unreadable') {
-          assert.strictEqual(failure, 'EISDIR')
-        }
-        const label = `${kind} ${found}`
-        if (found === 'journal') {
-          assert.strictEqual(settled, undefined, label)
-        } else if (found === 'record') {
-          assert.strictEqual(failureCode(settled), 'agent_process_failed', label)
-        } else {
-          assert.ok(settled instanceof ResearchReapPendingError, label)
-        }
+    for (const found of ['journal', 'record', 'neither', 'unreadable'] as const) {
+      const world = await laneWorld(t)
+      world.keeper.versions.add(V1)
+      world.keeper.defaults.claude = V1
+      world.keeper.holdRemovals = found === 'neither'
+      await world.offer('claude')
+      await world.offer('claude')
+      const turn = laneContext(laneManifest('claude'))
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const first = await world.started()
+      // The guest leaves without reading its command.
+      await rawGuest(first)
+      while (turn.children.length === 0) {
+        await delay(10)
+      }
+      const command = JSON.parse((turn.children[0] as { command: string }).command)
+      if (found === 'journal') {
+        await journal(world.sessionsRoot, command, 'done')
+      } else if (found === 'unreadable') {
+        // A directory in place of the journal makes the read fail even when running as root.
+        await mkdir(
+          join(world.sessionsRoot, command.lineage, `${command.attemptId}-${command.turn}`),
+          { recursive: true },
+        )
+      }
+      first.socket.destroy()
+      await closes(first.lane)
+      // The keeper has removed the run by the time the probe looks, unless held.
+      await delay(100)
+      const probe = await world.started()
+      const serving = realGuest(world, probe).catch((error: NodeJS.ErrnoException) => {
+        // guest-main.ts closes a failed guest's connection, so the coordinator can reconcile.
+        probe.socket.destroy()
+        return error.code
+      })
+      const settled = await running
+      const failure = await serving
+      if (found === 'unreadable') {
+        assert.strictEqual(failure, 'EISDIR')
+      }
+      if (found === 'journal') {
+        assert.strictEqual(settled, undefined, found)
+      } else if (found === 'record') {
+        assert.strictEqual(failureCode(settled), 'agent_process_failed', found)
+      } else {
+        assert.ok(settled instanceof ResearchReapPendingError, found)
       }
     }
   })
 
   test('a reap after a sign-out starts a probe lane, which mounts nothing and confirms the run removed from its record', async (t) => {
-    for (const kind of ['plain', 'tools'] as LaneKind[]) {
-      const world = await laneWorld(t)
-      const runId = randomUUID()
-      const command = {
-        protocol,
-        attemptId: randomUUID(),
-        lineage: randomUUID(),
-        turn: '1',
-        manifest: laneManifest('claude', kind),
-        credential: { route: 'claude', version_id: V1, run_id: runId },
-      }
-      // Signed out since: nothing to mount.
-      world.keeper.defaults.claude = null
-      await world.keeper.remove(runId)
-      await world.offer('claude', kind)
-      const proving = world.bridge.confirmReaped(JSON.stringify(command), AbortSignal.timeout(5000))
-      const probe = await world.started()
-      assert.strictEqual(probe.selector, 'probe')
-      assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
-      const serving = realGuest(world, probe).catch(() => undefined)
-      assert.strictEqual(await proving, true, kind)
-      await serving
-    }
-  })
-
-  test("a reap with no removal record for the run isn't confirmed, nor is a command that names no run on a plain route", async (t) => {
     const world = await laneWorld(t)
-    const commands = [
-      { credential: { route: 'claude', version_id: V1, run_id: randomUUID() } },
-      {},
-    ].map((extra) => ({
+    const runId = randomUUID()
+    const command = {
       protocol,
       attemptId: randomUUID(),
       lineage: randomUUID(),
       turn: '1',
-      manifest: laneManifest('claude', 'plain'),
-      ...extra,
-    }))
-    for (const command of commands) {
-      await world.offer('claude', 'plain')
-      const proving = world.bridge.confirmReaped(JSON.stringify(command), AbortSignal.timeout(1500))
-      const serving = world
-        .started()
-        .then((probe) => realGuest(world, probe))
-        .catch(() => undefined)
-      assert.strictEqual(await proving, false)
-      await serving
+      manifest: laneManifest('claude'),
+      credential: { route: 'claude', version_id: V1, run_id: runId },
     }
+    // Signed out since: nothing to mount.
+    world.keeper.defaults.claude = null
+    await world.keeper.remove(runId)
+    await world.offer('claude')
+    const proving = world.bridge.confirmReaped(JSON.stringify(command), AbortSignal.timeout(5000))
+    const probe = await world.started()
+    assert.strictEqual(probe.selector, 'probe')
+    assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
+    const serving = realGuest(world, probe).catch(() => undefined)
+    assert.strictEqual(await proving, true)
+    await serving
   })
 
-  test("an older relay's offer and a guest that wasn't started from an offer are refused", async (t) => {
+  test("a reap with no removal record for the run isn't confirmed", async (t) => {
+    const world = await laneWorld(t)
+    const command = {
+      protocol,
+      attemptId: randomUUID(),
+      lineage: randomUUID(),
+      turn: '1',
+      manifest: laneManifest('claude'),
+      credential: { route: 'claude', version_id: V1, run_id: randomUUID() },
+    }
+    await world.offer('claude')
+    const proving = world.bridge.confirmReaped(JSON.stringify(command), AbortSignal.timeout(1500))
+    const serving = world
+      .started()
+      .then((probe) => realGuest(world, probe))
+      .catch(() => undefined)
+    assert.strictEqual(await proving, false)
+    await serving
+  })
+
+  test("a guest without a tool worker's flags gets no command, though its relay offered tools", async (t) => {
     const world = await laneWorld(t)
     world.keeper.versions.add(V1)
     world.keeper.defaults.claude = V1
-    const older = await world.offer('claude', 'plain', 'bench-lane/1 claude plain\n')
-    await closes(older)
+    await world.offer('claude')
+    const turn = laneContext(laneManifest('claude'))
+    const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const frames = await rawGuest(await world.started(), { builtinTools: false })
+    await expect(frames.read()).rejects.toThrow()
+    assert.strictEqual(failureCode(await running), 'agent_vm_unavailable')
+    assert.deepEqual(turn.children, [])
+  })
+
+  test("an older relay's offer, a plain lane's and a guest that wasn't started from an offer are refused", async (t) => {
+    const world = await laneWorld(t)
+    world.keeper.versions.add(V1)
+    world.keeper.defaults.claude = V1
+    for (const line of [
+      'bench-lane/1 claude tools\n',
+      'bench-lane/2 claude subscription plain\n',
+    ]) {
+      await closes(await world.offer('claude', line))
+    }
     // A guest that connects with TLS at once, as an older relay's ready guest did.
     const socket = connect({
       ...(await pairing(join(world.root, 'bench-guest'))),
@@ -949,8 +932,7 @@ describe('shared-vm-lanes', () => {
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({
-      ready: protocol,
-      terminalProbe: true,
+      ...TOOL_GUEST,
       claudeSubscription: true,
       lane: {
         selector: 'default',
@@ -960,17 +942,17 @@ describe('shared-vm-lanes', () => {
         credential_missing: false,
       },
     })
-    const turn = laneContext(laneManifest('claude', 'plain'))
+    const turn = laneContext(laneManifest('claude'))
     const settled = await settledWith(world.bridge.driver(laneTurn, turn.value))
-    // No lane of the route was ever admitted: a plain subscription turn waits for login.
-    assert.strictEqual(failureCode(settled), 'agent_login_required')
+    // No lane of the route was ever admitted.
+    assert.strictEqual(failureCode(settled), 'agent_vm_unavailable')
     assert.deepEqual(turn.children, [])
     await closes(socket)
     // The relay's next offer line, from this build, is kept.
     const current = netConnect(world.port, '127.0.0.1')
     testCleanup(t).after(() => current.destroy())
     await once(current, 'connect')
-    current.write('bench-lane/2 claude subscription plain\n')
+    current.write('bench-lane/2 claude subscription tools\n')
     await delay(200)
     assert.strictEqual(current.destroyed, false)
   })
@@ -979,8 +961,8 @@ describe('shared-vm-lanes', () => {
     const world = await laneWorld(t)
     world.keeper.versions.add(V2)
     world.keeper.defaults.codex = V2
-    await world.offer('codex', 'tools')
-    const turn = laneContext(laneManifest('codex', 'tools'))
+    await world.offer('codex')
+    const turn = laneContext(laneManifest('codex'))
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
     assert.deepEqual(laneGreeting(started).lane, {

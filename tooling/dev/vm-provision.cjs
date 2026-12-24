@@ -477,12 +477,9 @@ async function loadRunner(context, reference) {
   }
 }
 
-/** The names the relays give a turn's containers. */
-const TURN_CONTAINER_NAMES = ['^bench-tool-', '^bench-turn-']
-
 /** A relay's exact turn container name: its prefix, the run's UUID, and a role suffix. */
 const TURN_CONTAINER =
-  /^bench-(tool|turn)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
+  /^bench-tool-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
 
 /**
  * The IDs of turn containers that are not running. A turn removes its own containers as it ends,
@@ -490,9 +487,9 @@ const TURN_CONTAINER =
  * exact shape a relay gives is taken as one: a lookalike such as `bench-tool-debug` is kept.
  */
 async function leftoverTurnContainers(context) {
-  const filters = ['status=exited', 'status=created', 'status=dead']
-    .concat(TURN_CONTAINER_NAMES.map((pattern) => `name=${pattern}`))
-    .flatMap((filter) => ['--filter', filter])
+  const filters = ['status=exited', 'status=created', 'status=dead', 'name=^bench-tool-'].flatMap(
+    (filter) => ['--filter', filter],
+  )
   const output = await guestCommand(context, [
     'sudo',
     'docker',

@@ -42,20 +42,6 @@ function started(runs, { roles = ['egress', 'worker', 'supervisor'], end = true 
   return [...names, ...(end ? [MARKER] : [])].map((name) => name + '\n').join('')
 }
 
-test('a plain key guest and its egress each need a matching record', () => {
-  const name = 'bench-turn-' + A
-  const sidecar = name + '-egress'
-  const witness = [sidecar, name, MARKER, ''].join('\n')
-  const turn = dispatch(A) + record(A, 'supervisor', { name })
-  assert.deepEqual(
-    launchProblems(turn + record(A, 'egress', { name: sidecar }), witness, MARKER),
-    [],
-  )
-  assert.deepEqual(launchProblems(turn, witness, MARKER), [
-    sidecar + ' started without a launch record',
-  ])
-})
-
 test('every started container with its own bundle record passes, whatever the image is called', () => {
   // B stopped after its worker: Docker never started its supervisor.
   const log =
@@ -149,28 +135,15 @@ test('a container that reads an environment file fails, as it could set NODE_OPT
 })
 
 test('an image named like the docker subcommand is found after it', () => {
-  const name = `bench-turn-${A}`
-  const plain = line({
+  const name = `bench-tool-${A}-peer`
+  const log = line({
     run_id: A,
     role: 'supervisor',
     name,
     image: 'run',
     args: ['run', '--rm', '-i', '--name', name, 'run', ...COMMAND.supervisor],
   })
-  assert.deepEqual(launchProblems(plain, `${name}\n${MARKER}\n`, MARKER), [])
-})
-
-test("the plain route's supervisor is the relay's own record", () => {
-  const name = `bench-turn-${A}`
-  const plain = line({
-    run_id: A,
-    lane_port: 50001,
-    role: 'supervisor',
-    name,
-    image: IMAGE,
-    args: ['run', '--rm', '-i', '--name', name, IMAGE, ...COMMAND.supervisor],
-  })
-  assert.deepEqual(launchProblems(plain, `${name}\n${MARKER}\n`, MARKER), [])
+  assert.deepEqual(launchProblems(log, `${name}\n${MARKER}\n`, MARKER), [])
 })
 
 test('a name started twice, or recorded twice, fails: each start needs its own record', () => {

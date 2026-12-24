@@ -123,13 +123,11 @@ describe('stale-slots', () => {
   }
 
   function workerLane(t: TestHooks, root: string, port: number) {
-    return whenListening(() => laneOffer(t, { port, root }, 'claude', 'tools'))
+    return whenListening(() => laneOffer(t, { port, root }, 'claude'))
   }
 
   function offeredPeer(t: TestHooks, root: string, port: number) {
-    return whenListening(() =>
-      offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING),
-    )
+    return whenListening(() => offerGuest(t, { port, root }, 'claude', TOOL_GUEST_GREETING))
   }
 
   /** A paired guest that has greeted, once a turn or probe of the worker starts it. */

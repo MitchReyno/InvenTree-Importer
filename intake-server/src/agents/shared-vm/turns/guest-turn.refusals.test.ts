@@ -4,14 +4,9 @@ import { join } from 'node:path'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import {
-  asksFaults,
-  greetedGuest,
-  pipeAgent,
-  pipeCommand,
-  pipeLane,
-} from '#test/support/guest-pipe.ts'
-import { stageLeadInputFixture } from '#test/support/processing-input.ts'
+import { asksFaults, greetedGuest, pipeCommand, pipeLane } from '#test/support/guest-pipe.ts'
+import { notedMedia } from '#test/support/noted-media.ts'
+import { sessionLeadInputManifest } from '#/processing/session-input.ts'
 import type { GuestTurnOptions } from './guest-turn.ts'
 import { INBOX_READ_FAILED, readInboxReply } from './turn-faults.ts'
 
@@ -23,11 +18,15 @@ describe('guest-turn refusals', () => {
   test('a refused turn or probe says why by its code, only to a coordinator that asked', async (t) => {
     const command = pipeCommand()
     const probeLane = { ...pipeLane, selector: 'probe' } as const
-    const isolated = { isolated: true }
+    const { capture, descriptor } = notedMedia()
+    const synthetic = sessionLeadInputManifest(capture, descriptor, {
+      id: 'synthetic-session/1',
+      web,
+    })
     const cases: [Record<string, unknown>, string, Partial<GuestTurnOptions>?][] = [
       [{ ...command, turn: '0' }, 'invalid_turn'],
       [{ ...command, manifest: { schema_version: 'private text' } }, 'invalid_manifest'],
-      [pipeCommand({ id: 'synthetic-session/1', web }), 'invalid_profile'],
+      [pipeCommand(synthetic), 'invalid_profile'],
       [{ ...command, text: 7 }, 'invalid_opening'],
       [
         { ...command, credential: { ...command.credential, version_id: 'e'.repeat(32) } },
@@ -40,16 +39,8 @@ describe('guest-turn refusals', () => {
         { lane: probeLane },
       ],
       [command, 'wrong_guest_route', { provider: 'codex' }],
-      [
-        { ...command, manifest: stageLeadInputFixture(pipeAgent) },
-        'runner_evidence_release_unsupported',
-        isolated,
-      ],
-      [
-        { ...command, manifest: stageLeadInputFixture(pipeAgent), evidenceRelease: 1 },
-        'invalid_turn',
-        isolated,
-      ],
+      [{ ...command, evidenceRelease: undefined }, 'runner_evidence_release_unsupported'],
+      [{ ...command, protected_hosts: undefined }, 'invalid_turn'],
       [{ inspectTerminal: [] }, 'invalid_probe'],
       [{ inspectTerminal: command, requireReap: true }, 'reap_proof_unavailable'],
       [{ inspectTerminal: command }, 'turn_outcome_missing'],

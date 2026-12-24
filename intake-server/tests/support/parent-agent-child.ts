@@ -18,7 +18,7 @@ export interface ChildLimits {
   queuedBytes: number
 }
 
-/** A session without tools prints short JSON lines. */
+/** A session whose tool results carry no images prints short JSON lines. */
 export const DEFAULT_LIMITS: ChildLimits = {
   frameBytes: 256 * 1024,
   outputBytes: 2 * 1024 * 1024,

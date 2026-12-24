@@ -869,7 +869,7 @@ test('away from the batch the header step counts give the partial fill and "Rese
   expect(job.querySelector('[data-state="working"] i')).toHaveStyle({ width: '60%' })
 })
 
-test('inside a Match batch with no agent work, the pill draws its bars from Match work', async () => {
+test('inside a batch with no agent work, the pill draws its bars from Match work', async () => {
   const api = client()
   const step = {
     jobs: 0,

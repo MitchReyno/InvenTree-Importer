@@ -22,16 +22,14 @@ export async function startManagementProxy(
   return providerProxy('codex', { port, egressRoot })
 }
 
-/** Both provider-running entrypoints select their socket from the keeper's flags.
- * A paired tool supervisor has no provider listener. */
+/** The tool worker's provider and its proxy, both selected by the keeper's flags. */
 export async function startGuestProvider(
   env: NodeJS.ProcessEnv,
   options?: { port?: number; egressRoot?: string },
 ) {
   const selected = guestProvider(env)
-  const isolated = env.INTAKE_VM_TOOL_WORKER === '1'
-  const proxy = selected && !isolated ? await providerProxy(selected.provider, options) : undefined
-  return { selected, isolated, proxy }
+  const proxy = selected ? await providerProxy(selected.provider, options) : undefined
+  return { selected, proxy }
 }
 
 /** Relays loopback connections on `port` to the provider's egress socket under `egressRoot`. */

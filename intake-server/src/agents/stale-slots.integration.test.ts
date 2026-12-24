@@ -46,9 +46,7 @@ describe('stale-slots', () => {
   }
 
   function offeredPeer(t: TestHooks, root: string, port: number) {
-    return whenListening(() =>
-      offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING),
-    )
+    return whenListening(() => offerGuest(t, { port, root }, 'claude', TOOL_GUEST_GREETING))
   }
 
   async function heldSlot(fixture: Fixture) {

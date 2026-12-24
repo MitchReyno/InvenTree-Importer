@@ -96,7 +96,7 @@ docker run -d --rm --name "$db" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$pw" po
 for i in {1..45}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null && break; sleep 1; done
 port=$(docker port "$db" 5432/tcp | cut -d: -f2)
 export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:$port/postgres" INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox
-export INTAKE_VM_PORT=${INTAKE_VM_PORT:-14319} INTAKE_VM_BUILTIN_TOOLS=1
+export INTAKE_VM_PORT=${INTAKE_VM_PORT:-14319}
 # Docker's list of the containers that start from now on is the launch check's witness.
 witness_start "$started_log" "/tmp/bench-witness-$(openssl rand -hex 6).pid"
 # Its error output, guest launches included, is kept for the launch check.

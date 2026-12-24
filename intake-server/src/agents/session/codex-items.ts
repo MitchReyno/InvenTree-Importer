@@ -5,7 +5,7 @@ import { NativeSessionError, refusedTool } from '#/agents/failures/failure-model
 export interface CodexToolPolicy {
   server: string
   tools: readonly string[]
-  guestTools?: boolean
+  guest?: boolean
 }
 
 /** Item types an app-tools session can produce; anything else, such as a command, is refused. */
@@ -74,7 +74,7 @@ function allowedCall(item: Record<string, unknown>, policy: CodexToolPolicy) {
 /** Refuses an item the session's tools can't produce, naming it only from the fixed lists. */
 export function requireCodexItem(item: Record<string, unknown>, policy: CodexToolPolicy) {
   const type = typeof item.type === 'string' ? item.type : ''
-  if (SESSION_ITEM_TYPES.has(type) || (policy.guestTools && GUEST_ITEM_TYPES.has(type))) {
+  if (SESSION_ITEM_TYPES.has(type) || (policy.guest && GUEST_ITEM_TYPES.has(type))) {
     return
   }
   if (!allowedCall(item, policy)) {

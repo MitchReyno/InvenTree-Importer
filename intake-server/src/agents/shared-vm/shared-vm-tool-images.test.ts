@@ -214,14 +214,10 @@ describe('shared-vm-tool-images', () => {
   /** One guest-proxy request for `mcp`, answered by `reply`; returns the response and every relay request. */
   async function proxied(mcp: string, reply: Record<string, unknown>) {
     const requests: Record<string, unknown>[] = []
-    const proxy = await startMcpProxy(
-      async (message) => {
-        requests.push(message)
-        return 'releaseId' in message ? { ok: true } : reply
-      },
-      true,
-      'file',
-    )
+    const proxy = await startMcpProxy(async (message) => {
+      requests.push(message)
+      return 'releaseId' in message ? { ok: true } : reply
+    }, 'file')
     try {
       const response = await fetch(proxy.toolUrl, {
         method: 'POST',
@@ -268,7 +264,7 @@ describe('shared-vm-tool-images', () => {
     assert.strictEqual(requests.length, 1)
   })
 
-  /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
+  /** A Claude guest's greeting, as the paired supervisor sends it. */
   const CLAUDE_TOOL_GUEST = {
     ready: protocol,
     reapProof: true,
@@ -367,7 +363,6 @@ describe('shared-vm-tool-images', () => {
       t,
       { port, root },
       'claude',
-      'tools',
       options.greeting ?? CLAUDE_TOOL_GUEST,
     )
 

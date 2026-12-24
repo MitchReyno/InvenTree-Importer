@@ -52,14 +52,8 @@ describe('session-raw-output', () => {
 
   for (const { route, on, chosen, label } of [
     {
-      route: 'a Claude VM tool turn on a subscription',
-      on: { ...guest, guestTools: true, guestClaudeToken: CREDENTIAL },
-      chosen: selection('claude', 'subscription'),
-      label: 'CLAUDE_CODE_OAUTH_TOKEN',
-    },
-    {
-      route: 'a Claude VM plain turn on a subscription',
-      on: { ...guest, guestTools: false, guestClaudeToken: CREDENTIAL },
+      route: 'a Claude VM turn on a subscription',
+      on: { ...guest, guestClaudeToken: CREDENTIAL },
       chosen: selection('claude', 'subscription'),
       label: 'CLAUDE_CODE_OAUTH_TOKEN',
     },

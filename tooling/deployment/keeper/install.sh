@@ -22,7 +22,7 @@ launch_calls='docker (create|run) .*--name bench-t'
 # as none.
 turn_containers() {
   names=$(timeout 30 docker ps -a --format '{{.Names}}') || { echo docker_list_failed >&2; return 1; }
-  printf '%s\n' "$names" | grep -E '^bench-(turn|tool)-' || true
+  printf '%s\n' "$names" | grep -E '^bench-tool-' || true
 }
 
 # OpenRC, without the install lock's descriptor: a service it starts would otherwise hold the lock

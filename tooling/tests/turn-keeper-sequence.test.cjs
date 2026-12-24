@@ -6,7 +6,7 @@
 // KEEPER_SEQUENCE_SEEDS pick the seeds, and KEEPER_SEQUENCE_TRACE prints every sequence.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdir, mkdtemp, rm, stat, writeFile } = require('node:fs/promises')
 const { createServer } = require('node:net')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
@@ -30,6 +30,8 @@ function generator(seed) {
 }
 
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
+/** `docker image inspect`'s answer: the image's ID and its handshake label. */
+const INSPECTED = ok('sha256:0123abcd "1"\n')
 
 /**
  * The engine as the keeper relies on it (`keeper.mjs`, `docker.mjs`):
@@ -90,7 +92,7 @@ class Engine {
         // Answered by an event, so a reply can land before or after anything else.
         return new Promise((answer) => this.teardown.push({ args, answer }))
       case 'image':
-        return ok('sha256:0123abcd "1"\n')
+        return INSPECTED
       default:
         return { code: 2, stdout: '', stderr: `unmodelled ${args[0]}` }
     }
@@ -338,16 +340,15 @@ async function scenario(seed) {
     start() {
       const id = runId()
       const owner = { gone: false }
-      const kind = replay ? replayed[2] : random() < 0.4 ? 'tools' : 'plain'
       // Admission is decided before `start` first awaits, so this counts the restarts before it.
-      const run = { owner, outcome: 'pending', kind, epoch: engine.restarts }
+      const run = { owner, outcome: 'pending', epoch: engine.restarts }
       started.set(id, run)
       keeper
         .start(
           {
             run_id: id,
             route: 'claude',
-            kind: run.kind,
+            kind: 'tools',
             delivery: 'file',
             guest_dir: join(root, 'guest'),
             image: 'bench-intake-runner:test',
@@ -359,7 +360,7 @@ async function scenario(seed) {
           () => (run.outcome = 'answered'),
           (error) => (run.outcome = error.code ?? error.message),
         )
-      return `${id} ${run.kind}`
+      return id
     },
     answer() {
       const create = takePending()
@@ -410,7 +411,7 @@ async function scenario(seed) {
       if (!chosen) return 'none'
       const [id, run] = chosen
       run.outcome = 'attached'
-      const name = run.kind === 'tools' ? `bench-tool-${id}-peer` : `bench-turn-${id}`
+      const name = `bench-tool-${id}-peer`
       if (engine.containers.has(name)) engine.running.add(name)
       return id
     },
@@ -606,7 +607,15 @@ test("a journal entry that can't be read at first is retried, not replaced by it
     const journal = new Journal(join(root, 'state'))
     await journal.prepare()
     const id = '00000000-0000-4000-8000-000000000001'
-    const entry = { run_id: id, kind: 'plain', route: 'claude', phase: 'running' }
+    const turnDir = join(root, 'turns', id)
+    await mkdir(turnDir, { recursive: true })
+    const entry = {
+      run_id: id,
+      kind: 'tools',
+      route: 'claude',
+      phase: 'running',
+      turn_dir: turnDir,
+    }
     await journal.write(entry)
     const path = join(root, 'state/journal', `${id}.json`)
     await chmod(path, 0o000)
@@ -631,8 +640,13 @@ test("a journal entry that can't be read at first is retried, not replaced by it
     }
     await chmod(path, 0o600)
     await recovered
-    // The entry as written, not a stand-in: its kind alone names the containers removed.
-    assert.deepEqual(removed, [`bench-turn-${id}`])
+    assert.deepEqual(removed.sort(), [
+      `bench-tool-${id}`,
+      `bench-tool-${id}-egress`,
+      `bench-tool-${id}-peer`,
+    ])
+    // The entry as written, not a stand-in: only it names the turn directory.
+    await assert.rejects(stat(turnDir), { code: 'ENOENT' })
     assert.ok(await journal.removed(id))
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -649,7 +663,7 @@ test('a listing cut at the output cap is no proof of removal, so the removal is 
     const journal = new Journal(join(root, 'state'))
     await journal.prepare()
     const id = '00000000-0000-4000-8000-000000000001'
-    await journal.write({ run_id: id, kind: 'plain', route: 'claude', phase: 'running' })
+    await journal.write({ run_id: id, kind: 'tools', route: 'claude', phase: 'running' })
     let listings = 0
     const keeper = new TurnKeeper({
       journal,
@@ -671,8 +685,16 @@ test('a listing cut at the output cap is no proof of removal, so the removal is 
   }
 })
 
+/** The keeper with every worker's socket open at once, for the cases about its removals. */
+async function readyKeeper(options) {
+  const { TurnKeeper } = await import(join(KEEPER_DIR, 'keeper.mjs'))
+  const keeper = new TurnKeeper(options)
+  keeper.waitForSocket = async () => {}
+  return keeper
+}
+
 test("a teardown result from before a restart doesn't start another one", async () => {
-  const [{ TurnKeeper, REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
+  const [{ REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
     import(join(KEEPER_DIR, 'keeper.mjs')),
     import(join(KEEPER_DIR, 'journal.mjs')),
   ])
@@ -684,11 +706,12 @@ test("a teardown result from before a restart doesn't start another one", async 
     let heldListing
     const lost = new Set()
     const containers = new Set()
-    const keeper = new TurnKeeper({
+    const keeper = await readyKeeper({
       journal: new Journal(join(root, 'state')),
       docker: async (args) => {
+        if (args[0] === 'image') return INSPECTED
         const name = args[args.indexOf('--name') + 1]
-        if (args[0] === 'create') {
+        if (args[0] === 'run' || args[0] === 'create') {
           if (lost.has(name)) return { code: null, stdout: '', stderr: 'timed out' }
           containers.add(name)
           return { code: 0, stdout: '', stderr: '' }
@@ -717,7 +740,7 @@ test("a teardown result from before a restart doesn't start another one", async 
     const request = (n) => ({
       run_id: `00000000-0000-4000-8000-00000000000${n}`,
       route: 'claude',
-      kind: 'plain',
+      kind: 'tools',
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
@@ -730,7 +753,7 @@ test("a teardown result from before a restart doesn't start another one", async 
     while (!heldListing) await settle()
     clock += REMOVAL_DEADLINE_MS + 1000
     // A's create is lost, so Docker restarts once, and that restart finishes.
-    lost.add(`bench-turn-${request(2).run_id}`)
+    lost.add(`bench-tool-${request(2).run_id}-peer`)
     await assert.rejects(keeper.start(request(2), { gone: false }))
     while (restarts < 1 || keeper.dockerRecovery) await settle()
     // C starts on the new engine; then B's listing from before the restart answers, timed out.
@@ -750,7 +773,7 @@ test("a teardown result from before a restart doesn't start another one", async 
 })
 
 test('a teardown begun during a restart waits for it, so its late result starts no other', async () => {
-  const [{ TurnKeeper, REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
+  const [{ REMOVAL_DEADLINE_MS }, { Journal }] = await Promise.all([
     import(join(KEEPER_DIR, 'keeper.mjs')),
     import(join(KEEPER_DIR, 'journal.mjs')),
   ])
@@ -764,11 +787,12 @@ test('a teardown begun during a restart waits for it, so its late result starts 
     let holdListings = true
     const lost = new Set()
     const containers = new Set()
-    const keeper = new TurnKeeper({
+    const keeper = await readyKeeper({
       journal: new Journal(join(root, 'state')),
       docker: async (args) => {
+        if (args[0] === 'image') return INSPECTED
         const name = args[args.indexOf('--name') + 1]
-        if (args[0] === 'create') {
+        if (args[0] === 'run' || args[0] === 'create') {
           if (lost.has(name)) return { code: null, stdout: '', stderr: 'timed out' }
           containers.add(name)
           return { code: 0, stdout: '', stderr: '' }
@@ -802,7 +826,7 @@ test('a teardown begun during a restart waits for it, so its late result starts 
     const request = (n) => ({
       run_id: `00000000-0000-4000-8000-00000000000${n}`,
       route: 'claude',
-      kind: 'plain',
+      kind: 'tools',
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
@@ -811,7 +835,7 @@ test('a teardown begun during a restart waits for it, so its late result starts 
     const settle = () => delay(50)
     await keeper.start(request(1), { gone: false })
     // A's create is lost: a restart begins and is held.
-    lost.add(`bench-turn-${request(2).run_id}`)
+    lost.add(`bench-tool-${request(2).run_id}-peer`)
     await assert.rejects(keeper.start(request(2), { gone: false }))
     while (!finishRestart) await settle()
     // B is stopped during the restart, and its deadline passes before the restart returns.
@@ -838,10 +862,7 @@ test('a teardown begun during a restart waits for it, so its late result starts 
 })
 
 test('a full disk holds up neither a removal nor the restart for a lost create', async () => {
-  const [{ TurnKeeper }, { Journal }] = await Promise.all([
-    import(join(KEEPER_DIR, 'keeper.mjs')),
-    import(join(KEEPER_DIR, 'journal.mjs')),
-  ])
+  const { Journal } = await import(join(KEEPER_DIR, 'journal.mjs'))
   const root = await mkdtemp(join(tmpdir(), 'keeper-full-'))
   const turnsDir = await mkdtemp('/tmp/ks-')
   try {
@@ -856,10 +877,11 @@ test('a full disk holds up neither a removal nor the restart for a lost create',
       }
     }
     const lost = new Set()
-    const keeper = new TurnKeeper({
+    const keeper = await readyKeeper({
       journal: new FillingJournal(join(root, 'state')),
       docker: async (args) => {
         calls.push(args[0])
+        if (args[0] === 'image') return INSPECTED
         const name = args[args.indexOf('--name') + 1]
         if (args[0] === 'create' && lost.has(name)) {
           full = true
@@ -880,7 +902,7 @@ test('a full disk holds up neither a removal nor the restart for a lost create',
     const request = (n) => ({
       run_id: `00000000-0000-4000-8000-00000000000${n}`,
       route: 'claude',
-      kind: 'plain',
+      kind: 'tools',
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
@@ -888,7 +910,7 @@ test('a full disk holds up neither a removal nor the restart for a lost create',
     })
     // B runs; then A's create is lost just as the disk fills.
     await keeper.start(request(1), { gone: false })
-    lost.add(`bench-turn-${request(2).run_id}`)
+    lost.add(`bench-tool-${request(2).run_id}-peer`)
     // Not awaited: on a keeper that retries the journal write, this start never answers.
     const refused = keeper.start(request(2), { gone: false }).then(
       () => assert.fail('A started'),

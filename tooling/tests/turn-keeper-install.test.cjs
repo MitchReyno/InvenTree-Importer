@@ -136,7 +136,7 @@ test('a first install fences through Docker, removes every turn container, and p
   const v = await vm(t)
   await writeFile(
     join(v.fake, 'containers'),
-    'bench-turn-x\nbench-claude-egress\nbench-tool-y-peer\n',
+    'bench-tool-x\nbench-claude-egress\nbench-tool-y-peer\n',
   )
   const { code, stderr, calls } = await v.install(MARKER_1)
   assert.equal(code, 0, stderr)

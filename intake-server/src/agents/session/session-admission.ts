@@ -50,7 +50,7 @@ function guestShellProxy(config: Record<string, unknown>) {
   )
 }
 
-export function requireCodexSessionConfig(value: unknown, guestTools = false) {
+export function requireCodexSessionConfig(value: unknown, guest = false) {
   const config = policyRecord(value)
   const features = policyRecord(config.features)
   const skills = policyRecord(config.skills)
@@ -65,11 +65,11 @@ export function requireCodexSessionConfig(value: unknown, guestTools = false) {
   ]
   if (
     config.approval_policy !== 'never' ||
-    config.sandbox_mode !== (guestTools ? 'danger-full-access' : 'read-only') ||
-    features.shell_tool !== guestTools ||
-    features.view_image !== guestTools ||
-    config.web_search !== (guestTools ? 'live' : 'disabled') ||
-    (guestTools && !guestShellProxy(config)) ||
+    config.sandbox_mode !== (guest ? 'danger-full-access' : 'read-only') ||
+    features.shell_tool !== guest ||
+    features.view_image !== guest ||
+    config.web_search !== (guest ? 'live' : 'disabled') ||
+    (guest && !guestShellProxy(config)) ||
     policyRecord(features.code_mode).enabled !== false ||
     disabledFeatures.some((key) => features[key] !== false) ||
     policyRecord(skills.bundled).enabled !== false ||

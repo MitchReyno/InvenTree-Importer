@@ -124,7 +124,9 @@ describe('step-instructions', () => {
       const opening = run.events.find((event) => event.event === 'opening') as
         { text: string } | undefined
       assert.ok(opening, JSON.stringify(run.events))
-      assert.strictEqual((JSON.parse(opening.text) as Opening).stage_instructions, RESEARCH)
+      const read = JSON.parse(opening.text) as Opening
+      assert.include(JSON.stringify(read.brief), RESEARCH)
+      assert.match(read.instructions, /Operator guidance for this step: [^]*those win\.$/)
     },
   )
 })

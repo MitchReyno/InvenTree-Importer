@@ -14,7 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { Frames, frameLimit, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames, frameLimit } from '#/agents/shared-vm/frames.ts'
 import {
   awaitTrailer,
   RAW_OUTPUT_TRAILER_WAIT_MS,
@@ -37,9 +37,9 @@ import {
   coordinatorContext,
   coordinatorTurn,
   frameBytes,
+  guestCommand,
   guestManifest,
   guestOptions,
-  GUEST_CREDENTIAL,
   guestRoot,
   pairedGuestSocket,
   toolWorkerListening,
@@ -444,7 +444,7 @@ describe('shared-vm-raw-output', () => {
       const peer = wire(supervisor)
       peer.send({
         credential: worker.credential,
-        manifest: guestManifest('shared-vm-agent/4', 'claude'),
+        manifest: guestManifest('claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
         opening: { text: 'Opening', instructions: 'Rules', tools: [] },
         ...(offered ? { raw_output: { cutoff_ms: 10_000 } } : {}),
@@ -474,7 +474,7 @@ describe('shared-vm-raw-output', () => {
       const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
-          manifest: guestManifest('shared-vm-agent/4', 'claude'),
+          manifest: guestManifest('claude'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
           cwd: '/unused',
           signal: AbortSignal.timeout(10_000),
@@ -494,20 +494,9 @@ describe('shared-vm-raw-output', () => {
     }
   })
 
-  /** The guest's command for a direct API-key turn, as the coordinator sends it. */
-  function directCommand(rawOutput?: Record<string, unknown>) {
-    return {
-      protocol,
-      attemptId: randomUUID(),
-      lineage: randomUUID(),
-      turn: '1',
-      manifest: guestManifest('shared-vm-agent/1', 'claude'),
-      text: 'Opening',
-      instructions: 'Rules',
-      tools: [],
-      credential: GUEST_CREDENTIAL,
-      ...(rawOutput ? { raw_output: rawOutput } : {}),
-    }
+  /** The guest's command, asking for a raw output trailer when `rawOutput` is given. */
+  function trailerCommand(rawOutput?: Record<string, unknown>) {
+    return { ...guestCommand(), ...(rawOutput ? { raw_output: rawOutput } : {}) }
   }
 
   test('the guest offers the trailer and sends it after the final frame when asked', async (t) => {
@@ -523,7 +512,7 @@ describe('shared-vm-raw-output', () => {
       })
       const greeting = await turn.coordinator.frame()
       assert.strictEqual(greeting.raw_output, true, name)
-      turn.coordinator.send(directCommand(asked ? { cutoff_ms: 10_000 } : undefined))
+      turn.coordinator.send(trailerCommand(asked ? { cutoff_ms: 10_000 } : undefined))
       assert.deepEqual(await turn.coordinator.frame(), { failure: 'agent_turn_failed' }, name)
       if (asked) {
         assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() }, name)
@@ -535,7 +524,7 @@ describe('shared-vm-raw-output', () => {
 
   test('a probe of a turn asked for its trailer matches the journaled command', async (t) => {
     const root = await guestRoot(t)
-    const command = directCommand()
+    const command = trailerCommand()
     const first = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(first.socket, {
       ...guestOptions(root),
@@ -669,7 +658,7 @@ describe('shared-vm-raw-output', () => {
     const guestEvents = await dropEvents(async () => {
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
-          manifest: guestManifest('shared-vm-agent/4', 'codex'),
+          manifest: guestManifest('codex'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
           cwd: '/unused',
           signal: AbortSignal.timeout(10_000),
@@ -720,7 +709,7 @@ describe('shared-vm-raw-output', () => {
       runNative: leaves(capture(), new NativeSessionError('agent_turn_failed'), 30_000),
     })
     await turn.coordinator.frame()
-    turn.coordinator.send(directCommand({ cutoff_ms: 60_000 }))
+    turn.coordinator.send(trailerCommand({ cutoff_ms: 60_000 }))
     const started = performance.now()
     assert.deepEqual(await turn.coordinator.frame(), { failure: 'agent_turn_failed' })
     assert.ok(performance.now() - started < 1_000, 'the final frame waits for no finalization')
@@ -771,7 +760,7 @@ describe('shared-vm-raw-output', () => {
     const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
-        manifest: guestManifest('shared-vm-agent/4', 'claude'),
+        manifest: guestManifest('claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
         cwd: '/unused',
         signal: AbortSignal.timeout(10_000),
@@ -794,7 +783,7 @@ describe('shared-vm-raw-output', () => {
       runNative: leaves(capture(), new SessionResumeUnavailable()),
     })
     await turn.coordinator.frame()
-    turn.coordinator.send(directCommand({ cutoff_ms: 10_000 }))
+    turn.coordinator.send(trailerCommand({ cutoff_ms: 10_000 }))
     assert.strictEqual((await turn.coordinator.frame()).failure, 'resume_unavailable')
     assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() })
     await serving
@@ -815,7 +804,7 @@ describe('shared-vm-raw-output', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     await frames.send({
       credential: worker.credential,
-      manifest: guestManifest('shared-vm-agent/4', 'claude'),
+      manifest: guestManifest('claude'),
       identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
       opening: { text: 'Opening', instructions: 'Rules', tools: [] },
       raw_output: { cutoff_ms: 400 },
@@ -832,7 +821,7 @@ describe('shared-vm-raw-output', () => {
     })
     await turn.coordinator.frame()
     await new Promise((resolve) => setTimeout(resolve, 300))
-    turn.coordinator.send(directCommand({ cutoff_ms: 400 }))
+    turn.coordinator.send(trailerCommand({ cutoff_ms: 400 }))
     assert.deepEqual(await turn.coordinator.frame(), { done: true })
     assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'no trailer past its cutoff')
     await serving

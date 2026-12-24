@@ -18,7 +18,6 @@ describe('mcp-proxy', () => {
         forwarded = true
         return { status: 200, body: '{}' }
       },
-      true,
       'file',
       'fixture-key',
     )
@@ -54,14 +53,10 @@ describe('mcp-proxy', () => {
   /** Posts one provider request through a proxy that records what it forwards. */
   async function forwarded(t: TestHooks, body: string, delivery: EvidenceDelivery) {
     const requests: unknown[] = []
-    const proxy = await startMcpProxy(
-      async (request) => {
-        requests.push(request.mcp)
-        return { status: 200, body: '{"jsonrpc":"2.0","id":1,"result":{"content":[]}}' }
-      },
-      true,
-      delivery,
-    )
+    const proxy = await startMcpProxy(async (request) => {
+      requests.push(request.mcp)
+      return { status: 200, body: '{"jsonrpc":"2.0","id":1,"result":{"content":[]}}' }
+    }, delivery)
     testCleanup(t).after(() => proxy.close())
     const response = await fetch(proxy.toolUrl, {
       method: 'POST',
@@ -110,7 +105,6 @@ describe('mcp-proxy', () => {
         forwarded = true
         return { status: 200, body: '{}' }
       },
-      true,
       'file',
       'fixture-key',
     )
@@ -147,18 +141,14 @@ describe('mcp-proxy', () => {
       params: { name: 'ask', arguments: { preview: true } },
     })
     const requests: Record<string, unknown>[] = []
-    const proxy = await startMcpProxy(
-      async (message) => {
-        requests.push(message)
-        return {
-          status: 200,
-          body: previewReply(8, previewImages(1)),
-          releaseId: 'not-for-previews',
-        }
-      },
-      true,
-      'inline',
-    )
+    const proxy = await startMcpProxy(async (message) => {
+      requests.push(message)
+      return {
+        status: 200,
+        body: previewReply(8, previewImages(1)),
+        releaseId: 'not-for-previews',
+      }
+    }, 'inline')
     try {
       const response = await fetch(proxy.toolUrl, {
         method: 'POST',

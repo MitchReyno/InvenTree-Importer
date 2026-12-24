@@ -148,7 +148,7 @@ describe('shared-vm-credential-command', () => {
     testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'connect')
-    socket.write(`bench-lane/2 ${provider} subscription plain\n`)
+    socket.write(`bench-lane/2 ${provider} subscription tools\n`)
     return socket
   }
 
@@ -351,7 +351,7 @@ describe('shared-vm-credential-command', () => {
     async function outdatedOffer() {
       const socket = connectNet(port, '127.0.0.1')
       testCleanup(t).after(() => socket.destroy())
-      socket.write('bench-lane/1 claude plain\n')
+      socket.write('bench-lane/1 claude tools\n')
       await once(socket, 'close')
     }
     await outdatedOffer()

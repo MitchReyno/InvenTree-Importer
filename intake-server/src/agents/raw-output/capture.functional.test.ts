@@ -725,65 +725,60 @@ describe('raw-output-capture', () => {
     return h.root
   }
 
-  for (const { launch, guestTools } of [
-    { launch: 'tool', guestTools: true },
-    { launch: 'plain', guestTools: false },
-  ]) {
-    for (const mode of ['normal', 'claude-api-error'] as const) {
-      const outcome = mode === 'normal' ? 'finished' : 'failed'
-      test(`a ${outcome} Claude VM ${launch} turn redacts its mounted token by value and a saved one by pattern`, async (t) => {
-        const h = await harness(t)
-        const root = await guestRoot(t, h)
-        await writeFile(join(h.cwd, 'saved-token'), SAVED_TOKEN)
-        await writeFile(
-          join(h.cwd, 'fake-session.json'),
-          JSON.stringify({
-            mode,
-            tools: TOOLS,
-            toolProfile: guestTools,
-            canary: true,
-            printFiles: ['saved-token'],
-          }),
-        )
-        const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
-        const context = {
-          identity: { attemptId: 'attempt', turn: '1', lineage: 'lineage' },
-          manifest: { agent: selection('claude', 'subscription') },
-          cwd: h.cwd,
-          signal: signal(),
-          rawOutput: sink,
-        } as unknown as SessionDriverContext
-        const request = async (body: Record<string, unknown>) => {
-          if (typeof body.mcp !== 'string') {
-            return {}
-          }
-          const reply = await fetch(h.toolUrl, { method: 'POST', body: body.mcp })
-          return { status: reply.status, body: await reply.text() }
+  for (const mode of ['normal', 'claude-api-error'] as const) {
+    const outcome = mode === 'normal' ? 'finished' : 'failed'
+    test(`a ${outcome} Claude VM turn redacts its mounted token by value and a saved one by pattern`, async (t) => {
+      const h = await harness(t)
+      const root = await guestRoot(t, h)
+      await writeFile(join(h.cwd, 'saved-token'), SAVED_TOKEN)
+      await writeFile(
+        join(h.cwd, 'fake-session.json'),
+        JSON.stringify({
+          mode,
+          tools: TOOLS,
+          toolProfile: true,
+          canary: true,
+          printFiles: ['saved-token'],
+        }),
+      )
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
+      const context = {
+        identity: { attemptId: 'attempt', turn: '1', lineage: 'lineage' },
+        manifest: { agent: selection('claude', 'subscription') },
+        cwd: h.cwd,
+        signal: signal(),
+        rawOutput: sink,
+      } as unknown as SessionDriverContext
+      const request = async (body: Record<string, unknown>) => {
+        if (typeof body.mcp !== 'string') {
+          return {}
         }
-        const { text, instructions, tools } = sessionTurn(h)
-        const error = await settle(
-          nativeTurn(context, { text, instructions, tools }, request, guestTools, 'file', root),
-        )
-        assert.strictEqual(
-          error === undefined ? 'finished' : codeOf(error),
-          mode === 'normal' ? 'finished' : 'agent_turn_failed',
-        )
-        const printed = JSON.parse(await readFile(join(h.cwd, 'printed'), 'utf8')) as {
-          text: string
-        }
-        assert.ok(printed.text.includes(MOUNTED_TOKEN), 'the CLI printed its token')
-        assert.ok(printed.text.includes(SAVED_TOKEN), 'the CLI printed the saved token')
-        const record = await sink.take()
-        assert.ok(record)
-        assert.strictEqual(record.withheld, undefined)
-        assert.strictEqual(record.incomplete, false)
-        assert.match(
-          record.stdout.text,
-          /printed \[redacted: INTAKE_TOOL_CAPABILITY\] \[redacted: CLAUDE_CODE_OAUTH_TOKEN\] \[redacted: anthropic key\]/,
-        )
-        assertNoCanary(record, MOUNTED_TOKEN, SAVED_TOKEN)
-      })
-    }
+        const reply = await fetch(h.toolUrl, { method: 'POST', body: body.mcp })
+        return { status: reply.status, body: await reply.text() }
+      }
+      const { text, instructions, tools } = sessionTurn(h)
+      const error = await settle(
+        nativeTurn(context, { text, instructions, tools }, request, 'file', root),
+      )
+      assert.strictEqual(
+        error === undefined ? 'finished' : codeOf(error),
+        mode === 'normal' ? 'finished' : 'agent_turn_failed',
+      )
+      const printed = JSON.parse(await readFile(join(h.cwd, 'printed'), 'utf8')) as {
+        text: string
+      }
+      assert.ok(printed.text.includes(MOUNTED_TOKEN), 'the CLI printed its token')
+      assert.ok(printed.text.includes(SAVED_TOKEN), 'the CLI printed the saved token')
+      const record = await sink.take()
+      assert.ok(record)
+      assert.strictEqual(record.withheld, undefined)
+      assert.strictEqual(record.incomplete, false)
+      assert.match(
+        record.stdout.text,
+        /printed \[redacted: INTAKE_TOOL_CAPABILITY\] \[redacted: CLAUDE_CODE_OAUTH_TOKEN\] \[redacted: anthropic key\]/,
+      )
+      assertNoCanary(record, MOUNTED_TOKEN, SAVED_TOKEN)
+    })
   }
 
   test('an unregistered Claude token split across stdout and stderr writes is redacted whole', async () => {
