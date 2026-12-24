@@ -94,7 +94,7 @@ test('nothing can be cropped while media can’t be edited', () => {
   expect(screen.getByRole('button', { name: 'Prepare crop / rotation' })).toBeDisabled()
 })
 
-test('a file still waiting shows its state in words, with nothing to crop', () => {
+test('a file that couldn’t be read shows its state in words, with nothing to crop', () => {
   show([photoVersion(0x102, 2, { state: 'limit_exceeded', pages: [] })])
   expect(screen.getByText('Exact original · limit exceeded')).toBeVisible()
   expect(screen.queryByRole('button', { name: /Prepare crop/ })).toBeNull()

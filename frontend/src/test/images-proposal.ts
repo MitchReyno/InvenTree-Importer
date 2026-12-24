@@ -15,7 +15,7 @@ export function imageCrop(
   view: View = {},
   light: Light = {},
 ): ProcessingImageCropDto {
-  return {
+  const crop: ProcessingImageCropDto = {
     index,
     role: 'stock_image',
     recipe: {
@@ -46,6 +46,9 @@ export function imageCrop(
     document: false,
     ...extra,
   }
+  imagesProposal([crop])
+
+  return crop
 }
 
 /** A lot's Images proposal holding `crops`. */

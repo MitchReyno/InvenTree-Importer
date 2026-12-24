@@ -35,7 +35,10 @@ test('one step’s model is changed and set back without touching the others', a
   expect(within(research).getByRole('img', { name: 'Changed, not saved' })).toBeVisible()
   await save()
   const [sent] = server.sent()
-  expect(sent.stage_selections.research).toMatchObject({ provider: 'claude' })
+  expect(sent.stage_selections.research).toMatchObject({
+    provider: 'claude',
+    model: expect.stringMatching(/haiku/),
+  })
   expect({ ...sent.stage_selections, research: undefined }).toEqual({
     ...saved.stage_selections,
     research: undefined,

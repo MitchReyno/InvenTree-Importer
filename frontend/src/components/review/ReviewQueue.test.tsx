@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { a, b, batch, c, d, operatorReview, workspace } from '#/test/operator-review'
+import { a, approvedLot, b, batch, c, d, operatorReview, workspace } from '#/test/operator-review'
 import { render } from '#/test/render'
 import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
 
@@ -73,7 +73,7 @@ test('once enough are selected, only those can be changed', () => {
 test('an approved lot can be opened but not selected', () => {
   const review: OperatorReviewDto = {
     ...operatorReview,
-    lots: operatorReview.lots.map((lot) => (lot.lot_id === a ? { ...lot, approved: true } : lot)),
+    lots: operatorReview.lots.map((lot) => (lot.lot_id === a ? approvedLot(lot) : lot)),
   }
   show({ operatorReview: review })
   expect(box('Packet A')).toBeDisabled()

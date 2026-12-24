@@ -60,6 +60,7 @@ export function DefaultLocationField({
 
   function select(next: CaptureDefaultLocationSettingDto, nextDrafts: CaptureReferenceDraftDto[]) {
     selection.take()
+    setProblem('')
     onChange(next, nextDrafts)
   }
 
@@ -203,6 +204,7 @@ export function DefaultLocationField({
               disabled={disabled}
               onClick={() => {
                 parentChoice.take()
+                setProblem('')
                 editDraft({ parent: null })
               }}
             >

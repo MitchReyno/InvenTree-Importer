@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, OperatorLotDto } from '@invimport/contracts'
-import { a, b, batch, d, operatorReview } from '#/test/operator-review'
+import { a, approvedLot, b, batch, d, operatorReview } from '#/test/operator-review'
 import { render } from '#/test/render'
 import { ReviewTable, type ReviewTableProps } from './ReviewTable'
 
@@ -42,7 +42,7 @@ test.each<[string, Partial<OperatorLotDto>]>([
   ['Needs review', { review_state: 'unreviewed' }],
   ['1 warning', { review_state: 'reviewed', issues: packetB.issues }],
   ['2 warnings', { issues: [...packetB.issues, ...packetB.issues] }],
-  ['Approved', { approved: true, issues: packetB.issues }],
+  ['Approved', approvedLot({ ...packetA, issues: packetB.issues })],
 ])('a lot’s most pressing state is shown: %s', (state, change) => {
   expect(within(packet(change)).getByText(state)).toBeVisible()
 })
@@ -50,13 +50,14 @@ test.each<[string, Partial<OperatorLotDto>]>([
 test('a blocking problem comes before a warning', () => {
   const blocking = { ...packetB.issues[0], severity: 'blocking' as const }
   const shown = packet({ issues: [blocking, ...packetB.issues] })
+  expect(within(shown).getByText('1 blocking')).toBeVisible()
   expect(within(shown).queryByText(/warning/)).toBeNull()
   expect(within(shown).queryByText('Needs review')).toBeNull()
 })
 
 test('an excluded lot says why, whatever else it has', () => {
   const shown = packet({
-    approved: true,
+    ...approvedLot(packetA),
     excluded: { reason: 'Broken leads', at: '2026-11-02T12:00:00Z' },
   })
   expect(within(shown).getByText('Excluded')).toBeVisible()

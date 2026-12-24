@@ -123,6 +123,13 @@ test('a Part in a new category is always left out, and says why', () => {
   show(
     withPartC({
       category: { draft_id: id(960), kind: 'category' },
+      parameters: [
+        {
+          template: ref(903, 'parameter_template'),
+          category_mapping: { draft_id: id(961), kind: 'category_parameter' },
+          value: 'Carbon',
+        },
+      ],
     } as unknown as Partial<InventoryPartSpecDto>),
   )
   expect(leaveOut('Film 47R')).toBeChecked()

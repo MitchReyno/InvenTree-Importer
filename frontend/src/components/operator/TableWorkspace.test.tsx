@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { OperatorReviewDto } from '@invimport/contracts'
 import type { OperatorReviewClient } from '#/operator/types'
-import { a, b, batch, d, operatorReview } from '#/test/operator-review'
+import { a, approvedLot, b, batch, d, operatorReview } from '#/test/operator-review'
 import { render } from '#/test/render'
 import { TableWorkspace } from './TableWorkspace'
 
@@ -17,7 +17,7 @@ const clean = {
 }
 const approved: OperatorReviewDto = {
   ...clean,
-  lots: clean.lots.map((lot) => (lot.lot_id === a ? { ...lot, approved: true } : lot)),
+  lots: clean.lots.map((lot) => (lot.lot_id === a ? approvedLot(lot) : lot)),
 }
 
 function show(selected: string[], props: Partial<Props> = {}) {
@@ -102,11 +102,12 @@ test('merging opens on the selected lots', async () => {
   expect(screen.getByRole('dialog')).toHaveTextContent('Packet B')
 })
 
-test('an approved lot can be reviewed but not merged or moved', () => {
+test('an approved lot still selected can’t be reviewed, merged or moved', () => {
   show([a, b], { review: approved })
   expect(merge()).toBeDisabled()
   expect(move()).toBeDisabled()
-  expect(review()).toBeEnabled()
+  expect(review()).toBeDisabled()
+  expect(bar().getByRole('status')).toHaveTextContent('Fix blocking problems')
   expect(bar().getByText('Approved lots cannot be merged or moved.')).toBeVisible()
 })
 
@@ -122,6 +123,17 @@ test('all the lots shown are selected and cleared together', async () => {
   const all = box(/all/i)
   await userEvent.click(all)
   expect(new Set(setSelection.mock.lastCall![0])).toEqual(new Set(active))
+  await userEvent.click(all)
+  expect(setSelection).toHaveBeenLastCalledWith([])
+})
+
+test('selecting all passes over an approved lot, and clears again', async () => {
+  const { setSelection } = show([], { review: approved })
+  expect(box(/Packet A/)).toBeDisabled()
+  const all = box(/all/i)
+  await userEvent.click(all)
+  expect(new Set(setSelection.mock.lastCall![0])).toEqual(new Set([b, d]))
+  expect(all).toBeChecked()
   await userEvent.click(all)
   expect(setSelection).toHaveBeenLastCalledWith([])
 })

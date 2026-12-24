@@ -115,6 +115,8 @@ export function ReviewTable({
     return {
       id: lot.lot_id,
       label: lot.label,
+      // An approved lot is settled, so it never joins a selection.
+      unselectable: lot.approved,
       cells: {
         state: { value: '', content: <LotState lot={lot} /> },
         mpn: { value: facts.mpn ?? '' },
@@ -162,7 +164,8 @@ export function ReviewTable({
           selected,
           disabled,
           onToggle: toggle,
-          onToggleAll: () => toggleAll(lots.map((lot) => lot.lot_id)),
+          onToggleAll: () =>
+            toggleAll(lots.filter((lot) => !lot.approved).map((lot) => lot.lot_id)),
         }}
       />
       {!lots.length && <Empty>No lots match this filter.</Empty>}

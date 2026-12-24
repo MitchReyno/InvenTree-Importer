@@ -128,6 +128,10 @@ test('one that can’t be read keeps the previous choice, and says so', async ()
   await pick('Default location', /^Shelf 5/)
   expect(onChange).not.toHaveBeenCalled()
   expect(screen.getByRole('alert')).toHaveTextContent('The previous choice is kept.')
+
+  // Removing it settles the problem: there is no previous choice left to keep.
+  await userEvent.click(button('Remove default location')!)
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('only the latest of two choices is applied, whichever is read first', async () => {
@@ -191,6 +195,15 @@ test('a parent can be taken away, even one still being read', async () => {
   await act(async () => read.resolve(seen('44')))
   expect(onChange.mock.calls).toEqual([[drafted, [draft()]]])
   expect(button('No parent location')).toBeNull()
+})
+
+test('a parent that can’t be read keeps the one before, until that is taken away', async () => {
+  const { onChange } = show(drafted, [draft({ parent: reference('43') })], async () => null)
+  await pick('Parent location', /^Shelf 5/)
+  expect(screen.getByRole('alert')).toHaveTextContent('The previous choice is kept.')
+  expect(onChange).not.toHaveBeenCalled()
+  await userEvent.click(button('No parent location')!)
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test.each([

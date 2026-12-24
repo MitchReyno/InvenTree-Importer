@@ -32,7 +32,6 @@ frontend/src/components/batches/RestoredTab.tsx unit-test
 frontend/src/components/capture/CaptureEditor.tsx unit-test
 frontend/src/components/capture/EvidencePanel.tsx unit-test
 frontend/src/components/capture/PartCreationFields.tsx unit-test
-frontend/src/components/capture/SupplierField.tsx unit-test
 frontend/src/components/capture/fixtures/CaptureSettingsProof.tsx unit-test
 frontend/src/components/changes/RoundOutcome.tsx unit-test
 frontend/src/components/changes/fixtures/ChangesProof.tsx unit-test

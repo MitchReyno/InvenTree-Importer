@@ -87,13 +87,11 @@ test('a form for a session of several lots names its lot', () => {
   expect(form(LABELS.replace('question:', 'question for Packet A:'))).toBeVisible()
 })
 
-test('an answer is checked against the capture revision its form was opened on', async () => {
-  const { answer, update } = show()
+test('a draft keeps its form when the capture revision moves, and says it changed', async () => {
+  const { update } = show()
   await userEvent.type(number(), '180')
   update({ captureRevision: '5' })
-  // The draft stays, and so does the revision it was written against.
   expect(number()).toHaveValue('180')
-  expect(answer).not.toHaveBeenCalled()
   expect(form(COUNT)).toHaveTextContent(/changed/i)
 })
 
@@ -126,28 +124,25 @@ test('while one form holds a draft the others wait for it', async () => {
 })
 
 /** Sends the count, whose question then closes. */
-async function sendCount(update: (next: Partial<Props>) => void, left: Props['questions']) {
+async function sendCount({ answer, update }: ReturnType<typeof show>, left: Props['questions']) {
   await userEvent.type(number(), '180')
   await userEvent.click(send(COUNT))
-  await waitFor(() => expect(document.activeElement).not.toBe(number()))
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce())
   update({ questions: left, captureRevision: '5' })
 }
 
 test('once an answer is saved, focus moves to the next form', async () => {
-  const { update } = show({ questions: [count, labels] })
-  await sendCount(update, [labels])
+  await sendCount(show({ questions: [count, labels] }), [labels])
   await waitFor(() => expect(form(LABELS)).toContainElement(document.activeElement as HTMLElement))
 })
 
 test('and to the answered group after the last', async () => {
-  const { update } = show({ questions: [count] })
-  await sendCount(update, [])
+  await sendCount(show({ questions: [count] }), [])
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Answered' })).toHaveFocus())
 })
 
 test('or to the drawer’s title, with no answered group to show', async () => {
-  const { update } = show({ questions: [count] }, false)
-  await sendCount(update, [])
+  await sendCount(show({ questions: [count] }, false), [])
   await waitFor(() =>
     expect(screen.getByRole('heading', { name: 'Examine session' })).toHaveFocus(),
   )

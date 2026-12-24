@@ -94,7 +94,7 @@ test('until it is edited, the form follows the newest read', () => {
 })
 
 test.each([
-  [404, 'batch_default_not_found', /isn't in InvenTree any more/],
+  [422, 'batch_default_not_found', /isn't in InvenTree any more/],
   [503, 'catalogue_unavailable', /couldn't be checked, so nothing was saved/],
 ])('a %i %s keeps the choice, to change or save again', async (status, code, words) => {
   const client = refuse(status, code)
