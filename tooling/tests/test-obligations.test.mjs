@@ -230,6 +230,32 @@ test('a file whose functions only pass their own parameters on is forwarding', (
   }
 })
 
+test('a file that makes a React context and only reads it is forwarding', () => {
+  const imports = "import { createContext, useContext, useMemo } from 'react'\n"
+  const made = 'export const Shown = createContext<string | undefined>(undefined)\n'
+  const read = 'export function useShown() {\n  return useContext(Shown)\n}\n'
+  for (const text of [
+    `${made}${read}`,
+    'export const Shown = createContext({ on: false, set: () => {} })\nexport const useShown = () => useContext(Shown)\n',
+    `${made}const Other = createContext(1)\n${read}export function useOther() {\n  return useContext(Other)\n}\n`,
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'forwarding', text)
+  }
+  for (const text of [
+    // Refusing a missing provider, or working anything out, is logic.
+    `${made}export function useShown() {\n  const shown = useContext(Shown)\n  if (!shown) {\n    throw new Error('x')\n  }\n  return shown\n}\n`,
+    `${made}export function useShown() {\n  return useContext(Shown) ?? ''\n}\n`,
+    // Only a context is read this way, only by useContext, and only one the file makes here.
+    `${made}export function useShown() {\n  return useMemo(Shown)\n}\n`,
+    `const Shown = other()\n${read}`,
+    `let Shown = createContext(1)\n${read}`,
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)
+  }
+  // The names must be React's, or at least imported.
+  assert.equal(classOf(`function createContext() {}\n${made}${read}`, 'x.ts'), 'logic')
+})
+
 test('a component file is read as TSX, and a file that does not parse is refused by name', () => {
   assert.equal(classOf('export function A() {\n  return <b>a</b>\n}\n', 'A.tsx'), 'logic')
   assert.throws(() => classOf('export function (\n', 'broken.ts'), /broken\.ts/)

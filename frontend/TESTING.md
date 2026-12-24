@@ -22,6 +22,8 @@
 A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`.
 A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
+The `unit` files share one environment per worker, so modules stay loaded from one file to the next. A test that changes a module's own state or uses fake timers puts it back in `afterEach`, and none uses `vi.mock`.
+
 A unit file is TypeScript without JSX. A test that renders goes in a `*.test.tsx` file.
 
 A large suite is split by area into files named after their subject: `App.<area>.feature.test.tsx` in `src/`, and `<Component>.<area>.test.tsx` next to its component, such as `components/review/records/RecordsStage.descriptions.test.tsx`.
