@@ -52,7 +52,6 @@ frontend/src/components/masthead/ElectronicsCurrent.tsx unit-test
 frontend/src/components/masthead/MastheadField.tsx unit-test
 frontend/src/components/masthead/PhoneMenu.tsx unit-test
 frontend/src/components/masthead/ResumeBatch.tsx unit-test
-frontend/src/components/masthead/StageRow.tsx unit-test
 frontend/src/components/masthead/fixtures/HeaderDisclosureProof.tsx unit-test
 frontend/src/components/masthead/fixtures/HeaderStatusProof.tsx unit-test
 frontend/src/components/media/EvidenceDragContext.tsx unit-test
@@ -79,8 +78,6 @@ frontend/src/components/processing/figures/QuestionFigureDialog.tsx unit-test
 frontend/src/components/processing/fixtures/question-figures.ts unit-test
 frontend/src/components/processing/fixtures/session-history.ts unit-test
 frontend/src/components/processing/history-row-styles.ts unit-test
-frontend/src/components/processing/history/HistoryEntryDetails.tsx unit-test
-frontend/src/components/processing/history/HistoryLink.tsx unit-test
 frontend/src/components/processing/images/ImagesCropCard.tsx unit-test
 frontend/src/components/processing/images/ImagesProposalSection.tsx unit-test
 frontend/src/components/processing/images/ImagesRedoForm.tsx unit-test
@@ -89,10 +86,7 @@ frontend/src/components/processing/images/ProcessingImageCard.tsx unit-test
 frontend/src/components/processing/match/MatchQuestionForm.tsx unit-test
 frontend/src/components/processing/match/ProcessingMatch.tsx unit-test
 frontend/src/components/processing/questions/StepInput.tsx unit-test
-frontend/src/components/processing/session/AttemptDivider.tsx unit-test
-frontend/src/components/processing/session/ConversationRow.tsx unit-test
 frontend/src/components/processing/session/DrawerAnswers.tsx unit-test
-frontend/src/components/processing/session/SessionDrawerHeader.tsx unit-test
 frontend/src/components/processing/session/SessionPage.tsx unit-test
 frontend/src/components/processing/session/SessionRowItem.tsx unit-test
 frontend/src/components/query/ServerStateProvider.tsx unit-test
