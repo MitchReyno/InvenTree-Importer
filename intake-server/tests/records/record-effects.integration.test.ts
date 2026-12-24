@@ -1,0 +1,721 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, test, describe } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
+import { manualFixture } from '#test/support/manual.ts'
+import { executeManualDispatch } from '#/review/runner/runner.service.ts'
+import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
+import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
+
+useSystemClock()
+
+describe('record-effects', () => {
+  type Fixture = Awaited<ReturnType<typeof manualFixture>>
+
+  async function prepare(fixture: Fixture, batch: CaptureSnapshotDto, lotId: string) {
+    const scope = { expected_batch_revision: batch.revision, selected_lot_ids: [lotId] }
+    const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
+    return fixture.http(`/batches/${batch.id}/preparations`, scope)
+  }
+
+  function approval(preview: ManualPreviewDto) {
+    return {
+      preparation_id: preview.id,
+      expected_plan_sha256: preview.plan_sha256,
+      expected_review_fingerprint: preview.review_fingerprint,
+      selected_lot_ids: preview.selected_lot_ids,
+      expected_target_revision: preview.target_revision,
+    }
+  }
+
+  async function apply(fixture: Fixture, runId: string) {
+    const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const started = await fixture.http(`/runs/${runId}/start`, {
+      expected_run_revision: before.revision,
+    })
+    assert.strictEqual(started.status, 200, JSON.stringify(started.value))
+    const command = (
+      await fixture.db.pool.query(
+        'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+        [runId],
+      )
+    ).rows[0]
+    return executeManualDispatch(
+      fixture.runner.pool,
+      fixture.runnerConfig,
+      command.workflow_id,
+      JSON.parse(command.payload_bytes.toString('utf8')),
+      undefined,
+      inProcessDispatchApply(fixture),
+    )
+  }
+
+  /** Packet A resolves to the batch default, which becomes a new-location draft. */
+  async function draftedBatch(fixture: Fixture, parentPk: string | null = '43') {
+    const capture = await fixture.seedCapture()
+    const batch = capture.batch
+    const parentObservation = parentPk
+      ? batch.observations.find((item) => item.model === 'location' && item.pk === parentPk)!
+      : null
+    const locationDraft = randomUUID()
+    const companyDraft = randomUUID()
+    await capture.edit({
+      kind: 'batch_settings',
+      title: batch.title,
+      default_location: { mode: 'draft', draft_id: locationDraft },
+      intent: {
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      notes: { batch: null, order: null },
+      drafts: [
+        {
+          draft_id: locationDraft,
+          kind: 'location',
+          value: {
+            name: 'Reel shelf',
+            description: 'Opened reels',
+            parent: parentObservation
+              ? {
+                  observation_id: parentObservation.id,
+                  target_context_id: parentObservation.target_context_id,
+                  model: 'location',
+                  pk: parentObservation.pk,
+                }
+              : null,
+          },
+        },
+        {
+          draft_id: companyDraft,
+          kind: 'company',
+          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
+        },
+      ],
+    })
+    return { capture, locationDraft, companyDraft }
+  }
+
+  async function approved(fixture: Fixture, batch: CaptureSnapshotDto, lotId: string) {
+    const prepared = await prepare(fixture, batch, lotId)
+    assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+    const preview = prepared.value.preparation as ManualPreviewDto
+    const accepted = await fixture.http(
+      `/preparations/${preview.id}/approvals`,
+      approval(preview),
+      randomUUID(),
+    )
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+    return accepted.value.run_id as string
+  }
+
+  async function posts(fixture: Fixture, path: string) {
+    return (await fixture.fake.records()).filter(
+      (value) => value.method === 'POST' && value.path === path,
+    ).length
+  }
+
+  test(
+    'autosaved drafts create nothing; one approved run creates the location, supplier and stock',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture, locationDraft, companyDraft } = await draftedBatch(fixture)
+        assert.strictEqual(
+          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
+          0,
+          'autosave never creates inventory records',
+        )
+        const prepared = await prepare(fixture, capture.batch, capture.a.id)
+        assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
+        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+        const preview = prepared.value.preparation as ManualPreviewDto
+        assert.strictEqual(preview.capability, 'owned-fake-effects/2')
+        assert.deepEqual(
+          preview.supported_effects?.map((effect) => [effect.kind, effect.operation_key]),
+          [
+            ['create_location', locationCreateKey(locationDraft)],
+            ['create_company', companyCreateKey(companyDraft)],
+          ],
+        )
+        assert.strictEqual(preview.effects[0].location_id, null)
+        assert.strictEqual(
+          preview.effects[0].location_operation_key,
+          locationCreateKey(locationDraft),
+        )
+        assert.strictEqual(
+          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
+          0,
+          'preparation only reads',
+        )
+        const accepted = await fixture.http(
+          `/preparations/${preview.id}/approvals`,
+          approval(preview),
+          randomUUID(),
+        )
+        assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+        const result = await apply(fixture, accepted.value.run_id)
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+        const posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
+        assert.deepEqual(
+          posts.map((value) => value.path),
+          ['/api/stock/location/', '/api/company/', '/api/stock/'],
+        )
+        assert.deepEqual(JSON.parse(posts[0].body.toString()), {
+          name: 'Reel shelf',
+          description: 'Opened reels',
+          parent: '43',
+        })
+        assert.deepEqual(JSON.parse(posts[1].body.toString()), {
+          name: 'Acme Reels',
+          description: '',
+          is_supplier: true,
+          is_manufacturer: true,
+        })
+        const location = (
+          await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
+        ).rows[0].pk
+        assert.strictEqual(JSON.parse(posts[2].body.toString()).location, String(location))
+        const stored = (
+          await fixture.db.pool.query('SELECT family,body FROM fake_record ORDER BY pk')
+        ).rows
+        assert.deepEqual(
+          stored.map((row) => row.family),
+          ['location', 'company'],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'one preparation can both inherit a reused new location and select it explicitly',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture } = await draftedBatch(fixture)
+        const runId = await approved(fixture, capture.batch, capture.a.id)
+        assert.strictEqual((await apply(fixture, runId)).state, 'settled_complete')
+        const locationPk = String(
+          (await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'"))
+            .rows[0].pk,
+        )
+        await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
+        await capture.edit({
+          kind: 'add_lot',
+          label: 'Packet C',
+          note: '5 counted pieces.',
+          part_subject_id: capture.partId,
+        })
+        const c = capture.batch.lots.find((value) => value.label === 'Packet C')!
+        const observed = await fixture.http(`/batches/${capture.batch.id}/observations`, {
+          model: 'location',
+          pk: locationPk,
+        })
+        assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+        await capture.edit({
+          kind: 'lot',
+          id: c.id,
+          quantity: { mode: 'set', value: '5' },
+          location: {
+            mode: 'set',
+            value: {
+              observation_id: observed.value.id,
+              target_context_id: observed.value.target_context_id,
+              model: 'location',
+              pk: locationPk,
+            },
+          },
+        })
+        const scope = {
+          expected_batch_revision: capture.batch.revision,
+          selected_lot_ids: [capture.b.id, c.id],
+        }
+        assert.strictEqual(
+          (await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)).status,
+          200,
+        )
+        const prepared = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
+        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+        const preview = prepared.value.preparation as ManualPreviewDto
+        const accepted = await fixture.http(
+          `/preparations/${preview.id}/approvals`,
+          approval(preview),
+          randomUUID(),
+        )
+        assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+        assert.strictEqual((await apply(fixture, accepted.value.run_id)).state, 'settled_complete')
+        const stock = (await fixture.fake.records()).filter(
+          (value) => value.method === 'POST' && value.path === '/api/stock/',
+        )
+        assert.deepEqual(
+          stock.slice(1).map((value) => JSON.parse(value.body.toString()).location),
+          [locationPk, locationPk],
+        )
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1, 'never created twice')
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  /** Selects recovery or inspection keys on a run and executes that dispatch. */
+  async function recover(fixture: Fixture, runId: string, selection: Record<string, string[]>) {
+    const current = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const chosen = await fixture.http(`/runs/${runId}/recover`, {
+      expected_run_revision: current.revision,
+      ...selection,
+    })
+    assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
+    const command = (
+      await fixture.db.pool.query(
+        'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+        [runId],
+      )
+    ).rows[0]
+    return executeManualDispatch(
+      fixture.runner.pool,
+      fixture.runnerConfig,
+      command.workflow_id,
+      JSON.parse(command.payload_bytes.toString('utf8')),
+      undefined,
+      inProcessDispatchApply(fixture),
+    )
+  }
+
+  /** Changes the stored location and has the run that created it inspect that create. */
+  async function invalidateLocation(fixture: Fixture, runId: string, locationDraft: string) {
+    await fixture.db.pool.query(
+      "UPDATE fake_record SET body=jsonb_set(body,'{name}','\"Renamed\"') WHERE family='location'",
+    )
+    await recover(fixture, runId, { assessment_keys: [locationCreateKey(locationDraft)] })
+    const inspected = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    assert.strictEqual(
+      inspected.supported_effects!.find((effect) => effect.kind === 'create_location')!
+        .verification,
+      'missing_or_changed',
+    )
+  }
+
+  test(
+    'a same-run new location inspected as changed blocks new stock but not stock inspection',
+    { timeout: 90000 },
+    async () => {
+      const blocked = await manualFixture({ records: true })
+      try {
+        const { capture, locationDraft } = await draftedBatch(blocked)
+        const runId = await approved(blocked, capture.batch, capture.a.id)
+        await blocked.fake.fault('read_unavailable')
+        assert.strictEqual((await apply(blocked, runId)).state, 'settled_incomplete')
+        await blocked.fake.fault('none')
+        await recover(blocked, runId, { effect_keys: [locationCreateKey(locationDraft)] })
+        assert.strictEqual(await posts(blocked, '/api/stock/location/'), 1)
+        await invalidateLocation(blocked, runId, locationDraft)
+        await recover(blocked, runId, { effect_keys: [capture.a.id] })
+        assert.strictEqual(
+          await posts(blocked, '/api/stock/'),
+          0,
+          'no stock into the changed location',
+        )
+      } finally {
+        await blocked.dispose()
+      }
+      const inspected = await manualFixture({ records: true })
+      try {
+        const { capture, locationDraft } = await draftedBatch(inspected)
+        const runId = await approved(inspected, capture.batch, capture.a.id)
+        assert.strictEqual((await apply(inspected, runId)).state, 'settled_complete')
+        await invalidateLocation(inspected, runId, locationDraft)
+        const before = (await inspected.fake.records()).filter((v) => v.method === 'GET').length
+        await recover(inspected, runId, { assessment_keys: [capture.a.id] })
+        const after = (await inspected.fake.records()).filter((v) => v.method === 'GET').length
+        assert.ok(after > before, 'the inspection reads the stock')
+        const run = (await inspected.http(`/runs/${runId}`)).value as ManualRunDto
+        assert.strictEqual(
+          run.supported_effects!.find((effect) => effect.operation_key === capture.a.id)!
+            .verification,
+          'matches',
+        )
+      } finally {
+        await inspected.dispose()
+      }
+    },
+  )
+
+  /** Run A creates the records; run B reuses them for Packet B and settles before its stock. */
+  async function reusingRun(fixture: Fixture) {
+    const drafted = await draftedBatch(fixture)
+    const { capture } = drafted
+    const first = await approved(fixture, capture.batch, capture.a.id)
+    assert.strictEqual((await apply(fixture, first)).state, 'settled_complete')
+    await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
+    const later = await approved(fixture, capture.batch, capture.b.id)
+    const dispatch = (runId: string, selection: Record<string, string[]>) =>
+      recover(fixture, runId, selection)
+    /** Changes the stored record and has run A inspect its create, which reports the change. */
+    async function invalidate(family: 'location' | 'company') {
+      await fixture.db.pool.query(
+        "UPDATE fake_record SET body=jsonb_set(body,'{name}','\"Renamed\"') WHERE family=$1",
+        [family],
+      )
+      const key =
+        family === 'location'
+          ? locationCreateKey(drafted.locationDraft)
+          : companyCreateKey(drafted.companyDraft)
+      await dispatch(first, { assessment_keys: [key] })
+      const inspected = (await fixture.http(`/runs/${first}`)).value as ManualRunDto
+      assert.strictEqual(
+        inspected.supported_effects!.find((effect) => effect.operation_key === key)!.verification,
+        'missing_or_changed',
+      )
+    }
+    return { capture, first, later, dispatch, invalidate }
+  }
+
+  for (const family of ['location', 'company'] as const) {
+    test(
+      `a resumed run never stocks while a reused ${family} has since been inspected as changed`,
+      { timeout: 60000 },
+      async () => {
+        const fixture = await manualFixture({ records: true })
+        try {
+          const { capture, later, dispatch, invalidate } = await reusingRun(fixture)
+          await fixture.fake.fault('read_unavailable')
+          assert.strictEqual((await apply(fixture, later)).state, 'settled_incomplete')
+          await fixture.fake.fault('none')
+          assert.strictEqual(await posts(fixture, '/api/stock/'), 1)
+          await invalidate(family)
+          await dispatch(later, { effect_keys: [capture.b.id] })
+          assert.strictEqual(
+            await posts(fixture, '/api/stock/'),
+            1,
+            'no stock while the reuse is unusable',
+          )
+          const resumed = (await fixture.http(`/runs/${later}`)).value as ManualRunDto
+          assert.strictEqual(resumed.state, 'settled_incomplete')
+        } finally {
+          await fixture.dispose()
+        }
+      },
+    )
+  }
+
+  test(
+    'stock already placed in a reused location can still be inspected after that location changes',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture, later, dispatch, invalidate } = await reusingRun(fixture)
+        assert.strictEqual((await apply(fixture, later)).state, 'settled_complete')
+        await invalidate('location')
+        const before = (await fixture.fake.records()).filter(
+          (value) => value.method === 'GET',
+        ).length
+        await dispatch(later, { assessment_keys: [capture.b.id] })
+        const reads = (await fixture.fake.records()).filter(
+          (value) => value.method === 'GET',
+        ).length
+        assert.ok(reads > before, 'the inspection reads the stock')
+        const inspected = (await fixture.http(`/runs/${later}`)).value as ManualRunDto
+        const stock = inspected.supported_effects!.find(
+          (effect) => effect.operation_key === capture.b.id,
+        )!
+        assert.strictEqual(stock.verification, 'matches')
+        assert.strictEqual(await posts(fixture, '/api/stock/'), 2)
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a later lot reuses the confirmed new location and supplier without creating them again',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture } = await draftedBatch(fixture)
+        const first = await prepare(fixture, capture.batch, capture.a.id)
+        const preview = first.value.preparation as ManualPreviewDto
+        const accepted = await fixture.http(
+          `/preparations/${preview.id}/approvals`,
+          approval(preview),
+          randomUUID(),
+        )
+        assert.strictEqual((await apply(fixture, accepted.value.run_id)).state, 'settled_complete')
+        const created = (
+          await fixture.db.pool.query('SELECT family,pk FROM fake_record ORDER BY pk')
+        ).rows.map((row) => [row.family, String(row.pk)])
+        await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
+        const second = await prepare(fixture, capture.batch, capture.b.id)
+        assert.strictEqual(second.value.status, 'prepared', JSON.stringify(second.value))
+        const reused = second.value.preparation as ManualPreviewDto
+        assert.deepEqual(reused.supported_effects, [], 'no record is created twice')
+        const run = await fixture.http(
+          `/preparations/${reused.id}/approvals`,
+          approval(reused),
+          randomUUID(),
+        )
+        assert.strictEqual(run.status, 200, JSON.stringify(run.value))
+        assert.strictEqual((await apply(fixture, run.value.run_id)).state, 'settled_complete')
+        const posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
+        assert.deepEqual(
+          posts.map((value) => value.path),
+          ['/api/stock/location/', '/api/company/', '/api/stock/', '/api/stock/'],
+        )
+        assert.strictEqual(JSON.parse(posts[3].body.toString()).location, created[0][1])
+        assert.strictEqual(
+          (await fixture.db.pool.query('SELECT 1 FROM fake_record')).rows.length,
+          2,
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a lost create acknowledgement stays unknown under the original operation through restart',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture, locationDraft } = await draftedBatch(fixture)
+        const runId = await approved(fixture, capture.batch, capture.a.id)
+        await fixture.fake.fault('record_drop_response')
+        assert.strictEqual((await apply(fixture, runId)).state, 'recovery_required')
+        await fixture.fake.fault('none')
+        let state = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        const create = state.supported_effects!.find((effect) => effect.kind === 'create_location')!
+        assert.strictEqual(create.operation_key, locationCreateKey(locationDraft))
+        assert.strictEqual(create.certainty, 'unknown')
+        assert.deepEqual(create.remote_pks, [])
+        assert.strictEqual(create.recovery_action, null, 'an unattributed create has no recovery')
+        // A restart re-dispatches the original run; it never sends the create again.
+        const command = (
+          await fixture.db.pool.query(
+            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            [runId],
+          )
+        ).rows[0]
+        await executeManualDispatch(
+          fixture.runner.pool,
+          fixture.runnerConfig,
+          command.workflow_id,
+          JSON.parse(command.payload_bytes.toString('utf8')),
+          undefined,
+          inProcessDispatchApply(fixture),
+        ).catch(() => undefined)
+        state = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        assert.strictEqual(state.state, 'recovery_required')
+        const recover = await fixture.http(`/runs/${runId}/recover`, {
+          expected_run_revision: state.revision,
+          effect_keys: [create.operation_key],
+        })
+        assert.strictEqual(recover.status, 409, 'resuming an uncertain create is refused')
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
+        assert.strictEqual(await posts(fixture, '/api/company/'), 0)
+        assert.strictEqual(await posts(fixture, '/api/stock/'), 0)
+        // A later lot with the same draft cannot mint a new create while the original is unknown.
+        await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
+        const later = await fixture.http(`/batches/${capture.batch.id}/reviews`, {
+          expected_batch_revision: capture.batch.revision,
+          selected_lot_ids: [capture.b.id],
+        })
+        assert.strictEqual(later.status, 409)
+        assert.strictEqual(later.value.code, 'source_history_unsettled')
+        const searched = (await fixture.fake.records()).filter(
+          (value) => value.method === 'GET' && /[?&](search|name)=/.test(value.path),
+        )
+        assert.deepEqual(searched, [], 'no lookup by name ever settles a create')
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a malformed but attributed create is confirmed only by an explicit original-output check',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture } = await draftedBatch(fixture)
+        const runId = await approved(fixture, capture.batch, capture.a.id)
+        await fixture.fake.fault('record_malformed')
+        assert.strictEqual((await apply(fixture, runId)).state, 'recovery_required')
+        await fixture.fake.fault('none')
+        const state = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        const create = state.supported_effects!.find((effect) => effect.kind === 'create_location')!
+        assert.strictEqual(create.certainty, 'unknown')
+        assert.strictEqual(create.remote_pks.length, 1)
+        assert.strictEqual(create.recovery_action, 'verify_effect')
+        const selected = await fixture.http(`/runs/${runId}/recover`, {
+          expected_run_revision: state.revision,
+          assessment_keys: [create.operation_key],
+        })
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+        const command = (
+          await fixture.db.pool.query(
+            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            [runId],
+          )
+        ).rows[0]
+        await executeManualDispatch(
+          fixture.runner.pool,
+          fixture.runnerConfig,
+          command.workflow_id,
+          JSON.parse(command.payload_bytes.toString('utf8')),
+          undefined,
+          inProcessDispatchApply(fixture),
+        )
+        const verified = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        const confirmed = verified.supported_effects!.find(
+          (effect) => effect.kind === 'create_location',
+        )!
+        assert.strictEqual(confirmed.certainty, 'confirmed')
+        assert.strictEqual(confirmed.verification, 'matches')
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1, 'never created twice')
+        async function resume(key: string) {
+          const current = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+          const chosen = await fixture.http(`/runs/${runId}/recover`, {
+            expected_run_revision: current.revision,
+            effect_keys: [key],
+          })
+          assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
+          const next = (
+            await fixture.db.pool.query(
+              'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+              [runId],
+            )
+          ).rows[0]
+          return executeManualDispatch(
+            fixture.runner.pool,
+            fixture.runnerConfig,
+            next.workflow_id,
+            JSON.parse(next.payload_bytes.toString('utf8')),
+            undefined,
+            inProcessDispatchApply(fixture),
+          )
+        }
+        const company = verified.supported_effects!.find(
+          (effect) => effect.kind === 'create_company',
+        )!
+        await resume(company.operation_key)
+        assert.strictEqual((await resume(capture.a.id)).state, 'settled_complete')
+        // The recovered output is reused by a later lot through approval, never created again.
+        await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
+        const laterRun = await approved(fixture, capture.batch, capture.b.id)
+        assert.strictEqual((await apply(fixture, laterRun)).state, 'settled_complete')
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
+        assert.strictEqual(await posts(fixture, '/api/company/'), 1)
+        const stocks = await fixture.fake.stocks()
+        assert.strictEqual(stocks.length, 2)
+        assert.strictEqual(stocks[1].location, confirmed.remote_pks[0])
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a stock line never runs without its confirmed new location, even when resumed alone',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ records: true })
+      try {
+        const { capture, locationDraft } = await draftedBatch(fixture)
+        const runId = await approved(fixture, capture.batch, capture.a.id)
+        await fixture.fake.fault('read_unavailable')
+        assert.strictEqual((await apply(fixture, runId)).state, 'settled_incomplete')
+        await fixture.fake.fault('none')
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 0)
+        async function resume(key: string) {
+          const current = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+          const selected = await fixture.http(`/runs/${runId}/recover`, {
+            expected_run_revision: current.revision,
+            effect_keys: [key],
+          })
+          assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+          const command = (
+            await fixture.db.pool.query(
+              'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+              [runId],
+            )
+          ).rows[0]
+          return executeManualDispatch(
+            fixture.runner.pool,
+            fixture.runnerConfig,
+            command.workflow_id,
+            JSON.parse(command.payload_bytes.toString('utf8')),
+            undefined,
+            inProcessDispatchApply(fixture),
+          )
+        }
+        await resume(capture.a.id)
+        assert.strictEqual(await posts(fixture, '/api/stock/'), 0, 'no stock without its location')
+        await resume(locationCreateKey(locationDraft))
+        await resume(capture.a.id)
+        assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
+        assert.strictEqual(await posts(fixture, '/api/stock/'), 1)
+        const location = (
+          await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
+        ).rows[0].pk
+        assert.strictEqual((await fixture.fake.stocks())[0].location, String(location))
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a /3 runner prepares and applies a plan that creates a new location and stock in it',
+    { timeout: 60000 },
+    async () => {
+      const fixture = await manualFixture({ stage: true })
+      try {
+        const { capture, locationDraft } = await draftedBatch(fixture)
+        const prepared = await prepare(fixture, capture.batch, capture.a.id)
+        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+        const preview = prepared.value.preparation as ManualPreviewDto
+        assert.strictEqual(preview.capability, 'owned-fake-effects/3')
+        assert.strictEqual(
+          preview.effects[0].location_operation_key,
+          locationCreateKey(locationDraft),
+        )
+        const plan = (
+          await fixture.db.pool.query('SELECT plan_bytes FROM manual_preparation WHERE id=$1', [
+            preview.id,
+          ])
+        ).rows[0].plan_bytes.toString('utf8')
+        assert.strictEqual(JSON.parse(plan).version, 'bench-effects-plan/3')
+        const accepted = await fixture.http(
+          `/preparations/${preview.id}/approvals`,
+          approval(preview),
+          randomUUID(),
+        )
+        assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+        const result = await apply(fixture, accepted.value.run_id)
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+        const location = (
+          await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
+        ).rows[0].pk
+        const stock = (await fixture.fake.records()).find(
+          (value) => value.method === 'POST' && value.path === '/api/stock/',
+        )!
+        assert.strictEqual(JSON.parse(stock.body.toString()).location, String(location))
+        const read = await fixture.http(`/runs/${accepted.value.run_id}`)
+        assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+        assert.strictEqual((read.value as ManualRunDto).state, 'settled_complete')
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+})

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
@@ -8,6 +8,8 @@ import type {
 } from '@invimport/contracts'
 import { randomUUID } from 'node:crypto'
 import { manualFixture } from '#test/support/manual.ts'
+import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
+import { seedReadyVersion } from '#test/support/stage-effects.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts'
@@ -22,22 +24,10 @@ import {
 import { requestCancel, writer } from '#test/support/manual-dispatch.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { decodeQueuedMedia } from '#test/support/media-decode.ts'
-import { installHostDecoder } from '#test/support/host-decoder.ts'
 
 useSystemClock()
 
 describe('supported-effects', () => {
-  let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
-
-  beforeAll(async () => {
-    hostDecoder = await installHostDecoder()
-  })
-
-  afterAll(async () => {
-    await hostDecoder.restore()
-  })
-
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
     'base64',
@@ -55,6 +45,8 @@ describe('supported-effects', () => {
       fixture.runnerConfig,
       row.workflow_id,
       JSON.parse(row.payload_bytes.toString('utf8')),
+      undefined,
+      inProcessDispatchApply(fixture),
     )
   }
   async function attemptNewest(fixture: Fixture, runId: string, checkWriter: () => Promise<void>) {
@@ -609,16 +601,10 @@ describe('supported-effects', () => {
     }
   })
 
-  async function selectPartAttachment(
-    fixture: Fixture,
-    batchId: string,
-    partId: string,
-    image: string,
-  ) {
+  async function selectPartAttachment(fixture: Fixture, batchId: string, partId: string) {
     assert.ok(fixture.store)
+    const seeded = await seedReadyVersion(fixture, batchId, 'image/png', png, 'datasheet.png')
     const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
-    const uploaded = await repository.upload(batchId, randomUUID(), '1', 'datasheet.png', png)
-    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
     const snapshot = await repository.snapshot(batchId)
     const changed = await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: snapshot.revision,
@@ -626,7 +612,7 @@ describe('supported-effects', () => {
         kind: 'select_attachment',
         subject_id: partId,
         mode: 'selected',
-        version_id: (uploaded as { version: { id: string } }).version.id,
+        version_id: seeded.versionId,
         destination: 'part_attachment',
       },
     })
@@ -652,11 +638,10 @@ describe('supported-effects', () => {
 
   for (const stage of [false, true]) {
     test(`created Part attachment on ${stage ? '/3' : '/2'} with a later independent Capture subject`, async () => {
-      const image = hostDecoder.image
       const fixture = await manualFixture({ media: true, records: true, stage })
       try {
         const capture = await createChoice(fixture)
-        await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id, image)
+        await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
         const a = await approve(fixture, capture.batch, capture.a.id)
         await startRun(fixture, a)
         await fixture.fake.fault('part_attachment_incomplete')
@@ -821,11 +806,10 @@ describe('supported-effects', () => {
   }
 
   test('a missing prior Part attachment blocks a later round without another upload', async () => {
-    const image = hostDecoder.image
     const fixture = await manualFixture({ media: true, effects: true })
     try {
       const capture = await createChoice(fixture)
-      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id, image)
+      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
       const a = await approve(fixture, capture.batch, capture.a.id)
       await startRun(fixture, a)
       await dispatch(fixture, a)
@@ -852,11 +836,10 @@ describe('supported-effects', () => {
   })
 
   test('a Part attachment on a media-only deployment is a typed issue, never a silent omission', async () => {
-    const image = hostDecoder.image
     const fixture = await manualFixture({ media: true })
     try {
       const capture = await fixture.seedCapture()
-      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id, image)
+      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
       const scope = {
         expected_batch_revision: capture.batch.revision,
         selected_lot_ids: [capture.a.id],

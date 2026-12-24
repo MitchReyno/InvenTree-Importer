@@ -24,7 +24,12 @@ import {
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
-import { attemptManualDispatch, settleRevokedDispatches } from './runner.service.ts'
+import {
+  attemptManualDispatch,
+  executeManualDispatch,
+  settleRevokedDispatches,
+} from './runner.service.ts'
+import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
 import { lockTarget } from '#/execution/cutover-policy.service.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
@@ -759,6 +764,40 @@ describe('runner.service', () => {
         safe_code: null,
       })
       assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('executeManualDispatch runs an injected apply in process and settles the dispatch', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      let called: { config: unknown; runId: string; recoveryIds: string[] } | undefined
+      const inProcess = inProcessDispatchApply(fixture)
+      const snapshot = await executeManualDispatch(
+        fixture.runner.pool,
+        fixture.runnerConfig,
+        dispatch.workflowId,
+        dispatch.payload,
+        undefined,
+        (config, runId, recoveryIds) => {
+          called = { config, runId, recoveryIds }
+          return inProcess(config, runId, recoveryIds)
+        },
+      )
+      assert.strictEqual(called?.config, fixture.runnerConfig)
+      assert.deepEqual(
+        { runId: called?.runId, recoveryIds: called?.recoveryIds },
+        { runId: dispatch.runId, recoveryIds: [] },
+      )
+      assert.strictEqual(snapshot.runId, dispatch.runId)
+      assert.strictEqual(snapshot.state, 'settled_complete')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: null,
+      })
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
     } finally {
       await fixture.dispose()
     }
