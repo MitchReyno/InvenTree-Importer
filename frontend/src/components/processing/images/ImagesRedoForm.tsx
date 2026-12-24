@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import type { ProcessingImagesProposalDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { Form, Label, Select, TextArea } from '#/forms'
-import { failureMessage, type CommandFailure } from '#/operator/command-failure'
+import { failureMessage, isAccessFailure, type CommandFailure } from '#/operator/command-failure'
 import { cropSourceLine, ROLE_LABEL } from '#/processing/images-review'
 import { color, radius, space } from '#/theme/generated/tokens'
 
@@ -47,7 +47,7 @@ function failureText(failure: CommandFailure) {
   if (failure.kind === 'uncertain') {
     return 'Couldn’t send for certain. Retry sends the same request, so Images gets it once.'
   }
-  if (failure.kind === 'boundary') {
+  if (failure.kind === 'boundary' || isAccessFailure(failure)) {
     return failureMessage(failure)
   }
   return 'Couldn’t send: the session didn’t accept it. It may have finished; open the session to check.'

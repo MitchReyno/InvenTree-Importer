@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
 import { render } from '#/test/render'
@@ -56,4 +57,20 @@ test('discarding clears the input, and is offered only when there is some', asyn
   expect(title()).toHaveValue('')
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   expect(onDiscard).toHaveBeenCalledTimes(1)
+})
+
+test('a create refused for access says it wasn’t saved, unless an earlier one got no answer', async () => {
+  const signedOut = new IntakeRequestError(401, 'sign_in_required')
+  const replies = [signedOut, new Error('offline'), signedOut]
+  const { press } = show(() => Promise.reject(replies.shift()))
+  await userEvent.type(title(), 'Bench bag')
+  await press('Create retained batch')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session has ended')
+  expect(title()).toHaveValue('Bench bag')
+
+  await press('Create retained batch')
+  expect(await screen.findByText(/Save could not be confirmed/)).toBeVisible()
+  await press('Create retained batch')
+  expect(await screen.findByText(/Save could not be confirmed/)).toBeVisible()
+  expect(replies).toEqual([])
 })
