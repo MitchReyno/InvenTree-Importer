@@ -78,12 +78,4 @@ describe('review of a Part made from catalogue drafts', () => {
     }
     assert.deepEqual(codes(catalogueSnapshot({ memory: { name: 'I/O & memory' } })), [])
   })
-
-  test('a value its new parameter has no choice for blocks each lot of the Part', () => {
-    const found = codes(catalogueSnapshot({ grade: { choices: ['Industrial'] } }))
-    assert.sameDeepMembers(
-      found,
-      reviewVectorSnapshot.lots.map(({ id }) => ['catalogue_value_refused', id]),
-    )
-  })
 })

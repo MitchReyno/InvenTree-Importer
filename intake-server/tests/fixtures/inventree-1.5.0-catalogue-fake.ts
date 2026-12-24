@@ -160,7 +160,11 @@ const NAMED_TABLES = {
   company: 'fake_company',
 } as const
 
-/** Someone renames a record in InvenTree, which changes no record that names it. */
+/**
+ * Someone renames a record in InvenTree. Records name it by PK, so none of them changes. A category
+ * also rewrites its children's paths (`rebuild_lower_nodes`, InvenTree/models.py), which the fake
+ * works out when it is read.
+ */
 export async function renameCatalogueRecord(
   pool: Pool,
   model: keyof typeof NAMED_TABLES,

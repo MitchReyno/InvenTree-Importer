@@ -140,7 +140,7 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 #### Scenario: Value outside a drafted template's choices
 
 - **GIVEN** a template draft "Grade" with the choices "Commercial" and "Military", and a Part whose Grade is "Mil"
-- **WHEN** a lot of that Part is reviewed
+- **WHEN** a lot of that Part is prepared
 - **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and the draft.
 
 ### Requirement: Existing-Part changes expect the value Review showed

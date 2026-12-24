@@ -171,13 +171,22 @@ function waiting({ certainty, conflict }: SupportedState) {
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
 function neverMade(plan: EffectsPlan, states: readonly SupportedState[]) {
-  const ruledOut = new Set(
-    states.flatMap((state) =>
-      state.targetDeleted && (plan.catalogue || state.kind === 'create_location')
-        ? state.operationKey
-        : [],
+  return withDependants(
+    plan,
+    states,
+    states.filter(
+      (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
     ),
   )
+}
+
+/** The operations `from` names, and each one never sent that waits for them, however far on. */
+function withDependants(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  from: readonly SupportedState[],
+) {
+  const reached = new Set(from.map((state) => state.operationKey))
   const unsent = new Set(states.flatMap((state) => (waiting(state) ? state.operationKey : [])))
   const dependants = [
     ...plan.effects
@@ -190,11 +199,11 @@ function neverMade(plan: EffectsPlan, states: readonly SupportedState[]) {
   ]
   // Effects come after the ones they need, so one pass follows a whole chain.
   for (const { key, needs } of dependants) {
-    if (unsent.has(key) && needs.some((need) => need && ruledOut.has(need))) {
-      ruledOut.add(key)
+    if (unsent.has(key) && needs.some((need) => need && reached.has(need))) {
+      reached.add(key)
     }
   }
-  return ruledOut
+  return reached
 }
 
 /**
@@ -238,29 +247,36 @@ export function resumable(
 /**
  * A link needs its line's create, tags and stock attachments their line's create and link, and a
  * `/5` effect every catalogue create it names. Until `dependencyMet` holds for each, the step is
- * never sent, so resuming it would do nothing.
+ * never sent, so resuming it would do nothing, and nor would resuming what waits for it in a `/5`
+ * plan. Before `/5`, a step whose Part isn't made yet is still offered beside the Part.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   if (!isRealServerVersion(plan.version)) {
     return states
   }
-  return states.map((state) => {
+  const held = states.filter((state) => {
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     if (!effect) {
-      return state
+      return false
     }
     const needs = isStockStepKind(state.kind)
       ? effect.dependencies
       : neededCatalogueCreates(plan, effect)
-    const unconfirmed = needs.some(
+    return needs.some(
       (key) =>
         !dependencyMet(
           state.kind,
           states.find((item) => item.operationKey === key),
         ),
     )
-    return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
   })
+  const keys = new Set([
+    ...held.map((state) => state.operationKey),
+    ...(plan.catalogue ? withDependants(plan, states, held.filter(waiting)) : []),
+  ])
+  return states.map((state) =>
+    keys.has(state.operationKey) ? { ...state, dependencyUnconfirmed: true } : state,
+  )
 }
 
 /**

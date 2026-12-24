@@ -81,6 +81,21 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.deepEqual(await found(), [['inventory_read_unavailable', ids.memory]])
   })
 
+  test('a record a run made can also be chosen, and is then held to the name it was read by', async (t) => {
+    const { capture, fake, addLotIn, prepared, applied, issues, sent } = await catalogueBatch(t)
+    await applied(await prepared())
+    const pk = String((await sent('/api/part/'))[0]!.category)
+    // B's Part names the category by its draft, and the new lot's by its PK, in one preparation.
+    const both = [capture.b.id, await addLotIn(pk)]
+    await prepared(both)
+
+    await fake.renameCatalogue('category', pk, 'Memories')
+    assert.include(
+      (await issues(both)).map(({ code }) => code),
+      'target_choice_changed',
+    )
+  })
+
   test('a record InvenTree already has blocks its draft, naming both', async (t) => {
     const { fake, ids, issues, sent } = await catalogueBatch(t)
     await fake.seedMatch({ categories: [{ pk: 5001, name: 'Memory', parent: COMPONENTS }] })

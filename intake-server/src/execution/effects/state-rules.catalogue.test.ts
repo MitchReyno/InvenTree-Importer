@@ -108,9 +108,7 @@ describe('state-rules', () => {
       'gradeLink',
       'existingLink',
       'createPart',
-      'resistanceValue',
-      'gradeValue',
-      'manufacturerPart',
+      ...PART_AND_BELOW.filter((name) => name !== 'createPart'),
       'link',
     ])
     const changed = { ...made('601'), verification: 'missing_or_changed' } as const
@@ -118,19 +116,26 @@ describe('state-rules', () => {
     assert.notInclude(held(run({ memory: made('601') })), 'eprom')
   })
 
-  test('a value or manufacturer part is held once the record it names was changed', () => {
-    const held = (verification: SupportedState['verification']) => {
+  test('once a record is found changed, what names it is held, and what waits for that', () => {
+    const held = (more: Parameters<typeof run>[0]) => {
+      const changed = { verification: 'missing_or_changed' } as const
       const states = run({
-        resistance: { ...made('603'), verification },
-        acme: { ...made('608'), verification },
+        resistance: { ...made('603'), ...changed },
+        acme: { ...made('608'), ...changed },
+        grade: made('604'),
         createPart: made('900'),
+        ...more,
       })
       return namesOf(
-        withUnconfirmedDependencies(plan, states).filter((state) => state.dependencyUnconfirmed),
-      ).filter((name) => name === 'resistanceValue' || name === 'manufacturerPart')
+        withUnconfirmedDependencies(plan, states).filter(
+          (state) => state.dependencyUnconfirmed && state.certainty === 'none',
+        ),
+      ).filter((name) => PART_AND_BELOW.includes(name))
     }
-    assert.isEmpty(held('matches'))
-    assert.sameMembers(held('missing_or_changed'), ['resistanceValue', 'manufacturerPart'])
+    assert.sameMembers(held({}), ['resistanceValue', 'manufacturerPart', 'supplierPart'])
+    // What was made before the change holds nothing.
+    assert.sameMembers(held({ manufacturerPart: made('910') }), ['resistanceValue'])
+    assert.isEmpty(held({ resistance: made('603'), acme: made('608') }))
   })
 
   test('one an earlier run made is needed by its PK alone', () => {

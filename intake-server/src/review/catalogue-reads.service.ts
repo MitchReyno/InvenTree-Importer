@@ -289,10 +289,10 @@ export function madeRecordIssue(
 ) {
   const problem = found
     ? 'can no longer be used. Look at it in InvenTree, or draft a new one.'
-    : 'couldn’t be read in InvenTree. If it was deleted there, draft a new one.'
+    : 'couldn’t be read in InvenTree. Prepare again. If it was deleted there, draft a new one.'
   return draftIssue(
     found ? 'target_choice_changed' : 'inventory_read_unavailable',
-    `The record an earlier run made for ${draftName(binding)} ${problem}`,
+    `The record an earlier round made for ${draftName(binding)} ${problem}`,
     binding,
     lotOfDraft(material, binding.draftId),
   )

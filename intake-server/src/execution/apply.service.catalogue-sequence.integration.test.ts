@@ -36,6 +36,7 @@ describe('catalogue-creates-sequence', () => {
     'createPart',
     'resistanceValue',
     'manufacturerPart',
+    'supplierPart',
     'secondPart',
     'stock',
     'secondStock',
@@ -68,6 +69,7 @@ describe('catalogue-creates-sequence', () => {
     createPart: '/api/part/',
     resistanceValue: '/api/parameter/',
     manufacturerPart: '/api/company/part/manufacturer/',
+    supplierPart: '/api/company/part/',
     secondPart: '/api/part/',
     stock: '/api/stock/',
     secondStock: '/api/stock/',
@@ -82,6 +84,7 @@ describe('catalogue-creates-sequence', () => {
     createPart: ['eprom', 'resistance', 'resistanceLink', 'acme'],
     resistanceValue: ['resistance', 'createPart'],
     manufacturerPart: ['acme', 'createPart'],
+    supplierPart: ['createPart', 'manufacturerPart'],
     secondPart: ['eprom'],
     stock: ['createPart'],
     secondStock: ['secondPart'],
@@ -90,8 +93,9 @@ describe('catalogue-creates-sequence', () => {
   const CASCADES: Partial<Record<RecordName, readonly RecordName[]>> = {
     eprom: ['resistanceLink'],
     resistance: ['resistanceLink', 'resistanceValue'],
-    acme: ['manufacturerPart'],
-    createPart: ['resistanceValue', 'manufacturerPart', 'stock'],
+    acme: ['manufacturerPart', 'supplierPart'],
+    createPart: ['resistanceValue', 'manufacturerPart', 'supplierPart', 'stock'],
+    manufacturerPart: ['supplierPart'],
     secondPart: ['secondStock'],
   }
   /** What InvenTree moves to a deleted category's parent, so that it no longer reads as planned. */
@@ -122,7 +126,7 @@ describe('catalogue-creates-sequence', () => {
     parameter: {
       spec: { supplier: null, manufacturer: null, parameters: [DRAFTED_SPEC.parameters[0]!] },
     },
-    maker: SMALL.acme,
+    maker: { spec: { ...SMALL.acme.spec, supplier: DRAFTED_SPEC.supplier } },
     shared: { spec: { ...BARE, category: draftReference(DRAFTS.eprom) } },
   } satisfies Record<string, CatalogueRecords>
   type PlanName = keyof typeof PLANS
@@ -137,7 +141,7 @@ describe('catalogue-creates-sequence', () => {
       'resistanceValue',
       'stock',
     ],
-    maker: ['acme', 'createPart', 'manufacturerPart', 'stock'],
+    maker: ['acme', 'createPart', 'manufacturerPart', 'supplierPart', 'stock'],
     shared: ['memory', 'eprom', 'createPart', 'secondPart', 'stock', 'secondStock'],
   }
 
@@ -245,6 +249,8 @@ describe('catalogue-creates-sequence', () => {
         return fake.deleteOwnRecord('parameter', pk)
       case 'manufacturerPart':
         return fake.deleteOwnRecord('manufacturer', pk)
+      case 'supplierPart':
+        return fake.deleteOwnRecord('supplier', pk)
       case 'stock':
       case 'secondStock':
         return fake.deleteItem(pk)
@@ -588,8 +594,9 @@ describe('catalogue-creates-sequence', () => {
     const waiting = offered(states, false).filter((choice) => choice.action === 'resume_effect')
     for (const { key } of unknown ? [] : waiting) {
       const name = world.names.get(key)
+      // Stock reads its Part, which may have moved; every other hold is known before it is offered.
       assert.ok(
-        name && everyNeed(world, name).some((needed) => changed.includes(needed)),
+        name && needsOf(world, name).some((needed) => moved.includes(needed)),
         `${name ?? key} is offered, so it is sent, settled or barred`,
       )
     }
