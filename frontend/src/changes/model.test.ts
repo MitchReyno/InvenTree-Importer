@@ -4,6 +4,7 @@ import {
   byType,
   categoryTree,
   flatten,
+  issueFilter,
   issuesToSettle,
   leftOutLots,
   locationTree,
@@ -259,4 +260,9 @@ describe('lots for Ready to add', () => {
       'value_unconfirmed',
     ])
   })
+})
+
+it('opens a lot an agent’s question or problem holds under Blocking', () => {
+  expect(issueFilter('question_unanswered')).toBe('blocking')
+  expect(issueFilter('agent_problem_open')).toBe('blocking')
 })

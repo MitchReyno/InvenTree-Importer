@@ -275,3 +275,74 @@ For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on 
 - **GIVEN** an actor that serves `shared-vm-agent/4`, with a finished `/4` lead
 - **WHEN** a chat message or new evidence arrives for it
 - **THEN** the lead resumes under `/4`. The actor holds no `shared-vm-agent/3` session, and none can be queued.
+
+### Requirement: Session tool boundary
+
+An agent session SHALL reach the application only through an app-owned tool server scoped to that session. Its common intake tools SHALL be exactly these:
+
+- status
+- read_batch, record_observation, propose_lot and regroup (the Examine lead session only)
+- propose
+- ask
+- reply
+- fetch_evidence
+- read_inbox
+
+A session run on the host (`native-agent/3`) SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
+
+A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the common tools above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs host sessions; a VM or synthetic `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
+
+**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including a listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
+
+#### Scenario: Session starts with only app tools
+
+- **GIVEN** a queued `native-agent/3` attempt for Claude or Codex
+- **WHEN** the adapter starts the provider session
+- **THEN** the adapter admits only a provider version covered by offline full-surface qualification, verifies the required effective configuration and scoped MCP tools before each fresh or resumed turn, and refuses unknown versions or configuration drift. Runtime checks reject forbidden tool events. Offline qualification does not attest the exact tool list of each subscription request.
+
+#### Scenario: Codex lists MCP resources
+
+- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates without naming a server
+- **WHEN** Codex reports each call starting and completing
+- **THEN** the turn continues, and what the session goes on to propose is published
+
+#### Scenario: Codex uses another tool of its own
+
+- **GIVEN** a running Codex session
+- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server, or another server's tool of the same name, or sends the app a request
+- **THEN** the turn ends as a refused tool
+
+#### Scenario: Intake server with a resource
+
+- **GIVEN** a Codex session whose MCP server status reports a resources capability, a resource or a resource template, or lacks either list
+- **WHEN** the session is admitted
+- **THEN** it is refused before any input is sent
+
+#### Scenario: Wrapped or deferred tools
+
+- **GIVEN** a provider exposes exec-wrapped intake tools or a deferred advisor tool
+- **WHEN** a fresh or resumed turn is admitted
+- **THEN** that configuration fails offline qualification or is refused by admission/runtime checks; a runtime refusal does not undo an already executed action. An incomplete init list alone is not qualification evidence.
+
+#### Scenario: Host Images session's tool list
+
+- **GIVEN** a `native-agent/3` Images session
+- **WHEN** admission compares its intake tool list
+- **THEN** the list holds the common tools plus flag, read_lot, read_guide, inspect_region, preview_images and propose_images, and the provider reports no built-in, shell or web tool
+
+### Requirement: Stage tool sets
+
+For sessions whose input is `/7`, the intake tool server SHALL add these tools to the common set, which is the list in "Session tool boundary":
+
+- Every stage: flag.
+- Examine: read_batch with full readings, inspect_region, match_logo and read_guide.
+- Research: read_lot, read_vocabulary, match_logo and read_guide.
+- Images: read_lot, inspect_region, preview_images, propose_images and read_guide.
+
+This requirement does not change the guest built-in and web tools a shared VM profile adds outside the intake tool server.
+
+#### Scenario: Images has no vocabulary
+
+- **GIVEN** an Images session of `shared-vm-agent/4`
+- **WHEN** admission compares its intake tool list
+- **THEN** the list holds the common tools plus flag, read_lot, read_guide, inspect_region, preview_images and propose_images, and nothing else.

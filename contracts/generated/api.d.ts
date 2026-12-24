@@ -3315,6 +3315,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description LotFlags */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LotFlags"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{id}/flags/{flagId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                flagId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    flagId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FlagResolution"];
+                };
+            };
+            responses: {
+                /** @description FlagResolutionReceipt */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FlagResolutionReceipt"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/processing/images": {
         parameters: {
             query?: never;
@@ -9212,7 +9359,7 @@ export interface components {
         };
         AttentionItem: {
             key: string;
-            group: "question" | "failed_job" | "changed_lot" | "decision" | "result";
+            group: "question" | "problem" | "failed_job" | "changed_lot" | "decision" | "result";
             tab: "processing" | "review" | "changes";
             title: string;
             detail: string | null;
@@ -12084,6 +12231,8 @@ export interface components {
             session_history?: boolean;
             replaced_by?: string;
             /** @constant */
+            blocks_approval?: true;
+            /** @constant */
             schema_version: "bench-intake-question/2";
             fields: components["schemas"]["ProcessingField"][];
             title?: string;
@@ -14827,6 +14976,7 @@ export interface components {
                 version_id: string;
             }[];
             conflict?: string;
+            blocks_approval?: boolean;
         };
         SessionFlagArgs: {
             kind?: "suggestion" | "problem";
@@ -14834,6 +14984,26 @@ export interface components {
             fields?: components["schemas"]["ProcessingField"][];
             text?: string;
             withdraw?: string;
+        };
+        LotFlags: {
+            batch_id: string;
+            flags: {
+                id: string;
+                lot_id: string;
+                kind: "suggestion" | "problem";
+                fields: components["schemas"]["ProcessingField"][];
+                text: string;
+                stage: components["schemas"]["ProcessingStageV2"];
+                raised_at: string;
+            }[];
+        };
+        FlagResolution: {
+            reason?: string;
+        };
+        FlagResolutionReceipt: {
+            flag_id: string;
+            /** @constant */
+            state: "resolved";
         };
         SessionRevisionV2: {
             /** @constant */
@@ -15134,6 +15304,13 @@ export interface components {
                 family: string;
                 page: string;
                 score: number;
+            }[];
+            open_flags?: {
+                id: string;
+                kind: "suggestion" | "problem";
+                lot_id: string;
+                fields: components["schemas"]["ProcessingField"][];
+                text: string;
             }[];
             flag?: {
                 id: string;
@@ -18539,6 +18716,9 @@ export type SessionProposeImagesArgs = components['schemas']['SessionProposeImag
 export type SessionToolImage = components['schemas']['SessionToolImage']
 export type SessionStageAskArgs = components['schemas']['SessionStageAskArgs']
 export type SessionFlagArgs = components['schemas']['SessionFlagArgs']
+export type LotFlags = components['schemas']['LotFlags']
+export type FlagResolution = components['schemas']['FlagResolution']
+export type FlagResolutionReceipt = components['schemas']['FlagResolutionReceipt']
 export type SessionRevisionV2 = components['schemas']['SessionRevisionV2']
 export type RevisionChange = components['schemas']['RevisionChange']
 export type SessionToolError = components['schemas']['SessionToolError']

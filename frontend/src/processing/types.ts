@@ -22,6 +22,9 @@ import type {
   SessionHistoryDto,
   SessionReplacementDto,
   BatchMatchDto,
+  FlagResolutionDto,
+  FlagResolutionReceiptDto,
+  LotFlagsDto,
   MatchAnswerDto,
   MatchAnswerReceiptDto,
   MatchBatchAnswerDto,
@@ -40,6 +43,15 @@ export interface ProcessingClient {
   read(batchId: string): Promise<ProcessingSnapshotDto>
   /** Each asked field's question. */
   fieldQuestions?(batchId: string): Promise<FieldQuestionsDto>
+  /** The open problems and suggestions agents flagged on the batch's live lots. */
+  flags?(batchId: string): Promise<LotFlagsDto>
+  /** Resolves a problem, with a reason, or dismisses a suggestion. */
+  resolveFlag?(
+    batchId: string,
+    flagId: string,
+    input: FlagResolutionDto,
+    key: string,
+  ): Promise<FlagResolutionReceiptDto>
   start(
     batchId: string,
     input: ProcessingStartDto,

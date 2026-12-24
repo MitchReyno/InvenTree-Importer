@@ -15,3 +15,25 @@ Review SHALL show each open flag on its lot, with the raising stage, its fields 
 - **GIVEN** the same problem
 - **WHEN** the operator tries to resolve it with an empty reason
 - **THEN** Resolve stays unavailable
+
+### Requirement: An open problem needs the operator
+
+Needs you SHALL list each open problem on a live lot that is neither excluded nor approved, with the problem's text and its lot, and following it SHALL open the lot at the problem. It SHALL NOT list a suggestion. When more items wait than the list holds, every kind of item SHALL keep a share of it, and no lot's second problem SHALL come before another lot's first.
+
+#### Scenario: A problem is all that waits
+
+- **GIVEN** a batch where nothing waits on the operator but one flagged problem
+- **WHEN** the batch header shows
+- **THEN** it says "1 need you", and following the item opens that lot at the problem
+
+#### Scenario: The problem no longer waits
+
+- **GIVEN** that problem
+- **WHEN** it is resolved or withdrawn, or its lot is excluded, approved or retired
+- **THEN** Needs you no longer lists it
+
+#### Scenario: Many problems
+
+- **GIVEN** 40 lots with 8 open problems each, two failed attempts and a run that needs recovery
+- **WHEN** Needs you lists the first 200 items
+- **THEN** both attempts, the run and a problem from every lot are among them

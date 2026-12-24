@@ -201,3 +201,42 @@ A revision delivered to a `/7` session SHALL name each change with its previous 
 - **GIVEN** the lead gave lot A a date code of 2318
 - **WHEN** the operator sets it to 2407
 - **THEN** the lead receives one item naming lot A's date code, its value 2318, the operator's 2407 and the operator as its source
+
+### Requirement: Non-blocking questions with assumptions
+
+An agent question SHALL name the field or fields it affects and, for each of its steps, the assumption the agent is using. After asking, the agent SHALL keep working. An app-owned Match question SHALL hold the affected lot’s Research and Images until the operator decides. Other lots MAY continue.
+
+- A session question SHALL ask one thing. It has one step, or up to four related steps that are answered together. Each step SHALL have one answer kind: a choice among 2–6 options the agent offers, a number that is a lot's quantity, or text.
+- Proposals that rely on an open question SHALL show that dependency and be labelled provisional until the question is answered.
+- An agent MAY enter waiting-for-input only when no useful work remains without an answer, and SHALL say so in its status line.
+- Every open question in a batch SHALL appear once in one Needs you list, ordered by the time it was asked, except that a session's questions marked as blocking approval come before its unmarked ones, showing its answer kind or step count and the agent's assumptions.
+
+#### Scenario: Unclear quantity
+
+- **GIVEN** the Examine lead session cannot tell whether a reel holds 10 or 12 parts
+- **WHEN** it asks a one-step number question assuming an estimated 10
+- **THEN** the question appears in Needs you as a number question assuming 10, Examine continues on its assumption, and the quantity proposal shows as provisional on 10. For a `/7` lot, Research SHALL wait until Match permits it.
+
+#### Scenario: Related steps in one question
+
+- **GIVEN** the lead session is unsure whether two packets are one Part, how many are left in one, and where it goes
+- **WHEN** it asks one question with three steps: a choice, a number and a choice, each with its assumption
+- **THEN** one question is stored with the three steps and their assumptions, and Needs you shows one row, "3 steps", with the three assumptions.
+
+#### Scenario: Agent asks without an assumption
+
+- **GIVEN** a question submitted without affected fields, or with a step that has no assumption
+- **WHEN** the tool server validates it
+- **THEN** it is refused with a validation error, so the agent cannot block silently.
+
+#### Scenario: Malformed steps
+
+- **GIVEN** a question with five steps, a choice step with one option, or a number step about no live lot
+- **WHEN** the tool server validates it
+- **THEN** it is refused with a validation error naming the affected field or step, and no question is stored.
+
+#### Scenario: A question that holds approval
+
+- **GIVEN** an older question asked on an assumption, and a newer one its session marked as blocking approval
+- **WHEN** Needs you lists them
+- **THEN** the one that holds approval comes first, and each appears once.

@@ -1,4 +1,5 @@
 import '#/time/install.ts'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { createServer as createHttpServer, type Server } from 'node:http'
@@ -6,9 +7,12 @@ import { createServer as createNetServer } from 'node:net'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { settlesWithin } from '@invimport/test-kit/owned'
+import { transaction } from '#/db/database.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
+import { insertLotFlag } from '#/processing/flags/lot-flags.repository.ts'
 import { manualProcess } from '../support/manual-process.ts'
 import { installHostDecoder } from '../support/host-decoder.ts'
+import { leadSession } from '../support/sessions.ts'
 import { startupOwner } from '../support/startup-owner.ts'
 
 // Raw output's events are discarded in this process.
@@ -162,6 +166,7 @@ async function start() {
   record({ child: fixture.webChild?.pid })
   await holdFor('before-ready')
   const capture = await owner.acquire(() => fixture.seedCapture())
+  await owner.acquire(() => flagProblem(fixture, capture))
   await owner.acquire(() => fixture.startRunner())
   runner = fixture.runnerChild
   record({ child: runner?.pid })
@@ -173,6 +178,31 @@ async function start() {
   await owner.acquire(async () => startMediaConsumer(fixture, decoder))
   seeds = { review_batch_id: capture.batch.id }
   say(`ready at ${fixture.config.origin}`)
+}
+
+/**
+ * A problem the Examine lead flagged on Packet A, as its `flag` tool stores one; no agent runs
+ * here. The lead is sealed `/6`, like the web process, though only a `/7` session flags: a `/7` lot
+ * needs a settled Match and confirmed photos first. What holds a lot is read the same for both.
+ */
+async function flagProblem(
+  fixture: Awaited<ReturnType<typeof manualProcess>>,
+  capture: Awaited<ReturnType<Awaited<ReturnType<typeof manualProcess>>['seedCapture']>>,
+) {
+  const session = await leadSession(fixture, { batch: capture.batch, packetA: capture.a })
+  await transaction(fixture.db.pool, (client) =>
+    insertLotFlag(client, {
+      id: randomUUID(),
+      batchId: capture.batch.id,
+      lotId: capture.a.id,
+      jobId: session.job,
+      attemptId: session.attempt,
+      kind: 'problem',
+      fields: ['quantity'],
+      text: 'The label says 20 pieces, but 17 were counted.',
+      state: 'open',
+    }),
+  )
 }
 
 /** Decodes queued media one command at a time until shutdown, as the media worker would. */

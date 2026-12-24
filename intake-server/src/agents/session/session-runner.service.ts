@@ -160,15 +160,16 @@ export const LEAD_SESSION_TOOLS = [
   'record_observation',
   'regroup',
 ]
-/** A `/7` Examine lead also reads its stage's guide, draws grids and matches logos. */
+/** A `/7` Examine lead also reads its stage's guide, flags lots, draws grids and matches logos. */
 export const STAGE_LEAD_SESSION_TOOLS = [
   ...LEAD_SESSION_TOOLS,
+  'flag',
   'inspect_region',
   'match_logo',
   'read_guide',
 ]
-/** A `/7` Research or Images session also reads its stage's guide and its lot's brief. */
-const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'read_guide', 'read_lot']
+/** A `/7` Research or Images session also flags its lots and reads its stage's guide and its lot's brief. */
+const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'flag', 'read_guide', 'read_lot']
 /** A `/7` Research session also looks up the catalogue vocabulary and matches logos. */
 export const STAGE_RESEARCH_SESSION_TOOLS = [
   ...STAGE_LOT_SESSION_TOOLS,

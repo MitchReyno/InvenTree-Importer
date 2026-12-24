@@ -138,7 +138,9 @@ export function selectBatchResultBytes(client: PoolClient, principalBatchId: str
       + COALESCE((SELECT sum(octet_length(q.spec_bytes)+${RESULT_PROJECTION_BYTES}+${MAX_ANSWER_SUMMARY_BYTES}) FROM public.processing_question q
         WHERE q.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
-        WHERE f.batch_id=$1),0))::text AS bytes`,
+        WHERE f.batch_id=$1),0)
+      + COALESCE((SELECT sum(octet_length(l.text)+${RESULT_PROJECTION_BYTES}) FROM public.processing_lot_flag l
+        WHERE l.batch_id=$1),0))::text AS bytes`,
     [principalBatchId],
   )
 }

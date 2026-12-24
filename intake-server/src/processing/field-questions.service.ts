@@ -37,6 +37,8 @@ import { figureState, type FigureState } from './questions/question-figures.serv
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
+import { batchSessionBlocks } from './flags/session-blocks.service.ts'
+import type { SessionBlocks } from './flags/session-blocks.ts'
 import { batchMatchIn } from './match/read.service.ts'
 import { leadInputProfile } from './stage-policy.service.ts'
 
@@ -283,7 +285,8 @@ export interface PartAgentUse {
 /**
  * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Empty for an earlier batch.
+ * first, so a save waits for the transaction that plans with it. Values are empty for an earlier
+ * batch and for one with no Examine lead; `blocks` is read for every batch.
  */
 export async function lotAgentOutcomes(
   client: PoolClient,
@@ -299,17 +302,22 @@ export async function lotAgentOutcomes(
   outcomes: Map<string, FieldOutcome[]>
   /** What each selected lot's Part takes from its agent values, by Part. */
   parts: Map<string, PartAgentUse>
+  /** What sessions raised on any lot of the batch that blocks its approval, by lot. */
+  blocks: Map<string, SessionBlocks>
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
   const parts = new Map<string, PartAgentUse>()
+  // A batch with no Examine lead has lot sessions too, so its blocks don't wait on a lead.
+  const blocks = await batchSessionBlocks(client, binding, capture)
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return { outcomes, parts }
+    // TODO(#1368): a batch with no lead has Research values too, and the plan leaves them out.
+    return { outcomes, parts, blocks }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
-    return { outcomes, parts }
+    return { outcomes, parts, blocks }
   }
   const settings = await readAgentSettings(client, binding, options.lock)
   const input = {
@@ -341,5 +349,5 @@ export async function lotAgentOutcomes(
       parts.set(partId, { values, ...(filled ? { filled } : {}) })
     }
   }
-  return { outcomes, parts }
+  return { outcomes, parts, blocks }
 }
