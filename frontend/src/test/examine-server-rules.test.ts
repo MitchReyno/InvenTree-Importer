@@ -30,6 +30,31 @@ describe('examineRefusals', () => {
     ])
   })
 
+  it('refuses an undetermined identity without its lot’s observation set, but takes bare markings', () => {
+    const markings = {
+      schema_version: examinedIdentity.schema_version,
+      subject_id: examinedIdentity.subject_id,
+      summary: examinedIdentity.summary,
+      sources: examinedIdentity.sources,
+      markings: examinedIdentity.markings,
+      candidates: [],
+      relies_on: {
+        fields: ['markings' as const],
+        sources: examinedIdentity.relies_on.sources.filter(
+          (source) => source.kind !== 'observation_set',
+        ),
+      },
+    }
+
+    expect(examineRefusals(markings, examinedBatch)).toEqual([])
+    expect(
+      examineRefusals(
+        { ...markings, undetermined: { mpn: { why: 'The label is torn.' } } },
+        examinedBatch,
+      ),
+    ).toEqual(['an identity relies on identity and its lot’s observation set'])
+  })
+
   it('refuses a match note citing a note the batch lacks', () => {
     const noted = {
       ...examinedIdentity,
