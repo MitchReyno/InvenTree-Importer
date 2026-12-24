@@ -10,7 +10,12 @@ const page = (n: number) => `c4000000-0000-4000-8000-00000000000${n}`
 
 const GONE = '3f000000-0000-4000-8000-00000000000f'
 
-const issue = (message: string) => ({ code: 'no_quantity', message, lot_id: a, run_id: null })
+const issue = (message: string, code = 'no_quantity', lot_id: string | null = a) => ({
+  code,
+  message,
+  lot_id,
+  run_id: null,
+})
 
 const PAGES: Record<string, PreparationIssuePageDto> = {
   [page(1)]: {
@@ -22,12 +27,17 @@ const PAGES: Record<string, PreparationIssuePageDto> = {
     next: page(4),
   },
   [page(2)]: { kind: 'details', issues: [issue('Set a quantity.')], next: page(5) },
-  [page(3)]: { kind: 'details', issues: [issue('Choose a location.')], next: null },
-  [page(4)]: {
-    kind: 'groups',
-    groups: [{ lot_id: GONE, code: 'retired', count: 1, details: page(3) }],
+  [page(3)]: {
+    kind: 'details',
+    issues: [issue('Choose a location.', 'no_location', null)],
     next: null,
   },
+  [page(4)]: {
+    kind: 'groups',
+    groups: [{ lot_id: GONE, code: 'retired', count: 1, details: page(6) }],
+    next: null,
+  },
+  [page(6)]: { kind: 'details', issues: [issue('Retired.', 'retired', GONE)], next: null },
   [page(5)]: { kind: 'details', issues: [issue('Count it again.')], next: null },
 }
 Object.values(PAGES).forEach((value) => validate('PreparationIssuePage', value))

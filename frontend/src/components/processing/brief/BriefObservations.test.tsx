@@ -21,7 +21,7 @@ test('an observation says where it was read, with its own corrections beneath it
     />,
   )
 
-  const own = screen.getByRole('list', { name: 'Your corrections' })
+  const own = screen.getByRole('list', { name: 'Corrections' })
   expect(own.parentElement).toHaveTextContent(/^Bench bag, page 1 · 9 visible: 1N4007/)
   expect(within(own).getAllByRole('listitem')).toHaveLength(1)
   expect(own).toHaveTextContent('Corrected to: 1N4007')
@@ -39,7 +39,7 @@ test('an uncounted observation gives no count, and an uncorrected one no correct
   render(<BriefObservations rows={view.observations} corrections={[]} evidenceLabel={label} />)
 
   expect(screen.getByRole('listitem')).toHaveTextContent(/^Bench bag, page 1: 1N4007$/)
-  expect(screen.queryByRole('list', { name: 'Your corrections' })).toBeNull()
+  expect(screen.queryByRole('list', { name: 'Corrections' })).toBeNull()
 })
 
 test('a brief with neither has no such section', () => {

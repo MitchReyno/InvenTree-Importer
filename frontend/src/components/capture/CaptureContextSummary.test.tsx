@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { captureLot, captureSnapshot, nextCapture, TEST_IDS } from '@invimport/contracts/testing'
 import { setDebugMode } from '#/test/debug-mode'
 import { render } from '#/test/render'
@@ -26,6 +26,8 @@ const batch = nextCapture(captureSnapshot(), { events: 2, batch: 2 }, (read) => 
     },
   ],
 }))
+
+afterEach(() => setDebugMode(false))
 
 const lines = () =>
   within(screen.getByRole('region', { name: 'Human capture context' }))

@@ -70,7 +70,7 @@ function unitReports(coverage, measured) {
 
 /**
  * The written files the rule counts: source files, without entry points, files that only forward
- * and files with a SQL, route or workflow trigger, most of whose lines only a database or an
+ * or hold fixed markup, and files with a SQL, route or workflow trigger, most of whose lines only a database or an
  * assembled app runs.
  */
 function countedFiles(root, written) {

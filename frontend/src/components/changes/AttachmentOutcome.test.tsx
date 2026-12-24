@@ -51,10 +51,10 @@ test('content that has since changed says so', () => {
 })
 
 test.each([
-  ['verify_attachment', 'Verify original attachment: Packet A'],
-  ['repair_attachment', 'Repair original attachment: Packet A'],
-] as const)('%s is offered by name', async (recovery_action, name) => {
-  const { recover } = show({ certainty: 'unknown', recovery_action })
+  ['verify_attachment', 'unknown', 'Verify original attachment: Packet A'],
+  ['repair_attachment', 'none', 'Repair original attachment: Packet A'],
+] as const)('%s is offered by name', async (recovery_action, certainty, name) => {
+  const { recover } = show({ certainty, recovery_action })
   await userEvent.click(screen.getByRole('button', { name }))
   expect(recover).toHaveBeenCalledTimes(1)
 })

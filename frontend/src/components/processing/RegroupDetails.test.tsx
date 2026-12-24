@@ -30,14 +30,14 @@ test('each move says where from, where to and whether it was applied', () => {
         to_lot_id: H.otherLot,
         outcome: 'suggested',
       },
-      { ...move, observation_id: H.observation2, outcome: 'unchanged' },
+      { ...move, observation_id: H.evidence, from_lot_id: H.lot, outcome: 'unchanged' },
     ],
   })
 
   expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     'Observation 1: from no lot to Packet A, moved Show on the map',
     'Observation 2: from Packet A to a lot, only suggested, since you edited it Show on the map',
-    'Observation 3: from no lot to Packet A, already there Show on the map',
+    'Observation 3: from Packet A to Packet A, already there Show on the map',
   ])
 })
 
