@@ -94,7 +94,9 @@ describe('stage-input', () => {
 
   test('only a lot is matched, and only by Research or Images', () => {
     assert.isFalse(opens(PROFILES.vm, LEAD, { match: LOT.match }))
-    assert.isTrue(opens(PROFILES.vm, LOT, { stage: 'images' }))
+    const match = { outcome: null, mode: { stage: 'images', mode: 'full' } }
+
+    assert.isTrue(opens(PROFILES.vm, LOT, { stage: 'images', match }))
     assert.isFalse(opens(PROFILES.vm, LOT, { stage: 'inventory' }))
     assert.isFalse(opens(PROFILES.vm, LOT, { stage: 'examine' }))
   })

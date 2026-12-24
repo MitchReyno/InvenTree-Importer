@@ -152,7 +152,9 @@ describe('match', () => {
     assert.isTrue(single([step]))
     assert.isFalse(single([]))
     assert.isFalse(single([step, step]))
-    assert.isTrue(conforms('MatchBatchAnswer', { answers: [each, each] }))
+    assert.isTrue(
+      conforms('MatchBatchAnswer', { answers: [each, { ...each, question_id: testId('6', 2) }] }),
+    )
     assert.isFalse(conforms('MatchBatchAnswer', { answers: [each] }))
   })
 

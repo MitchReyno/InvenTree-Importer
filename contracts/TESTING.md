@@ -42,7 +42,7 @@ A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.cont
 
 ## Builders and vectors
 
-`@invimport/contracts/testing` (`src/testing/`) builds fixture values for other packages' tests. Production code does not import it. Its own tests are in `src/testing/testing-builders.test.ts`.
+`@invimport/contracts/testing` (`src/testing/`) builds fixture values for other packages' tests. Production code does not import it. Each module's tests are beside it, and `src/testing/testing-builders.test.ts` holds the cases that cross builders.
 
 - **Every builder checks its result** against the contract (`checked`), or against the TypeBox schema for a part of one (`checkedPart`), and throws with the refused field's path, as the named contracts report it.
   Every input a builder takes (overrides, the reads it is given, a step's description and any options object) is checked whole against its schema before anything is derived from it, so the error names the caller's field, and `null` for an optional field, a raise keyed by anything but an ID, or a stray key is refused; `processingSnapshot` also refuses overrides that set the batch, revision or cursor it takes from Capture, such as a previous read.

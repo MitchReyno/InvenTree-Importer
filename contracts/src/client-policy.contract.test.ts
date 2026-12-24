@@ -60,7 +60,7 @@ describe('client-policy', () => {
       await expect(outgoing('/api/v1/unknown')).rejects.toThrow('unregistered_client_operation')
     })
 
-    test('for an upload carries raw bytes, whatever their type is called', async () => {
+    test('for an upload carries raw bytes, sent as application/octet-stream alone', async () => {
       const upload = (type: string) =>
         outgoing('/api/v1/batches/{batchId}/media/originals', {
           method: 'POST',

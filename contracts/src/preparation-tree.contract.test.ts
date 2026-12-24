@@ -47,7 +47,8 @@ describe('preparation-tree', () => {
 
     assert.isTrue(tree([NODE]))
     assert.isTrue(tree(null))
-    assert.isFalse(tree([{ ...NODE, parent_key: undefined, extra: 1 }]))
+    assert.isFalse(tree([{ ...NODE, parent_key: undefined }]))
+    assert.isFalse(tree([{ ...NODE, extra: 1 }]))
     assert.isFalse(tree(undefined))
   })
 })

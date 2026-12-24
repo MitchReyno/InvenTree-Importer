@@ -101,9 +101,9 @@ describe('operator-review', () => {
   })
 
   test('a preview’s new lots have no ID yet', () => {
-    const result = (lot_id: string | null) =>
+    const result = (status: string, lot_id: string | null) =>
       conforms('RestructureResult', {
-        status: 'previewed',
+        status,
         revision: '2',
         impact: {
           invalidated_review_subject_ids: [],
@@ -116,8 +116,8 @@ describe('operator-review', () => {
         },
       })
 
-    assert.isTrue(result(null))
-    assert.isTrue(result(testId('a', 1)))
-    assert.isFalse(result(''))
+    assert.isTrue(result('previewed', null))
+    assert.isTrue(result('applied', testId('a', 1)))
+    assert.isFalse(result('previewed', ''))
   })
 })
