@@ -7,23 +7,15 @@ import type {
 } from '@invimport/contracts'
 import { rawOutputCutoff, RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output/storage.service.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
-import { claimGate } from './claim-gate.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.service.ts'
-import { supersedeJobAttempts } from '#/processing/jobs/job-queue.service.ts'
 import {
-  LIVE_ATTEMPT_STATES,
-  lotGroupOf,
   lotGroupOfLineage,
   sessionLineageFor,
   type LotGroup,
 } from '#/processing/lot-groups.service.ts'
 import {
-  claimGroupLots,
-  retainHeldLotWaits,
   groupLive,
-  groupOpenQuestions,
   lockGroupJobs,
   memberWork,
   type MemberWork,
@@ -34,7 +26,6 @@ import {
   GroupDeliveries,
   groupPendingInbox,
   resumeOwed,
-  resumeWithdrawn,
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.service.ts'
@@ -44,14 +35,11 @@ import type { Pool, PoolClient } from 'pg'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
+import { sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import type { EventKind } from '#/live/topics.ts'
-import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+import { lockProcessingAttempt } from '#/processing/state.service.ts'
 import { hostAgentProfile, webAccess } from '#/processing/sessions/session-policy.ts'
-import { expectedToolProfile, stageOnlyProfile } from '#/processing/stage-policy.service.ts'
+import { stageOnlyProfile } from '#/processing/stage-policy.service.ts'
 import { openingBrief, pageToken } from '#/processing/brief/brief-pages.service.ts'
 import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
@@ -63,10 +51,7 @@ import {
   SupervisorLockLostError,
   type SupervisorFence,
 } from '#/agents/supervisor-fence.service.ts'
-import {
-  issueSessionCapability,
-  revokeSessionCapability,
-} from '#/agents/tools/capability.service.ts'
+import { revokeSessionCapability } from '#/agents/tools/capability.service.ts'
 import {
   acknowledgeSessionInbox,
   lockInboxBatch,
@@ -87,8 +72,6 @@ import {
   type SettlingTurnEnd,
 } from './turn/turn-settlement.service.ts'
 import {
-  claimSessionSlot,
-  recordSlotTurn,
   recordTurnChild,
   requireTurnOwned,
   SlotLockBusy,
@@ -98,29 +81,18 @@ import {
   type MountedCredential,
 } from './slots.service.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from './session-adapters.ts'
-import { workerRuns } from './worker-profiles.ts'
 import { log } from '#/events/log.ts'
+import { lockBatchArchivedSharedForSend, lockBatchRowShared } from '#/capture/reads.service.ts'
 import {
-  batchStream,
-  lockBatchArchivedShared,
-  lockBatchArchivedSharedForSend,
-  lockBatchRowShared,
-} from '#/capture/reads.service.ts'
-import {
-  attemptJobId,
   watchedAttemptState,
   jobsForShareNoWait,
-  jobOpenQuestion,
-  readStageInstructions,
   lineageForShareNoWait,
 } from '#/processing/reads.service.ts'
 import { lockMatchRowsForShare } from '#/processing/match/reads.service.ts'
 import {
   lockSessionSettlement,
   lockSessionTurnCount,
-  selectProviderSession,
   updateSessionSettled,
-  updateSessionState,
   updateStartupTimeouts,
   updateTurnCount,
 } from './sessions.repository.ts'
@@ -128,18 +100,27 @@ import {
   selectCancelledIdleSessions,
   selectResumeCandidate,
   selectRunningSessions,
-  selectTurnSession,
 } from './session-reads.repository.ts'
 import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
-import { selectBatchPause } from '#/agents/pauses.repository.ts'
 import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
 import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
 import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts'
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
-import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
+import { deleteResume, upsertResume } from './resumes.repository.ts'
+import {
+  setSessionState,
+  publish,
+  transitionHint,
+  type SessionHint,
+} from './session-transition.service.ts'
+import {
+  openQuestionsOf,
+  openingBriefForInput,
+  openingManifest,
+  turnPending,
+} from './turn/turn-opening.service.ts'
+import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
 
-const SLOT_WAIT_MS = 500
-const SLOT_WAIT_LIMIT_MS = 30_000
 const CANCEL_POLL_MS = 500
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
@@ -199,20 +180,6 @@ const LEAD_INSTRUCTIONS = [
   'Evidence notes and groups are hints, not lot boundaries. When new evidence arrives in the inbox, examine only that evidence.',
 ].join(' ')
 
-type AttemptState = Parameters<typeof transitionAttempt>[3]
-const attemptStateFor: Record<SessionStateDto, AttemptState> = {
-  queued: 'queued',
-  running: 'running',
-  waiting_input: 'waiting_for_user',
-  finished: 'ready',
-  cancelling: 'running',
-  cancelled: 'cancelled',
-  interrupted: 'interrupted',
-  failed: 'failed',
-  waiting_for_login: 'waiting_for_login',
-  waiting_for_capacity: 'waiting_for_capacity',
-  resume_unavailable: 'interrupted',
-}
 /** States a new inbox item resumes. Running sessions receive it in turn instead. */
 const RESUMABLE: SessionStateDto[] = ['waiting_input', 'finished', 'interrupted']
 
@@ -330,76 +297,6 @@ async function retryFenceRefusal<T>(
       throw new SupervisorLockLostError()
     }
   }
-}
-
-/**
- * Same lock order as the tool handlers (job, attempt, then session row). With `expected`, the
- * change applies only from those states, so concurrent claims cannot both win.
- */
-async function setSessionState(
-  client: PoolClient,
-  attemptId: string,
-  jobId: string,
-  requested: SessionStateDto,
-  expected?: SessionStateDto[],
-  { countTurn = false }: { countTurn?: boolean } = {},
-): Promise<SessionStateDto | false> {
-  // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
-  const anchor = await attemptJobId(client, attemptId)
-  // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
-  await lockGroupJobs(client, attemptId)
-  const { job, attempt } = await lockProcessingAttempt(
-    client,
-    anchor.rows[0]?.job_id ?? jobId,
-    attemptId,
-  )
-  // Processing owns cancellation: a cancelled or superseded attempt is never revived.
-  // A replaced attempt (no longer the job's current one) is treated the same way; a lot group's
-  // attempt is replaced once none of its lots names it.
-  const group = await lotGroupOf(client, attemptId)
-  const replaced = group
-    ? !(await groupLive(client, attemptId))
-    : job.current_attempt_id !== attempt.id
-  const cancelled = attempt.state === 'cancelled' || attempt.state === 'superseded' || replaced
-  const state: SessionStateDto = cancelled ? 'cancelled' : requested
-  const updated = await updateSessionState(
-    client,
-    state,
-    state === 'queued',
-    countTurn && !cancelled,
-    attemptId,
-    expected,
-  )
-  if (!updated.length) {
-    return false
-  }
-  if (group && replaced && LIVE_ATTEMPT_STATES.some((live) => live === attempt.state)) {
-    await transitionAttempt(client, job, attempt, 'cancelled')
-  }
-  if (!cancelled) {
-    await transitionAttempt(client, job, attempt, attemptStateFor[state])
-    if (group && state === 'finished') {
-      await retainHeldLotWaits(client, attemptId)
-    }
-  }
-  return state
-}
-
-/** The hint a session transition publishes, last in its transaction. */
-type SessionHint = Extract<EventKind, 'processing_changed' | 'session_changed'>
-
-async function publish(client: PoolClient, batchId: string, kind: SessionHint) {
-  const batches = await batchStream(client, batchId)
-  await appendEvent(client, batches[0].streamId, kind, { batch_id: batchId })
-}
-
-/**
- * Processing's hint unless only the session moved: a request settled as `cancelled` because the
- * attempt was already cancelled or replaced leaves the attempt and job as they were.
- */
-function transitionHint(requested: SessionStateDto, settled: SessionStateDto | false): SessionHint {
-  const onlySessionMoved = settled === 'cancelled' && requested !== 'cancelled'
-  return onlySessionMoved ? 'session_changed' : 'processing_changed'
 }
 
 /** A worker start never continues a turn that was in flight; those sessions wait for a resume. */
@@ -768,98 +665,6 @@ export function openingText(
   })
 }
 
-/** The tool profile a session's input must seal: its profile's for `/6`, the stage one for `/7`. */
-function sealedToolProfile(manifest: SessionInputDto) {
-  return expectedToolProfile(manifest.profile_id, manifest.schema_version)
-}
-
-/**
- * A `/7` session's stage pack, checked against the digest its input sealed, as the profile's
- * instructions are; null for `/6`, which has none.
- */
-async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return null
-  }
-  const rows = await readStageInstructions(client, manifest.profile_id, manifest.stage)
-  const pack = rows.rows[0]
-  if (
-    !pack ||
-    pack.instruction_digest.toString('hex') !== manifest.stage_instructions_sha256 ||
-    !sha256(pack.instruction_bytes).equals(pack.instruction_digest)
-  ) {
-    throw new NativeSessionError('agent_input_invalid')
-  }
-  return pack.instruction_bytes.toString('utf8')
-}
-
-async function openQuestions(client: PoolClient, jobId: string) {
-  const open = await jobOpenQuestion(client, jobId)
-  return open.length > 0
-}
-
-/**
- * The state a wake moved the session from, or for a turn's own requeue the one it would have
- * settled in without the inbox.
- */
-async function stateBeforeWake(
-  client: PoolClient,
-  attemptId: string,
-  jobId: string,
-): Promise<SessionStateDto> {
-  const kept = await selectResumeState(client, attemptId)
-  if (kept.rows[0]) {
-    return kept.rows[0].from_state
-  }
-  return (await openQuestionsOf(client, attemptId, jobId)) ? 'waiting_input' : 'finished'
-}
-
-/** Open questions of the session: its job's, or for a lot group any of its active lots'. */
-async function openQuestionsOf(client: PoolClient, attemptId: string, jobId: string) {
-  if (await lotGroupOf(client, attemptId)) {
-    return groupOpenQuestions(client, attemptId)
-  }
-  return openQuestions(client, jobId)
-}
-
-/**
- * The input the opening is rendered from: for `/7`, its sealed brief's inline pages without
- * evidence removed since sealing, which never reaches a session. The sealed bytes are unchanged.
- */
-export async function openingManifest(client: PoolClient, manifest: SessionInputDto) {
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return manifest
-  }
-  return { ...manifest, brief: await openingBriefForInput(client, manifest) }
-}
-
-async function openingBriefForInput(client: PoolClient, manifest: ProcessingInputV7Dto) {
-  const pages = await Promise.all(
-    manifest.brief.pages.map(async (page) =>
-      page.entries
-        ? { ...page, entries: await withoutRemovedMedia(client, manifest.batch_id, page.entries) }
-        : page,
-    ),
-  )
-  return { ...manifest.brief, pages }
-}
-
-/** The new inbox items a turn's first prompt counts. */
-async function turnPending(
-  client: PoolClient,
-  turn: { group: LotGroup | undefined; jobId: string },
-  attemptId: string,
-) {
-  return turn.group
-    ? groupPendingInbox(client, turn.group, true)
-    : pendingSessionInbox(client, turn.jobId, attemptId)
-}
-
-/** A claim that put its session back without a turn, with the state it settled in. */
-function isIdleClaim(claimed: unknown): claimed is readonly ['idle', SessionStateDto] {
-  return Array.isArray(claimed)
-}
-
 /** Runs one provider turn for a queued session and settles its next state. */
 export async function runSessionTurn(
   deps: SessionRunnerDeps,
@@ -868,204 +673,19 @@ export async function runSessionTurn(
 ) {
   const { pool, config, host } = deps
 
-  const claim = () =>
-    transaction(pool, async (client) => {
-      // First, before any row lock: a worker that lost its lock claims nothing.
-      await requireSupervisorFence(client, deps.fence, 'ownership')
-      const rows = await selectTurnSession(client, attemptId)
-      const row = rows[0]
-      const group = row ? await lotGroupOf(client, attemptId) : undefined
-      if (!row || row.lineageId !== (group ? group.lineageId : row.jobId)) {
-        throw new Error('session_not_queued')
-      }
-      // The retained command, not the workflow that delivered the attempt, binds the account.
-      if (
-        row.actorId !== config.actorId ||
-        row.targetId !== config.targetId ||
-        row.targetContextId !== config.targetContextId
-      ) {
-        throw new Error('session_command_binding_invalid')
-      }
-      // Capture first: a share lock on the batch orders this claim against a concurrent archive.
-      const batch = await lockBatchArchivedShared(client, row.batchId)
-      // A paused batch's sessions stay queued, their inbox kept, until Resume. Read under the
-      // batch's share lock, so a Pause or Resume committing now is ordered with this claim.
-      const paused = await selectBatchPause(client, row.batchId)
-      // Archived work does not run; it stays queued and is not woken while archived.
-      const held = batch[0].archived
-        ? ('archived' as const)
-        : paused.length
-          ? ('paused' as const)
-          : undefined
-      if (held) {
-        return held
-      }
-      const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
-      // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
-      // pre-existing host turns for their original worker.
-      // TODO(BI-011): the `bridge` wait serves only tests; remove it with that route.
-      if (
-        !workerRuns(config.profileId, manifest.profile_id) ||
-        (manifest.schema_version === 'bench-intake-input/7' &&
-          manifest.profile_id === 'synthetic-session/1' &&
-          config.syntheticRoute === 'bridge')
-      ) {
-        return 'waiting' as const
-      }
-      if (
-        row.instructionDigest.toString('hex') !== manifest.instruction_sha256 ||
-        !sha256(row.instructions).equals(row.instructionDigest)
-      ) {
-        throw new NativeSessionError('agent_input_invalid')
-      }
-      // The sealed tool profile, and for `/7` the stage pack, are checked as the profile is.
-      if (manifest.tool_profile_version !== sealedToolProfile(manifest)) {
-        throw new NativeSessionError('agent_input_invalid')
-      }
-      const stagePack = await sealedStagePack(client, manifest)
-      // Superseded before it started (its lot regrouped, or a new attempt replaced it): settle
-      // the session and never run it.
-      if (row.attemptState === 'superseded' || row.attemptState === 'cancelled') {
-        await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
-        await publish(client, row.batchId, 'session_changed')
-        return 'cancelled' as const
-      }
-      if (row.state !== 'queued') {
-        throw new Error('session_not_queued')
-      }
-      // A lot group checks each of its lots: one that can't go on leaves the group, one Match
-      // holds waits, and the session runs while any lot can.
-      const groupLots = group ? await claimGroupLots(client, group, row.turnCount) : undefined
-      if (groupLots?.state === 'cancelled') {
-        await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
-        await publish(client, row.batchId, 'processing_changed')
-        return 'cancelled' as const
-      }
-      if (groupLots?.state === 'waiting') {
-        if (groupLots.changed) {
-          await publish(client, row.batchId, 'processing_changed')
-        }
-        return 'waiting' as const
-      }
-      // The claim's prerequisites (`claimGate`): a retired lot's session, or a first turn whose
-      // identity broke, is settled for good; Match, a broken identity or Inventory's successors wait.
-      const gate = await claimGate(
-        client,
-        {
-          manifest,
-          grouped: group !== undefined,
-          turnCount: row.turnCount,
-          attemptId,
-          jobId: row.jobId,
-          batchId: row.batchId,
-        },
-        claimPinnedIdentity,
-      )
-      if (gate.kind === 'cancel') {
-        await supersedeJobAttempts(client, row.jobId)
-        await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
-        await publish(client, row.batchId, 'processing_changed')
-        return 'cancelled' as const
-      }
-      if (gate.kind === 'wait') {
-        if (gate.repaired) {
-          await publish(client, row.batchId, 'processing_changed')
-        }
-        return 'waiting' as const
-      }
-      // A resume with nothing left to do goes back to the state its last turn left it in.
-      if (await resumeWithdrawn(client, { ...row, attemptId }, group)) {
-        const idle = await stateBeforeWake(client, attemptId, row.jobId)
-        const settled = await setSessionState(client, attemptId, row.jobId, idle, ['queued'])
-        // The retry it was queued for is abandoned, and with it any run of startup timeouts.
-        await updateStartupTimeouts(client, 0, attemptId)
-        await publish(client, row.batchId, transitionHint(idle, settled))
-        if (settled === 'cancelled') {
-          return 'cancelled' as const
-        }
-        return ['idle', idle] as const
-      }
-      // Without a free slot the session stays queued; the caller waits and tries again.
-      if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
-        if (groupLots?.changed) {
-          await publish(client, row.batchId, 'processing_changed')
-        }
-        return undefined
-      }
-      const state = await setSessionState(client, attemptId, row.jobId, 'running', ['queued'], {
-        countTurn: true,
-      })
-      if (state === 'cancelled') {
-        await releaseSessionSlot(client, attemptId)
-        await publish(client, row.batchId, 'session_changed')
-        return 'cancelled' as const
-      }
-      if (state !== 'running') {
-        throw new Error('session_not_queued')
-      }
-      // The turn this claim committed, read under the session row's lock: a duplicate workflow
-      // may have run and requeued the session since `row` was read.
-      const claimedRows = await selectProviderSession(client, attemptId)
-      const claimedTurn = claimedRows[0].turnCount
-      await recordSlotTurn(client, attemptId, claimedTurn)
-      const capability = await issueSessionCapability(client, attemptId)
-      const runnableLineages = new Set(
-        group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
-      )
-      const lots = group ? await memberWork(client, attemptId) : undefined
-      const openingLots =
-        lots && claimedRows[0].providerSessionId === null
-          ? await Promise.all(
-              lots.map(async (lot) => ({
-                lotId: lot.lotId,
-                brief: await openingBriefForInput(client, lot.manifest),
-              })),
-            )
-          : undefined
-      await publish(client, row.batchId, 'processing_changed')
-      return {
-        ...row,
-        turnCount: claimedTurn - 1n,
-        providerSessionId: claimedRows[0].providerSessionId,
-        manifest,
-        opening: await openingManifest(client, manifest),
-        stagePack,
-        capability,
-        group,
-        // The modes this turn starts owing a continuation for: spent only when it settles having
-        // run. A lot group spends only the debts of lots this turn can work on.
-        owedAtStart: group
-          ? await owedModes(
-              client,
-              attemptId,
-              (await memberWork(client, attemptId))
-                .filter((lot) => runnableLineages.has(lot.jobId))
-                .map((lot) => lot.lotId),
-            )
-          : await owedModes(client, attemptId),
-        lots,
-        openingLots,
-        pending: await turnPending(client, { group, jobId: row.jobId }, attemptId),
-      }
-    })
-
-  // A bounded wait: the workflow gives its worker back and the wake sweep starts another.
-  const waitUntil = clock.now() + SLOT_WAIT_LIMIT_MS
-  let claimed = await claim()
-  while (!claimed) {
-    await sleep(SLOT_WAIT_MS, { signal }).catch(() => undefined)
-    if (signal.aborted || clock.now() > waitUntil) {
-      return 'queued' as const
-    }
-    claimed = await claim()
-  }
+  const claimed = await waitForClaim(() => claimTurn(deps, attemptId), signal)
   if (claimed === 'cancelled') {
     return 'cancelled' as const
   }
   if (isIdleClaim(claimed)) {
     return claimed[1]
   }
-  if (claimed === 'archived' || claimed === 'paused' || claimed === 'waiting') {
+  if (
+    claimed === 'queued' ||
+    claimed === 'archived' ||
+    claimed === 'paused' ||
+    claimed === 'waiting'
+  ) {
     return 'queued' as const
   }
   const current = claimed
