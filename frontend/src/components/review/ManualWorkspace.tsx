@@ -246,6 +246,11 @@ export function ManualWorkspace({
       await work()
     } catch (error) {
       setError(commandMessage(error))
+      if (refusedForAccess(error)) {
+        // A read would wait for access, and nothing changed for one to show.
+        setBusy('')
+        return
+      }
     }
 
     void queryClient.invalidateQueries({

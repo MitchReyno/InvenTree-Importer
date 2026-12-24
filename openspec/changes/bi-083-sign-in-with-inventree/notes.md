@@ -90,7 +90,7 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 - **2026-12-24, PR-E review round 1:** Two blocking findings had one cause: some code that sorts failures didn't know that a refusal for access applied nothing. A logo picked at that moment was dropped, and Batch defaults couldn't be saved again. One rule, `refusedForAccess`, now covers every place that sorts command failures. Such a refusal keeps the input, and keeps the key when an earlier send got no answer.
   - Searched for `isWriteGateError|instanceof IntakeRequestError|classifyFailure(|blocked()|WritesBlocked` and for every key that is dropped after a refusal. That also found Match, which dropped its key.
-  - A held read can delay a command that reads first. Uploads, instruction delivery and the resend after a conflict now stop if access was lost meanwhile, found by searching for awaited reads before a send.
+  - A held read can delay a command that reads first. Uploads, instruction delivery and the resend after a conflict now stop if access was lost meanwhile, found by searching for awaited reads before a send. Round 2 found one more, the agent sign-in check, which waits on its read through a helper.
 
 - **2026-12-24, task 5.7:** With the writer's token revoked partway through a run, four effects were confirmed, the other seven weren't applied, and none were unknown. A queued run waited and wrote nothing. It started by itself within a minute of the token working again.
 
@@ -125,3 +125,5 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 ## Open items
 
 - Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.
+
+- **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.

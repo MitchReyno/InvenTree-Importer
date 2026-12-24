@@ -14,7 +14,8 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { useRefusals } from '#/agents/useRefusals'
-import { useServerScope } from '#/context'
+import { useServerScope, useWriteGate } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { serverQueryKey } from '#/queries/scope'
 import { NOT_CHECKED, requestProblem } from './credential-failure'
 import {
@@ -468,6 +469,8 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    *
    * Answers why the check was refused, to every press that joined it, or null.
    */
+  const gate = useWriteGate()
+
   async function checkThenRead(provider: AgentProviderId, check: ProviderCheckDto) {
     const send = client.checkProvider
     if (!send) {
@@ -480,9 +483,14 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       queryKey: [...checkKey, provider, check.authentication, check.version_id],
       // TODO(#1029): runs on after the scope resets.
       queryFn: async () => {
+        const losses = gate?.accessLosses()
         await readAfresh(nextFresh())
         let refused: string | null = null
         try {
+          if (gate?.accessLosses() !== losses) {
+            // The read waited for access, and nothing is sent by itself when that returns.
+            throw new WritesBlocked('no_access')
+          }
           // TODO(#1320): a check that ran but answered `unavailable` is not said.
           await send(provider, check)
           // A read of the list sent before the check can't say the read it started.

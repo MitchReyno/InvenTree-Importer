@@ -9,6 +9,8 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
@@ -61,6 +63,7 @@ function renderStatus(
   signInFailures?: () => Promise<ProviderSignInFailuresDto>,
   settingsRevision?: string,
   checkProvider?: CheckProvider,
+  gate?: WriteGate,
 ) {
   const cache = createServerQueryClient()
   const latest: {
@@ -83,7 +86,12 @@ function renderStatus(
     return shown ? <Probe settings={settings} /> : null
   }
 
-  render(<Host />, { cache })
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <Host />
+    </WriteGateContext.Provider>,
+    { cache },
+  )
   return { cache, latest: latest as Required<typeof latest> }
 }
 
@@ -750,8 +758,9 @@ const CATALOG_KEY = serverQueryKey(fixtureScope, 'model-catalog')
 async function uncheckedKey(
   providerStatus: () => Promise<ProviderStatusDto>,
   check: CheckProvider,
+  gate?: WriteGate,
 ) {
-  const rendered = renderStatus(providerStatus, undefined, '7', check)
+  const rendered = renderStatus(providerStatus, undefined, '7', check, gate)
   rendered.cache.setQueryData(CATALOG_KEY, 'listed')
   await waitFor(() => expect(rendered.latest.current.keys.claude.pill.word).toBe('Key not checked'))
   return rendered
@@ -783,6 +792,28 @@ test('Check again checks the version the card shows, then reads the status and t
   expect(providerStatus).toHaveBeenLastCalledWith({ credentials: true })
   expect(cache.getQueryState(CATALOG_KEY)?.isInvalidated).toBe(true)
   await waitFor(() => expect(latest.current.checking.claude).toBe(false))
+})
+
+test('Check again sends no check if access was lost while it read the status', async () => {
+  const gate = createWriteGate()
+  const check = vi.fn<CheckProvider>()
+  let losing = false
+  const providerStatus = vi.fn(async () => {
+    if (losing) {
+      gate.setAccess(false)
+      gate.setAccess(true)
+      losing = false
+    }
+    return statusWithVersions('unknown')
+  })
+  const { latest } = await uncheckedKey(providerStatus, check, gate)
+  losing = true
+  await act(async () => latest.current.checkAgain('claude', 'api_key'))
+  expect(losing).toBe(false)
+  expect(check).not.toHaveBeenCalled()
+  // Pressed again, it goes.
+  await act(async () => latest.current.checkAgain('claude', 'api_key'))
+  expect(check).toHaveBeenCalledOnce()
 })
 
 test('the read after a check is not dropped for a read already out when the check answers', async () => {

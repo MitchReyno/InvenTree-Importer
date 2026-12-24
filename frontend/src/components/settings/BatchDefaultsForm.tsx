@@ -121,6 +121,7 @@ export function BatchDefaultsForm({
       } else if (refusedForAccess(caught)) {
         setState('no_access')
       } else {
+        // TODO(#1404): no Try again is offered, though the message promises one.
         setState('failed')
       }
     }
