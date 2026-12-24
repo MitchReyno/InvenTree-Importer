@@ -379,13 +379,14 @@ export async function stageScope(
         })
       }
     }
+
+    // Research's datasheet waits for the operator only until they choose the Part's attachment.
+    const awaitsDatasheet = async (partId: string) =>
+      !material.partAttachments?.has(partId) &&
+      (await researchDatasheet(client, lotId, facts)) !== undefined
+
     const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
-    const lacksDatasheet =
-      placesDatasheets &&
-      created?.prior === null &&
-      !selectedDatasheet(material, created.subjectId) &&
-      (await researchDatasheet(client, lotId, facts))
-    if (lacksDatasheet) {
+    if (placesDatasheets && created?.prior === null && (await awaitsDatasheet(created.subjectId))) {
       issues.push(datasheetFileRequired(lotId))
     }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
@@ -410,7 +411,7 @@ export async function stageScope(
             lotId,
           ),
         )
-      } else if (datasheet === 'absent' && (await researchDatasheet(client, lotId, facts))) {
+      } else if (datasheet === 'absent' && (await awaitsDatasheet(partSubjectId))) {
         issues.push(datasheetFileRequired(lotId))
       }
       const known = facts.target.parameters
@@ -679,7 +680,7 @@ function factUnknown(code: string, what: string, lotId: string) {
 function datasheetFileRequired(lotId: string) {
   return issue(
     'datasheet_file_required',
-    'Research found a datasheet, but none is selected as the Part’s attachment. Use Fetch PDF on its record or add the PDF in Capture, then select it in Lots.',
+    'Research found a datasheet, but the Part’s attachment isn’t chosen. Use Fetch PDF on its record or add the PDF in Capture, then choose it in Lots. To go on without one, choose “No attachment for this Part” there.',
     lotId,
   )
 }

@@ -1270,8 +1270,9 @@ Task 6. The design is D6 and its state table rows, rewritten against the code be
 Follow-ups for the PR body. None is built behaviour that breaks.
 
 - **CLI lists such as `3, 5-6`** can't be cut in one extract.
-- **A data book over 10 MiB** can't be used for a new Part, even for its extract, since InvenTree's upload limit refuses the whole document. Preparation says `attachment_exceeds_server_limit`.
-- **An address that can't be fetched** still blocks a new Part, until a PDF is added by hand. Nothing waives it.
+- **Redirects are refused,** as the plan says. The operator opens the address, or chooses no attachment.
+- **A PDF with anything before its header** is refused by Fetch PDF, as by an upload: the app and its decoder read a PDF by its first five bytes. The CLI looks in the first 1,024.
+- **A server with another upload limit** (`INVENTREE_UPLOAD_MAX_SIZE`) isn't read. A larger one still gets no book over 10 MiB, and a smaller one refuses the upload when it is sent.
 - **A Part an earlier approval made** gets no datasheet on its manufacturer part from a later one.
 - **A fill lot whose Part has a datasheet** is blocked with `datasheet_present`, as before, so its PDF can't go on the manufacturer part alone.
 - **A whole document uploaded earlier as `Datasheet`** keeps that comment when an extract is chosen later, since a file is never uploaded twice.
@@ -1343,3 +1344,42 @@ Two had no test until this pass: a protected server refused by name before any l
 ### Seed search
 
 `apply.service.existing-parts-sequence.integration.test.ts` gained a plan that puts pages and their book on a manufacturer part it adds, an event that adds a datasheet at any point, and five seeds that aim at those steps. The default seeds, now 1 to 48, reach every outcome. They took 12 minutes on a machine running two other agents' suites, against 6 for the 43 before, so the time isn't comparable; CI's is the one to watch.
+
+### Changes after the coordinator's first read (2026-12-25)
+
+Main's #1423 was merged first; it touched only tests and `gaps.txt`.
+
+1. **A datasheet nobody can get no longer holds a lot.** Research's datasheet blocks only while the Part's attachment is not chosen, by one rule for a new Part and a fill (`awaitsDatasheet`). "No attachment for this Part" answers it. So does another file, such as a photo, which used to leave the lot blocked. Records then drops the fill row and Fetch PDF for a declined Part, and shows both as optional beside a photo.
+   - The Part's choice counts, not the lot's. A lot's attachment is for its stock item.
+   - `mediaInputs` leaves a declined choice out, and still does, so no digest or review changes. `ManualMaterial.partAttachments` carries it instead, from the same media read under the same lock. From a file to none, the review and preparation are stale. From not chosen to none they aren't, as the plan is the same. Approval reads the choice again, so taking it back is refused with `datasheet_file_required`.
+   - The rule covers `/3` and `/4` fills too. Only a lot that was blocked is affected, so no plan, read or review changes.
+2. **A book over 10 MiB no longer blocks its pages.** `wholeDocument` decides it for both placements, both halves of the plan decoder and Review. The book stays in the plan's evidence, which gives the decoder its recorded size.
+3. **A fetched file is judged by its bytes.** Only `text/html` and `application/xhtml+xml` are refused by type. The first five bytes are checked once they arrive, and the rest of another file isn't read.
+4. **The request keeps its error listener.** No second error could be produced in a test, so this has none.
+5. **The page alone words a refusal.** The page's own words for a code are the pattern, and the media routes' message is a general one. The codes are listed once in `contracts` (`DATASHEET_FETCH_REFUSALS`), and the page must word each to compile.
+
+**State.** Nothing new is stored, so the state table is unchanged.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/src` and `frontend/src`, without tests:
+
+- `'declined'` and `mode === 'selected'`: `selectedDatasheet`, `datasheetVersions`, `selectedPartTransfers`, `mediaSupportedSubjects` and `scopeMediaInputs` want a file, and stay as they are. Removing a file appends `unset`, so the lot asks again.
+- `researchDatasheet`: its two callers were the two blocks, now one rule. `currentDatasheetUrl`, for the fetch, doesn't look at the choice.
+- `derived` PDFs and `full_document`: the planners, decoder and tree use `wholeDocument`. The step builder and its keys read what the plan holds.
+- `SERVER_UPLOAD_LIMIT_BYTES`: read only in its own file, through `overServerLimit`. The message's `10 MiB` now comes from it.
+- `FETCH_REFUSALS`: only the media routes read the server's copy.
+
+**Adversarial pass.**
+
+| Tried                                                                | Result                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------- |
+| The choice is taken back between preparation and approval            | `datasheet_file_required`, nothing approved                   |
+| It changes from a file to none in the same gap                       | `stale_preparation`                                           |
+| The chosen file is removed from the batch                            | The choice is unset, so the lot asks again                    |
+| None is chosen on the lot, or on another Part                        | Still blocked                                                 |
+| None is chosen while a fetch runs                                    | The copy is kept in Capture, and its record stops offering it |
+| A book of exactly 10 MiB, and one byte more                          | Beside its pages, and left out                                |
+| A plan with pages alone and a book that fits, or with one that can't | Refused                                                       |
+| Pages over the limit, or such a book chosen whole                    | `attachment_exceeds_server_limit`                             |
+| A reply in pieces smaller than the header, an empty one, `%PDF`      | Read once five bytes are there; the other two refused         |
+
+**Guards proved by removing them.** Fourteen, each failing a unit test: the two choices in the fill row and the one on Fetch PDF (`records-projection.proposed.contract.test.ts`); the block's rule (`stage-plan.service.test.ts`); unset and lot choices left out (`fills.service.test.ts`); the size rule, its exact limit and the decoder's two uses (`manufacturer-datasheets.test.ts`); Review's sentence (`existing-part-tree.test.ts`); and the web page refusal, the header check and stopping at it (`source-fetch.test.ts`). A fifteenth, a second check of the pages beside a book, changed nothing when removed, so it is gone.

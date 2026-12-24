@@ -107,7 +107,7 @@ An extract is a PDF version of its source's evidence, so it can be selected wher
 
 `POST /api/v1/batches/:batchId/media/datasheets` (`media/fetch/`) retains the PDF at a lot's current Research datasheet address. The request names the lot and the address, which must be the current one before the fetch and again after it.
 The fetch keeps Research's source policy: a public address, no redirect, and limits on size and time. It also refuses the app's own and InvenTree's origins. Each refusal has a reason the operator can act on.
-Only a reply typed `application/pdf` that starts as a PDF is kept, with its address and time (`source_url`, `fetched_at`). It is then decoded like an upload. It isn't linked to the lot, since new input would run the lot's agents again; the lot's record shows it.
+A reply is judged by its bytes: a web page is refused by its type, and anything else unless it starts as a PDF, whatever type it was served as. The PDF is kept with its address and time (`source_url`, `fetched_at`). It is then decoded like an upload. It isn't linked to the lot, since new input would run the lot's agents again; the lot's record shows it.
 
 ### Field-question figures
 

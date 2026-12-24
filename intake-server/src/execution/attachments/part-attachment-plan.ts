@@ -1,6 +1,6 @@
 import { canonical } from '@invimport/contracts/json'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { isDatasheetExtract } from '#/execution/effects/manufacturer-datasheets.ts'
+import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
 import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
   logicalEffectKey,
@@ -67,11 +67,13 @@ export function fullDocumentArtifactKey(selectionId: string) {
 
 /**
  * Whether each of a `/5` plan's files is attached as what it is: a new Part's PDF as its datasheet,
- * the whole document as such beside the pages cut from it, and any other file with no role.
+ * the whole document as such beside the pages cut from it, unless it is too large, and any other
+ * file with no role.
  */
 export function transferCommentsHold(
   transfers: readonly PartTransfer[],
   bound: (subjectId: string) => boolean,
+  evidence: ReadonlyMap<string, MediaPlanEvidence>,
 ) {
   return transfers.every((transfer) => {
     const { comment, version, partSubjectId } = transfer
@@ -85,7 +87,6 @@ export function transferCommentsHold(
       return others.some(
         (item) =>
           item.comment === DATASHEET_COMMENT &&
-          isDatasheetExtract(item.version) &&
           item.version.originalVersionId === version.versionId,
       )
     }
@@ -93,7 +94,7 @@ export function transferCommentsHold(
     return (
       comment === DATASHEET_COMMENT &&
       !others.some((item) => item.comment === DATASHEET_COMMENT) &&
-      wholes.length === (isDatasheetExtract(version) ? 1 : 0)
+      wholes.length === (wholeDocument(version, evidence.values()) === 'beside' ? 1 : 0)
     )
   })
 }

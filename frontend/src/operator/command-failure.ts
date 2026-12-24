@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import type { DatasheetFetchRefusal } from '@invimport/contracts/media'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 
 /**
@@ -32,6 +33,24 @@ export function classifyFailure(error: unknown): CommandFailure {
     return { kind: 'rejected', code: error.code }
   }
   return { kind: 'uncertain', code: null }
+}
+
+/** What each refusal of Fetch PDF tells the operator to do. */
+const FETCH_REFUSALS: Record<DatasheetFetchRefusal, string> = {
+  datasheet_url_changed:
+    'Research’s datasheet address changed or is no longer on this lot. Refresh and try again.',
+  datasheet_address_refused:
+    'That address isn’t a public web page the server may fetch from. Download the PDF yourself and add it in Capture.',
+  datasheet_redirected:
+    'That address sends the reader to another one, which isn’t followed. Open it in your browser, then add the PDF in Capture.',
+  datasheet_unreachable:
+    'The address didn’t answer with a file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_timed_out:
+    'The address took too long to send the file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_not_pdf:
+    'The address doesn’t serve a PDF. It may be a web page or viewer: open it, download the PDF and add it in Capture.',
+  datasheet_too_large:
+    'The file at that address is over 20 MiB, the most this app keeps. Add a smaller PDF in Capture.',
 }
 
 const REJECTION_MESSAGES: Record<string, string> = {
@@ -96,20 +115,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
   media_capacity:
     'This batch, or this file, holds as many versions as it can, so nothing more was added.',
-  datasheet_url_changed:
-    'Research’s datasheet address changed or is no longer on this lot. Refresh and try again.',
-  datasheet_address_refused:
-    'That address isn’t a public web page the server may fetch from. Download the PDF yourself and add it in Capture.',
-  datasheet_redirected:
-    'That address sends the reader to another one, which isn’t followed. Open it in your browser, then add the PDF in Capture.',
-  datasheet_unreachable:
-    'The address didn’t answer with a file. Try again, or download the PDF yourself and add it in Capture.',
-  datasheet_timed_out:
-    'The address took too long to send the file. Try again, or download the PDF yourself and add it in Capture.',
-  datasheet_not_pdf:
-    'The address doesn’t serve a PDF. It may be a web page or viewer: open it, download the PDF and add it in Capture.',
-  datasheet_too_large:
-    'The file at that address is over 20 MiB, the most this app keeps. Add a smaller PDF in Capture.',
+  ...FETCH_REFUSALS,
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 

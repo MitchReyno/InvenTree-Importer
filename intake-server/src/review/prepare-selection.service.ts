@@ -16,7 +16,7 @@ import {
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
+import { SERVER_UPLOAD_LIMIT, uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
@@ -404,7 +404,7 @@ async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
     const size = (Number(file.version.byteSize) / (1024 * 1024)).toFixed(1)
     return issue(
       'attachment_exceeds_server_limit',
-      `${label} is ${size} MiB; InvenTree accepts uploads up to 10 MiB. Choose a smaller file.`,
+      `${label} is ${size} MiB; InvenTree accepts uploads up to ${SERVER_UPLOAD_LIMIT}. Choose a smaller file.`,
       file.lotId,
     )
   })

@@ -20,7 +20,6 @@ import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
 import { editMedia } from './edit.service.ts'
 import { fetchDatasheet, type DatasheetSources } from './fetch/datasheet-fetch.service.ts'
-import { FETCH_REFUSALS, type FetchRefusalCode } from './fetch/fetch-refusal.ts'
 import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
 
 function identifier(value: unknown) {
@@ -72,11 +71,8 @@ function parameters(request: FastifyRequest) {
 }
 
 function refusalMessage(code: string) {
-  if (code === 'lot_retired') {
-    return 'This lot was split or merged. Select an active successor lot for evidence changes.'
-  }
-  return Object.hasOwn(FETCH_REFUSALS, code)
-    ? FETCH_REFUSALS[code as FetchRefusalCode]
+  return code === 'lot_retired'
+    ? 'This lot was split or merged. Select an active successor lot for evidence changes.'
     : 'The evidence request could not be accepted.'
 }
 

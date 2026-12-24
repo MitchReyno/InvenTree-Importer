@@ -22,6 +22,9 @@ import { changesPlanInput, manufacturerPartAddition } from './existing-part-chan
 export const BOOK = evidence(502, 'application/pdf')
 export const PAGES = cutFrom(BOOK, evidence(503, 'application/pdf'), 'c'.repeat(64))
 
+/** The same book, over what InvenTree takes. */
+export const LARGE_BOOK = { ...BOOK, byteSize: String(10 * 1024 * 1024 + 1) }
+
 /** `file` as pages cut from `book`. */
 export function cutFrom(
   book: MediaPlanEvidence,
@@ -67,7 +70,7 @@ export type DatasheetOn = keyof typeof ON
 /** The datasheet of `version`, and the whole book beside it when it is pages of one. */
 export function placed(on: DatasheetOn, version = PAGES, book = BOOK) {
   const items: ManufacturerDatasheet[] = [{ ...ON[on], document: 'datasheet', version }]
-  if (version.kind === 'derived') {
+  if (version.kind === 'derived' && book !== LARGE_BOOK) {
     items.push({ ...ON[on], document: 'full_document', version: book })
   }
   return items
@@ -78,10 +81,11 @@ export function datasheetPlanInput(
   on: DatasheetOn,
   version: MediaPlanEvidence = PAGES,
   prior: PartBinding['prior'] = null,
+  book: MediaPlanEvidence = BOOK,
 ): StageEffectsPlanInput {
   const files = {
-    evidence: [BOOK, PAGES],
-    manufacturerDatasheets: prior ? [] : placed(on, version),
+    evidence: [book, PAGES],
+    manufacturerDatasheets: prior ? [] : placed(on, version, book),
   }
   if (on !== 'new') {
     return { ...changesPlanInput(on === 'added' ? [added] : []), ...files }
@@ -107,7 +111,7 @@ export function datasheetPlanInput(
     parts: [binding],
     partAttachments: [
       { ...destination, artifactKey: id(301), version, comment: DATASHEET_COMMENT },
-      ...(version.kind === 'derived' ? [whole] : []),
+      ...(version.kind === 'derived' && book !== LARGE_BOOK ? [whole] : []),
     ],
     locations: [],
     companies: [],

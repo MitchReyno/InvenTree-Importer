@@ -19,7 +19,12 @@ import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
-import { datasheetVersions, fillsOf, parameterConfirmations } from './fills.service.ts'
+import {
+  datasheetVersions,
+  fillsOf,
+  parameterConfirmations,
+  partAttachmentModes,
+} from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
@@ -117,6 +122,7 @@ export function recordsReader(
             )
           : [],
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
+        ...(media ? { partAttachments: partAttachmentModes(media.snapshot) } : {}),
         ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
         fillConfirmations: fillsOf(confirmed),
         changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>

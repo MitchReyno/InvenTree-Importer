@@ -257,9 +257,17 @@ Which manufacturer part that is depends on the lot:
 | Existing, with no company chosen                                         | None: the app doesn't guess which one the lot means | No                                                                                              |
 | Created by an earlier approval of this batch                             | None                                                | No. The earlier run placed the PDF selected then. A PDF chosen later stays a Part transfer only |
 
-With a page range, the extract takes `Datasheet` and the whole document takes `Datasheet (full document)` beside it on the same record (CLI `datasheets.py`). A full document over the server's 10 MiB upload limit blocks preparation, as any oversized file does.
+With a page range, the extract takes `Datasheet` and the whole document takes `Datasheet (full document)` beside it on the same record (CLI `datasheets.py`).
 
-An existing Part still gets a datasheet only through BI-022's gaps fill ("Datasheet fills are attachments"), unchanged: one file, only when it has no `Datasheet` attachment, and the file may be an extract. A URL-only datasheet blocks new Parts under `/5` as it blocks a fill, and the record offers Fetch PDF.
+**A document InvenTree can't take.** InvenTree 1.5.0 refuses an upload over 10 MiB, its default (`INVENTREE_UPLOAD_MAX_SIZE`). Data books of that size are the main reason to cut pages, so an extract whose whole document is over the limit is planned alone, and Review says the whole stays only in this app. One function, `wholeDocument`, decides this for preparation, the plan decoder and Review from the size recorded in the plan's evidence. The decoder refuses pages without their book when it would fit, and with it when it wouldn't. An extract over the limit, or a whole PDF chosen as the datasheet, still blocks.
+
+The limit is part of what a `/5` plan's bytes mean, on the fake deployment and a real one alike. A server set to take larger files still gets no book over 10 MiB, and one set to take smaller files refuses the upload when it is sent. Reading the server's setting would need a new plan version.
+
+An existing Part still gets a datasheet only through BI-022's gaps fill ("Datasheet fills are attachments"), unchanged: one file, only when it has no `Datasheet` attachment, and the file may be an extract.
+
+**A datasheet nobody can get.** Research's datasheet blocks a lot only while its Part's attachment is not chosen, for a new Part under `/5` and for a fill alike. The record offers Fetch PDF meanwhile. Dead, redirecting and login-walled links are normal, so choosing "No attachment for this Part" answers it: the lot goes on without the datasheet, and Records stops asking. Another file chosen as the attachment also answers it, and Records still offers the fetch.
+
+The choice belongs to the Part. A lot's own attachment is a different one, for its stock item, and doesn't count. Changing from a file to none makes an earlier review and preparation stale, as any change of file does. Changing from not chosen to none doesn't, since it adds nothing to the plan; approval reads the choice again, so taking it back refuses the approval. Nothing new is stored.
 
 **Extracts.** The media decoder gains `media-extract/1`, which runs `qpdf` 12.4.4 in the decoder image. Task 6 checked `pdf-lib` and refused it: its last release was in 2021 and it has one maintainer, too little for a parser of untrusted files (`notes.md`, PR-F). The operation:
 
@@ -273,7 +281,7 @@ The extract is retained as a derived version of the original, in the crops' deri
 
 - the request names the URL the operator saw, and the server refuses it unless it is the one in the lot's current Research proposal, before the fetch and again after it;
 - the fetch runs outside any transaction under the research policy, restored from before #1052 (canonical public URL, DNS pinned to a public address, protected origins refused, no redirect followed, 20 MiB and 30 seconds at most);
-- it keeps the body only when the reply is `application/pdf` and starts with `%PDF-`. The API never launches decoders, so the copy is then decoded like an upload, and one the decoder can't open can't be selected;
+- it judges the reply by its bytes, since many sites serve a PDF as another type or none. A web page (`text/html`, `application/xhtml+xml`) is refused by its type, and anything else as soon as its first bytes aren't `%PDF-`. The API never launches decoders, so the copy is then decoded like an upload, and one the decoder can't open can't be selected;
 - the retained media records the URL and fetch time as its source. It isn't linked to the lot, since a new input would run the lot's agents again; Records offers it by its source instead.
 
 It never runs without the operator's action, and only from a Research datasheet URL on the record.

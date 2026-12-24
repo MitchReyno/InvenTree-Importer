@@ -11,7 +11,7 @@ import {
 } from '#test/support/fake-media-batch.ts'
 import type { BlobStore } from './blobs/blob-store.service.ts'
 import type { DatasheetSources } from './fetch/datasheet-fetch.service.ts'
-import { FETCH_REFUSALS, FetchRefusal } from './fetch/fetch-refusal.ts'
+import { FetchRefusal } from './fetch/fetch-refusal.ts'
 import { registerMediaRoutes } from './routes.ts'
 
 const { evidence, original, preview } = photoIds(1)
@@ -146,10 +146,7 @@ describe('routes', () => {
     })
 
     assert.strictEqual(response.statusCode, 409)
-    assert.deepInclude<object>(response.json(), {
-      code: 'datasheet_redirected',
-      message: FETCH_REFUSALS.datasheet_redirected,
-    })
+    assert.strictEqual(response.json().code, 'datasheet_redirected')
   })
 
   test('an upload without its revision or a printable label is refused', async () => {

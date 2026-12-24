@@ -917,6 +917,13 @@ test('a Part offers to fetch a datasheet Research has only an address for, until
   assert.equal(offered({ url }, { datasheetSubjects: [crystalLot] }), undefined)
   assert.equal(offered({ url, version: { evidence_id: id(860), version_id: id(861) } }), undefined)
   assert.equal(offered({ url }, { fetchedCopies: undefined }), undefined)
+  // “No attachment” answers it. A photo doesn't, and the lot has no such choice of its own.
+  const choice = (subject: string, mode: 'selected' | 'declined') => ({
+    partAttachments: new Map([[subject, mode]]),
+  })
+  assert.equal(offered({ url }, choice(crystalPart, 'declined')), undefined)
+  assert.deepEqual(offered({ url }, choice(crystalPart, 'selected')), { lot_id: crystalLot, url })
+  assert.deepEqual(offered({ url }, choice(crystalLot, 'declined')), { lot_id: crystalLot, url })
 })
 
 test('an existing Part offers it only where the file has somewhere to go', () => {
@@ -952,6 +959,39 @@ test('an existing Part offers it only where the file has somewhere to go', () =>
     choice: { company: ref(909, 'company'), number: 'MCU-12' },
   }
   assert.deepEqual(offered(stocked, { companyParts: [chosen] }), { lot_id: fillLot, url })
+})
+
+test('a datasheet that is only an address needs a file until the Part’s attachment is chosen', () => {
+  const mcu = { pk: '12', name: 'MCU-0012' }
+  const lacking = {
+    part: { ...mcu, has_image: true },
+    missing: [{ kind: 'datasheet' }],
+  }
+  const datasheet = { url: 'https://example.com/mcu.pdf', sources: [note] }
+  const fills = (more: Partial<RecordsInput>) =>
+    (
+      byKey(
+        project({
+          processing: processing([
+            job(702, fillLot, 'research', [proposal(703, research(fillLot, { datasheet }))]),
+          ]),
+          match: match([decided(fillLot, 'fill_gaps', mcu, lacking)]),
+          ...more,
+        }),
+        `part:${fillPart}`,
+      ).fills ?? []
+    ).map(({ state, detail }) => [state, detail])
+
+  assert.deepEqual(fills({}), [
+    [
+      'needs_file',
+      'Research found only a web address. Fetch the PDF or add it in Capture, then choose it as the Part’s attachment in Lots. To go on without one, choose “No attachment for this Part” there.',
+    ],
+  ])
+  assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'selected']]) }), [
+    ['needs_confirmation', 'Select the datasheet PDF as the Part’s attachment to confirm it.'],
+  ])
+  assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'declined']]) }), [])
 })
 
 test('two lots filling one shared Part each show their own confirmed parameter, in either order', () => {

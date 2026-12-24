@@ -8,6 +8,7 @@ import { pinSource, type PinnedSource, type SourceResolver } from './source-poli
 /** Long enough for 20 MiB from an ordinary site, and short enough to wait for. */
 export const FETCH_MILLISECONDS = 30_000
 const PDF_START = Buffer.from('%PDF-')
+const WEB_PAGE_TYPES = ['text/html', 'application/xhtml+xml']
 
 export type SourceTransport = (source: PinnedSource, signal: AbortSignal) => Promise<Buffer>
 
@@ -20,7 +21,9 @@ export function requirePdfReply(status: number, headers: IncomingMessage['header
   if (status !== 200 || (encoding && encoding !== 'identity')) {
     refuseFetch('datasheet_unreachable')
   }
-  if (headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/pdf') {
+  // Many sites serve a PDF as another type or none, so past a web page only its bytes decide.
+  const type = headers['content-type']?.split(';', 1)[0].trim().toLowerCase()
+  if (type && WEB_PAGE_TYPES.includes(type)) {
     refuseFetch('datasheet_not_pdf')
   }
   if (Number(headers['content-length'] ?? 0) > MEDIA_SOURCE_MAX_BYTES) {
@@ -32,18 +35,24 @@ export function requirePdfReply(status: number, headers: IncomingMessage['header
 export async function readPdfBody(body: AsyncIterable<Buffer>) {
   const chunks: Buffer[] = []
   let size = 0
+  let started = false
   for await (const chunk of body) {
     size += chunk.length
     if (size > MEDIA_SOURCE_MAX_BYTES) {
       refuseFetch('datasheet_too_large')
     }
     chunks.push(chunk)
+    if (!started && size >= PDF_START.length) {
+      started = Buffer.concat(chunks).subarray(0, PDF_START.length).equals(PDF_START)
+      if (!started) {
+        break
+      }
+    }
   }
-  const bytes = Buffer.concat(chunks)
-  if (!bytes.subarray(0, PDF_START.length).equals(PDF_START)) {
+  if (!started) {
     refuseFetch('datasheet_not_pdf')
   }
-  return bytes
+  return Buffer.concat(chunks)
 }
 
 /** One request to the pinned IP address; the host name goes only in `Host` and TLS. */
@@ -83,7 +92,8 @@ export const requestPinnedSource: SourceTransport = (source, signal) => {
         .then(resolve, reject)
         .finally(() => response.destroy())
     })
-    outgoing.once('error', reject)
+    // Stays on: an error after the first would otherwise be unhandled, and end the process.
+    outgoing.on('error', reject)
     outgoing.end()
   })
 }

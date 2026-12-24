@@ -58,6 +58,16 @@ describe('datasheet-placement', () => {
     )
   })
 
+  test('pages of a book over what InvenTree takes go alone, with the book still as evidence', () => {
+    const large = { ...book, byteSize: String(10 * 1024 * 1024 + 1) }
+    const cut = scope([held(0)], [{ version: pages, document: large }])
+    assert.deepEqual(cut.files, [['datasheet', pages.versionId]])
+    assert.deepEqual(cut.versions, [pages, large])
+    assert.isEmpty(cut.codes)
+    // Chosen itself it is planned, and preparation refuses it by its size.
+    assert.deepEqual(scope([held(0)], [whole(large)]).files, [['datasheet', large.versionId]])
+  })
+
   test('a lot with no PDF gets none, whatever its manufacturer part has', () => {
     for (const datasheet of ['absent', 'present', 'unknown'] as const) {
       const none = scope([held(0, { datasheet })], [])

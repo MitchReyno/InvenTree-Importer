@@ -7,12 +7,46 @@ import { deferred } from '@invimport/test-kit'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { observePartTransfers } from './part-attachments.service.ts'
+import type { PoolClient } from 'pg'
+import { mediaInputs, originalVersion, pagesFrom, selected } from '#test/support/media-inputs.ts'
+import type { PartBinding } from '#/execution/effects/effects-plan.ts'
+import type { ManualMaterial } from './model.ts'
+import { observePartTransfers, selectedPartTransfers } from './part-attachments.service.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 
 useSystemClock()
 
 describe('part-attachments-budgets', () => {
+  test('a new Part’s pages bring their whole document unless it is too large for InvenTree', async () => {
+    const subject = '20000000-0000-4000-8000-000000000002'
+    const book = originalVersion(1, 'application/pdf')
+    const large = { ...book, byteSize: String(10 * 1024 * 1024 + 1) }
+    const pages = pagesFrom(book, 3)
+    const { pool } = fakePool([{ match: /^select/i, reply: () => [] }])
+    const files = async (document: typeof book, chosen: typeof book) => {
+      const selection = selected(0, subject, chosen, 'part_attachment')
+      const { transfers } = await selectedPartTransfers(
+        pool as unknown as PoolClient,
+        { targetId: 'target', originalSourceKey: 'source' },
+        {
+          mediaInputs: new Map([[subject, mediaInputs(subject, [document, pages], [selection])]]),
+          partDestinations: new Map([[subject, null]]),
+        } as unknown as ManualMaterial,
+        [{ subjectId: subject, specDigest: 'digest', prior: null } as unknown as PartBinding],
+        true,
+        true,
+      )
+      return transfers.map(({ comment, version }) => [comment, version.versionId]).sort()
+    }
+
+    assert.deepEqual(await files(book, pages), [
+      ['Datasheet (full document)', book.versionId],
+      ['Datasheet', pages.versionId],
+    ])
+    assert.deepEqual(await files(large, pages), [['Datasheet', pages.versionId]])
+    assert.deepEqual(await files(large, large), [['Datasheet', large.versionId]])
+  })
+
   const fileBytes = Buffer.from('verified part attachment bytes')
   const fileDigest = createHash('sha256').update(fileBytes).digest('hex')
 

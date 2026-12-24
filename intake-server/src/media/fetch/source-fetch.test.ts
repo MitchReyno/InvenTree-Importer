@@ -39,9 +39,11 @@ describe('source-fetch', () => {
   describe('the reply', () => {
     const pdf = { 'content-type': 'application/pdf' }
 
-    test('only a PDF served as itself is read', () => {
+    test('any reply but a refused one or a web page is read', () => {
       requirePdfReply(200, pdf)
       requirePdfReply(200, { 'content-type': 'Application/PDF; charset=binary' })
+      requirePdfReply(200, { 'content-type': 'application/octet-stream' })
+      requirePdfReply(200, {})
 
       for (const [status, headers, reason] of [
         [301, pdf, 'datasheet_redirected'],
@@ -50,7 +52,8 @@ describe('source-fetch', () => {
         [206, pdf, 'datasheet_unreachable'],
         [200, { ...pdf, 'content-encoding': 'gzip' }, 'datasheet_unreachable'],
         [200, { 'content-type': 'text/html' }, 'datasheet_not_pdf'],
-        [200, {}, 'datasheet_not_pdf'],
+        [200, { 'content-type': 'Text/HTML; charset=utf-8' }, 'datasheet_not_pdf'],
+        [200, { 'content-type': 'application/xhtml+xml' }, 'datasheet_not_pdf'],
         [
           200,
           { ...pdf, 'content-length': String(MEDIA_SOURCE_MAX_BYTES + 1) },
@@ -74,12 +77,24 @@ describe('source-fetch', () => {
       assert.strictEqual(sent, MEDIA_SOURCE_MAX_BYTES / 1024 / 1024 + 1)
     })
 
-    test('a page labelled as a PDF is not one', async () => {
-      async function* page() {
-        yield Buffer.from('<!doctype html>')
+    test('a file is a PDF by its first bytes, however they arrive, and no more of another is read', async () => {
+      let sent = 0
+      async function* chunks(...parts: string[]) {
+        for (const part of parts) {
+          sent += 1
+          yield Buffer.from(part)
+        }
       }
 
-      await expect(readPdfBody(page())).rejects.toEqual(code('datasheet_not_pdf'))
+      assert.deepEqual(await readPdfBody(chunks('%P', 'D', 'F-1.7\nlit', 'eral\n')), PDF)
+      sent = 0
+      await expect(readPdfBody(chunks('<!', 'doctype html>', 'more'))).rejects.toEqual(
+        code('datasheet_not_pdf'),
+      )
+      assert.strictEqual(sent, 2)
+      for (const short of [[], ['%PDF']]) {
+        await expect(readPdfBody(chunks(...short))).rejects.toEqual(code('datasheet_not_pdf'))
+      }
     })
   })
 

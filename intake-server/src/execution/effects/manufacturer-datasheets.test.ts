@@ -6,6 +6,7 @@ import {
   BOOK,
   datasheetPlan,
   datasheetPlanInput,
+  LARGE_BOOK,
   ON,
   PAGES,
   placed,
@@ -13,7 +14,7 @@ import {
   type DatasheetOn,
 } from '#test/support/manufacturer-datasheets.ts'
 import { decodeEffectsPlan } from './effects-plan.ts'
-import type { ManufacturerDatasheet } from './manufacturer-datasheets.ts'
+import { wholeDocument, type ManufacturerDatasheet } from './manufacturer-datasheets.ts'
 import { buildRealServerPlan } from './stage-effects-plan.ts'
 import { uploadsOverServerLimit } from './stock-steps.ts'
 
@@ -145,17 +146,64 @@ describe('manufacturer-datasheets', () => {
     )
   })
 
-  test('a file too large for InvenTree is named once, though it goes on two records', () => {
-    const large = { ...BOOK, byteSize: String(11 * 1024 * 1024) }
-    const { plan } = datasheetPlan('new')
-    const partAttachments = plan.partAttachments.map((item) =>
-      item.version.versionId === BOOK.versionId ? { ...item, version: large } : item,
+  test('a whole PDF too large for InvenTree is named once, though it goes on two records', () => {
+    const { plan } = datasheetPlan('new', LARGE_BOOK, null, LARGE_BOOK)
+    assert.lengthOf(plan.partAttachments, 1)
+    assert.lengthOf(uploadsOverServerLimit(plan), 1)
+    assert.lengthOf(uploadsOverServerLimit({ ...plan, partAttachments: [] }), 1)
+  })
+
+  test('pages are too large by their own size, whatever became of their book', () => {
+    const pages = { ...PAGES, byteSize: LARGE_BOOK.byteSize }
+    const [item] = placed('held', pages, LARGE_BOOK)
+    const { plan } = datasheetPlan('held')
+    const files = uploadsOverServerLimit({ ...plan, manufacturerDatasheets: [item!] })
+    assert.deepEqual(files, [{ version: pages, lotId: null }])
+  })
+
+  test('a book goes beside its pages up to what InvenTree takes, and no further', () => {
+    const atLimit = { ...BOOK, byteSize: String(10 * 1024 * 1024) }
+    assert.strictEqual(wholeDocument(PAGES, [PAGES, atLimit]), 'beside')
+    assert.strictEqual(wholeDocument(PAGES, [PAGES, LARGE_BOOK]), 'too_large')
+    assert.strictEqual(wholeDocument(LARGE_BOOK, [LARGE_BOOK]), 'none')
+    assert.throws(() => wholeDocument(PAGES, [PAGES]), 'media_original_authority_missing')
+  })
+
+  test('a plan holds pages alone exactly when their book is too large', () => {
+    for (const on of ['new', 'added', 'held'] as const) {
+      const { plan } = datasheetPlan(on, PAGES, null, LARGE_BOOK)
+      assert.deepEqual(
+        plan.effects
+          .filter(({ kind }) => ['manufacturer_datasheet', 'part_attachment'].includes(kind))
+          .map(({ input }) => [input.comment, input.version_id]),
+        (on === 'new' ? [1, 2] : [1]).map(() => ['Datasheet', PAGES.versionId]),
+        on,
+      )
+      assert.deepEqual(decode(plan), plan)
+      assert.isEmpty(uploadsOverServerLimit(plan))
+    }
+    const input = datasheetPlanInput('held', PAGES, null, LARGE_BOOK)
+    const both = placed('held').map((item) =>
+      item.document === 'full_document' ? { ...item, version: LARGE_BOOK } : item,
     )
-    const manufacturerDatasheets = placed('new').map((item) =>
-      item.document === 'full_document' ? { ...item, version: large } : item,
+    assert.throws(
+      () => buildRealServerPlan({ ...input, manufacturerDatasheets: both }, 'owned-fake-effects/5'),
+      'invalid_manufacturer_datasheet',
     )
-    assert.lengthOf(uploadsOverServerLimit({ ...plan, partAttachments, manufacturerDatasheets }), 1)
-    const only = { ...plan, partAttachments: [], manufacturerDatasheets }
-    assert.lengthOf(uploadsOverServerLimit(only), 1)
+  })
+
+  test('a new Part’s pages come without their book only when it is too large', () => {
+    for (const [book, alone] of [
+      [BOOK, false],
+      [LARGE_BOOK, true],
+    ] as const) {
+      const input = datasheetPlanInput('new', PAGES, null, book)
+      const whole = { ...datasheetPlanInput('new').partAttachments[1]!, version: book }
+      const files = [input.partAttachments[0]!, ...(alone ? [whole] : [])]
+      assert.throws(
+        () => buildRealServerPlan({ ...input, partAttachments: files }, 'owned-fake-effects/5'),
+        'part_attachment_comment_changed',
+      )
+    }
   })
 })

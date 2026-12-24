@@ -1,7 +1,9 @@
+import type { TestHooks } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe } from 'vitest'
 import type {
+  BatchRecordsDto,
   CaptureSnapshotDto,
   ManualIssueDto,
   ManualPreviewDto,
@@ -429,7 +431,16 @@ describe('stage-preparation', () => {
       url: 'https://example.com/res.pdf',
       sources: [],
     })
+    // The seeded research has no job, so Records shows the fill without its address.
+    const datasheetFill = async () => {
+      const { value } = await fixture.http(`/batches/${batchId}/records`)
+      const part = (value as BatchRecordsDto).records.find(
+        ({ type, lot_ids: on }) => type === 'part' && on.includes(a),
+      )!
+      return part.fills?.find(({ kind }) => kind === 'datasheet')?.state
+    }
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['datasheet_file_required'])
+    assert.strictEqual(await datasheetFill(), 'needs_confirmation')
     const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
     await selectDatasheet(fixture, batchId, a, pdf)
     const preview = await prepared(fixture, batchId, [a])
@@ -437,6 +448,16 @@ describe('stage-preparation', () => {
       (await plan(fixture, preview)).gapsFills.map((fill) => fill.version?.versionId),
       [pdf.version],
     )
+
+    // Declined, the Part goes without, and what was prepared with the file no longer holds.
+    await selectDatasheet(fixture, batchId, a, 'declined')
+    assert.deepInclude(await approve(fixture, preview), { status: 409 })
+    const without = await prepared(fixture, batchId, [a])
+    assert.isEmpty((await plan(fixture, without)).gapsFills)
+    assert.isUndefined(await datasheetFill())
+    await selectDatasheet(fixture, batchId, a, 'unset')
+    const refused = await approve(fixture, without)
+    assert.deepEqual([refused.status, refused.value.code], [409, 'datasheet_file_required'])
   })
 
   test('a fill whose follow-up read of the Part’s parameter rows fails is blocked, with no executable preparation', async (t) => {
@@ -672,7 +693,8 @@ describe('stage-preparation', () => {
     ])
   })
 
-  test('a /5 new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
+  /** A `/5` lot on a new Part with a manufacturer, ready but for its datasheet. */
+  async function newPartLot(t: TestHooks) {
     const stage = await stageFixture(t, {}, 'fifth')
     const yageo = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
     await stage.fake.seedCatalogue({ companies: [yageo] })
@@ -681,6 +703,50 @@ describe('stage-preparation', () => {
     const [a] = lots
     await confirmImages(stage, batchId, a, null, await crops(stage, batchId, a, 1))
     await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf', sources: [] })
+    return { stage, batchId, a }
+  }
+
+  test('a /5 new Part sends pages without a book over 10 MiB, and never such a book itself', async (t) => {
+    const { stage, batchId, a } = await newPartLot(t)
+    await selectDatasheet(stage, batchId, a, 'declined')
+    const none = await plan(stage, await prepared(stage, batchId, [a]))
+    assert.isEmpty([...none.partAttachments, ...none.manufacturerDatasheets!])
+
+    const book = await seedOriginal(
+      stage,
+      batchId,
+      'application/pdf',
+      [],
+      Buffer.alloc(12 * 1024 * 1024, 7),
+    )
+    await selectDatasheet(stage, batchId, a, book)
+    assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['attachment_exceeds_server_limit'])
+
+    const pages = await seedPages(stage, batchId, book)
+    await selectDatasheet(stage, batchId, a, pages)
+    const preview = await prepared(stage, batchId, [a])
+    const { nodes } = (await stage.http(`/preparations/${preview.id}/tree`)).value as {
+      nodes: { kind: string; detail: string | null }[]
+    }
+    const left = nodes.filter(({ kind, detail }) => kind === 'attachment' && detail !== null)
+    assert.lengthOf(left, 2)
+    assert.include(left[0]!.detail, 'stays only in this app')
+    const run = await approveAndApply(stage, preview)
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
+    const { rows } = await stage.db.pool.query(
+      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type",
+    )
+    assert.deepEqual(
+      rows.map((row) => [row.model_type, row.comment]),
+      [
+        ['manufacturerpart', 'Datasheet'],
+        ['part', 'Datasheet'],
+      ],
+    )
+  })
+
+  test('a /5 new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
+    const { stage, batchId, a } = await newPartLot(t)
     assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['datasheet_file_required'])
 
     const book = await seedOriginal(stage, batchId, 'application/pdf')
@@ -718,8 +784,8 @@ describe('stage-preparation', () => {
     )
   })
 
-  async function approveAndApply(stage: Fixture, preview: ManualPreviewDto) {
-    const { status, value } = await stage.http(
+  function approve(stage: Fixture, preview: ManualPreviewDto) {
+    return stage.http(
       `/preparations/${preview.id}/approvals`,
       {
         preparation_id: preview.id,
@@ -730,6 +796,10 @@ describe('stage-preparation', () => {
       },
       randomUUID(),
     )
+  }
+
+  async function approveAndApply(stage: Fixture, preview: ManualPreviewDto) {
+    const { status, value } = await approve(stage, preview)
     assert.strictEqual(status, 200, JSON.stringify(value))
     return applyInProcess(stage, value.run_id as string)
   }

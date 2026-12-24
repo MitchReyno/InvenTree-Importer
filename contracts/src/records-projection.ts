@@ -27,6 +27,7 @@ import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
 import {
   datasheetFetch,
+  type PartAttachments,
   existingPartFills,
   existingTargets,
   existingPartUnsupported,
@@ -173,6 +174,8 @@ export interface RecordsInput {
   partImages?: readonly { lotId: string; versionId: string }[]
   /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
   datasheetSubjects?: readonly string[]
+  /** The Parts whose attachment is chosen, as a file or as none. */
+  partAttachments?: PartAttachments
   /** Copies fetched from Research's datasheet addresses; without media none can be fetched. */
   fetchedCopies?: FetchedCopies
   /** The operator's current key parameter fill confirmations, by lot. */
@@ -868,6 +871,7 @@ export function projectRecords({
   match,
   partImages = [],
   datasheetSubjects = [],
+  partAttachments = new Map(),
   fetchedCopies,
   fillConfirmations = [],
   stageEffects = false,
@@ -949,8 +953,12 @@ export function projectRecords({
       : undefined
   }
 
-  /** Fetch PDF for a Part record whose lots have a datasheet address and no chosen file. */
+  /** Fetch PDF for a Part record whose lots have a datasheet address, until one is chosen or declined. */
   const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
+    if (partId && partAttachments.get(partId) === 'declined') {
+      return {}
+    }
+
     const own = (lotId: string) => {
       const entry = currentOf([lotId])
       return entry && { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
@@ -1065,6 +1073,7 @@ export function projectRecords({
       {
         imageVersions: imageVersions.get(mappedPk) ?? [],
         datasheetSubjects: new Set(datasheetSubjects),
+        attachment: partAttachments.get(part.id),
         fills: fillConfirmations,
         stageEffects,
       },

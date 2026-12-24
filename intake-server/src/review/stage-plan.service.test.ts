@@ -50,6 +50,7 @@ function material(...files: (MediaInputVersion | undefined)[]) {
   }) as [string, ReturnType<typeof mediaInputs>][]
   return {
     mediaInputs: new Map(inputs),
+    partAttachments: new Map(inputs.map(([subject]) => [subject, 'selected'])),
     partChanges: new Map(),
   } as unknown as ManualMaterial
 }
@@ -76,6 +77,8 @@ interface Options {
   files?: (MediaInputVersion | undefined)[]
   /** The first lot's media, in place of `files`. */
   media?: ReturnType<typeof mediaInputs>
+  /** Subjects whose Part attachment is declined. */
+  declined?: string[]
   confirmed?: Record<string, ConfirmedParameter[]>
   capable?: boolean
   placesDatasheets?: boolean
@@ -93,6 +96,7 @@ async function plan(
   {
     files = [],
     media,
+    declined,
     confirmed = {},
     capable = true,
     changes = {},
@@ -124,6 +128,9 @@ async function plan(
     {
       ...material(...files),
       ...(media ? { mediaInputs: new Map([[PARTS[0]!, media]]) } : {}),
+      ...(declined
+        ? { partAttachments: new Map(declined.map((subject) => [subject, 'declined'])) }
+        : {}),
       partChanges: new Map(Object.entries(changes)),
       effects,
     } as unknown as ManualMaterial,
@@ -316,6 +323,29 @@ describe('stage-plan.service', () => {
     )
     assert.deepEqual((await plan([absent], { proposals: [without, found] })).codes, [])
     assert.deepEqual((await plan([facts()], { proposals: [found] })).codes, [])
+  })
+
+  test('a datasheet that is only an address stops asking once the Part’s attachment is chosen', async () => {
+    const proposals = [
+      { schema_version: 'research/1', datasheet: { url: 'https://a.example/d.pdf' } },
+    ]
+    const fill = facts({ datasheet: 'absent' })
+    const lots: [StageFacts, Options][] = [
+      [fill, { proposals }],
+      [created, { proposals, parts: [newPart], placesDatasheets: true }],
+    ]
+    for (const [lot, options] of lots) {
+      const answered = await plan([lot], { ...options, declined: [PARTS[0]!] })
+      assert.deepEqual(answered.codes, [])
+      assert.deepEqual([answered.gapsFills, answered.manufacturerDatasheets], [[], []])
+      assert.deepEqual((await plan([lot], { ...options, files: [photo] })).codes, [])
+
+      const elsewhere = await plan([lot], { ...options, declined: [LOTS[0]!, PARTS[1]!] })
+      assert.deepEqual(elsewhere.codes, [['datasheet_file_required', LOTS[0]]])
+      const [asked] = elsewhere.issues.filter(({ code }) => code === 'datasheet_file_required')
+      assert.include(asked!.message, 'choose “No attachment for this Part” there')
+      assert.isAtMost(asked!.message.length, 256)
+    }
   })
 
   test('a confirmed parameter creates a missing row or fills an empty one', async () => {

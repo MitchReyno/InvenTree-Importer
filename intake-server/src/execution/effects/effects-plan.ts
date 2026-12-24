@@ -753,7 +753,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const bound = (subjectId: string) =>
     (value.parts as PartBinding[]).some((part) => part.subjectId === subjectId)
 
-  if (detailed && !transferCommentsHold(transfers, bound)) {
+  if (detailed && !transferCommentsHold(transfers, bound, versions)) {
     throw new Error('part_attachment_comment_changed')
   }
   expectedEffects.push(...partTransferEffects(transfers))

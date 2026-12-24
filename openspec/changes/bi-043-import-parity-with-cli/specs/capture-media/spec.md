@@ -32,6 +32,12 @@ The operator SHALL be able to fetch a Research datasheet URL as a retained PDF, 
 - **WHEN** the operator chooses Fetch PDF
 - **THEN** the PDF is retained with its URL and fetch time, and offered as the lot's datasheet for confirmation.
 
+#### Scenario: PDF served as another type
+
+- **GIVEN** a URL that serves a PDF as `application/octet-stream`, or with no type
+- **WHEN** the operator chooses Fetch PDF
+- **THEN** the PDF is retained, since its bytes are one.
+
 #### Scenario: URL serves a viewer page
 
 - **GIVEN** a URL that answers with HTML

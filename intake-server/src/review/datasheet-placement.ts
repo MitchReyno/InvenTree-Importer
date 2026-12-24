@@ -1,7 +1,10 @@
 import type { ManualIssueDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
-import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
+import {
+  wholeDocument,
+  type ManufacturerDatasheet,
+} from '#/execution/effects/manufacturer-datasheets.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { grouped, type LotMaker } from './existing-part-scope.ts'
 import { issue } from './issue.ts'
@@ -41,7 +44,7 @@ export function newPartMakers(
 
 /**
  * The datasheets the lots' manufacturer parts get, one each, with the whole document beside pages
- * cut from it. One that has a datasheet already gets none, and one that couldn't be read blocks.
+ * cut from it unless InvenTree would refuse its size. One that has a datasheet already gets none, and one that couldn't be read blocks.
  */
 export function manufacturerDatasheetScope(
   makers: readonly PlacedMaker[],
@@ -70,17 +73,11 @@ export function manufacturerDatasheetScope(
     const both = [version, document]
     const placed = { partSubjectId, part, manufacturerPart }
     versions.push(...new Set(both))
-    manufacturerDatasheets.push({
-      ...placed,
-      document: 'datasheet',
-      version: evidenceVersion(version, both),
-    })
-    if (version.versionId !== document.versionId) {
-      manufacturerDatasheets.push({
-        ...placed,
-        document: 'full_document',
-        version: evidenceVersion(document, both),
-      })
+    const datasheet = evidenceVersion(version, both)
+    const whole = evidenceVersion(document, both)
+    manufacturerDatasheets.push({ ...placed, document: 'datasheet', version: datasheet })
+    if (wholeDocument(datasheet, [whole]) === 'beside') {
+      manufacturerDatasheets.push({ ...placed, document: 'full_document', version: whole })
     }
   }
   return { manufacturerDatasheets, versions, issues }

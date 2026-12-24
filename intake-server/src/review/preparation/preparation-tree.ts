@@ -14,6 +14,7 @@ import {
   datasheetNodeKey,
   existingPartNodes,
   manufacturerDatasheetNodes,
+  wholeLeftOut,
   type ChangeNames,
 } from './existing-part-tree.ts'
 
@@ -273,10 +274,12 @@ export function preparationTree(
       part_subject_id: operation ? subjectOf(operation) : null,
     })
   }
+  const versions = isEffectsPlan(plan) ? plan.evidence : []
   for (const attachment of preview.part_attachments ?? []) {
-    const role =
-      isEffectsPlan(plan) &&
-      plan.partAttachments.find((item) => item.artifactKey === attachment.artifact_key)?.comment
+    const transfer = isEffectsPlan(plan)
+      ? plan.partAttachments.find((item) => item.artifactKey === attachment.artifact_key)
+      : undefined
+    const role = transfer?.comment
     const kind = role || (attachment.media_type === 'application/pdf' ? 'PDF' : 'Image')
     const parent =
       attachment.part_id === null
@@ -289,6 +292,7 @@ export function preparationTree(
       kind: 'attachment',
       label: `${kind} for ${attachment.part_label}`,
       state: attachment.prior_remote_pk ? 'exists' : 'new',
+      detail: transfer && role ? wholeLeftOut(transfer.version, versions) : null,
       parent_key: parent,
       part_subject_id: attachment.part_subject_id,
     })
@@ -310,6 +314,7 @@ export function preparationTree(
   const datasheets = (isEffectsPlan(plan) && plan.manufacturerDatasheets) || []
   for (const { parent_key: parent, ...node } of manufacturerDatasheetNodes(datasheets, {
     evidence: (id) => names.evidence?.(id) || 'Datasheet PDF',
+    versions,
     partKey: (part) => targetKey(plan, partKey, part, null),
   })) {
     add({ ...node, parent_key: parent })

@@ -17,7 +17,7 @@ import { retainedEvidence } from './media/media-plan.ts'
 import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { isDatasheetExtract } from '#/execution/effects/manufacturer-datasheets.ts'
+import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
 import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
   fullDocumentArtifactKey,
@@ -118,7 +118,7 @@ export async function selectedPartTransfers(
   }
 }
 
-/** A new Part's PDF as its datasheet, with the whole document when it is pages cut from one. */
+/** A new Part's PDF as its datasheet, with the document it was cut from when that can be sent. */
 function placedFiles(
   selectionId: string,
   version: MediaPlanEvidence,
@@ -129,13 +129,10 @@ function placedFiles(
     return [{ artifactKey: selectionId, version, comment: null }]
   }
   const datasheet = { artifactKey: selectionId, version, comment: DATASHEET_COMMENT }
-  if (!isDatasheetExtract(version)) {
+  if (wholeDocument(version, evidence) !== 'beside') {
     return [datasheet]
   }
-  const whole = evidence.find((item) => item.versionId === version.originalVersionId)
-  if (!whole) {
-    fail('part_attachment_evidence_missing', 409)
-  }
+  const whole = evidence.find((item) => item.versionId === version.originalVersionId)!
   const artifactKey = fullDocumentArtifactKey(selectionId)
   return [datasheet, { artifactKey, version: whole, comment: FULL_DATASHEET_COMMENT }]
 }

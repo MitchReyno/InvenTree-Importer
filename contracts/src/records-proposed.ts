@@ -1127,6 +1127,9 @@ const UNAVAILABLE =
 /** Research's current research/1 for a lot: about the lot itself, else about its Part. */
 type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
 
+/** Each Part's chosen attachment: a file, or none at all. One not chosen yet has no entry. */
+export type PartAttachments = ReadonlyMap<string, 'selected' | 'declined'>
+
 /**
  * What one approval can add to an existing Part, from every lot deciding for it: its image under
  * either add stock decision, and under fill what's missing a datasheet or key parameter Match
@@ -1141,6 +1144,8 @@ export function existingPartFills(
   confirmed: {
     imageVersions: readonly string[]
     datasheetSubjects: ReadonlySet<string>
+    /** The Part's own attachment choice. Declined, it gets no datasheet, so none is shown. */
+    attachment?: 'selected' | 'declined'
     fills: readonly FillConfirmation[]
     /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
     stageEffects: boolean
@@ -1179,13 +1184,16 @@ export function existingPartFills(
     })
   }
   const lacking = filling.filter((item) => lacks(item, 'datasheet'))
-  if (lacking.length) {
+  if (lacking.length && confirmed.attachment !== 'declined') {
     const subjects = [partId, ...filling.map((item) => item.lot.lot_id)]
     const ready = subjects.some((subject) => confirmed.datasheetSubjects.has(subject))
-    const urlOnly = lacking.some((item) => {
-      const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
-      return datasheet?.url !== undefined && datasheet.version === undefined
-    })
+    // A chosen file that isn't a datasheet leaves this optional, so nothing waits for one.
+    const urlOnly =
+      confirmed.attachment === undefined &&
+      lacking.some((item) => {
+        const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
+        return datasheet?.url !== undefined && datasheet.version === undefined
+      })
     fills.push({
       kind: 'datasheet',
       label: 'Datasheet',
@@ -1193,7 +1201,7 @@ export function existingPartFills(
       detail: ready
         ? clip(`One approval adds the confirmed datasheet to ${name}.`)
         : urlOnly
-          ? 'Research found only a web address. Fetch the PDF or add it in Capture, then select it as the Part’s attachment.'
+          ? 'Research found only a web address. Fetch the PDF or add it in Capture, then choose it as the Part’s attachment in Lots. To go on without one, choose “No attachment for this Part” there.'
           : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
     })
   }

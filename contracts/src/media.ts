@@ -453,6 +453,17 @@ export const MediaDatasheetFetch = object({
   url: Type.String({ minLength: 1, maxLength: 2048 }),
 })
 export type MediaDatasheetFetchDto = Static<typeof MediaDatasheetFetch>
+/** Why Fetch PDF kept nothing. The page words each one. */
+export const DATASHEET_FETCH_REFUSALS = [
+  'datasheet_url_changed',
+  'datasheet_address_refused',
+  'datasheet_redirected',
+  'datasheet_unreachable',
+  'datasheet_timed_out',
+  'datasheet_not_pdf',
+  'datasheet_too_large',
+] as const
+export type DatasheetFetchRefusal = (typeof DATASHEET_FETCH_REFUSALS)[number]
 const evidenceIds = Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true })
 export const MediaEdit = object({
   expected_revision: Revision,

@@ -1,4 +1,6 @@
 import type { PreparationNodeDto } from '@invimport/contracts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { SERVER_UPLOAD_LIMIT } from '#/execution/effects/stock-steps.ts'
 import type { CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
@@ -7,8 +9,16 @@ import {
 import {
   datasheetComment,
   manufacturerDatasheetKey,
+  wholeDocument,
   type ManufacturerDatasheet,
 } from '#/execution/effects/manufacturer-datasheets.ts'
+
+/** What the row of a datasheet says when the document it was cut from isn't sent with it. */
+export function wholeLeftOut(datasheet: MediaPlanEvidence, evidence: Iterable<MediaPlanEvidence>) {
+  return wholeDocument(datasheet, evidence) === 'too_large'
+    ? `The whole document isn’t sent: InvenTree takes files up to ${SERVER_UPLOAD_LIMIT}, so it stays only in this app.`
+    : null
+}
 
 /** Where a manufacturer part's datasheet is shown, by its step's own key. */
 export const datasheetNodeKey = (operationKey: string) => `manufacturer_datasheet:${operationKey}`
@@ -19,7 +29,15 @@ export const datasheetNodeKey = (operationKey: string) => `manufacturer_datashee
  */
 export function manufacturerDatasheetNodes(
   datasheets: readonly ManufacturerDatasheet[],
-  { evidence, partKey }: { evidence: (id: string) => string; partKey: (part: string) => string },
+  {
+    evidence,
+    partKey,
+    versions,
+  }: {
+    evidence: (id: string) => string
+    partKey: (part: string) => string
+    versions: readonly MediaPlanEvidence[]
+  },
 ) {
   return datasheets.flatMap((item) => {
     const { manufacturerPart, part, version } = item
@@ -30,6 +48,7 @@ export function manufacturerDatasheetNodes(
       kind: 'attachment' as const,
       label: `${role} · ${evidence(version.evidenceId)}`,
       state: 'new' as const,
+      detail: wholeLeftOut(version, versions),
       part_subject_id: item.partSubjectId,
     }
     if ('operationKey' in manufacturerPart) {

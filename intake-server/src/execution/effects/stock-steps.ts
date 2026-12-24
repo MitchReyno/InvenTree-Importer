@@ -7,8 +7,17 @@ import { logicalEffectKey } from './effects-keys.ts'
 /** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags. */
 export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_attachment'
 
-/** InvenTree 1.5.0 refuses an attachment or image over 10 MiB (`attachment_over_upload_limit.json`). */
+/**
+ * InvenTree 1.5.0 refuses an attachment or image over 10 MiB (`attachment_over_upload_limit.json`),
+ * its default for `INVENTREE_UPLOAD_MAX_SIZE`. A `/5` plan's bytes are read by it, so another limit
+ * needs a new plan version.
+ */
 export const SERVER_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024
+export const SERVER_UPLOAD_LIMIT = `${SERVER_UPLOAD_LIMIT_BYTES / 1024 / 1024} MiB`
+
+export function overServerLimit(file: { byteSize: string }) {
+  return Number(file.byteSize) > SERVER_UPLOAD_LIMIT_BYTES
+}
 
 export function linkEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'link_stock_barcode')
@@ -118,5 +127,5 @@ export function uploadsOverServerLimit(
       company.spec.logo ? [{ version: company.spec.logo, lotId: null }] : [],
     ),
   ]
-  return files.filter((file) => Number(file.version.byteSize) > SERVER_UPLOAD_LIMIT_BYTES)
+  return files.filter((file) => overServerLimit(file.version))
 }

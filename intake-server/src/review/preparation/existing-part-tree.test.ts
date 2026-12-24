@@ -1,14 +1,14 @@
 import { assert, describe, test } from 'vitest'
 import { validate, type ManualPreviewDto } from '@invimport/contracts'
 import { id } from '#test/support/effects-run-plan.ts'
-import { datasheetPlan } from '#test/support/manufacturer-datasheets.ts'
+import { datasheetPlan, LARGE_BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   changesPlan,
   manufacturerPartAddition,
   suppliedBy,
 } from '#test/support/existing-part-changes.ts'
-import { supportedEffectsPreview } from '#/review/effects-preview.ts'
+import { partAttachmentsPreview, supportedEffectsPreview } from '#/review/effects-preview.ts'
 import { accountsForPlan, preparationTree } from './preparation-tree.ts'
 
 const names = {
@@ -33,6 +33,7 @@ function treeFor(plan: EffectsPlan) {
       },
     ],
     supported_effects: supportedEffectsPreview(plan),
+    part_attachments: partAttachmentsPreview(plan, []),
   } as unknown as ManualPreviewDto
   const nodes = preparationTree(plan, preview, () => undefined, [], names)!
   return { plan, nodes }
@@ -72,6 +73,18 @@ describe('existing-part-tree', () => {
       nodes,
       complete: true,
     })
+  })
+
+  test('pages sent without their whole document say where it stays, on both records', () => {
+    const details = (...input: Parameters<typeof datasheetPlan>) =>
+      treeFor(datasheetPlan(...input).plan)
+        .nodes.filter(({ kind }) => kind === 'attachment')
+        .map(({ detail }) => detail)
+    const kept =
+      'The whole document isn’t sent: InvenTree takes files up to 10 MiB, so it stays only in this app.'
+    assert.deepEqual(details('new', PAGES, null, LARGE_BOOK), [kept, kept])
+    assert.deepEqual(details('held', PAGES, null, LARGE_BOOK), [kept])
+    assert.deepEqual(details('new'), [null, null, null, null])
   })
 
   test('a manufacturer part’s datasheet is under it, whether it is new or already there', () => {

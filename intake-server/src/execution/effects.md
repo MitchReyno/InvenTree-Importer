@@ -243,7 +243,7 @@ InvenTree has no conditional update, so an edit or addition made between the re-
 
 ## Effects plan 5: datasheets
 
-A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and to the lot's manufacturer part. Pages cut from a longer PDF are commented `Datasheet`, and the whole PDF goes beside them as `Datasheet (full document)`.
+A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and to the lot's manufacturer part. Pages cut from a longer PDF are `Datasheet`, with the whole PDF beside them as `Datasheet (full document)`, unless it is over 10 MiB (`wholeDocument`).
 
 **On a new Part** they are `part_attachment` transfers, which `/5` gives a `comment`, null for any other file. The transfer's key leaves it out, so an upload an earlier run made is used again and checked against the comment that run gave it (`priorTransferComment`).
 
@@ -254,4 +254,4 @@ A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and t
 
 A Part an earlier run made gets none there. An existing Part itself gets one only as a gaps fill.
 
-The executor lists the manufacturer part's attachments just before each upload, by the rule preparation and `datasheet_fill` use (`datasheetFinding`). A datasheet this run didn't add is a `datasheet_present` conflict. A file whose manufacturer part or cut pages conflicted is never sent, and says `dependency_conflict`. Uploads are proven and settle as other attachments do.
+The executor lists the manufacturer part's attachments before each upload, by the rule preparation and `datasheet_fill` use (`datasheetFinding`). A datasheet this run didn't add is a `datasheet_present` conflict. A file whose manufacturer part or cut pages conflicted is never sent, and says `dependency_conflict`. Uploads settle as other attachments do.

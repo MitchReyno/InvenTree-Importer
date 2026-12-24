@@ -6,6 +6,7 @@ import { referenceInput, type CatalogueTarget } from './catalogue-plan.ts'
 import { logicalEffectKey, planRecord } from './effects-keys.ts'
 import type { EffectOperation, PartBinding } from './effects-plan.ts'
 import { existingPartChangeKey, type ExistingPartChange } from './existing-part-changes.ts'
+import { overServerLimit } from './stock-steps.ts'
 
 /** The PDF kept as the datasheet, or the whole document it was cut from. */
 type DatasheetDocument = 'datasheet' | 'full_document'
@@ -24,9 +25,22 @@ export interface ManufacturerDatasheet {
 /** Ten stock lines have ten manufacturer parts at most, each with up to two files. */
 const MAX_MANUFACTURER_DATASHEETS = 20
 
-/** Whether a version is pages cut from a longer PDF, whose whole goes beside it. */
-export function isDatasheetExtract(version: MediaPlanEvidence) {
-  return version.mediaType === 'application/pdf' && version.kind === 'derived'
+/**
+ * What becomes of the document a datasheet was cut from: it goes beside the pages, or stays out
+ * when InvenTree would refuse its size. A datasheet that is a whole PDF has none.
+ */
+export function wholeDocument(
+  datasheet: MediaPlanEvidence,
+  evidence: Iterable<MediaPlanEvidence>,
+): 'none' | 'beside' | 'too_large' {
+  if (datasheet.mediaType !== 'application/pdf' || datasheet.kind !== 'derived') {
+    return 'none'
+  }
+  const whole = [...evidence].find((item) => item.versionId === datasheet.originalVersionId)
+  if (!whole) {
+    throw new Error('media_original_authority_missing')
+  }
+  return overServerLimit(whole) ? 'too_large' : 'beside'
 }
 
 export function datasheetComment(document: DatasheetDocument) {
@@ -115,7 +129,7 @@ function checkTarget(
   return added || invalid()
 }
 
-/** Refuses a target not in the plan, a second datasheet on one, and an extract without its whole. */
+/** Refuses a target not in the plan, a second datasheet on one, and a whole document left out or added. */
 export function decodeManufacturerDatasheets(
   value: unknown,
   context: DatasheetContext,
@@ -149,8 +163,8 @@ export function decodeManufacturerDatasheets(
     const target = canonical(item.manufacturerPart)
     const next = items[index + 1]
     if (item.document === 'datasheet') {
-      const whole = next?.document === 'full_document' ? next : null
-      if (targets.has(target) || isDatasheetExtract(item.version) !== (whole !== null)) {
+      const beside = wholeDocument(item.version, context.versions.values()) === 'beside'
+      if (targets.has(target) || beside !== (next?.document === 'full_document')) {
         invalid()
       }
       targets.add(target)
