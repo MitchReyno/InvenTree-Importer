@@ -24,10 +24,8 @@ import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
   closes,
   frameBytes,
-  guestManifest,
+  guestCommand,
   guestOptions,
-  GUEST_CREDENTIAL,
-  guestCredential,
   guestRoot,
   pairedGuestSocket,
   toolWorker,
@@ -633,24 +631,10 @@ describe('shared-vm-turn-end', () => {
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root, 'codex'),
-      isolated: true,
       runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
     })
     assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
-    // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
-    turn.coordinator.send({
-      protocol,
-      attemptId: randomUUID(),
-      lineage: randomUUID(),
-      turn: '1',
-      manifest: guestManifest('shared-vm-agent/4', 'codex'),
-      text: 'Opening',
-      instructions: 'Rules',
-      tools: [],
-      protected_hosts: [],
-      evidenceRelease: 1,
-      credential: guestCredential('codex'),
-    })
+    turn.coordinator.send(guestCommand('codex'))
     assert.deepEqual(await turn.coordinator.frame(), {
       failure: 'agent_turn_failed',
       provider_error: codexRateLimit,
@@ -678,17 +662,7 @@ describe('shared-vm-turn-end', () => {
    * coordinator then reads: the final frame, and the answer a later probe of the same command gets.
    */
   async function guestEnds(t: TestHooks, root: string, error: unknown) {
-    const command = {
-      protocol,
-      attemptId: randomUUID(),
-      lineage: randomUUID(),
-      turn: '1',
-      manifest: guestManifest('shared-vm-agent/1'),
-      text: 'Opening',
-      instructions: 'Rules',
-      tools: [],
-      credential: guestCredential(),
-    }
+    const command = guestCommand()
 
     const end = async () => {
       if (error !== undefined) {
@@ -849,17 +823,7 @@ describe('shared-vm-turn-end', () => {
 
   test('a resent command gets the journaled outcome alone, without running again', async (t) => {
     const root = await guestRoot(t)
-    const command = {
-      protocol,
-      attemptId: randomUUID(),
-      lineage: randomUUID(),
-      turn: '1',
-      manifest: guestManifest('shared-vm-agent/1'),
-      text: 'Opening',
-      instructions: 'Rules',
-      tools: [],
-      credential: GUEST_CREDENTIAL,
-    }
+    const command = guestCommand()
     let runs = 0
     const serve = async () => {
       const turn = await pairedGuestSocket(t, root)

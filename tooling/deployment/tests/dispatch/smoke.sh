@@ -82,8 +82,7 @@ probe() {
 # This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
-    awk '$2=="plain" { print "bench-turn-" $1; print "bench-turn-" $1 "-egress"; next }
-         { print "bench-tool-" $1; print "bench-tool-" $1 "-peer"; print "bench-tool-" $1 "-egress" }' "$state/guest-runs"
+    awk '{ print "bench-tool-" $1; print "bench-tool-" $1 "-peer"; print "bench-tool-" $1 "-egress" }' "$state/guest-runs"
   fi
 }
 
@@ -113,7 +112,7 @@ cleanup() {
   # The keeper owns every turn container: each run is stopped through it, which removes its
   # containers and confirms them gone. A run it already removed answers at once.
   if [[ -n $guests && -f $state/guest-runs ]]; then
-    while read -r run_id _kind; do
+    while read -r run_id; do
       bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn stop "$run_id"
     done < "$state/guest-runs"
   fi
@@ -126,7 +125,7 @@ cleanup() {
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
     'if [ -e "$1" ]; then echo "directory $1"; fi; if [ -e "$2" ]; then echo "witness $2"; fi
-    docker ps -a --format "{{.Names}}" --filter name=bench-tool- --filter name=bench-turn-' \
+    docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
     sh "$remote" "$witness_file"; then
     out=$(< "$scratch")
     if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
@@ -204,8 +203,8 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && ( \${args[i + 4]:-} == tools || \${args[i + 3]:-} == *-key ) ]]; then
-    printf '%s %s\n' "\${args[i + 2]:-}" "\${args[i + 4]:-}" >> "$state/guest-runs"
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch ]]; then
+    printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"
   fi
 done
 exec "$real" "\$@"
@@ -397,7 +396,7 @@ scenarios() {
   # The tests remove their own guests; cleanup only confirms it.
   local guests left
   guests=$(run_guests)
-  left=$(comm -12 <(sort <<< "$guests") <(guest docker ps -a --format '{{.Names}}' --filter name=bench-tool- --filter name=bench-turn- | sort) | wc -l)
+  left=$(comm -12 <(sort <<< "$guests") <(guest docker ps -a --format '{{.Names}}' --filter name=bench-tool- | sort) | wc -l)
   if ((left != 0)); then
     echo "smoke: $left guest containers of this run left in the VM after $lifecycle" >&2
     return 1
@@ -441,7 +440,6 @@ run_body() {
   "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
   # Without this file the keeper starts a tool worker under Docker's default profile.
   guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
-  export INTAKE_VM_BUILTIN_TOOLS=1
   if [[ $lifecycle == controlled || -n $target ]]; then
     export INTAKE_VM_CLAUDE_SUBSCRIPTION=1
     # Even a controlled worker needs a default before the coordinator dispatches.

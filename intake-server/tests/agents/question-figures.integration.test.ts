@@ -64,25 +64,12 @@ describe('question-figures', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
   type Setup = Awaited<ReturnType<typeof figureSession>> & { fixture: Fixture; root: string }
 
-  /** The VM relay without the larger frame. */
-  const V1_PROFILE = {
-    id: 'shared-vm-agent/1' as const,
-    agent: {
-      provider: 'codex' as const,
-      authentication: 'subscription' as const,
-      model: 'fixture',
-    },
-    settingsRevision: '1',
-  }
-
-  type FigureSessionOptions = { vm?: 'v1' }
-
   /**
    * A lot session whose manifest holds a 320 × 240 photo and a two-page document (400 × 300 and
    * 300 × 400), with a third photo outside the manifest for an evidence notice and a fourth the
    * session is never given. The web app serves media, and a media role renders figures.
    */
-  async function figureSession(fixture: Fixture, root: string, options: FigureSessionOptions = {}) {
+  async function figureSession(fixture: Fixture, root: string) {
     const store = await BlobStore.initialize(
       join(root, 'blobs'),
       await readMediaStoreIdentity(fixture.db.pool),
@@ -112,12 +99,7 @@ describe('question-figures', () => {
     })
     await linkToLot(fixture, batchId, photo.evidence, capture.packetA.id, 1)
     await linkToLot(fixture, batchId, document.evidence, capture.packetA.id, 2)
-    const session = await lotSession(
-      fixture,
-      capture,
-      capture.packetA,
-      options.vm ? { profile: V1_PROFILE } : {},
-    )
+    const session = await lotSession(fixture, capture, capture.packetA)
     const token = await transaction(fixture.runner.pool, (client) =>
       issueSessionCapability(client, session.attempt),
     )
@@ -175,15 +157,12 @@ describe('question-figures', () => {
     }
   }
 
-  async function withFigureSession(
-    run: (setup: Setup) => Promise<void>,
-    options: FigureSessionOptions = {},
-  ) {
+  async function withFigureSession(run: (setup: Setup) => Promise<void>) {
     const fixture = await processingFixture({ autoStart: false })
     const root = await realpath(await mkdtemp(join(tmpdir(), 'question-figures-')))
     let media: { close: () => Promise<void> } | undefined
     try {
-      const setup = await figureSession(fixture, root, options)
+      const setup = await figureSession(fixture, root)
       media = setup.media
       await run({ ...setup, fixture, root })
     } finally {
@@ -1032,25 +1011,6 @@ describe('question-figures', () => {
     })
   })
 
-  test('a preview on the relay without the larger frame is refused before anything renders', async () => {
-    await withFigureSession(
-      async (setup) => {
-        const { tools, token, lot, photoFigure } = setup
-        recordMediaDelivery(setup.context.deliveredMedia, setup.session.job, setup.photo.version, {
-          attemptId: setup.session.attempt,
-          page: 1,
-        })
-
-        const refused = refusal(await tools.ask(token, figureQuestion(lot, [photoFigure()], true)))
-        assert.strictEqual(refused.error, 'validation_failed')
-        assert.strictEqual(refused.issues?.[0]?.path, '/preview')
-        assert.strictEqual((await renderRows(setup, 'preview')).length, 0)
-        accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
-      },
-      { vm: 'v1' },
-    )
-  })
-
   /** Deterministic noise, which JPEG can't compress much. */
   function noise(width: number, height: number, seed: number) {
     const pixels = Buffer.alloc(width * height * 3)
@@ -1167,14 +1127,10 @@ describe('question-figures', () => {
 
         for (const delivery of ['file', 'inline'] as const) {
           const requests: Record<string, unknown>[] = []
-          const proxy = await startMcpProxy(
-            async (message) => {
-              requests.push(message)
-              return { status: 200, body: framed.body }
-            },
-            true,
-            delivery,
-          )
+          const proxy = await startMcpProxy(async (message) => {
+            requests.push(message)
+            return { status: 200, body: framed.body }
+          }, delivery)
           try {
             const response = await globalThis.fetch(proxy.toolUrl, {
               method: 'POST',

@@ -112,7 +112,7 @@ test('stopping runs limactl stop and reports a failure without the command outpu
   await assert.rejects(stopVm(PLAN, { exec: failing.exec }), { message: 'vm_stop_failed' })
 })
 
-test('one relay per provider and method starts with tools, and no credential tunnel or forward', () => {
+test('one relay per provider and method starts, and no credential tunnel or forward', () => {
   const { launch, launched } = fakeLaunch()
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   assert.deepEqual(
@@ -146,7 +146,6 @@ test('one relay per provider and method starts with tools, and no credential tun
       'bench-intake-runner:personal-test',
     ])
     assert.equal(relay.options.cwd, '/checkout')
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.PATH, '/usr/bin')
   }
   assert.equal(claude.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, '1')
@@ -155,20 +154,15 @@ test('one relay per provider and method starts with tools, and no credential tun
   assert.equal(codex.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, undefined)
 })
 
-test('relays always carry tools, whatever the shell sets, and honour LIMA_HOME', () => {
+test('relays honour LIMA_HOME', () => {
   const { launch, launched } = fakeLaunch()
   startVmChildren(PLAN, {
     ...CONTEXT,
-    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima', INTAKE_VM_BUILTIN_TOOLS: '0' },
+    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' },
     launch,
   })
-  const [claude, codex] = launched
-  assert.deepEqual(
-    launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
-    ['claude', 'codex'],
-  )
+  assert.equal(launched.length, 4)
   for (const relay of launched) {
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }
 })
@@ -568,7 +562,6 @@ test(
       env: {
         PATH: dir + ':' + process.env.PATH,
         INTAKE_VM_CODEX_SUBSCRIPTION: '1',
-        INTAKE_VM_BUILTIN_TOOLS: '1',
         INTAKE_VM_EVIDENCE_DELIVERY: 'file',
       },
       stdio: ['ignore', 'ignore', 'pipe'],

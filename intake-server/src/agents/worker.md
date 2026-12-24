@@ -42,13 +42,13 @@ Start work explicitly from a batch's Processing controls. Keep worker and web su
 The `shared-vm-agent/4` profile seals the provider, authentication route and model in a `/7` input. The session coordinator owns the queue, slot and MCP capability.
 Its VM driver accepts a guest-initiated TLS 1.3 connection on loopback with a dedicated pairing CA and a verified peer identity.
 The one-turn guest container runs on its own VM Docker engine. The relay transports TLS bytes over Lima stdio. The paired guest mounts its session directory and pairing identity from the guest filesystem.
-The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal. The plain provider guest, which no profile selects, holds all of these itself.
+The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal.
 The supervisor forwards the validated route, version and run identity; the worker checks all three against the keeper's startup binding before creating a session directory or starting the provider.
 Only the provider container mounts the selected API key, read-only. Key session directories are separate by provider and role and persist across key rotation.
 Probes mount the keeper’s removal records read-only. Key probes and missing-key greetings run without a credential or provider sidecar.
 
 Each relay carries up to `INTAKE_VM_RELAY_TURNS` turn connections at once (1–8, default 8, the most slots a session limit can set), and starts guests only on demand (`lane-offers.ts`).
-A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>`, with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
+A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> tools`, with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
 An older relay's offer, one with an earlier `bench-lane/` version by the same rule as the guest services (`guest-services.ts`), is refused and logged once per route as `vm_lane_outdated`. A turn or probe registers as a waiter with its selector (`lane-binding.ts`): `default`, or the version the worker read as in use (`credentialVersion`) for a turn, and `probe` for a probe.
 On each 100 ms poll the coordinator writes `go <selector>` on one offer of the route for a waiter that has no guest starting (and, on any route, not within 30 s of a guest that closed before it was admitted, the time its relay may take to remove a guest still starting on the shared VM; the relay confirms nothing, so this is a time bound).
 The relay then starts the guest on that connection and offers its next lane. Only a guest started from an offer is a turn peer: it must greet with a `lane` naming the start line's selector, the offer's route, the keeper's `run_id`, the version mounted and whether it was missing, consistent with the selector; one that connects without an offer, greets without a lane (an older guest image, also logged as outdated) or names another lane is refused.
@@ -58,13 +58,13 @@ The turn's command carries `credential: { route, version_id, run_id }` from the 
 A probe's guest mounts no credential and gets the keeper's removal records read-only, so it can check any recorded command of its route, after a credential rotation, deletion or sign-out too: it reads the run's removal record and then the journal, so a matching terminal result received in time settles the turn as recorded.
 A removal record with an absent or incomplete journal confirms interruption with the worker gone (`agent_process_failed`).
 A journal read error can hide a result and leaves the reap pending even with a removal record. A live coordinator retries a dropped journal probe within a single 45-second budget and leaves an unanswered check pending for the existing interruption path.
-After an intake worker restart, only removal is checked and the session interruption rule applies. A removal check accepts that record from any probe guest; a command recorded before commands named their run still needs a tool supervisor's digest-bound `.reaped` receipt.
+After an intake worker restart, only removal is checked and the session interruption rule applies. A removal check accepts that record from any probe guest; a command recorded before commands named their run still needs a supervisor's digest-bound `.reaped` receipt.
 A journal check after a lost connection gets 45 s across all probes and ends when the bridge closes. If a probe disconnects before greeting, the 30 s relay cleanup hold consumes that same budget.
 A replacement starts only if time remains after the hold, otherwise the reap stays pending. The guest still writes `bench-turn-claimed` (`turns/turn-claimed.ts`) to its standard error on its first packet; the relay keeps it out of its log and uses it only to space out a lane that ended unused.
-The coordinator admits `2 * MAX_SESSION_SLOTS` turn connections, apart from status, catalogue and credential command ones (`shared-vm/bridge/limits.ts` holds every allowance). A turn waits up to 45 s for an idle connection of its route (15 s without the tool worker).
+The coordinator admits `2 * MAX_SESSION_SLOTS` turn connections, apart from status, catalogue and credential command ones (`shared-vm/bridge/limits.ts` holds every allowance). A turn waits up to 45 s for an idle connection of its route.
 If one of the route's connections or offers was open during the wait, all connections busy, the driver throws `SessionCapacityUnavailable` before recording anything (unless a guest started for the route during the wait failed or was still starting at its end, with none of the route's guests admitted meanwhile and none busy: such a relay can't run turns now, and the turn fails as an absent relay does), and the runner puts the session back to `queued` with the turn count it had before the claim and at the back of the queue, no diagnostic, its capability revoked and its slot released, in the fenced settlement; the wake sweep starts it again, at most once a minute.
 Recording the turn's child refuses (`TurnAttemptNotRunning`) once its attempt is no longer its job's current running one, which the runner settles as the cancellation, and a republished identity replaces a first turn that has recorded no child and reported no provider session, as it does a queued one.
-If none was open, a subscription turn without tools fails with `agent_login_required`, and any other turn, a tool turn included, with `agent_vm_unavailable` (the agent VM had no connection for the provider).
+If none was open, the turn fails with `agent_vm_unavailable` (the agent VM had no connection for the provider).
 A claimed connection that has closed by the time the turn's command is recorded fails with `agent_vm_unavailable` on any route, a subscription one included, before anything is sent.
 
 The VM's size bounds its turns (`turns/turn-capacity.ts`). Each turn greeting carries `memoryBytes`, the VM's `MemTotal` as the paired supervisor reads it (`guest-memory.ts`); the coordinator keeps the latest report between 256 MiB and 1 TiB, and `turnCapacity()` is `max(1, floor((memory − 768 MiB) / 960 MiB))`: 768 MiB for Docker and the always-on guest containers, 960 MiB for a tool turn's container ceilings.
@@ -111,8 +111,8 @@ These turns receive the managed Codex home and a provider-specific outbound prox
 
 ## Native tools in the shared VM
 
-The sealed `shared-vm-agent/4` profile selects a tool-capable paired supervisor and a separate provider container inside the same guest kernel.
-The coordinator matches both the provider route and the tool profile during dispatch. The supervisor owns the TLS identity and turn journal.
+The sealed `shared-vm-agent/4` profile selects a paired supervisor and a separate provider container inside the same guest kernel.
+The coordinator matches the provider route during dispatch and refuses any guest without the tool worker. The supervisor owns the TLS identity and turn journal.
 A per-turn Unix socket carries the opening and scoped application tool requests into the worker; the coordinator supplies the MCP URL and attempt capability.
 Disconnect closes the worker transport and the guest launcher removes the turn containers.
 
@@ -128,7 +128,7 @@ A memory kill keeps its own cause.
 
 ## VM evidence representation
 
-The development launcher and standalone relay pass `INTAKE_VM_EVIDENCE_DELIVERY` (`file` by default, or `inline`) into tool-capable guest workers.
+The development launcher and standalone relay pass `INTAKE_VM_EVIDENCE_DELIVERY` (`file` by default, or `inline`) into guest tool workers.
 `evidence/stage-evidence.ts` owns verification, the private file and the returned representation. File mode omits the image block and tells the provider to open `local_file.path`, fetch again on later turns, and cite the source metadata.
 The same text, and the text for image-tool pictures and ask previews, tells it to look at the file rather than load it into a script or image library, since the worker's memory is limited, and to zoom or crop with `fetch_evidence` regions or `inspect_region`.
 `turns/native-turn.ts` owns cleanup when the turn ends. The session coordinator reads the same delivery mode. File delivery does not apply the 8 MiB run budget; inline delivery does.

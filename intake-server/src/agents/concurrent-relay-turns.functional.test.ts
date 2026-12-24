@@ -59,7 +59,7 @@ exit 2
   /** How long cleanup waits for the relay to exit. */
   const STOP_MS = 30_000
 
-  /** A real tool-capable Claude relay whose whole process group is killed and reaped afterwards. */
+  /** A real Claude relay whose whole process group is killed and reaped afterwards. */
   function startRelay(
     own: Own,
     root: string,
@@ -76,7 +76,6 @@ exit 2
         env: {
           PATH: join(root, 'bin') + ':' + process.env.PATH,
           INTAKE_VM_CLAUDE_SUBSCRIPTION: '1',
-          INTAKE_VM_BUILTIN_TOOLS: '1',
           ...(guest.turns ? { INTAKE_VM_RELAY_TURNS: String(guest.turns) } : {}),
           FAKE_GUEST: fakeGuest,
           FAKE_GUEST_PAIR: join(root, 'bench-guest'),

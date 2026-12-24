@@ -30,7 +30,7 @@ describe('credential-routes', () => {
   const processing: ProcessingConfig = {
     ...config,
     channelSecret: 'credential-route-channel-secret-0123456789',
-    profileId: 'shared-vm-agent/1',
+    profileId: 'shared-vm-agent/4',
   }
   const host = { host: '127.0.0.1:4333' }
   const revision = '20000000-0000-4000-8000-000000000001'
@@ -91,7 +91,7 @@ describe('credential-routes', () => {
   }
 
   test('Check again keeps a token refusal until the same version passes or is replaced', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const provider = 'claude'
     const authentication = 'subscription'
@@ -138,7 +138,7 @@ describe('credential-routes', () => {
   })
 
   test('Check again compares method and version before sending and schedules only that list', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const version_id = 'a'.repeat(32)
     const provider = 'claude'
@@ -192,7 +192,7 @@ describe('credential-routes', () => {
   })
 
   test('readiness ignores a refused API key after a replacement commits during the check', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const first = 'a'.repeat(32)
     const second = 'b'.repeat(32)
@@ -247,7 +247,7 @@ describe('credential-routes', () => {
   })
 
   test('readiness asks again for a refused key whose worker was busy, and does not answer ready', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const version_id = 'a'.repeat(32)
     const provider = 'claude'
@@ -300,7 +300,7 @@ describe('credential-routes', () => {
   })
 
   test('a checked key whose list the worker stored shows that list in its hold and the hold list', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     const version = 'e'.repeat(32)
     const models = [
       {
@@ -357,7 +357,7 @@ describe('credential-routes', () => {
   })
 
   test('a checked key is held once, replayed without a guest call and released without deletion', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     const version = 'c'.repeat(32)
     const { app, sent } = server(
       t,
@@ -424,7 +424,7 @@ describe('credential-routes', () => {
   })
 
   test('checks refuse bad shapes, refusals and outdated guests without recording holds', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     const replies: WorkerCommandAnswer[] = [
       { provider: 'claude', outcome: 'guest_outdated' },
       { provider: 'claude', outcome: 'refused' },
@@ -471,7 +471,7 @@ describe('credential-routes', () => {
   })
 
   test('a fifth check cannot displace a live draft and an expired hold frees capacity', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     let count = 0
     const { app, sent } = server(
       t,
@@ -528,7 +528,7 @@ describe('credential-routes', () => {
   })
 
   test('Codex completion reuses one hold across polls and never retains a device code', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     const version = 'd'.repeat(32)
     const completed: WorkerCommandAnswer = {
       provider: 'codex',
@@ -640,7 +640,7 @@ describe('credential-routes', () => {
   })
 
   test('a hold poll is a POST with Origin and CSRF, keyed once, and keeps no device code', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const { app, sent } = server(t, async () => pending, fixture.config, fixture.api.pool)
     const url = '/api/v1/agents/credentials/holds/codex/status'
@@ -685,7 +685,7 @@ describe('credential-routes', () => {
   })
 
   test('a repeated hold poll, a busy guest and no answer are each refused, never success', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const answers: (WorkerCommandAnswer | undefined)[] = [
       { provider: 'codex', outcome: 'already_dispatched' },
@@ -734,7 +734,7 @@ describe('credential-routes', () => {
   })
 
   test('the settings route refuses a save not marked as a whole page, and takes the marked one', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const { app } = server(t, async () => undefined, fixture.config, fixture.api.pool)
     const headers = await commandHeaders(app)
@@ -753,7 +753,7 @@ describe('credential-routes', () => {
   })
 
   test('the settings route puts a held credential in use with the page it saves', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const { app } = server(t, async () => undefined, fixture.config, fixture.api.pool)
     const headers = await commandHeaders(app)
@@ -818,7 +818,7 @@ describe('credential-routes', () => {
     'a guest reply slower than the 10 second socket limit still reaches the client',
     { timeout: 40_000 },
     async (t) => {
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
       testCleanup(t).after(() => fixture.dispose())
       const { app } = server(
         t,

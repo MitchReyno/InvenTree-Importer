@@ -4,26 +4,18 @@ import { join } from 'node:path'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { fastClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import {
-  asksFaults,
-  greetedGuest,
-  pipeAgent,
-  pipeCommand,
-  pipeLane,
-} from '#test/support/guest-pipe.ts'
-import { stageLeadInputFixture } from '#test/support/processing-input.ts'
+import { asksFaults, greetedGuest, pipeCommand, pipeLane } from '#test/support/guest-pipe.ts'
 
 useSystemClock()
 
 describe('a tool turn cancelled as its guest starts, before the guest reads its command', () => {
-  const toolAgent = { provider: 'claude', isolated: true, reapProof: true } as const
+  const toolAgent = { provider: 'claude', reapProof: true } as const
 
   /** The turn's guest loses its coordinator first; then a probe asks for proof of its end. */
   async function probeAfterCancel(t: TestHooks, recorded: boolean) {
     const records = await mkdtemp(join(tmpdir(), 'guest-records-'))
     testCleanup(t).after(() => rm(records, { recursive: true, force: true }))
-    const manifest = stageLeadInputFixture(pipeAgent)
-    const command = { ...pipeCommand(), manifest }
+    const command = pipeCommand()
     const turn = await greetedGuest(t, toolAgent)
     turn.coordinator.destroy()
     assert.match(await turn.served, /runner_disconnected/)

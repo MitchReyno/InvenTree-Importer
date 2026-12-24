@@ -25,16 +25,16 @@ export const MAX_OFFER_BYTES = 64
 /** The offer protocol a current relay writes (`relay.mjs`, `LANE_OFFER`). */
 const LANE_PROTOCOL = 'bench-lane/2'
 
-/** What a current offer says after its protocol: provider, sign-in method and kind of guest. */
-const CURRENT_OFFER = /^(claude|codex) (subscription|api_key) (tools|plain)$/
+/** What a current offer says after its protocol: its provider, sign-in method and `tools`. */
+const CURRENT_OFFER = /^(claude|codex) (subscription|api_key) tools$/
 
-/** What an earlier relay's offer says after its protocol: its provider and the kind of guest. */
-const EARLIER_OFFER = /^(claude|codex) (tools|plain)$/
+/** What an earlier relay's offer says after its protocol: its provider and `tools`. */
+const EARLIER_OFFER = /^(claude|codex) tools$/
 
 /**
  * The route key a relay lane's offer names, as `routeKey` in `guest-route.ts` spells it, or
  * undefined. The offer is the first line a lane writes, before any guest exists: `bench-lane/2`,
- * the provider, its sign-in method and whether its guests have tools.
+ * the provider, its sign-in method and `tools`.
  */
 export function offerRoute(line: string) {
   const prefix = `${LANE_PROTOCOL} `
@@ -45,7 +45,7 @@ export function offerRoute(line: string) {
   if (!match) {
     return undefined
   }
-  return `${match[1]}${match[2] === 'api_key' ? '-key' : ''}:${match[3]}`
+  return `${match[1]}${match[2] === 'api_key' ? '-key' : ''}:tools`
 }
 
 /** The route key an earlier relay's offer names, so it can be reported outdated; else undefined. */
@@ -55,7 +55,7 @@ export function outdatedOfferRoute(line: string) {
     return undefined
   }
   const match = EARLIER_OFFER.exec(rest.join(' '))
-  return match ? `${match[1]}:${match[2]}` : undefined
+  return match ? `${match[1]}:tools` : undefined
 }
 
 /**

@@ -12,13 +12,8 @@ import { connect, createServer, type TLSSocket } from 'node:tls'
 import type { AddressInfo } from 'node:net'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from './vm-pairing.ts'
-import {
-  emptyProcessingMedia,
-  manualInputFixture,
-  stageLeadInputFixture,
-} from './processing-input.ts'
+import { stageLeadInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import { runToolWorker } from '#/agents/shared-vm/turns/worker-turn.ts'
 import { startGuestProvider } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
@@ -26,7 +21,12 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { captureLogs } from './logs.ts'
 import { providerRoute, turnCredential, type LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
-import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
+import {
+  DEFAULT_VERSION as FIXTURE_VERSION,
+  FakeKeeper,
+  laneGreeting,
+  laneRelay,
+} from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 
@@ -109,35 +109,10 @@ export function wire(socket: Duplex) {
   }
 }
 
-/**
- * A sealed session input for the guest, which validates the manifest it is sent: a `/7` Examine
- * lead for the VM stage profile, a `/6` lot for the other.
- */
-export function guestManifest(
-  profile: 'shared-vm-agent/1' | 'shared-vm-agent/4',
-  provider: Provider = 'claude',
-): SessionDriverContext['manifest'] {
+/** A sealed session input for the guest, which validates the manifest it is sent. */
+export function guestManifest(provider: Provider = 'claude'): SessionDriverContext['manifest'] {
   const model = provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5'
-  if (profile === 'shared-vm-agent/4') {
-    return stageLeadInputFixture({ provider, authentication: 'subscription', model })
-  }
-  const capture = manualInputFixture()
-  const lot = capture.lots[0].id
-  const media = emptyProcessingMedia(capture, lot)
-  return sessionInputV6(
-    sessionLotInputManifest(
-      capture,
-      lot,
-      'research',
-      { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      {
-        id: profile,
-        agent: { provider, authentication: 'api_key', model },
-        settingsRevision: '1',
-        web: { public_pages: false, prefer_datasheets: false },
-      },
-    ),
-  )
+  return stageLeadInputFixture({ provider, authentication: 'subscription', model })
 }
 
 /** One request and reply through the provider proxy to the controlled provider. */
@@ -262,7 +237,7 @@ export async function toolWorker(
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
   peer.send({
     credential: worker.credential,
-    manifest: guestManifest('shared-vm-agent/4', provider),
+    manifest: guestManifest(provider),
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },
   })
@@ -315,17 +290,33 @@ export const GUEST_LANE: LaneBinding = {
   credential_missing: false,
 }
 
-export function guestCredential(route: LaneBinding['route'] = 'claude-key') {
+export function guestCredential(route: LaneBinding['route'] = 'claude') {
   return { route, version_id: FIXTURE_VERSION, run_id: GUEST_LANE.run_id }
 }
 
 export const GUEST_CREDENTIAL = guestCredential()
 
-export function guestOptions(root: string, route: LaneBinding['route'] = 'claude-key') {
+/** A turn's command to the guest, as the coordinator sends it (`coordinator.ts`, `command`). */
+export function guestCommand(provider: Provider = 'claude') {
+  return {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest(provider),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+    protected_hosts: [],
+    evidenceRelease: 1,
+    credential: guestCredential(provider),
+  }
+}
+
+export function guestOptions(root: string, route: LaneBinding['route'] = 'claude') {
   const provider: Provider = route.startsWith('claude') ? 'claude' : 'codex'
   return {
     provider,
-    isolated: false,
     reapProof: false,
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
@@ -335,7 +326,6 @@ export function guestOptions(root: string, route: LaneBinding['route'] = 'claude
 }
 
 export const TIMING = {
-  toolWorkerPeerWaitMs: 1500,
   peerWaitMs: 1500,
   startupHoldMs: 5000,
   startupWaitMs: 5000,
@@ -366,7 +356,7 @@ export async function bridgeFixture(t: TestHooks) {
   const relay = laneRelay(t, { port, root, keeper })
 
   /**
-   * A paired subscription guest offered on a plain lane of `provider`; `terminalProbe` makes it a
+   * A paired subscription guest offered on a lane of `provider`; `terminalProbe` makes it a
    * prober. Its `greeted` resolves once a turn or probe has started it and it has greeted, so
    * await that only after starting what asks for it.
    */
@@ -375,18 +365,12 @@ export async function bridgeFixture(t: TestHooks) {
     provider: Provider = 'claude',
     greeting: Record<string, unknown> = {},
   ) => {
-    const offered = await relay.offer(provider, 'plain')
+    const offered = await relay.offer(provider)
     const greeted = offered.started.then(async (started) => {
       const socket: TLSSocket = started.socket
       testCleanup(t).after(() => socket.destroy())
       const frames = new Frames(socket)
-      await frames.send({
-        ready: protocol,
-        [`${provider}Subscription`]: true,
-        terminalProbe,
-        lane: started.binding,
-        ...greeting,
-      })
+      await frames.send(laneGreeting(started, { terminalProbe, ...greeting }))
       return { socket, frames, binding: started.binding }
     })
     greeted.catch(() => undefined)
@@ -409,7 +393,7 @@ export function coordinatorContext(provider: Provider = 'claude'): SessionDriver
   return {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: {
-      profile_id: 'shared-vm-agent/1',
+      profile_id: 'shared-vm-agent/4',
       agent: { provider, authentication: 'subscription', model: 'haiku' },
     } as unknown as SessionDriverContext['manifest'],
     cwd: '/unused',

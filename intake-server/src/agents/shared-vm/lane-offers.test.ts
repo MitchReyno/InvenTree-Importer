@@ -9,15 +9,16 @@ useSystemClock()
 describe('lane-offers', () => {
   test('a lane offer names a known route only', () => {
     assert.strictEqual(offerRoute('bench-lane/2 claude subscription tools'), 'claude:tools')
-    assert.strictEqual(offerRoute('bench-lane/2 codex subscription plain'), 'codex:plain')
-    assert.strictEqual(offerRoute('bench-lane/2 claude api_key plain'), 'claude-key:plain')
+    assert.strictEqual(offerRoute('bench-lane/2 codex subscription tools'), 'codex:tools')
+    assert.strictEqual(offerRoute('bench-lane/2 claude api_key tools'), 'claude-key:tools')
     assert.strictEqual(offerRoute('bench-lane/2 codex api_key tools'), 'codex-key:tools')
     for (const line of [
       'bench-lane/1 claude tools',
       'bench-lane/2 claude tools',
-      'bench-lane/2 none none plain',
       'bench-lane/2 none none tools',
-      'bench-lane/2 none subscription plain',
+      'bench-lane/2 none subscription tools',
+      'bench-lane/2 claude subscription plain',
+      'bench-lane/2 codex api_key plain',
       'bench-lane/2 x subscription tools',
       'bench-lane/2 claude subscription tools ',
     ]) {
@@ -27,7 +28,7 @@ describe('lane-offers', () => {
 
   test("an earlier relay's offer is refused but still names its route", () => {
     assert.strictEqual(outdatedOfferRoute('bench-lane/1 claude tools'), 'claude:tools')
-    assert.strictEqual(outdatedOfferRoute('bench-lane/1 codex plain'), 'codex:plain')
+    assert.strictEqual(outdatedOfferRoute('bench-lane/1 codex tools'), 'codex:tools')
     for (const line of [
       'bench-lane/2 claude subscription tools',
       'bench-lane/2 claude tools',
@@ -35,7 +36,8 @@ describe('lane-offers', () => {
       'bench-lane/0 claude tools',
       'bench-lane/01 claude tools',
       'bench-lane/1 x tools',
-      'bench-lane/1 none plain',
+      'bench-lane/1 none tools',
+      'bench-lane/1 codex plain',
       'bench-lane/1 claude tools ',
       'bench-lane-x/1 claude tools',
       'bench-provider-status/1 claude tools',
@@ -90,9 +92,9 @@ describe('lane-offers', () => {
     socket.emit('close')
     assert.strictEqual(offers.failedStarts('claude:tools'), 1)
     assert.strictEqual(offers.hasStarting('claude:tools'), false)
-    const other = offers.wait('codex:plain', 'default')
+    const other = offers.wait('codex:tools', 'default')
     const codex = fakeOffer(5)
-    offers.add('codex:plain', codex)
+    offers.add('codex:tools', codex)
     // Wall-clock jumps do not cut short or stretch the monotonic hold.
     time.stepWall(60_000)
     time.advance(15_000)
@@ -109,10 +111,10 @@ describe('lane-offers', () => {
   test('each waiter gets one guest at a time, started with its own selector, and only for it', () => {
     const offers = new LaneOffers(8, 30_000)
     for (const port of [5, 6, 7]) {
-      offers.add('claude:plain', fakeOffer(port))
+      offers.add('claude:tools', fakeOffer(port))
     }
-    const turn = offers.wait('claude:plain', 'default')
-    const probe = offers.wait('claude:plain', 'probe')
+    const turn = offers.wait('claude:tools', 'default')
+    const probe = offers.wait('claude:tools', 'probe')
     const forTurn = offers.next(turn)!
     // Polling again starts no second guest while the first is starting.
     assert.strictEqual(offers.next(turn), undefined)

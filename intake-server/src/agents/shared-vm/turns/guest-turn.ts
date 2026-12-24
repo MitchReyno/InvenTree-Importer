@@ -4,7 +4,7 @@ import { clock, sleep } from '#/time/clock.ts'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { TLSSocket } from 'node:tls'
-import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { sessionManifest } from '#/agents/shared-vm/session-manifest.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from '#/agents/shared-vm/frames.ts'
@@ -23,7 +23,7 @@ import {
   receivedCutoff,
   trailerBytes,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
-import { nativeTurn } from './native-turn.ts'
+import type { nativeTurn } from './native-turn.ts'
 import {
   GuestTurnRefusal,
   sendRefusal,
@@ -47,8 +47,6 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 export interface GuestTurnOptions {
   /** The provider this peer serves. */
   provider: 'claude' | 'codex'
-  /** True for the paired supervisor of a tool worker. */
-  isolated: boolean
   /** True when the VM-side launcher confirms worker removal through `reapPath`. */
   reapProof: boolean
   /** Parent of each lineage's private session directory and journal. */
@@ -57,7 +55,7 @@ export interface GuestTurnOptions {
   reapPath: string
   /** The turn's egress policy file. */
   policyPath: string
-  /** Replaces the provider runner; the default follows `isolated`. */
+  /** Replaces the provider runner; the default is the tool worker's. */
   runNative?: typeof nativeTurn
   /** Told once the coordinator has claimed this connection with its first packet. */
   onClaimed?: () => void
@@ -196,18 +194,18 @@ async function serveTurn(
   options: GuestTurnOptions,
   link: CoordinatorLink,
 ) {
-  const { provider, isolated, reapProof, lane } = options
+  const { provider, reapProof, lane } = options
   // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
   const greetedAt = clock.now()
   await frames.send({
     reapProof,
     ready: protocol,
     terminalProbe: true,
-    builtinTools: isolated,
-    evidenceFiles: isolated,
-    evidenceRelease: isolated ? 1 : undefined,
-    // This supervisor publishes each tool turn's egress policy from the command.
-    turnPolicy: isolated,
+    builtinTools: true,
+    evidenceFiles: true,
+    evidenceRelease: 1,
+    // This supervisor publishes each turn's egress policy from the command.
+    turnPolicy: true,
     claudeSubscription: lane.route === 'claude',
     apiKeyProvider: lane.route.endsWith('-key') ? provider : undefined,
     codexSubscription: lane.route === 'codex',
@@ -258,7 +256,7 @@ async function serveTurn(
     throw new GuestTurnRefusal('invalid_turn')
   }
   const manifest = guestManifest(command.manifest)
-  if (!vmAgentProfile(manifest.profile_id) || isolated !== vmToolProfile(manifest.profile_id)) {
+  if (!vmAgentProfile(manifest.profile_id)) {
     throw new GuestTurnRefusal('invalid_profile')
   }
   if (
@@ -269,10 +267,10 @@ async function serveTurn(
     throw new GuestTurnRefusal('wrong_guest_route')
   }
   // Validated before any effect; probes inspect a finished turn and change no policy.
-  if (isolated && !probe && command.evidenceRelease !== 1) {
+  if (!probe && command.evidenceRelease !== 1) {
     throw new GuestTurnRefusal('runner_evidence_release_unsupported')
   }
-  const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
+  const policy = probe ? undefined : turnPolicy(manifest, command.protected_hosts)
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
@@ -354,9 +352,7 @@ async function serveTurn(
       const result = pending.then(async () => {
         try {
           await frames.send(body)
-          return await frames.read(
-            isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
-          )
+          return await frames.read(evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined)
         } catch (error) {
           link.requestFailure ??= error
           abort.abort()
@@ -375,8 +371,7 @@ async function serveTurn(
       publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
       run: async () => {
         const runNative =
-          options.runNative ??
-          (isolated ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, turnCredential(lane)) : nativeTurn)
+          options.runNative ?? isolatedToolTurnAt(TOOL_WORKER_SOCKET, turnCredential(lane))
         await runNative(
           {
             manifest,
