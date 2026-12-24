@@ -82,6 +82,16 @@ describe('turn-settlement', () => {
     ],
     ['a startup timeout', timedOut, RUNNING, 'startupTimeout', 'failed', 'agent_admission_timeout'],
     [
+      'a crash caused by a startup timeout',
+      new NativeSessionError('agent_process_failed', {
+        cause: new NativeSessionError('agent_admission_timeout'),
+      }),
+      RUNNING,
+      'startupTimeout',
+      'interrupted',
+      'agent_admission_timeout',
+    ],
+    [
       'a startup timeout once cancelled',
       timedOut,
       CANCELLED,

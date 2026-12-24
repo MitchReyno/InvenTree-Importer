@@ -1320,3 +1320,13 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - Order: the classification reads the abort signals at the same point as before, ahead of `cancelDeadline` and `turnControl.abort()`. The diagnostic is still built once, before the first settlement try. Lock, publication and release order did not move.
   - Tried: a shutdown past the deadline, a reap pending under each signal, a thrown `undefined`, capacity or an admission timeout after a cancellation, and a path chosen again on a replay. `next` changes only after the fence check, as before.
   - Mutations: `retainTurn` ignoring the table, and the runner ignoring `rawOutput`, each failed the integration tests.
+
+### PR-E review round 1 (Claude Opus 5.6, at `bef0802dd`)
+
+- **2026-12-24T15:18+11:00: nothing blocking, five small findings, all fixed.**
+  - The stale-settlement cases left states a replacement worker can't commit. They now claim the next turn, or interrupt and release, as the real code does.
+  - Task 7.1 claimed the replay test checks the diagnostic's IDs. It checks for one row and its timestamp, so the task now says that.
+  - The crash caused by an admission timeout has a unit row, and the design no longer says a startup timeout always asks for `failed`.
+  - Tasks 7.3 and 7.5 stay open until CI has run the full tiers.
+  - The reap diagnostic's stage, which no test checked before, is asserted.
+- **Impact of the fixes:** tests and plan only; no production line moved.

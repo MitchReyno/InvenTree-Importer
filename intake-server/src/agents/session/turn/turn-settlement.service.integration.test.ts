@@ -263,6 +263,8 @@ describe('turn-settlement', () => {
         slots: 1,
         failures: kept ? ['agent_reap_pending'] : [],
       })
+      const stages = (await failures(run.fixture, run.session.attempt)).map(({ stage }) => stage)
+      assert.deepEqual(stages, kept ? ['reap'] : [])
     })
   }
 
@@ -301,33 +303,55 @@ describe('turn-settlement', () => {
   /** What a replacement worker commits while the old one's turn is still ending. */
   const TAKEN_OVER = [
     {
-      name: 'the turn count moved on',
-      sql: 'UPDATE agent_session SET turn_count=2 WHERE attempt_id=$1',
-      left: { state: 'running', turns: '2', slots: 1 },
+      name: 'the next turn was claimed',
+      // As a claim records its turn: on the session, and on the slot it holds.
+      commit: ({ fixture, session }: World) =>
+        transaction(fixture.db.pool, async (client) => {
+          await client.query('UPDATE agent_session SET turn_count=2 WHERE attempt_id=$1', [
+            session.attempt,
+          ])
+          await client.query('UPDATE agent_slot SET turn=2 WHERE attempt_id=$1', [session.attempt])
+        }),
+      left: { state: 'running', turns: '2', capability: true, slots: 1, failures: [] },
     },
     {
-      name: 'its slot was released',
-      sql: 'DELETE FROM agent_slot WHERE attempt_id=$1',
-      left: { state: 'running', turns: '1', slots: 0 },
+      name: 'its session was interrupted and its slot released',
+      // As a held slot's release does (`held-capacity.service.ts`).
+      commit: ({ fixture, session, capture }: World) =>
+        transaction(fixture.db.pool, async (client) => {
+          await interruptSession(client, {
+            attemptId: session.attempt,
+            jobId: session.job,
+            batchId: capture.batch.id,
+            turnCount: 1n,
+          })
+          await client.query('DELETE FROM agent_slot WHERE attempt_id=$1', [session.attempt])
+        }),
+      left: {
+        state: 'interrupted',
+        turns: '1',
+        capability: false,
+        slots: 0,
+        failures: ['agent_worker_interrupted'],
+      },
     },
   ] as const
   for (const taken of TAKEN_OVER) {
     test(`a stale settlement changes and keeps nothing once ${taken.name}`, async (t) => {
       const run = await world(t)
       const ended = await endTurn(run, new NativeSessionError('agent_tool_refused'), () =>
-        run.fixture.db.pool.query(taken.sql, [run.session.attempt]),
+        taken.commit(run),
       )
       // The observer is told the session's own state, not the one this turn ended in.
       assert.deepEqual(ended, {
-        result: 'running',
+        result: taken.left.state,
         stored: [],
-        observed: ['running'],
+        observed: [taken.left.state],
         published: [],
       })
       assert.deepEqual(await left(run.fixture, run.session.attempt), {
         ...taken.left,
-        capability: true,
-        failures: [],
+        failures: [...taken.left.failures],
       })
     })
   }
