@@ -366,6 +366,7 @@ export function RecordDetail({
           report={report}
         />
       )}
+      {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}

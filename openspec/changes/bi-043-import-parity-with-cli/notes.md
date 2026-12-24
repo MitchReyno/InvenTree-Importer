@@ -1328,4 +1328,14 @@ Nothing needed a fix.
 **Limits.**
 
 - A record first opened while Match has no decision says nothing about changes confirmed earlier, since the record doesn't carry them.
-- **Pre-existing (#1347).** `useFieldDraft` shows an accepted value until it reads something other than what it was saved over. If another tab puts the old value back before that read, the field goes on showing the accepted one until the record is reopened. No unsaved work is lost. It needs an issue.
+- **Pre-existing (#1426), from #1347.** `useFieldDraft` shows an accepted value until it reads something other than what it was saved over. If another tab puts the old value back before that read, the field goes on showing the accepted one until the record is reopened. No unsaved work is lost.
+- **Pre-existing (#1427), from #108.** `PartEditor` and `SourcingEditor` close with their drafts when another tab maps the Part to an existing one.
+
+**Coordinator's pass before round 2.** Read each fix against what now mounts for longer.
+
+- **The Part changes while the section stays.** The read's key holds the Part, and `useFreshRead` mounts again for a new key, so nothing can be confirmed over a read made for the last one.
+- **The target goes and returns.** The read is off meanwhile, and must succeed again first.
+- **A record that leaves and another is opened.** The kept record is held by its own key, and leaving it asks about the unsaved changes as before.
+- **A reply after the editor closed.** It no longer reports, and the closing itself has already cleared its guard.
+
+Nothing needed a fix. The two older faults above were filed.
