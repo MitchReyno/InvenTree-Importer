@@ -1204,7 +1204,7 @@ On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by th
 
 **Open items, introduced:**
 
-- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check can't succeed, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
+- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
 
 **Open items, pre-existing:**
 
@@ -1219,3 +1219,10 @@ On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by th
 - **The larger list bound** covers the gaps fills of `/3` and `/4` too. Their requests are the same; only a reply between 64 and 512 KiB is now read instead of stopping the run.
 
 Nothing needed a fix. Match's own trouble with a Part that isn't purchaseable is #1419.
+
+### Review round 2 (2026-12-24)
+
+Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated by task 8. Two nitpicks:
+
+- **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
+- **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
