@@ -37,3 +37,18 @@ test('until names what it waited for and the last value at its deadline', async 
     message: 'until_deadline: the batch to settle not reached in 20 ms; last {"state":"running"}',
   })
 })
+
+test('until says a last value JSON cannot carry in words', async () => {
+  const cycle: Record<string, unknown> = {}
+  cycle.self = cycle
+  const missed = (value: unknown) =>
+    until(
+      'it',
+      () => value,
+      () => false,
+      { timeoutMs: 0, intervalMs: 1 },
+    )
+
+  await expect(missed(undefined)).rejects.toThrow(/last undefined$/)
+  await expect(missed(cycle)).rejects.toThrow('last [object Object]')
+})

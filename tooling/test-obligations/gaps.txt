@@ -571,10 +571,4 @@ intake-server/src/review/run-commands.service.ts integration-test
 intake-server/src/review/runs.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/time/install.ts unit-test
-media-decoder/src/light.ts unit-test
-media-decoder/src/rotated-region.ts unit-test
-media-decoder/src/rounding.ts unit-test
-media-decoder/src/view-marks.ts unit-test
-media-decoder/src/view-pixels.ts unit-test
-test-kit/src/executed.ts unit-test
 test-kit/src/io.ts unit-test
