@@ -1,6 +1,6 @@
 import { assert, test } from 'vitest'
 import { canonical, strictJson } from './json.ts'
-import { schemas, validate, validationIssues } from './index.ts'
+import { conforms, schemas, validate } from './index.ts'
 
 test('strict JSON rejects duplicate escaped keys, unsafe numbers, nonfinite, trailing syntax and prototype keys', () => {
   for (const input of [
@@ -56,7 +56,8 @@ test('canonical encoding sorts keys, preserves human text and arrays; rejects nu
 
 test('every contract schema compiles under the strict validator', () => {
   // Validators compile on first use; this compiles each one, as importing the contracts once did.
+  // The deep test compiles the slower ones that list every fault.
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
-    assert.doesNotThrow(() => validationIssues(name, null), undefined, undefined, name)
+    assert.doesNotThrow(() => conforms(name, null), undefined, undefined, name)
   }
 })

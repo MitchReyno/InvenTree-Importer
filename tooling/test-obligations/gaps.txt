@@ -2,24 +2,6 @@
 # TESTING.md, "What a change ships".
 # Written by `pnpm test:obligations --update`. Add the test to remove a line.
 # kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test
-contracts/src/batch-defaults.ts unit-test
-contracts/src/catalogue-assessment.ts unit-test
-contracts/src/client-processing.ts unit-test
-contracts/src/effects.ts unit-test
-contracts/src/images-review.ts unit-test
-contracts/src/match-outcome.ts unit-test
-contracts/src/match.ts unit-test
-contracts/src/operator-review.ts unit-test
-contracts/src/preparation-tree.ts unit-test
-contracts/src/records-stock.ts unit-test
-contracts/src/session-failures.ts unit-test
-contracts/src/stage-input.ts unit-test
-contracts/src/testing/capture.ts unit-test
-contracts/src/testing/live.ts unit-test
-contracts/src/testing/records.ts unit-test
-contracts/src/testing/server.ts unit-test
-contracts/src/testing/session.ts unit-test
-contracts/src/testing/vectors/continuation.ts unit-test
 flows/agent-cancel-recover ui-flow-test
 flows/agent-question-answer ui-flow-test
 flows/agent-raw-output ui-flow-test
