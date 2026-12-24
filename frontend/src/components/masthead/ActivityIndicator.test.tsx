@@ -44,7 +44,10 @@ const noJobs = {
   ready_lots: 0,
 }
 
-/** A read counting the open batch's jobs at each step. */
+/**
+ * A read counting the open batch's jobs at each step. The server lists those jobs too
+ * (`processingHeaderWork`), but a counted batch's pill takes its words from the counts.
+ */
 const counted = (steps: Partial<Steps>): HeaderWorkDto =>
   headerRead({
     ...read(),
