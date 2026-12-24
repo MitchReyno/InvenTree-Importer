@@ -1077,6 +1077,7 @@ There is no `ATOMIC_REQUESTS`. `InvenTree/exceptions.py` turns any Django `Valid
 ### Issues
 
 - [#1244](https://github.com/MitchReyno/InvenTree-Importer/issues/1244), [#1251](https://github.com/MitchReyno/InvenTree-Importer/issues/1251) and [#1328](https://github.com/MitchReyno/InvenTree-Importer/issues/1328): their TODOs are gone. Every unknown create now settles and frees its source. Sending a corrected value for the same lot is task 15's.
+- [#1417](https://github.com/MitchReyno/InvenTree-Importer/issues/1417) and [#1252](https://github.com/MitchReyno/InvenTree-Importer/issues/1252) close with it too ("Refused updates" below).
 
 ### Limits
 
@@ -1132,3 +1133,69 @@ Searches ran over `intake-server/src`, leaving out tests: `certainty`, `rejected
 **Seed search.** 270 seeds past the default ones for each of the answers sequence (37 to 306) and the catalogue sequence (137 to 406). It found one gap in the tests, not the code, by seeds 89 and 396: a link sent just after its item was deleted gets the fake's 501, since nobody recorded InvenTree's reply. The `/5` stock sequence already allowed for that, and the three now share the reason. Seeds 396 to 406 were then run again.
 
 **Fake.** An item now keeps its real creation time, so the three recorded-reply tests of the `/4` fake compare that field by its form. Nothing else that reads the fake's items uses the time.
+
+### Refused updates (#1417)
+
+The review of the existing-Part branch found that D11 left updates out: a 400 to one stayed unknown for good, since each check read the old value and reported a difference.
+
+**What a 400 to each kind means in 1.5.0.** Read from the source, not run. `exception_handler` (`InvenTree/exceptions.py:136-138`) turns a `ValidationError` into a 400.
+
+- **Parameter fill or change:** `run_validation` runs the model's `full_clean`, with the template's choices and units and the plugins (`common/models.py:2897-2946`). `save` checks a locked Part and the plugins before it stores the row (`InvenTree/models.py:148-154`).
+- **Part image:** `Part.save` (`part/models.py:606-641`) runs `full_clean` before the save that writes the file. Nothing after it raises a validation error, so the image stays as it was.
+- **Stock tags:** `StockItem.save` (`stock/models.py:494-567`) validates before it saves. The tags are set after that save (`InvenTree/serializers.py:867-881`), and nothing raises once they are.
+- **Barcode link:** the view refuses a known barcode first (`plugin/base/barcodes/api.py:268-325`), and `assign_barcode` raises before it saves (`InvenTree/models.py:1494-1525`). The serializer refuses a deleted item.
+
+**Decisions**
+
+- `effects/write-refusals.ts` replaces `create-outcomes.ts`. Its record covers every kind, and the state asks it once, as before.
+- An update keeps the ID it was sent to, so the page can say "wasn't changed" and not "nothing was created".
+- A refused link or tags step no longer offers a resend. InvenTree would refuse it again.
+- A refused link is still read back. That names the other item holding the barcode, as before.
+- `refused_fields` names an update's fields. A link's refusal lists its reply's own headings, so none are shown.
+- A refused parameter or image links to its Part record, and a refused barcode or tags step to its lot.
+- What a refused link rules out says the item was never linked to its intake barcode.
+
+**When the existing-Part branch merges**, its three kinds need an entry in each of these, and none compiles without one:
+
+| Record                                              | `parameter_change`         | `add_manufacturer_part`         | `add_supplier_part`         |
+| --------------------------------------------------- | -------------------------- | ------------------------------- | --------------------------- |
+| `REFUSAL_SAYS` in `effects/write-refusals.ts`       | `'nothing_stored'`         | `'nothing_stored'`              | `'nothing_stored'`          |
+| `OWN_RECORDS` in `effects/record-models.ts`         | `{ changes: 'Parameter' }` | `{ makes: 'ManufacturerPart' }` | `{ makes: 'SupplierPart' }` |
+| `CORRECTED_BY` in the page's `catalogue-results.ts` | `'part'`                   | `'part'`                        | `'part'`                    |
+| `MODELS` in the page's `lost-records.ts`            | `null`                     | `'manufacturer_part'`           | `'supplier_part'`           |
+| `SET_IN` in the page's `RoundOutcome.tsx`           | `'part'`                   | `'part'`                        | `'part'`                    |
+
+`OWN_RECORDS` replaces `OWN_MODELS` in `deleted-parent.service.ts`, where that branch adds them. Its sequence test then drops the deletion in `drain()` and asserts that a refused update is never left unknown.
+
+**Limit.** A tags update that is lost and then refused stays unknown, since the first send may have landed. It offers another read or resend. It needs both to happen to one step.
+
+**Impact check.** Searched `rejected\b`, `refusedFields|refused_fields`, `remotePks|remote_pks`, `createRefused|canLoseRecord` and `OWN_MODELS|kindsOfModel` over `intake-server/src`, `contracts/src` and `frontend/src`:
+
+- `rejected` with an ID attached is new. `state-rules.ts` (`waiting`, `settledWithout`, `resumable`), `supported-effect-result.ts`, `effects-apply.service.ts`, `stock-attribution` and `runs.service.ts` ask `rejected` or certainty first, so none treats the ID as a made record.
+- `verifyPartImage` and the tags step read back straight after a send. Both now stop at a refusal.
+- `lost-creates.repository.ts` asks who made a record. Kinds that only change one are left out by `{ changes }`, not by name.
+- On the page, "Attributed IDs" and "Latest inspection" aren't shown for a refused step.
+
+**Adversarial pass**
+
+| Tried                                                               | Result                                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| A lost update, then a refused resend                                | Stays unknown, since the first may have landed                                                                 |
+| A refused link whose barcode is on another item, or on its own      | A conflict naming that item, or confirmed. Without a test for the first, removing its guard went unseen; added |
+| Someone tagging the item just after a refused tags update           | The step stays refused, and isn't blamed on their tags                                                         |
+| A refused step met again by a later attempt or an old recovery      | Skipped, and a check of it is refused                                                                          |
+| A 400 that names a record                                           | Not a refusal; it stays unknown                                                                                |
+| A lost parameter create named as the row a refused fill was sent to | Refused as already taken. The row was there before the run, so it isn't that create's                          |
+| A photo or tags step a refused link stopped, on the page            | Said "a record it needs was never made" though the item exists. Now names the item and its barcode             |
+| A refused parameter or image's link on the page                     | Led to Capture, where nothing can be fixed (#1252). Now leads to the Part record                               |
+
+**Guards.** 12 were removed one at a time. Nine failed a unit test at once. Three had none: a conflict before a refusal, no read-back of a refused image, and no answer offered for tags. Each now has a test that fails without it.
+
+**Sequence tests.** Every effect sequence test now checks, after each step, that a write answered only with refusals is over and offers nothing. The deleted-Part sequence refuses fills and images, and the `/5` stock sequence refuses tags updates, resends included.
+
+**Seed search.** Seeds 351 to 460 of the `/5` stock sequence and 13 to 122 of the deleted-Part sequence, on `/3`, `/4` and `/5`. Seeds 73 (`/5`) and 95 (`/4`) found two gaps in the deleted-Part test, not in the code:
+
+- it edited a parameter that had gone with its Part;
+- it expected one check to settle a link, which can also need a resend and then a read-back.
+
+**Fakes.** A link to a deleted item is now refused as 1.5.0's source says, where the fake answered 501. New faults refuse a parameter update, a Part image and a tags update. The three are read from the source, not recorded.

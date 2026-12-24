@@ -19,8 +19,7 @@ import type {
 import {
   effectTitle,
   heldBack,
-  isCatalogueCreate,
-  NEVER_SENT,
+  neverSentBecause,
   partNeverMade,
   stockNeverAdded,
 } from '#/changes/catalogue-results'
@@ -166,9 +165,32 @@ export const activeRun = (run: ManualRunDto) =>
   activeRequest(run) ||
   (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
-const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
+/** Where each kind's value is set. An upload is never refused, so it has no place. */
+const SET_IN: Record<
+  SupportedEffectResultDto['kind'],
+  'draft' | 'part' | 'lot' | 'capture' | null
+> = {
+  create_category: 'draft',
+  create_template: 'draft',
+  create_category_link: 'draft',
+  create_manufacturer: 'draft',
+  create_part: 'part',
+  parameter: 'part',
+  manufacturer: 'part',
+  supplier: 'part',
+  parameter_fill: 'part',
+  part_image: 'part',
+  create_stock: 'lot',
+  link_stock_barcode: 'lot',
+  stock_tags: 'lot',
+  create_location: 'capture',
+  create_company: 'capture',
+  part_attachment: null,
+  datasheet_fill: null,
+  stock_attachment: null,
+}
 
-/** Values InvenTree refused as invalid; no record came of them. */
+/** Values InvenTree refused as invalid; it stored nothing for them. */
 export function refused(run: ManualRunDto) {
   return (run.supported_effects ?? []).filter((effect) => effect.rejected === true)
 }
@@ -199,7 +221,7 @@ function overBecause(effect: SupportedEffectResultDto | undefined) {
     return `You kept #${effect.remote_pks[0]} as it is, though it isn’t what this round sent. It is never created again.`
   }
   if (effect?.not_sent_because) {
-    return `Not created, and never will be: ${NEVER_SENT[effect.not_sent_because]}`
+    return `Not created, and never will be: ${neverSentBecause(effect)}`
   }
   return null
 }
@@ -328,29 +350,27 @@ function partStatus(
  * Where a refused value is set: its Part record, draft or lot in Review, or a draft in Capture;
  * nowhere for a catalogue draft retired since.
  */
-// TODO(#1252): a refused parameter fill falls through to Capture.
 function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
-  if (!effect.rejected) {
-    return undefined
+  const { rejected, kind, part_subject_id: id } = effect
+
+  const review = (target: string) => ({ place: 'Review' as const, href: target })
+
+  switch (rejected ? SET_IN[kind] : null) {
+    case 'draft': {
+      const href = draftHref(batch, id)
+      return href ? review(href) : undefined
+    }
+    case 'part':
+      return review(
+        batchHref(batch.id, { tab: 'review', view: 'records', recordType: 'part', recordId: id }),
+      )
+    case 'lot':
+      return review(batchHref(batch.id, { tab: 'review', view: 'lots', lotId: id }))
+    case 'capture':
+      return { place: 'Capture' as const, href: batchHref(batch.id, { tab: 'capture' }) }
+    case null:
+      return undefined
   }
-  if (isCatalogueCreate(effect)) {
-    const href = draftHref(batch, effect.part_subject_id)
-    return href ? { place: 'Review' as const, href } : undefined
-  }
-  if (effect.kind === 'create_stock') {
-    const lot = { tab: 'review', view: 'lots', lotId: effect.part_subject_id } as const
-    return { place: 'Review' as const, href: batchHref(batch.id, lot) }
-  }
-  if (PART_VALUES.has(effect.kind)) {
-    const href = batchHref(batch.id, {
-      tab: 'review',
-      view: 'records',
-      recordType: 'part',
-      recordId: effect.part_subject_id,
-    })
-    return { place: 'Review' as const, href }
-  }
-  return { place: 'Capture' as const, href: batchHref(batch.id, { tab: 'capture' }) }
 }
 
 /** One approval round: what it added, what isn't known yet, and its own recovery actions. */

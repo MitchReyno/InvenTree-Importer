@@ -524,10 +524,7 @@ function pythonText(value: unknown, key = ''): unknown {
 }
 
 export async function stockRow(client: Client, pk: string): Promise<StockRow | undefined> {
-  const result = await client.query(
-    `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE pk = $1`,
-    [pk],
-  )
+  const result = await client.query(`SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE pk = $1`, [pk])
   return result.rows[0] as StockRow | undefined
 }
 
@@ -1034,7 +1031,8 @@ async function barcodeScan(
  * `barcode_link_free.json`: 200 (the schema says 201). `sequence_link_replaces_key.json`: a link
  * to a keyed item replaces its key. `barcode_link_taken.json` and
  * `barcode_link_same_item_again.json`: a key any item holds, this one included, is refused with
- * 400 naming the owner.
+ * 400 naming the owner. A deleted item is refused by `BarcodeAssignMixin`'s related field
+ * (plugin/base/barcodes/serializers.py), read from the source, not recorded.
  */
 async function barcodeLink(
   pool: Pool,
@@ -1080,7 +1078,7 @@ async function barcodeLink(
     return
   }
   if (outcome.kind === 'missing') {
-    unmodelled(response, 'link_item_missing')
+    reply(response, 400, { stockitem: [missingPk(itemPk)] })
     return
   }
   if (outcome.kind === 'taken') {

@@ -11,6 +11,7 @@ import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
   hasFields,
+  IMAGE_REFUSED,
   missingPk,
   notFoundAnswer,
   optionalText,
@@ -229,14 +230,17 @@ async function partHeld(client: Client, pk: string) {
 
 /**
  * `part_image_patch.json`: the image alone, on a Part the fake holds. The reply is the whole Part,
- * its tags included. The file name is the fake's own.
+ * its tags included. The file name is the fake's own. `reject_part_image` refuses the file.
  */
-export async function patchPartImage({ client, pk, body, image }: Turn): Promise<Answer> {
+export async function patchPartImage({ client, pk, body, image, fault }: Turn): Promise<Answer> {
   if (await partMissing(client, pk)) {
     return notFoundAnswer('Part')
   }
   if (!hasFields(body, []) || !(await partHeld(client, pk))) {
     return unmodelledAnswer('part_image')
+  }
+  if (fault === 'reject_part_image') {
+    return { status: 400, body: IMAGE_REFUSED }
   }
   const { bytes, extension } = image!
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16)

@@ -90,7 +90,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 ### Requirement: Apply effect certainty
 
-Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separately from its state, and only a complete matching success response SHALL confirm a create. An intent without a result, a lost, redirected or malformed response, or an error status that isn't a refusal ("Apply refused creates") SHALL leave the effect unknown, while every trustworthy returned PK SHALL still be retained.
+Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separately from its state, and only a complete matching success response SHALL confirm a create. An intent without a result, a lost, redirected or malformed response, or an error status that isn't a refusal ("Apply refused writes") SHALL leave the effect unknown, while every trustworthy returned PK SHALL still be retained.
 
 #### Scenario: Accepted create, lost response
 
@@ -230,7 +230,7 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 
 #### Scenario: Refused value
 
-- **GIVEN** a supported effect other than an upload, whose latest create got HTTP 400 with a JSON object and has no attributed record
+- **GIVEN** a supported effect other than an upload, whose every write got HTTP 400 with a JSON object that names no record
 - **WHEN** the run is read
 - **THEN** the effect is marked `rejected` with certainty `none`, and the run is `settled_incomplete` when nothing else is unknown.
 
@@ -441,9 +441,9 @@ A request MAY be marked resendable only when a late commit of the first send lea
 - **WHEN** the operator opens the run
 - **THEN** no resend is offered, because a late commit of the first send would leave two items.
 
-### Requirement: Apply refused creates
+### Requirement: Apply refused writes
 
-A create SHALL be refused, with certainty `none`, when InvenTree answers it with a 400 whose body is a JSON object, no record is attributed to it, and InvenTree 1.5.0 can't answer 400 after saving a record of that kind. A refused create SHALL never be sent, resumed or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
+A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and InvenTree 1.5.0 can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
 
 #### Scenario: Refused stock currency
 
@@ -456,6 +456,24 @@ A create SHALL be refused, with certainty `none`, when InvenTree answers it with
 - **GIVEN** a datasheet upload that InvenTree answers with a 400
 - **WHEN** the run is read
 - **THEN** the upload is unknown, isn't marked `rejected`, and takes the operator's answer as a lost one does.
+
+#### Scenario: Refused update
+
+- **GIVEN** a fill of an existing empty parameter whose value doesn't fit its template's units
+- **WHEN** InvenTree answers the update with a 400
+- **THEN** the fill is refused naming its field, the parameter stays empty, no check is offered, and the run goes on.
+
+#### Scenario: Update lost, then refused
+
+- **GIVEN** a tags update whose first reply was lost and whose resend InvenTree refuses
+- **WHEN** the run is read
+- **THEN** the update is unknown, since the first may have landed, and still offers another read or a resend.
+
+#### Scenario: Refused barcode link
+
+- **GIVEN** a barcode link InvenTree refuses, whose read-back finds the barcode on no item
+- **WHEN** the run is read
+- **THEN** the link is refused, no resend is offered, and its stock item stays confirmed.
 
 #### Scenario: Malformed refusal
 

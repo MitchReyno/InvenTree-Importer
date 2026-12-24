@@ -8,7 +8,7 @@ import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { generator } from '#test/support/continuation.ts'
 import { answerEffect, type AnswerOptions } from '#test/support/create-answers.ts'
 import { fifthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { assertModelled, LINK_ITEM_GONE } from '#test/support/part-effects.ts'
+import { assertModelled, assertRefusalsSettled } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
@@ -260,10 +260,12 @@ describe('answers-sequence', () => {
    *   throughout and that they weren't shown;
    * - a record is kept as found only when the operator said so of that record;
    * - what is confirmed or settled stays so;
-   * - an unknown create always has something the operator can do.
+   * - an unknown create always has something the operator can do;
+   * - a write InvenTree refused is over (`assertRefusalsSettled`).
    */
   async function invariants(f: FourthEffects, runId: string, world: World) {
     const states = await f.states(runId)
+    await assertRefusalsSettled(f, runId, states)
     const lines = states.filter((state) => world.lines.has(state.operationKey))
     assert.isAtMost(await posts(f), lines.filter((state) => state.createIntentId).length)
     const items = lines.flatMap((state) => state.remotePks)
@@ -565,7 +567,7 @@ describe('answers-sequence', () => {
         })
       }
       await drain(f, runId, world, log)
-      await assertModelled(f, runId, [LINK_ITEM_GONE])
+      await assertModelled(f, runId)
       if (process.env.ANSWER_SEQUENCE_TRACE) {
         console.log(`seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`)
       }

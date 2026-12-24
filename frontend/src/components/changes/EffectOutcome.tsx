@@ -2,7 +2,7 @@ import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
-import { catalogueNoun, NEVER_SENT, refusalText } from '#/changes/catalogue-results'
+import { catalogueNoun, neverSentBecause, refusalText } from '#/changes/catalogue-results'
 import type { LostRecord } from '#/changes/lost-records'
 import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
@@ -256,7 +256,7 @@ export function EffectOutcome({
   } else if (stockNeverAdded) {
     status = 'Not sent, and never will be: its stock item can’t be added.'
   } else if (effect.not_sent_because) {
-    status = `Not sent, and never will be: ${NEVER_SENT[effect.not_sent_because]}`
+    status = `Not sent, and never will be: ${neverSentBecause(effect)}`
   } else if (waitingFor.length > 0) {
     status = waitingText(waitingFor, 'Not sent')
   } else if (effect.attribution_unreadable) {
@@ -267,8 +267,9 @@ export function EffectOutcome({
   } else if (effect.certainty === 'unknown') {
     status = unknownStatus(effect, { lost, sending })
   }
-  // The check's own words, or the operator's answer to it, say what the inspection found.
-  const shown = effect.effect_answers?.check || effect.conflict === 'record_kept_as_found'
+  // The check's own words, the operator's answer to it, or a refusal say what became of the effect.
+  const shown =
+    effect.effect_answers?.check || effect.conflict === 'record_kept_as_found' || effect.rejected
   return (
     <EffectRow>
       <strong>{title}</strong>
@@ -281,7 +282,7 @@ export function EffectOutcome({
       {!sending && heldBack.length > 0 && (
         <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>
       )}
-      {effect.remote_pks.length > 0 && (
+      {effect.remote_pks.length > 0 && !effect.rejected && (
         <Small>Attributed IDs: {effect.remote_pks.join(', ')}</Small>
       )}
       {effect.verification && !shown && (

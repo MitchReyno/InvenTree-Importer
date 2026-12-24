@@ -221,9 +221,12 @@ export const SupportedEffectResult = object({
     Type.Literal('settle_without_link'),
     Type.Literal('resend_tags'),
   ]),
-  /** InvenTree refused the create's values (400) and made nothing. It is never sent again. */
+  /**
+   * InvenTree refused the write's values (400) and stored nothing. It is never sent again. An
+   * update, link or tags step still names the record it was sent to in `remote_pks`.
+   */
   rejected: Type.Optional(Type.Literal(true)),
-  /** The fields InvenTree's refusal of a `/5` catalogue create names, such as `units`. */
+  /** The fields InvenTree's refusal of a `/5` catalogue create or an update names, such as `units`. */
   refused_fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
   ),

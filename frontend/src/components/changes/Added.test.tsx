@@ -298,7 +298,7 @@ describe('Added', () => {
     certainty: Certainty
     pk?: string
     verification?: SupportedEffectResultDto['verification']
-    /** InvenTree refused it (400), so it made nothing. */
+    /** InvenTree refused it (400), so it made nothing; a link still names its item. */
     rejected?: true
     /** InvenTree said the Part is deleted. */
     deleted?: true
@@ -390,8 +390,9 @@ describe('Added', () => {
       if (value.deleted && value.kind !== 'create_part') {
         throw new Error('only a Part is proven deleted here')
       }
-      if (value.rejected && (value.certainty !== 'none' || value.pk)) {
-        throw new Error('a refused create made nothing, so no record is attributed')
+      const isLink = value.kind === 'link_stock_barcode'
+      if (value.rejected && (value.certainty !== 'none' || isLink !== Boolean(value.pk))) {
+        throw new Error('a refused create names no record, and a refused link its item')
       }
       if ((value.verification || value.deleted) && !value.pk) {
         throw new Error('an inspection or a deletion needs the record attributed to the effect')
@@ -1023,6 +1024,45 @@ describe('Added', () => {
     expect(screen.getByRole('list', { name: 'Activity' })).toHaveTextContent(
       'Round 4 approved: stopped, 0 stock items added',
     )
+  })
+
+  it('a refused barcode link leads to its lot, and the item it was for is still added', () => {
+    const stock = { certainty: 'confirmed', pk: '7104' } as const
+    const link = { certainty: 'none', rejected: true, pk: '7104' } as const
+    setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(round).toHaveTextContent('Stock item 7104 added')
+    expect(round).toHaveTextContent(
+      'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
+    )
+    expect(
+      within(round).getByRole('link', {
+        name: 'See in Review: Link the stock item to its intake barcode',
+      }),
+    ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotD}`)
+  })
+
+  it('a refused Part image or value fill leads to its Part record', () => {
+    const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
+      operation_key: id(811 + at),
+      part_subject_id: partSubject,
+      kind,
+      label: kind,
+      dependencies: [],
+      inputs: { part: '144' },
+      certainty: 'none' as const,
+      remote_pks: ['144'],
+      verification: null,
+      recovery_action: null,
+      rejected: true as const,
+    }))
+    setup([run(5, { state: 'settled_incomplete', supported_effects: effects })])
+    for (const { label } of effects) {
+      expect(screen.getByRole('link', { name: `See in Review: ${label}` })).toHaveAttribute(
+        'href',
+        `#${batch.id}/review/records/part/${partSubject}`,
+      )
+    }
   })
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {

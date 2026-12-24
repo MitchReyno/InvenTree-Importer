@@ -369,6 +369,22 @@ describe('stage-effects-apply', () => {
     assert.deepEqual(run.checks(), [])
   })
 
+  test('a refused fill leaves the parameter as it was, and is neither checked nor sent again', async () => {
+    const run = startRun(steps.emptyParameter)
+    const refusal = { data: ['Could not convert 1% to ohm'] }
+    const next = await run.apply([
+      partFound,
+      emptyParameterListed,
+      parameterUpdated({ status: 400, body: refusal }),
+    ])
+    const { certainty, rejected, refusedFields } = await run.state()
+    assert.deepEqual(
+      [next, certainty, rejected, refusedFields],
+      ['continue', 'none', true, ['data']],
+    )
+    assert.deepEqual(run.checks(), [])
+  })
+
   test('nothing is written to a Part that InvenTree says is deleted', async () => {
     const run = startRun(steps.newParameter)
     assert.strictEqual(await run.apply([partGone]), 'stop')

@@ -39,7 +39,7 @@ The delivery grant is read-only over executor authority, with only shared outbox
 
 Original approved contributions stay pinned even after cancellation, safe partial settlement, a later round, stock consumption or deletion.
 Safe new contributions may proceed only after no unresolved source history remains. Original pending/proven-not-sent work uses `selectRecovery`, not a fresh preparation/run.
-Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
+Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-refused-write-and-a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
 
 `deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
 Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write.
@@ -89,7 +89,7 @@ Already authorized/in-flight work can finish after cancellation/connection loss;
 The transport uses core Node HTTP with no proxy discovery, pooling, retry or redirect following. Native Fetch was rejected because an observed HTTP421 implicitly replayed a POST despite `redirect: manual`.
 The reviewed loopback alias protection is unchanged. Requests have a five-second transport deadline, and `response.ts` caps response bytes at 64 KiB with a separate five-second body deadline.
 Only complete HTTP201 stock identity, Part, exact quantity, location and barcode confirmation yields `confirmed`. A valid returned PK is retained even when other response fields are incomplete.
-Lost/malformed/redirected create outcomes remain unknown. An error status alone is not a no-effect proof, except an effects plan's create [InvenTree refused](effects.md#a-create-with-no-retained-record).
+Lost/malformed/redirected create outcomes remain unknown. An error status alone is not a no-effect proof, except an effects plan's create or update [InvenTree refused](effects.md#a-refused-write-and-a-create-with-no-retained-record).
 
 `snapshot` reports original run, per-operation certainty, `confirmedStockIds` and all trustworthy `attributedStockIds`.
 It is a journal summary, never retry permission. `verifyKnownStock` is an explicit original confirmed-output GET, retaining a committed intent/result/receipt and using only a read closure.

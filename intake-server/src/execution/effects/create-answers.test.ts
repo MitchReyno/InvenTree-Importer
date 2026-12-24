@@ -35,7 +35,6 @@ describe('create-answers', () => {
     assert.isFalse(recordLost(lost({ certainty: 'none' })))
     assert.isFalse(recordLost(lost({ certainty: 'confirmed' })))
     assert.isFalse(recordLost(lost({ conflict: 'create_not_made' })))
-    assert.isFalse(recordLost(lost({ kind: 'stock_tags' })))
   })
 
   test('“nothing was made” waits five minutes from the send; naming a record doesn’t', () => {

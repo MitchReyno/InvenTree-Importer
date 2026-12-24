@@ -3,6 +3,7 @@ import { fullPart } from './inventory-match-lists.ts'
 import { ownRecordExists } from './inventree-1.5.0-fake.ts'
 import {
   FIRST_PKS,
+  IMAGE_REFUSED,
   locationDeleted,
   missingPk,
   notFound,
@@ -142,7 +143,9 @@ export async function effectsFakeRequest(
     // `part_read.json`: 1.5.0 answers PKs as numbers, which Match's reads insist on.
     const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
     const whole =
-      behaviour === 'inventree-1.5.0' ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }) : {}
+      behaviour === 'inventree-1.5.0'
+        ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk })
+        : {}
     response.end(
       JSON.stringify({
         pk: row.pk,
@@ -332,6 +335,10 @@ async function updateFakeRequest(
       response.writeHead(400).end('{}')
       return true
     }
+    if (fault === 'reject_part_image') {
+      response.writeHead(400).end(JSON.stringify(IMAGE_REFUSED))
+      return true
+    }
     const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
     const url = `/media/part_images/bench-${part[1]}-${digest}.png`
     await pool.query(
@@ -362,6 +369,10 @@ async function updateFakeRequest(
   }
   const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
   if (parameter) {
+    if (fault === 'reject_parameter') {
+      response.writeHead(400).end(JSON.stringify({ data: ['Enter a valid value.'] }))
+      return true
+    }
     const { data } = JSON.parse(bytes.toString('utf8')) as { data: string }
     const updated = await pool.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
       parameter[1],

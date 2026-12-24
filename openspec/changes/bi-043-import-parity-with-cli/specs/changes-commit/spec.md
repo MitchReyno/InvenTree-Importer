@@ -54,6 +54,12 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - **WHEN** Added renders
 - **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
 
+#### Scenario: Refused update
+
+- **GIVEN** a round that filled an existing parameter with a value InvenTree refused
+- **WHEN** Added renders
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part record in Review, and offers no check.
+
 #### Scenario: Refused upload
 
 - **GIVEN** a stock photo whose upload InvenTree answered with a 400

@@ -144,6 +144,7 @@ export function heldBack(
 }
 
 const FIELDS: Record<string, string> = {
+  data: 'value',
   parent: 'parent category',
   template: 'parameter template',
 }
@@ -155,6 +156,7 @@ const listed = new Intl.ListFormat('en')
  */
 const WAY_ON = {
   part: 'Add it to the Part in InvenTree instead.',
+  item: 'Set it on the stock item in InvenTree instead.',
   draft: 'To send a corrected one, make a new draft for a new lot.',
   lot: 'To send a corrected value, add a new lot.',
 } as const
@@ -176,24 +178,46 @@ const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
   part_attachment: null,
   datasheet_fill: null,
   stock_attachment: null,
-  part_image: null,
-  link_stock_barcode: null,
-  stock_tags: null,
+  part_image: 'part',
+  link_stock_barcode: 'item',
+  stock_tags: 'item',
 }
 
-/** Why nothing came of a create InvenTree answered as invalid, and what can be done instead. */
+/** What a refused update left as it was, for one that changes something but a value. */
+const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
+  part_image: 'the Part’s image wasn’t changed',
+  link_stock_barcode: 'the stock item’s barcode wasn’t changed',
+  stock_tags: 'the stock item’s tags weren’t changed',
+}
+
+const fieldList = (effect: Effect) =>
+  listed.format(
+    (effect.refused_fields ?? []).map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')),
+  )
+
+/** The same for an update, which is refused with the record it was sent to still named. */
+function updateRefusal(effect: Effect) {
+  const by = CORRECTED_BY[effect.kind]
+  const fields = fieldList(effect)
+  const refusal = fields ? `InvenTree refused the new ${fields}` : 'InvenTree refused this change'
+  const unchanged = UNCHANGED[effect.kind] ?? 'the value wasn’t changed'
+  return `${refusal}, so ${unchanged}. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
+}
+
+/** Why nothing came of a write InvenTree answered as invalid, and what can be done instead. */
 export function refusalText(effect: Effect) {
+  if (effect.remote_pks.length > 0) {
+    return updateRefusal(effect)
+  }
   const noun = catalogueNoun(effect)
   const by = CORRECTED_BY[effect.kind]
   const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
   if (!noun) {
     return `InvenTree refused this value, ${after}`
   }
-  const fields = (effect.refused_fields ?? []).map(
-    (field) => FIELDS[field] ?? field.replaceAll('_', ' '),
-  )
-  return fields.length
-    ? `InvenTree refused this ${noun}’s ${listed.format(fields)}, ${after}`
+  const fields = fieldList(effect)
+  return fields
+    ? `InvenTree refused this ${noun}’s ${fields}, ${after}`
     : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
 }
 
@@ -202,9 +226,19 @@ export const ruledOut = (effect: Effect) =>
   effect.target_deleted === true || effect.not_sent_because !== undefined
 
 /** Why a step that needs another record never will be sent, when that record wasn't deleted. */
-export const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
+const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
   not_made: 'a record it needs was never made.',
   kept_as_found: 'a record it needs was kept as it is, not as this round planned it.',
+}
+
+/** `NEVER_SENT` for one step; a line's own steps can also be ruled out by its refused barcode link. */
+export function neverSentBecause({ not_sent_because: because, stock_item: item }: Effect) {
+  if (!because) {
+    return null
+  }
+  return because === 'not_made' && item
+    ? `stock item #${item} was never linked to this line’s intake barcode.`
+    : NEVER_SENT[because]
 }
 
 /** Whether an effect's Part never will be made, since a record it needs was deleted; any Part, for stock. */

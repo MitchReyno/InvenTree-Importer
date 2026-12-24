@@ -392,7 +392,7 @@ async function sendStageWrite(
       () => transport.sendPartImage(context.plan, part, multipart.body, multipart.contentType),
       recovery,
     )
-    // As with an attachment, only the downloaded image can confirm the upload.
+    // As with an attachment, only the downloaded image can confirm the upload, unless it was refused.
     await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
     return null
   }
@@ -577,7 +577,7 @@ async function verifyPartImage(
   const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
     (item) => item.operationKey === step.operationKey,
   )!
-  if (state.remotePks.length !== 1 || !state.createIntentId) {
+  if (state.rejected || state.remotePks.length !== 1 || !state.createIntentId) {
     return
   }
   const createIntentId = state.createIntentId

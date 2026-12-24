@@ -8,7 +8,7 @@ import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
 import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { assertModelled, LINK_ITEM_GONE } from '#test/support/part-effects.ts'
+import { assertModelled, assertRefusalsSettled } from '#test/support/part-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
@@ -46,18 +46,19 @@ describe('fifth-effects-sequence', () => {
     'malformed',
     'malformed',
   ] as const
-  /** The fake's 501 for a link or photo whose item went after its last read: nobody recorded it. */
-  const UNRECORDED = [LINK_ITEM_GONE, 'attachment_item_missing']
+  /** The fake's 501 for a photo whose item went after its last read: nobody recorded it. */
+  const UNRECORDED = ['attachment_item_missing']
   /** What a deleted item leaves the run with (`assertDeletion`). */
   const DELETED_OUTCOMES = ['confirmed', 'create settled', 'own_record_missing', 'ruled out']
   /**
    * When someone deletes the item, by seed: at random, straight before or after an update is sent,
-   * once the tags are confirmed, or after the create's reply was misread.
+   * once the tags are confirmed, or after the create's reply was misread. `refused update` deletes
+   * it at random too, and InvenTree mostly refuses its updates.
    */
   const DELETIONS = [
     'random',
     'before update',
-    'random',
+    'refused update',
     'confirmed',
     'after update',
     'random',
@@ -119,11 +120,12 @@ describe('fifth-effects-sequence', () => {
     return next() < 0.88 ? null : anyEvent(next)
   }
 
-  /** The seed's own event at this checkpoint, once each: the item's deletion or its lead-up. */
+  /** The seed's own event at this checkpoint: the item's deletion, its lead-up or a refusal. */
   async function plannedEvent(
     f: FourthEffects,
     runId: string,
     world: World,
+    next: () => number,
     phase: string,
     intentId: string | undefined,
   ): Promise<Event | null> {
@@ -131,7 +133,16 @@ describe('fifth-effects-sequence', () => {
     if (!at || world.deleted) {
       return null
     }
-    const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
+    const states = await f.states(runId)
+    if (world.deletion === 'refused update') {
+      // Unknown once an update's intent commits, so this refuses resends too.
+      const updating = states.some(
+        ({ kind, certainty }) => kind === 'stock_tags' && certainty === 'unknown',
+      )
+      const refused = updating && at === 'before' && next() < 0.7
+      return refused ? { kind: 'fault', value: 'reject_stock_tags' } : null
+    }
+    const sending = states.find((state) => state.createIntentId === intentId)
     if (world.deletion === 'unread create') {
       const creating = sending?.kind === 'create_stock' && at === 'before'
       return creating ? { kind: 'fault', value: 'malformed' } : null
@@ -233,6 +244,7 @@ describe('fifth-effects-sequence', () => {
    * - a deleted item has one outcome, whichever read finds it: an update that may have been sent
    *   settles as `own_record_missing`, one never sent is ruled out with no conflict and no offer, and
    *   confirmed tags stay confirmed and say their item went. None of these changes later;
+   * - a write InvenTree refused is over (`assertRefusalsSettled`);
    * - a run holds at most one unknown effect, which leaves it requiring recovery.
    */
   async function invariants(f: FourthEffects, runId: string, world: World) {
@@ -249,6 +261,9 @@ describe('fifth-effects-sequence', () => {
       })
     }
     const states = await f.states(runId)
+    for (const kind of await assertRefusalsSettled(f, runId, states)) {
+      world.reached.add(`refused ${kind}`)
+    }
     const state = (key: string) => states.find((item) => item.operationKey === key)!
     const stock = state(f.capture.a.id)
     const link = state(linkEffectKey(f.capture.a.id))
@@ -483,7 +498,7 @@ describe('fifth-effects-sequence', () => {
         recoveryIds,
         stopped: () => world.stopping,
         checkpoint: async (phase, kind, intentId) => {
-          const planned = await plannedEvent(f, runId, world, phase, intentId)
+          const planned = await plannedEvent(f, runId, world, next, phase, intentId)
           const step = planned ?? checkpointEvent(next, phase)
           if (step) {
             await logged(step, `${phase}/${kind}`)
@@ -563,7 +578,7 @@ describe('fifth-effects-sequence', () => {
       for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
         outcomes.push(await sequence(seed))
       }
-      // The fixed seeds must reach what they are for: a resend, a confirmation and a conflict.
+      // The fixed seeds must reach what they are for: a resend, a confirmation, a conflict and a refusal.
       if (FIRST_SEED === FIXED_SEED && SEEDS >= 12) {
         assert.ok(
           outcomes.some((outcome) => outcome.updates > 1 && outcome.certainty === 'confirmed'),
@@ -574,6 +589,7 @@ describe('fifth-effects-sequence', () => {
         assert.ok(
           outcomes.some((outcome) => outcome.updates === 0 && outcome.conflict === 'tags_conflict'),
         )
+        assert.ok(outcomes.some(({ reached }) => reached.includes('refused stock_tags')))
         assert.deepEqual(
           DELETED_OUTCOMES.filter((each) => outcomes.some(({ reached }) => reached.includes(each))),
           DELETED_OUTCOMES,

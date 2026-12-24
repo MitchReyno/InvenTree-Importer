@@ -88,9 +88,9 @@ A `/3` plan's Part image and datasheet fill are attachment nodes naming their ev
 `complete` says whether the nodes show every write the plan makes (each effect, stock line and stock attachment, by `accountsForPlan`); Changes approves only a preparation whose tree is complete.
 Lots of the batch the preparation does not hold, and not yet approved, follow as `not_ticked` stock nodes under their Part where the tree has it, each with the operator review's reason (excluded with its reason, the first blocking issue, changed since review, needs review, else not ticked).
 
-A run's supported effect carries `rejected: true` when InvenTree refused its create, which settles it as `none`. A refused `/5` catalogue create also names the fields InvenTree objected to (`refused_fields`).
+A run's supported effect carries `rejected: true` when InvenTree refused its create or update, which settles it as `none`; an update still names its record in `remote_pks`. A refused `/5` catalogue create or update also names the fields InvenTree objected to (`refused_fields`).
 An unknown effect nothing else can settle carries `effect_answers`: what the operator can answer, when, what the latest check found and any stock that contradicts "Nothing was made". The answer settles it as a conflict with its time (`effect_answered_at`), and `not_sent_because` marks what needed it.
-[A create with no retained record](src/execution/effects.md#a-create-with-no-retained-record) gives the rules.
+[A refused write, and a create with no retained record](src/execution/effects.md#a-refused-write-and-a-create-with-no-retained-record) gives the rules.
 
 An effect never sent carries `target_deleted: true` once InvenTree has told the run that a record it needs is deleted (its Part or stock item, a supplier's manufacturer Part, a stock line's location or a new location's parent), and a Part output then carries `deleted: true` and isn't `usable`.
 Neither offers a resume. [Effects on a deleted record](src/execution/effects.md#effects-on-a-deleted-record) gives the rule.

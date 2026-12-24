@@ -1,4 +1,3 @@
-import { canLoseRecord } from './create-outcomes.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import type { StockHeldBefore } from './stock-age.ts'
 
@@ -61,9 +60,12 @@ export type AnswerState = Pick<
 /** How long a create is given to finish in InvenTree before it can be said to have made nothing. */
 const NOT_MADE_WAIT_MS = 5 * 60_000
 
-/** Whether an effect may have made a record that nothing names. */
-export function recordLost({ kind, certainty, remotePks, conflict }: AnswerState) {
-  return certainty === 'unknown' && remotePks.length === 0 && !conflict && canLoseRecord(kind)
+/**
+ * Whether an effect may have made a record that nothing names. An update, link or tags step always
+ * has the record it was sent to (`withWriteTarget`).
+ */
+export function recordLost({ certainty, remotePks, conflict }: AnswerState) {
+  return certainty === 'unknown' && remotePks.length === 0 && !conflict
 }
 
 /** From when "nothing was made" is accepted. */

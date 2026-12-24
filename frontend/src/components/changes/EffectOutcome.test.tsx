@@ -65,6 +65,51 @@ test('a recorded conflict says why nothing was written, and offers no retry', ()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
+test('a refused update says what it left as it was, and offers nothing', () => {
+  const step = { inputs: {}, stock_item: '7104', remote_pks: ['7104'] }
+  for (const [effect, text] of [
+    [
+      fill({ remote_pks: ['5501'], refused_fields: ['data'] }),
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      fill({ kind: 'part_image', remote_pks: ['144'], refused_fields: ['image'] }),
+      'InvenTree refused the new image, so the Part’s image wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      fill({ ...step, kind: 'link_stock_barcode', verification: 'missing_or_changed' }),
+      'InvenTree refused this change, so the stock item’s barcode wasn’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+    ],
+    [
+      fill({ ...step, kind: 'stock_tags' }),
+      'InvenTree refused this change, so the stock item’s tags weren’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+    ],
+  ] as const) {
+    const { unmount } = render(
+      <EffectOutcome effect={{ ...effect, rejected: true }} busy={false} recover={() => {}} />,
+    )
+    expect(screen.getByText(text)).toBeVisible()
+    expect(screen.queryByText(/Attributed IDs|Latest inspection/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    unmount()
+  }
+})
+
+test('a photo ruled out by a refused barcode link blames the link, not a missing record', () => {
+  const photo = fill({
+    kind: 'stock_attachment',
+    inputs: {},
+    stock_item: '7104',
+    not_sent_because: 'not_made',
+  })
+  render(<EffectOutcome effect={photo} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByText(
+      'Not sent, and never will be: stock item #7104 was never linked to this line’s intake barcode.',
+    ),
+  ).toBeVisible()
+})
+
 test('a reply that named two records leaves them to the operator in InvenTree', () => {
   render(
     <EffectOutcome

@@ -22,7 +22,7 @@ import type { InProcessApply } from '#test/support/in-process-apply.ts'
 import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { id } from '#test/support/effects-run-plan.ts'
 import type { FourthEffects } from '#test/support/fourth-effects.ts'
-import { assertModelled, laterRun, LINK_ITEM_GONE } from '#test/support/part-effects.ts'
+import { assertModelled, assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
@@ -463,6 +463,7 @@ describe('catalogue-creates-sequence', () => {
   async function invariants(f: FourthEffects, runId: string, world: World) {
     const states = await f.states(runId)
     await assertSends(f, states, world)
+    await assertRefusalsSettled(f, runId, states)
     const required = (await f.snapshot(runId)).state === 'recovery_required'
     const choices = offered(states, required)
     for (const state of states) {
@@ -820,7 +821,7 @@ describe('catalogue-creates-sequence', () => {
         assert.strictEqual(error.message, 'source_not_owned')
       })
       await drain(f, runId, world, random, log)
-      await assertModelled(f, runId, [LINK_ITEM_GONE])
+      await assertModelled(f, runId)
       if (process.env.CATALOGUE_SEQUENCE_TRACE) {
         console.log(`seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`)
       }

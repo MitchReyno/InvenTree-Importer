@@ -53,6 +53,7 @@ import {
   answer,
   notFoundAnswer,
   pageLinks,
+  RECORD_REFUSED,
   unmodelled,
   unmodelledAnswer,
   type Answer,
@@ -113,7 +114,7 @@ async function companies(turn: Turn): Promise<Answer> {
  * (`sequence_stock_patch_details.json`). A tags reply lists them in the order sent. A details
  * reply holds the stored tags too: the recording was trimmed to the details, and the field is in
  * every write's reply (`is_field_included`, InvenTree/serializers.py). Under `stock_tags_deferred`
- * the update waits for a test to commit it.
+ * the update waits for a test to commit it; `reject_stock_tags` refuses it.
  */
 async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Answer> {
   const row = await stockRow(client, pk)
@@ -121,6 +122,9 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
     return notFoundAnswer('StockItem')
   }
   if (Object.keys(body).join() === 'tags') {
+    if (fault === 'reject_stock_tags') {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const sent = sentTags(body.tags)
     const deferred = fault === 'stock_tags_deferred'
     const tags = sent && (await patchStockTags(client, pk, sent, deferred))

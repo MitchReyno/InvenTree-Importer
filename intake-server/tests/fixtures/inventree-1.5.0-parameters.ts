@@ -121,11 +121,14 @@ async function storeValue(client: Client, pk: string, data: string) {
   )
 }
 
-/** `sequence_parameter_update.json` sent the value alone. */
+/** `sequence_parameter_update.json` sent the value alone. `reject_parameter` refuses it. */
 export async function patchParameter({ client, pk, body, fault }: Turn): Promise<Answer> {
   const held = await parameterReply(client, pk)
   if (!held) {
     return notFoundAnswer('Parameter')
+  }
+  if (fault === 'reject_parameter') {
+    return { status: 400, body: { data: ['Enter a valid value.'] } }
   }
   const refusal = hasFields(body, ['data'])
     ? await valueRefusal(client, String(held.template), body.data)

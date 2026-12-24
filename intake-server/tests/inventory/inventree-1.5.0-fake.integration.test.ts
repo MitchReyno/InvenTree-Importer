@@ -440,7 +440,6 @@ describe('inventree-1.5.0-fake', () => {
       ['GET', '/api/build/', undefined, 'unknown-token'],
       // InvenTree's own JSON barcode is recorded, but the `/4` steps only scan their own keys.
       ['POST', '/api/barcode/', { barcode: '{"stockitem":1}' }, FAKE_WRITER_TOKEN],
-      ['POST', '/api/barcode/link/', { barcode: 'bi1:x:y', stockitem: 99999 }, FAKE_WRITER_TOKEN],
       ['POST', '/api/barcode/unlink/', { stockitem: item }, FAKE_WRITER_TOKEN],
       ['POST', '/api/stock/', ITEM_BODY, FAKE_READER_TOKEN],
       ['POST', '/api/stock/', { ...ITEM_BODY, batch: 'B7' }, FAKE_WRITER_TOKEN],
@@ -455,6 +454,15 @@ describe('inventree-1.5.0-fake', () => {
       assert.strictEqual(reply.status, 501, `${method} ${path}`)
       assert.ok((reply.body as Json).fake_unmodelled, `${method} ${path}`)
     }
+  })
+
+  test('a link to an item that isn’t there is refused, naming the item', async () => {
+    const link = { barcode: 'bi1:x:y', stockitem: 99999 }
+    const reply = await send('POST', '/api/barcode/link/', link)
+    assert.strictEqual(reply.status, 400)
+    assert.deepEqual(reply.body, {
+      stockitem: ['Invalid pk "99999" - object does not exist.'],
+    })
   })
 
   test('a deleted stock item, Part or attachment reads as recorded', async () => {

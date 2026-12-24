@@ -6,6 +6,7 @@ import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { assertRefusalsSettled } from '#test/support/part-effects.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 
@@ -217,6 +218,7 @@ describe('fourth-effects-sequence', () => {
    * - a link is settled unlinked only once its resend went out, or something stopped it: another
    *   label, or an item read that proved nothing (a deleted item reads as 404). A changed
    *   quantity never stops it;
+   * - a write InvenTree refused is over (`assertRefusalsSettled`);
    * - an unknown create leaves the run requiring recovery, and a run holds at most one unknown
    *   effect (the journal refuses every create while one exists, except the link's own resend).
    */
@@ -232,6 +234,7 @@ describe('fourth-effects-sequence', () => {
     const states = await f.states(runId)
     const stock = states.find((state) => state.operationKey === f.capture.a.id)!
     const link = states.find((state) => state.operationKey === linkEffectKey(f.capture.a.id))!
+    await assertRefusalsSettled(f, runId, states)
     const keyedLineItem = keyed.some((item) => stock.remotePks.includes(item.pk))
     if (link.conflict === 'link_not_attributed') {
       const stopped =

@@ -7,6 +7,7 @@ import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { generator } from '#test/support/continuation.ts'
 import {
   assertModelled,
+  assertRefusalsSettled,
   ownModel,
   PART,
   PART_EFFECT_KINDS,
@@ -35,6 +36,8 @@ describe('deleted-part-effects-sequence', () => {
     | { kind: 'delete_own' }
     /** The write is stored and its reply or file is misread, so it is left unknown with its PK. */
     | { kind: 'misread' }
+    /** InvenTree refuses the write; an upload's refusal settles nothing, so none is sent one. */
+    | { kind: 'refuse' }
     | { kind: 'change_own' }
     | { kind: 'cancel' }
     | { kind: 'stop' }
@@ -62,8 +65,12 @@ describe('deleted-part-effects-sequence', () => {
     }
     return version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
   }
+  const REFUSALS: Record<string, string> = {
+    parameter_fill: 'reject_parameter',
+    part_image: 'reject_part_image',
+  }
   const MISSING = ['part_missing', 'attachment_parent_missing']
-  const REACHED = [...MISSING, 'own_record_missing', 'orphan', 'barred']
+  const REACHED = [...MISSING, 'own_record_missing', 'orphan', 'barred', 'refused']
 
   const SEEDS = Number(process.env.DELETED_PART_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
@@ -125,7 +132,7 @@ describe('deleted-part-effects-sequence', () => {
 
   function callEvent(random: Random, world: World, call: string): Event | null {
     if (call === 'intent_committed/create' && random.chance(0.5)) {
-      return { kind: random.pick(['orphan', 'misread'] as const) }
+      return { kind: random.pick(['orphan', 'misread', 'refuse'] as const) }
     }
     // An attempt passes some 15 checkpoints, so interruptions stay rare enough to get far.
     if (random.chance(0.82)) {
@@ -189,11 +196,14 @@ describe('deleted-part-effects-sequence', () => {
         await f.fixture.fake.deletePart(PART)
         world.deleted = true
       }
+    } else if (step.kind === 'refuse') {
+      const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
+      await f.fixture.fake.fault(REFUSALS[sending?.kind ?? ''] ?? 'none')
     } else if (step.kind === 'delete_own' || step.kind === 'change_own') {
       const record = await targetRecord(f, runId)
       if (record && step.kind === 'delete_own') {
         await f.fixture.fake.deleteOwnRecord(record.model, record.pk)
-      } else if (record) {
+      } else if (record && (await f.fixture.fake.ownRecordExists(record.model, record.pk))) {
         await f.fixture.fake.changeOwnRecord(record.model, record.pk)
       }
     } else if (step.kind === 'stop') {
@@ -221,7 +231,7 @@ describe('deleted-part-effects-sequence', () => {
       assert.ok(!confirmed || sent === 1, `${state.kind} is confirmed only from its own write`)
       const closed = world.closed.get(state.operationKey)
       assert.ok(closed === undefined || closed === sent, `${state.kind} is not sent once closed`)
-      if (state.conflict || state.targetDeleted || state.certainty === 'confirmed') {
+      if (state.conflict || state.targetDeleted || state.rejected || confirmed) {
         world.closed.set(state.operationKey, sent)
       }
     }
@@ -234,19 +244,21 @@ describe('deleted-part-effects-sequence', () => {
    * - an effect is barred only once the Part is deleted, stays barred and is never offered;
    * - an effect settles only once InvenTree holds no attachment or parameter of its own, and on a
    *   deleted Part only once the Part is deleted; nothing is sent for it afterwards;
-   * - a confirmed or settled effect stays so;
+   * - a confirmed, refused or settled effect stays so (`assertRefusalsSettled`);
    * - a run holds at most one unknown effect, which leaves it requiring recovery and, with one
    *   attributed record, offers its verification.
    */
   async function invariants(f: PartEffects, runId: string, world: World) {
     const states = await f.states(runId)
     await assertSentOnce(f, states, world)
+    await assertRefusalsSettled(f, runId, states)
     const choices = offered(states, (await f.snapshot(runId)).state === 'recovery_required')
     for (const state of states) {
       const before = world.final.get(state.operationKey)
       const now =
         state.conflict ??
         (state.targetDeleted ? 'barred' : undefined) ??
+        (state.rejected ? 'refused' : undefined) ??
         (state.certainty === 'confirmed' ? 'confirmed' : undefined)
       if (state.targetDeleted) {
         assert.ok(world.deleted, `${state.kind} is barred only by a deleted Part`)
@@ -351,7 +363,7 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   /** Why a check that InvenTree answered left an effect unknown. */
-  async function assertBlocked(f: PartEffects, state: SupportedState, world: World) {
+  async function assertBlocked(f: PartEffects, runId: string, state: SupportedState, world: World) {
     const own = ownRecord(state)
     if (state.kind === 'part_image') {
       // Killed between its commit and its send, it never landed, and only its Part can say so.
@@ -359,6 +371,15 @@ describe('deleted-part-effects-sequence', () => {
       const requests = await f.requests()
       const own = world.writes.get(state.operationKey)!
       assert.ok(!requests.some(own), 'an image that landed is confirmed')
+      return
+    }
+    if (state.kind === 'link_stock_barcode') {
+      // A link settles by a resend and then a read-back, so one check can leave it unknown.
+      const next = offered(await f.states(runId), true)
+      assert.ok(
+        next.some(({ key }) => key === state.operationKey),
+        'a link offers its next step',
+      )
       return
     }
     assert.ok(own, `${state.kind} settles or confirms once InvenTree answers`)
@@ -396,7 +417,7 @@ describe('deleted-part-effects-sequence', () => {
         (item) => item.operationKey === choice.key,
       )
       if (checked?.certainty === 'unknown') {
-        await assertBlocked(f, checked, world)
+        await assertBlocked(f, runId, checked, world)
         if (random.chance(0.5) && (await answerUnknowns(f, runId)).length) {
           log.push('drain: kept')
           await invariants(f, runId, world)
@@ -500,7 +521,8 @@ describe('deleted-part-effects-sequence', () => {
       }
       const conflicts: string[] = states.flatMap((state) => state.conflict ?? [])
       const barred = states.some((state) => state.targetDeleted) ? ['barred'] : []
-      return [...conflicts, ...barred, ...(world.orphan ? ['orphan'] : [])]
+      const refused = states.some((state) => state.rejected) ? ['refused'] : []
+      return [...conflicts, ...barred, ...refused, ...(world.orphan ? ['orphan'] : [])]
     } catch (error) {
       assert.fail(`/${version} seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
     } finally {
