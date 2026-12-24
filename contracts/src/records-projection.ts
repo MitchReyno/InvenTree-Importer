@@ -1075,7 +1075,11 @@ export function projectRecords({
       ...unchanged,
     ].slice(0, 40)
     return {
-      match_target: { decision: found.decision, ...found.target },
+      match_target: {
+        decision: found.decision,
+        ...found.target,
+        lot_ids: targets.map(({ lot }) => lot.lot_id),
+      },
       ...(fills.length ? { fills } : {}),
       ...(changes.length ? { part_changes: changes } : {}),
       ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),

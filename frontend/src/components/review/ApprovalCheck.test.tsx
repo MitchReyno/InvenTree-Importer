@@ -14,6 +14,12 @@ import {
   refusedText,
   valueIssue,
 } from '#/components/changes/fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  PART as EXISTING_PART,
+  partBatch,
+  partIssues,
+} from '#/components/changes/fixtures/existing-part-round'
 import { ApprovalCheck } from './ApprovalCheck'
 
 const issue = (code: string, message: string, lot: string | null = IDENTITY_IDS.lot) =>
@@ -162,6 +168,16 @@ describe('ApprovalCheck', () => {
       'href',
       expect.stringContaining('/review/records/company/draft'),
     )
+  })
+
+  it('opens the Part for every issue with a change to what it holds', () => {
+    render(<ApprovalCheck batch={partBatch} issues={partIssues} />)
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(partIssues.length)
+    for (const link of links) {
+      expect(link).toHaveTextContent('Open Part')
+      expect(link).toHaveAttribute('href', `#${PART_BATCH}/review/records/part/${EXISTING_PART}`)
+    }
   })
 
   it('counts lots, not issues, and speaks of the batch when no lot is named', () => {

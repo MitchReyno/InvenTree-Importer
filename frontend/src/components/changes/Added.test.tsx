@@ -28,6 +28,14 @@ import {
   madeBefore,
   refusal,
 } from './fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  MADE,
+  PART,
+  partBatch,
+  partRun,
+  type Results,
+} from './fixtures/existing-part-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -1460,5 +1468,74 @@ describe('Added for a round that creates catalogue records', () => {
       'Not sent, and never will be: its stock item can’t be added.',
     )
     expect(round.queryByText(/it waits for|Not created yet|No effect/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Added for a round that changes an existing Part', () => {
+  function show(results: Results, drafted = false) {
+    render(
+      <Added
+        batch={partBatch}
+        workspace={workspace([partRun(results, { drafted })])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl="https://inventree.example.test/"
+        writesTo={OWNED}
+      />,
+    )
+    const round = within(screen.getByRole('region', { name: 'Round 1' }))
+
+    return (title: string) => within(round.getByText(title, { selector: 'strong' }).parentElement!)
+  }
+
+  const VALUE = 'Change a parameter’s value: Tolerance: 5% → 1%'
+  const MAKER = 'Add a manufacturer part to the Part: RC0603 · Yageo'
+  const SUPPLIER = 'Add a supplier part to the Part: 603-RC0603 · Mouser'
+  const records = `#${PART_BATCH}/review/records/part/${PART}`
+
+  it('links each change to the Part in InvenTree', () => {
+    const row = show(MADE)
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: 'RES-0144' })).toHaveAttribute(
+        'href',
+        'https://inventree.example.test/web/part/144/',
+      )
+    }
+  })
+
+  it('a refused manufacturer part rules out its supplier part, and both lead to the Part', () => {
+    const row = show({
+      ...MADE,
+      manufacturerPart: {
+        conflict: 'manufacturer_part_present',
+        existing_record: { pk: '8001', value: 'RC-OTHER' },
+      },
+      supplierPart: { dependency_conflict: true },
+    })
+    expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
+    expect(row(SUPPLIER).getByText(/the manufacturer part “RC0603 · Yageo” it is of/)).toBeVisible()
+    for (const title of [MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
+        'href',
+        records,
+      )
+    }
+    expect(row(VALUE).queryByRole('link', { name: /^See in Review/ })).not.toBeInTheDocument()
+  })
+
+  it('a value InvenTree refused as it was sent leads to the Part, not to Capture', () => {
+    const row = show({ tolerance: { certainty: 'unknown', rejected: true } })
+    expect(row(VALUE).getByRole('link', { name: `See in Review: ${VALUE}` })).toHaveAttribute(
+      'href',
+      records,
+    )
+  })
+
+  it('a lost manufacturer part says what it holds back, and where to look', () => {
+    const row = show({ manufacturerPart: { certainty: 'unknown', manual_inspection: true } })
+    expect(row(MAKER).getByText(/Look at Part 144 in InvenTree/)).toBeVisible()
+    expect(
+      row(MAKER).getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
+    ).toBeVisible()
   })
 })

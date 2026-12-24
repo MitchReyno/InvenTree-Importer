@@ -1,7 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
-import type { BatchRecordDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  BatchRecordsDto,
+  CaptureSnapshotDto,
+  ExistingPartHoldingsDto,
+} from '@invimport/contracts'
 import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
@@ -15,6 +20,7 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { batch, context, open, partA, records } from '#/test/records-stage'
+import { holdings, partBatch, partRecord, tolerance } from '#/test/existing-part'
 
 /** Saves move the revision as the server does; the first save can be refused as a 412. */
 function LiveStage({
@@ -829,5 +835,41 @@ describe('CompanyDecision', () => {
     await user.click(await screen.findByRole('button', { name: 'Carbon film resistor' }))
     expect(processingRead).toHaveBeenCalledTimes(0)
     expect(screen.queryByRole('button', { name: 'Ask Research' })).not.toBeInTheDocument()
+  })
+})
+
+describe('an existing Part’s changes', () => {
+  const read = async () => ({
+    ...records,
+    revision: partBatch.revision,
+    records: [partRecord([tolerance()])],
+  })
+
+  function stage(existingPart: () => Promise<ExistingPartHoldingsDto>, displayOnly: boolean) {
+    return (
+      <RecordsStage
+        batch={partBatch}
+        client={{ read, existingPart }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+        displayOnly={displayOnly}
+      />
+    )
+  }
+
+  it('are compared with what InvenTree holds, read as the record opens', async () => {
+    const existingPart = vi.fn(async () => holdings())
+    render(stage(existingPart, false))
+    expect(await screen.findByText('InvenTree has 5%.')).toBeVisible()
+    expect(screen.getByLabelText('New value for Tolerance')).toBeEnabled()
+    expect(existingPart).toHaveBeenCalledExactlyOnceWith(partBatch.id, '144')
+  })
+
+  it('ask InvenTree nothing while the page only shows what it last read', async () => {
+    const existingPart = vi.fn(async () => holdings())
+    render(stage(existingPart, true))
+    expect(await screen.findByLabelText('New value for Tolerance')).toBeDisabled()
+    expect(existingPart).not.toHaveBeenCalled()
   })
 })

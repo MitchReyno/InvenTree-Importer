@@ -17,9 +17,30 @@ export function issueText(batch: CaptureSnapshotDto, { message, catalogue }: Man
 
 export type IssueLink = { label: string; href: string }
 
+/** Issues with what a lot's Part holds, or is to hold, whose choices are on its record. */
+const PART_ISSUES: ReadonlySet<string> = new Set([
+  'catalogue_value_refused',
+  'existing_value_changed',
+  'part_locked',
+  'parameter_template_deleted',
+  'parameter_value_refused',
+  'parameter_choice_required',
+  'company_part_present',
+  'company_part_choice_required',
+  'part_not_purchaseable',
+  'absence_unproved',
+  'existing_part_change_unavailable',
+])
+
+/** Codes a draft's issue has too; with a lot and no draft, they are about its existing Part. */
+const SHARED_ISSUES: ReadonlySet<string> = new Set([
+  'inventory_read_unavailable',
+  'target_choice_changed',
+])
+
 /**
- * Where an issue about a catalogue draft is settled, in Review › Records: on the draft, while the
- * batch still has it, and on the lot's Part when a value there doesn't fit the draft.
+ * Where an issue about a catalogue draft or a lot's Part is settled, in Review › Records: on the
+ * draft, while the batch still has it, and on the Part when a value or choice there is at fault.
  */
 export function draftIssueLinks(
   batch: CaptureSnapshotDto,
@@ -27,7 +48,7 @@ export function draftIssueLinks(
 ): IssueLink[] {
   const draft = catalogue && draftHref(batch, catalogue.draft_id)
   const partId =
-    code === 'catalogue_value_refused'
+    PART_ISSUES.has(code) || (SHARED_ISSUES.has(code) && !catalogue)
       ? batch.lots.find((lot) => lot.id === lotId)?.part_subject_id
       : null
   return [

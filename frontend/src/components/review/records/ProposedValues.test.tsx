@@ -438,7 +438,7 @@ describe('ProposedValues', () => {
       lot_ids: [lotId],
       decision: null,
       mapped: { model: 'part', pk: '144' },
-      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144' },
+      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144', lot_ids: [lotId] },
       fills: [
         {
           kind: 'part_image',
@@ -484,7 +484,7 @@ describe('ProposedValues', () => {
       part_ids: [id(12)],
       lot_ids: [lotId],
       decision: null,
-      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144' },
+      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144', lot_ids: [lotId] },
       fills: [
         {
           kind: 'part_image',
@@ -536,7 +536,12 @@ describe('ProposedValues', () => {
       part_ids: [id(12)],
       lot_ids: [lotId, second],
       decision: null,
-      match_target: { decision: 'fill_gaps', part_pk: '12', name: 'MCU-0012' },
+      match_target: {
+        decision: 'fill_gaps',
+        part_pk: '12',
+        name: 'MCU-0012',
+        lot_ids: [lotId, second],
+      },
       fills: [fill(lotId), fill(second)],
     } as unknown as BatchRecordDto
     render(

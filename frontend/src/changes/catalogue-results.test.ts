@@ -19,6 +19,12 @@ import {
   refusal,
 } from '#/components/changes/fixtures/catalogue-round'
 import {
+  KEYS as CHANGES,
+  MADE,
+  partBatch,
+  partRun,
+} from '#/components/changes/fixtures/existing-part-round'
+import {
   effectTitle,
   heldBack,
   partNeverMade,
@@ -232,5 +238,51 @@ describe('the heading of what is written to a Part', () => {
     expect(laterTitle(SUPPLIER_PART_KEY, { supplier: '99', SKU: 'DS-27C256' }, made)).toBe(
       'Create supplier relationship',
     )
+  })
+})
+
+describe('a change to an existing Part', () => {
+  const titles = (batch = partBatch, drafted = false) => {
+    const effects = effectsOf(partRun({}, { drafted }))
+    return effects.map((effect) => effectTitle(effect, effects, batch))
+  }
+
+  it('is headed by its old and new value, or the number and company it adds', () => {
+    expect(titles()).toEqual([
+      'Change a parameter’s value: Tolerance: 5% → 1%',
+      // The batch never read this template, so only its number is known.
+      'Change a parameter’s value: Parameter 212: Commercial → Military',
+      'Add a manufacturer part to the Part: RC0603 · Yageo',
+      'Add a supplier part to the Part: 603-RC0603 · Mouser',
+    ])
+    expect(titles(partBatch, true)).toContain('Add a manufacturer part to the Part: RC0603 · SEEQ')
+    expect(titles({ ...partBatch, observations: [] })).toContain(
+      'Add a supplier part to the Part: 603-RC0603 · company #7002',
+    )
+  })
+
+  const held = (key: string, results: Parameters<typeof partRun>[0], drafted = false) => {
+    const effects = effectsOf(partRun(results, { drafted }))
+    return heldBack(
+      effects.find((item) => item.operation_key === key)!,
+      effects,
+      partBatch,
+    )
+  }
+
+  const SUPPLIER = 'supplier part “603-RC0603 · Mouser”'
+
+  it('is held back by a lost manufacturer, or a lost manufacturer part', () => {
+    expect(held(CHANGES.maker, { maker: LOST }, true)).toEqual([
+      'manufacturer part “RC0603 · SEEQ”',
+      SUPPLIER,
+    ])
+    expect(held(CHANGES.manufacturerPart, { manufacturerPart: LOST })).toEqual([SUPPLIER])
+    expect(held(CHANGES.manufacturerPart, MADE)).toEqual([])
+  })
+
+  it('isn’t held back once it was ruled out', () => {
+    const ruledOut = { manufacturerPart: LOST, supplierPart: { target_deleted: true as const } }
+    expect(held(CHANGES.manufacturerPart, ruledOut)).toEqual([])
   })
 })

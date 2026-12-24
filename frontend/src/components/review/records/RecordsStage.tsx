@@ -484,6 +484,7 @@ export function RecordsStage({
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
                   questions={fieldQuestions}
+                  readPart={displayOnly || fromSnapshot ? undefined : client?.existingPart}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup

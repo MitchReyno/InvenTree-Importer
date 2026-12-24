@@ -1226,3 +1226,51 @@ Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated 
 
 - **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
 - **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
+
+## PR-L
+
+Task 13, the pages for changes to existing Parts. The server half is task 11 (PR-J).
+
+**Departures.**
+
+- **`match_target.lot_ids`** joins the Records contract. A Part's record also covers lots whose Match isn't decided, and the record didn't say which lots its decision was for. The page offers changes only for those lots.
+- **`purchaseable`** joins the read of what a Part holds, null when the Part wasn't read.
+- **A confirmed change's label** falls back to the batch's latest read of the template. Research may propose nothing for it, and Records then had only `Parameter 211`.
+- **Confirming reads the template first** when the batch hasn't. If that read fails, nothing is confirmed and the value stays in the box.
+- **`parameter_value_refused`** now reads "InvenTree would now refuse this value, or keep it differently". The server also gives it for a value InvenTree would convert.
+- **A proof page**, `frontend/tests/fixtures/changes-existing-part.html`, shows the Changes states, since no deployment runs `/5` until task 8.
+
+**Surprises.**
+
+- **The refusals of a parameter fill** weren't listed as definite, so a refused one was treated as a write that may have landed. The changes use the same command, so both now have a message and are definite.
+- **A supplier part marked `dependency_conflict` needs no rule in the holds or in "Not sent, because they need it".** Its manufacturer part has a conflict of its own, which ends both chains. A guard for it was written and removed, since no state could reach it.
+- **`inventory_read_unavailable` and `target_choice_changed`** are shared codes. With a draft they open the draft. With a lot and no draft they are only ever about its existing Part (`existing-part-scope.ts`). Without a lot they link nowhere, as before.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/{src,tests}`, `frontend/{src,tests}` and `e2e`.
+
+- **`match_target`:** made in `records-projection.ts` alone. Its readers are `RecordDetail`, `ExistingPartFills` and the new components. The server's `match_target_*` codes are something else. The tests that build one have `lot_ids` now.
+- **`ExistingPartHoldings`, `existingPart`:** made in `holdings.ts` alone, read by `useExistingPart` alone.
+- **`isCatalogueCreate`, `PART_VALUES`, `heldBack`, `effectTitle`:** `catalogue-results`, `catalogue-holds` and `RoundOutcome`. The holds and `heldBack` now ask `madeForOthers`, which adds the manufacturer part. `refusalText`, the lost-create text and `fixPlace` keep asking for a catalogue create, so refused and lost writes read as they did.
+- **`draftIssueLinks`:** `ApprovalCheck` and `PreparationIssues`, which both get "Open Part".
+- **`companyChoices`:** moved out of `SourcingEditor`, which uses it with the new editor.
+- **`DEFINITE_REFUSALS`:** read through `isDefiniteRefusal`, by every batch edit.
+
+**Adversarial pass**, by when something changes and what the operator then sees.
+
+- **Between the read and the confirm.** InvenTree's value moves: the server can't know, preparation gives `existing_value_changed`, and the issue opens the Part. Reopening the record, or "Read InvenTree again", shows the new value beside the draft with Keep and Take. Another tab confirms first: the server refuses the old `base` and the draft stays, with the same choice.
+- **During the confirm.** The template read or the save is under way: the box, Confirm and Clear are disabled. A failed template read confirms nothing.
+- **After the confirm.** InvenTree's value moves again: the record says what it is now and asks for the value to be confirmed again or cleared. It moves to the confirmed value: the record says approval changes nothing, and preparation plans nothing.
+- **The Part is locked, deleted, not purchaseable, has over 100 rows or can't be read.** The page says which, offers nothing that depends on it, and still lets a confirmed change be cleared.
+- **Between the review and the approval.** Each blocking code opens the Part's record. A lot with no Part, or an issue with no lot, gets no wrong link.
+- **Between the approval and the run.** Each conflict names what InvenTree held, or only its record number when the value couldn't be sent, or neither when the reply wasn't kept. The row links to the Part in InvenTree and to the choice in Review.
+- **During the run.** A lost manufacturer part names the supplier part it holds back once the runner has stopped. One found changed is named as what the supplier part waits for. One that conflicted is blamed by name, and the supplier part is never shown as waiting.
+- **A supplier part of no manufacturer part** no longer blames one when what it needs was deleted. Found in this pass.
+
+**Guards proved by removing them.** Each was put back, and each removal failed a test: a hold stopping at a conflict, the manufacturer part as a holder, the company parts in what is held back, a shared code on a draft opening the draft, the Review link on a conflict, and the supplier part of no manufacturer part.
+
+**Limits.**
+
+- A batch holds a bounded number of observations. At that bound a template it hasn't read can't be, so its change can't be confirmed.
+- Refused and lost writes keep their present texts (#1244, #1417).
+
+**Open item, pre-existing.** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.

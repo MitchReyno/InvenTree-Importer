@@ -37,7 +37,7 @@ function target(fill: object): BatchRecordDto {
     lot_ids: [lotId],
     decision: null,
     mapped: { model: 'part', pk: '12' },
-    match_target: { decision: 'fill_gaps', part_pk: '12', name: 'MCU-0012' },
+    match_target: { decision: 'fill_gaps', part_pk: '12', name: 'MCU-0012', lot_ids: [lotId] },
     fills: [
       {
         kind: 'parameter',

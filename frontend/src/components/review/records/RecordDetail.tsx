@@ -6,7 +6,7 @@ import type {
   FieldQuestionDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+import type { ExistingValuesState, RecordsClient } from '#/records/useBatchRecords'
 import {
   Banner,
   Button,
@@ -44,6 +44,7 @@ import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
 import { ExistingPartFills } from './ExistingPartFills'
+import { ExistingPartChanges } from './ExistingPartChanges'
 import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
 
@@ -72,6 +73,8 @@ type Props = {
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
+  /** Reads what an existing Part holds, for the changes one approval can make to it. */
+  readPart?: RecordsClient['existingPart']
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
 }
@@ -191,6 +194,7 @@ export function RecordDetail({
   dirty = false,
   ask,
   existing,
+  readPart,
   questions,
 }: Props) {
   // A value not supported yet shows at its field when the record lists that field. A proposed
@@ -274,6 +278,18 @@ export function RecordDetail({
         disabled={disabled}
         reportFor={reportFor}
       />
+      {record.match_target && (
+        <ExistingPartChanges
+          key={record.match_target.part_pk}
+          batch={batch}
+          record={record}
+          target={record.match_target}
+          readPart={readPart}
+          save={save}
+          disabled={disabled}
+          reportFor={reportFor}
+        />
+      )}
       {stockLot && (
         <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
       )}

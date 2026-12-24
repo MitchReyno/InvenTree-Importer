@@ -43,7 +43,14 @@ function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill
     type: 'part',
     label: 'RES-0144',
     lot_ids: [id(101), id(102)],
-    ...(decision && { match_target: { decision, part_pk: '144', name: 'RES-0144' } }),
+    ...(decision && {
+      match_target: {
+        decision,
+        part_pk: '144',
+        name: 'RES-0144',
+        lot_ids: [id(101), id(102)],
+      },
+    }),
     ...(fills && { fills }),
   })
   render(

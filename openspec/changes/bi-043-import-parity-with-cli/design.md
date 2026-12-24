@@ -204,7 +204,7 @@ Preparation reads the expectation, and the executor re-reads it immediately befo
 
 **The choice.** Capture stores what the operator confirmed with the state Review showed, per lot and existing Part. It is allowed for every decision that adds to an existing Part, a Part the operator chose included. A value change extends the fill confirmation with the row and value it replaces, so a template has a fill or a change, never both. A company pair has its own table. What Review showed is only the operator's reason: preparation and the executor each read InvenTree again, so a wrong or stale one is refused.
 
-**What Review shows.** A read on request gives the Part's lock, parameters, manufacturer parts and supplier parts, and says whether each list was complete. Nothing is stored. A list InvenTree refused is null, never empty, and Review then offers no change and says why.
+**What Review shows.** A read on request gives the Part's lock, whether it is purchaseable, its parameters, manufacturer parts and supplier parts, and says whether each list was complete. Nothing is stored. A list InvenTree refused is null, never empty, and Review then offers no change and says why.
 
 **Steps.** Three kinds, all admitted as capability kind `existing_part_change`, since state rules, paths and deleted-record checks go by kind. They run after fills and before stock.
 
