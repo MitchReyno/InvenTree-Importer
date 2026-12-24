@@ -652,7 +652,9 @@ Searched the server, the relay, the keeper, the launcher and the guides for `pla
 
 - **Round 3 (`f2547dc1`).** 0 blocking, 4 non-blocking: the PR text, round 2's missing entry above, two tool-reply cases and a greeting that names no route. All fixed.
 
-- **Before round 4.** `main` moved most VM functional tests to the unit and integration tiers (#1309), so this branch's changes to them followed each test to its new file. Compared the lanes test names before and after: the same. `main` changed nothing inside the moved lanes tests. The sign-in refusal test, now in the integration tier, uses profile 4 and an Examine lead. Searched the merged tree for plain offers and `/1` configurations: only refusal tests and the profile PR-G removes are left.
+- **Before round 4.** `main` moved most VM functional tests to the unit and integration tiers (#1309), so this branch's changes to them followed each test to its new file. Compared the lanes test names before and after: the same. `main` changed nothing inside the moved lanes tests. The sign-in refusal test, now in the integration tier, uses profile 4 and an Examine lead. Searched the merged tree for plain offers and `/1` configurations: refusal and retained-profile tests are left, the profile PR-G removes, and the usage-limit case in `session-failures.integration.test.ts`. That case still runs a `/1` turn with a replaced driver; PR-G moves it with its `native-agent/2` sibling.
+
+- **Round 4 (`ae26614e`).** 1 blocking: the sentence above left that case out. Corrected. 1 non-blocking: the PR text.
 
 New rows for the design's "Deferred spec deltas", for PR-Z:
 
