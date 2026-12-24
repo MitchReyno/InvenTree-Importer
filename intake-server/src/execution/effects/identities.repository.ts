@@ -87,8 +87,6 @@ export function selectCreatedPart(
       .select({
         operationKey: partIdentities.operationKey,
         specDigest: partIdentities.specDigest,
-        remotePks: supportedEffects.remotePks,
-        certainty: supportedEffects.certainty,
       })
       .from(partIdentities)
       .innerJoin(

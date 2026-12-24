@@ -139,7 +139,7 @@ describe('a refused create', () => {
 
   it('names the fields InvenTree refused in plain words', () => {
     expect(textFor(KEYS.accessTime, 'units')).toBe(
-      'InvenTree refused this parameter template’s units, so nothing was created. The round stays open, so a corrected value cannot be sent yet.',
+      'InvenTree refused this parameter template’s units, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot.',
     )
     expect(textFor(KEYS.eprom, 'name', 'parent')).toMatch(
       /^InvenTree refused this category’s name and parent category, so/,
@@ -150,9 +150,16 @@ describe('a refused create', () => {
     expect(textFor(KEYS.maker, 'is_manufacturer')).toMatch(/’s is manufacturer, so/)
   })
 
+  it('says how else to add what it refused, by what it was for', () => {
+    expect(textFor(PARAMETER_KEY)).toBe(
+      'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    )
+    expect(textFor(LOT)).toMatch(/To send a corrected value, add a new lot\.$/)
+  })
+
   it('says InvenTree may have the record when it names no field', () => {
     expect(textFor(KEYS.maker)).toBe(
-      'InvenTree refused this manufacturer without naming a field, so nothing was created. It may already have the same record. The round stays open, so a corrected value cannot be sent yet.',
+      'InvenTree refused this manufacturer without naming a field, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot. It may already have the same record.',
     )
   })
 })

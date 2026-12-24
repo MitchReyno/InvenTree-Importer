@@ -1,6 +1,7 @@
 import type {
   CaptureCatalogueDraftRecordDto,
   CaptureSnapshotDto,
+  EffectAnswersDto,
   ManualIssueDto,
   ManualPreviewDto,
   ManualRunDto,
@@ -431,13 +432,81 @@ const UNSENT = {
 
 const created = (pk: number): Result => ({ certainty: 'confirmed', remote_pks: [String(pk)] })
 
-/** A create whose reply was lost, or that InvenTree answered with a 400. */
-export const LOST: Result = { certainty: 'unknown' }
+/** When the server takes "Nothing was made" for a create it lost. */
+export const NOT_MADE_FROM = '2026-12-20T11:05:00.000Z'
 
+/** The answers the server takes for a create whose record is lost (`supportedEffectResultState`). */
+export const lostAnswers = (
+  lost: Partial<NonNullable<EffectAnswersDto['lost']>> = {},
+  check: EffectAnswersDto['check'] = null,
+): EffectAnswersDto => ({
+  lost: {
+    not_made_from: NOT_MADE_FROM,
+    not_made_ready: true,
+    matching_stock: [],
+    stock_unread: false,
+    ...lost,
+  },
+  check,
+})
+
+/** A create whose reply was lost, in a round nothing is working on. */
+export const LOST: Result = { certainty: 'unknown', effect_answers: lostAnswers() }
+
+/** The same create while the runner may still be sending it, which takes no answer yet. */
+export const SENDING: Result = { certainty: 'unknown' }
+
+/** A create InvenTree answered with its own 400: it made nothing, and is never sent again. */
 export const refusal = (...fields: string[]): Result => ({
-  certainty: 'unknown',
   rejected: true,
   ...(fields.length ? { refused_fields: fields } : {}),
+})
+
+/** A stock line the operator said made nothing, while InvenTree has two items equal to it. */
+export const contradictedStock: Result = {
+  certainty: 'unknown',
+  effect_answers: lostAnswers({
+    matching_stock: [
+      {
+        pk: '7142',
+        quantity: '12',
+        location_pk: '43',
+        batch: '',
+        inventree_created: '2026-12-20 22:03',
+      },
+      {
+        pk: '7138',
+        quantity: '12',
+        location_pk: '43',
+        batch: '',
+        inventree_created: '2026-12-20 21:40',
+      },
+    ],
+  }),
+}
+
+/** A create whose named record holds other values. */
+export const differing: Result = {
+  certainty: 'unknown',
+  verification: 'missing_or_changed',
+  effect_answers: lostAnswers(
+    {},
+    { remote_pk: '640', found: 'differs', fields: ['units', 'description'], keepable: true },
+  ),
+}
+
+/** A create the operator said made nothing. */
+export const NOT_MADE: Result = {
+  conflict: 'create_not_made',
+  effect_answered_at: '2026-12-20T11:30:00.000Z',
+}
+
+/** A create whose record the operator kept though it differs. */
+export const kept = (pk: string): Result => ({
+  conflict: 'record_kept_as_found',
+  effect_answered_at: '2026-12-20T11:30:00.000Z',
+  remote_pks: [pk],
+  verification: 'missing_or_changed',
 })
 
 /** Never sent, since a record it needs is deleted or never made. */
@@ -449,7 +518,9 @@ export function madeBefore(key: string): Record<string, Result> {
     0,
     effects.findIndex((effect) => effect.operation_key === key),
   )
-  return Object.fromEntries(sent.map((effect, index) => [effect.operation_key, created(601 + index)]))
+  return Object.fromEntries(
+    sent.map((effect, index) => [effect.operation_key, created(601 + index)]),
+  )
 }
 
 /** A round whose new category EPROM was inspected, and found deleted, after its first link. */
@@ -502,13 +573,39 @@ function offered(
   effect: SupportedEffectResultDto,
   all: readonly SupportedEffectResultDto[],
 ): SupportedEffectResultDto['recovery_action'] {
-  if (effect.target_deleted) {
+  if (effect.target_deleted || effect.not_sent_because || effect.rejected || effect.conflict) {
     return null
   }
   if (effect.certainty !== 'none') {
     return effect.remote_pks.length === 1 ? 'verify_effect' : null
   }
-  return isHeld(effect, all) || all.some(({ certainty }) => certainty === 'unknown') ? null : 'resume_effect'
+  return isHeld(effect, all) || all.some(({ certainty }) => certainty === 'unknown')
+    ? null
+    : 'resume_effect'
+}
+
+/** Why a step never sent never will be, when a create it needs made nothing or was kept. */
+function ruledOutBy(
+  effect: SupportedEffectResultDto,
+  all: readonly SupportedEffectResultDto[],
+): SupportedEffectResultDto['not_sent_because'] {
+  const isOver = effect.rejected || effect.conflict || effect.target_deleted
+  if (effect.certainty !== 'none' || isOver) {
+    return undefined
+  }
+  const needs = [...effect.dependencies, ...(effect.operation_key === LOT ? [PART_KEY] : [])]
+  const needed = all.filter((item) => needs.includes(item.operation_key))
+  for (const need of needed) {
+    if (need.conflict === 'record_kept_as_found') {
+      return 'kept_as_found'
+    }
+    const because =
+      need.rejected || need.conflict === 'create_not_made' ? 'not_made' : ruledOutBy(need, all)
+    if (because) {
+      return because
+    }
+  }
+  return undefined
 }
 
 /** A round that stopped to be checked, with what became of each effect its results name. */
@@ -529,11 +626,14 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
     ...UNSENT,
     ...results[effect.operation_key],
   }))
-  const supported = states.map((effect) => ({
-    ...effect,
-    recovery_action: offered(effect, states),
-  }))
+  const supported = states
+    .map((effect) => {
+      const because = ruledOutBy(effect, states)
+      return { ...effect, ...(because ? { not_sent_because: because } : {}) }
+    })
+    .map((effect, _, all) => ({ ...effect, recovery_action: offered(effect, all) }))
   const part = supported.find((effect) => effect.operation_key === PART_KEY)!
+  const stock = supported.find((effect) => effect.operation_key === LOT)!
   const unknown = supported.some((effect) => effect.certainty === 'unknown')
   return {
     run_id: id(60),
@@ -545,8 +645,8 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
     capability: 'owned-fake-effects/5',
     revision: '3',
     state: unknown ? 'recovery_required' : 'settled_incomplete',
-    // It covers stock and attachments only, and the one line is never sent.
-    effect_certainty: 'none',
+    // It covers stock and attachments only.
+    effect_certainty: stock.certainty,
     confirmed_stock_ids: [],
     attributed_stock_ids: [],
     cancellation_requested: false,
@@ -557,8 +657,8 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
         lot_id: LOT,
         lot_label: '27C256 EPROMs (tube)',
         quantity: '12',
-        certainty: 'none',
-        remote_pk: null,
+        certainty: stock.certainty,
+        remote_pk: stock.remote_pks[0] ?? null,
         recovery_allowed: false,
         part_label: '27C256 EPROM',
         location_label: 'Drawer 43',

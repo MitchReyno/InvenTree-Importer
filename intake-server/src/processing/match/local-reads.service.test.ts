@@ -4,6 +4,7 @@ import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { fakeExecutor, journalCreate, RUN, STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { LOT, PROPOSAL } from '#test/support/match-results.ts'
 import { competingLots, contributionApprovals } from './local-reads.service.ts'
 import type { MatchRequest } from './state.service.ts'
@@ -137,29 +138,50 @@ describe('local-reads.service', () => {
     assert.strictEqual((await competing(other, ...lots(10_001))).found, 'incomplete')
   })
 
-  test('an approval of the lot’s contribution lists its confirmed stock once', async () => {
-    const run = { run_id: testId('d', 1), batch_id: OTHER_BATCH, readable: true, uncertain: false }
-    const { pool, queries } = fakePool([
-      // `selectContributionApprovals`
-      {
-        match: 'FROM public.capture_lot l',
-        reply: () => [
-          { ...run, confirmed: ['9', '12', '9'] },
-          { ...run, readable: false, uncertain: true, confirmed: null },
+  test('an approval of the lot’s contribution says what became of its stock', async () => {
+    const [line, other] = STOCK_PLAN.operations
+    const approval = { runId: RUN.runId, batchId: OTHER_BATCH }
+    const read = async (
+      certainty: 'confirmed' | 'unknown' | null,
+      { readable = true, remotePk }: { readable?: boolean; remotePk?: string } = {},
+    ) => {
+      const run = fakeExecutor({
+        routes: [
+          // `selectContributionApprovals`
+          {
+            match: 'FROM public.capture_lot l',
+            reply: () => [
+              {
+                run_id: RUN.runId,
+                operation_key: line!.operationKey,
+                batch_id: OTHER_BATCH,
+                readable,
+              },
+            ],
+          },
         ],
-      },
-    ])
+      })
+      // The other line's item is never the lot's.
+      journalCreate(run.tables, other!.operationKey, { id: testId('d', 1), remotePk: '9' })
+      if (certainty) {
+        journalCreate(run.tables, line!.operationKey, { id: testId('d', 2), certainty, remotePk })
+      }
+      return contributionApprovals(run.client, config, LOT)
+    }
 
-    const found = await contributionApprovals(await pool.connect(), config, LOT)
-
-    const approval = { runId: run.run_id, batchId: OTHER_BATCH }
-    assert.deepEqual(found, [
-      { ...approval, readable: true, confirmedStock: ['12', '9'], uncertain: false },
-      { ...approval, readable: false, confirmedStock: [], uncertain: true },
+    assert.deepEqual(await read('confirmed'), [
+      { ...approval, readable: true, confirmedStock: ['7101'], uncertain: false },
     ])
-    assert.deepEqual(
-      [...queries[0]!.values],
-      [LOT, config.actorId, config.targetContextId, config.targetId],
-    )
+    assert.deepEqual(await read('unknown'), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: true },
+    ])
+    // An item whose check differed isn't confirmed as the lot's.
+    assert.deepEqual(await read('unknown', { remotePk: '7101' }), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: true },
+    ])
+    assert.deepEqual(await read('unknown', { readable: false }), [{ ...approval, readable: false }])
+    assert.deepEqual(await read(null), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: false },
+    ])
   })
 })

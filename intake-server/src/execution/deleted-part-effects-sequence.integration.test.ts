@@ -17,6 +17,7 @@ import {
   type PartEffects,
   type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
+import { answerUnknowns } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
@@ -367,9 +368,9 @@ describe('deleted-part-effects-sequence', () => {
 
   /**
    * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
-   * the Part, was edited, or never got an update interrupted before its send. Deleting it then
-   * settles the effect, so only an unattributed effect can keep the run and its source blocked: an
-   * upload or create whose reply was lost, or which was interrupted before its result was kept.
+   * the Part, was edited, or never got an update interrupted before its send. Deleting it, or
+   * keeping it as it is, then settles the effect. An upload or create whose reply was lost, or which
+   * was interrupted before its result was kept, takes the operator's word that nothing was made.
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
     await f.fixture.fake.fault('none')
@@ -396,25 +397,21 @@ describe('deleted-part-effects-sequence', () => {
       )
       if (checked?.certainty === 'unknown') {
         await assertBlocked(f, checked, world)
+        if (random.chance(0.5) && (await answerUnknowns(f, runId)).length) {
+          log.push('drain: kept')
+          await invariants(f, runId, world)
+          break
+        }
         const gone = checked.kind === 'part_image' ? 'delete_part' : 'delete_own'
         log.push(`drain: ${gone}`)
         await land(f, runId, { kind: gone }, world)
       }
     }
+    log.push(`answers: ${JSON.stringify(await answerUnknowns(f, runId))}`)
     const states = await invariants(f, runId, world)
     log.push(`drained -> ${(await f.snapshot(runId)).state} ${describeStates(states)}`)
-    const unknown = states.find((state) => state.certainty === 'unknown')
-    assert.ok(
-      !unknown || unknown.remotePks.length !== 1,
-      'an attributed effect settles or confirms once InvenTree answers',
-    )
-    const later = f.reserve({ operations: [f.stock('b', { part: '29' })] })
-    const refusal = await later.then(
-      () => null,
-      (error: Error) => error.message,
-    )
-    log.push(`later round: ${refusal ?? 'accepted'}`)
-    assert.strictEqual(refusal !== null, unknown !== undefined, 'only an unknown refuses it')
+    assert.ok(!states.some((state) => state.certainty === 'unknown'), 'every effect settles')
+    await f.reserve({ operations: [f.stock('b', { part: '29' })] })
     return states
   }
 

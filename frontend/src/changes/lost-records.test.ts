@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import type { ManualRunDto, SupportedEffectResultDto } from '@invimport/contracts'
+import {
+  KEYS,
+  LOT,
+  PARAMETER_KEY,
+  PART_KEY,
+  MANUFACTURER_PART_KEY,
+  SUPPLIER_PART_KEY,
+  catalogueBatch,
+  catalogueRun,
+  madeBefore,
+} from '#/components/changes/fixtures/catalogue-round'
+import { lostRecord, typedRecord } from './lost-records'
+
+const made = catalogueRun({ ...madeBefore(PARAMETER_KEY) })
+
+const lostFor = (effect: SupportedEffectResultDto, run: ManualRunDto = made) =>
+  lostRecord(effect, run, catalogueBatch, run.supported_effects!)
+
+const lost = (key: string) =>
+  lostFor(made.supported_effects!.find((effect) => effect.operation_key === key)!)
+
+/** The fixture's Part value, as another kind of effect on that Part. */
+const onPart = (changes: Partial<SupportedEffectResultDto>) => ({
+  ...made.supported_effects!.find((effect) => effect.operation_key === PARAMETER_KEY)!,
+  ...changes,
+})
+
+describe('what to look for in InvenTree', () => {
+  it('names each kind of record by what was sent', () => {
+    expect(lost(KEYS.memory)!.look).toBe('the category “Memory”')
+    expect(lost(KEYS.gradeLink)!.look).toBe('the template link “Grade in EPROM”')
+    expect(lost(KEYS.maker)!.look).toBe('the company “SEEQ”')
+    expect(lost(PART_KEY)!.look).toBe('the Part “27C256 EPROM”')
+    expect(lost(PARAMETER_KEY)!.look).toBe(
+      'the parameter “Access time” with the value “150 ns” on Part “27C256 EPROM” (#611)',
+    )
+    expect(lost(MANUFACTURER_PART_KEY)!.look).toBe(
+      'the manufacturer part “DQ27C256-15” of Part “27C256 EPROM” (#611)',
+    )
+    expect(lost(SUPPLIER_PART_KEY)!.look).toBe(
+      'the supplier part “DS-27C256” of Part “27C256 EPROM” (#611)',
+    )
+    expect(lost(LOT)!.look).toBe('a stock item of 27C256 EPROM in Drawer 43, quantity 12')
+  })
+
+  it('names an uploaded file by the start of its name and what it is on', () => {
+    const upload = { artifact_key: 'a1' }
+    expect(lostFor(onPart({ kind: 'part_attachment', inputs: upload }))!.look).toBe(
+      'a file whose name starts with “bench-a1” on Part “27C256 EPROM” (#611)',
+    )
+    expect(
+      lostFor(
+        onPart({ kind: 'datasheet_fill', part_subject_id: LOT, inputs: { ...upload, part: '9' } }),
+      )!.look,
+    ).toBe('a file whose name starts with “bench-a1” on Part #9')
+    const photo = onPart({ kind: 'stock_attachment', inputs: { artifact: 'a1' } })
+    expect(lostFor({ ...photo, stock_item: '7101' })).toEqual({
+      noun: 'attachment',
+      look: 'a file whose name starts with “bench-a1” on stock item #7101',
+      listPath: 'api/attachment/?model_type=stockitem&model_id=7101',
+    })
+  })
+
+  it('links InvenTree’s own list for a record whose page shows no ID', () => {
+    expect(lost(KEYS.accessTime)!.listPath).toBe('api/parameter/template/?search=Access%20time')
+    expect(lost(KEYS.gradeLink)!.listPath).toBe('api/part/category/parameters/?category=602')
+    expect(lost(PARAMETER_KEY)!.listPath).toBe('api/parameter/?model_type=part&model_id=611')
+    expect(lost(PART_KEY)!.listPath).toBeNull()
+  })
+
+  it('has nothing to look for when the write names the record it changes', () => {
+    expect(lostFor(onPart({ kind: 'part_image' }))).toBeNull()
+  })
+})
+
+const INVENTREE = 'https://inventree.example.test/'
+
+describe('the record the operator types', () => {
+  it.each([
+    ['42', 'create_part', '42'],
+    [' #42 ', 'parameter', '42'],
+    [`${INVENTREE}web/part/42/details`, 'create_part', '42'],
+    [`${INVENTREE}web/part/category/42`, 'create_category', '42'],
+    [`${INVENTREE}web/stock/item/42/`, 'create_stock', '42'],
+    [`${INVENTREE}web/stock/location/42/`, 'create_location', '42'],
+    [`${INVENTREE}web/purchasing/manufacturer/42`, 'create_manufacturer', '42'],
+    [`${INVENTREE}web/purchasing/supplier-part/42`, 'supplier', '42'],
+    [`${INVENTREE}api/attachment/42/`, 'stock_attachment', '42'],
+  ] as const)('reads %s for %s', (typed, kind, pk) => {
+    expect(typedRecord(typed, kind, INVENTREE)).toEqual({ pk })
+  })
+
+  it.each([
+    ['0', 'create_part', 'Enter the ID, such as 42, or the record’s link.'],
+    ['Memory', 'create_category', 'Enter the ID, such as 42, or the record’s link.'],
+    [
+      `${INVENTREE}web/part/42/`,
+      'create_stock',
+      'That link isn’t to a stock item. Enter the ID instead.',
+    ],
+    [
+      `${INVENTREE}web/part/category/42/`,
+      'create_part',
+      'That link isn’t to a Part. Enter the ID instead.',
+    ],
+    [
+      'https://other.example.test/web/part/42/',
+      'create_part',
+      'That link is to another address than this InvenTree. Enter the ID instead.',
+    ],
+  ] as const)('refuses %s for %s', (typed, kind, error) => {
+    expect(typedRecord(typed, kind, INVENTREE)).toEqual({ error })
+  })
+})

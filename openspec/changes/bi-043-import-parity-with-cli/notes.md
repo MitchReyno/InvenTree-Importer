@@ -1059,3 +1059,76 @@ There is no `ATOMIC_REQUESTS`. `InvenTree/exceptions.py` turns any Django `Valid
 - **Decided.** The operator can overrule a contradicted "Nothing was made" by the exact IDs shown, which the recovery row keeps.
 - **Proof without clocks.** Preparation already keeps the IDs that Match's validation listed for an existing Part's stock (`listReceipt` in `review/match/match-gate.service.ts`), so an ID there is proven older at no new cost.
 - **Stock list.** `creation_date` is an ordering field (`stock/api.py:1344`). A list returns whole items, notes included (`StockItemSerializer`, `stock/serializers.py:315-398`), so a page can pass the journal's 64 KiB. The list therefore only says which items to read, and each item's own retained read is the evidence.
+
+## Settling a create with no record ID: task 14 (2026-12-24)
+
+### Departures from D11 as first approved
+
+- **A contradicted "Nothing was made" can be overruled.** The second answer names exactly the IDs shown, and the recovery row keeps them with every ID ruled out before (at most 1,000). Decided by the coordinator, since the clocks can't prove an item older.
+- **Two proofs of age.** An ID that the run's own preparation read is older whatever the clocks say. InvenTree's creation time proves it only past 12 hours.
+- **The stock list only picks what to read.** A page is kept by digest, because it can pass 64 KiB. Each item's own read is the evidence.
+- **`stock_unread`** says a look through the stock didn't finish, so the answer settled nothing.
+- **`effect_answers` replaces `manual_inspection`.** It carries every answer the run takes, the wait and the last check.
+- **Match reads the derived state only for approvals the operator may read.** Another actor's run, or one under an earlier target context, stays "approved" with no detail. The API role gains `SELECT` on the journal tables that state needs. `approvedStock` doesn't check the deployment, since a finished run of an earlier build must still be readable.
+- **The page doesn't say an answer was lost.** A 500 or a 403 did answer. A lost and a refused upload share one text, because the operator's choice is the same.
+- **Links** go to InvenTree's own API list for records whose page shows no ID.
+- **Scenario wording** in `changes-commit` follows the page: the runner may still be sending, and a refused upload may have kept its file.
+
+### Issues
+
+- [#1244](https://github.com/MitchReyno/InvenTree-Importer/issues/1244), [#1251](https://github.com/MitchReyno/InvenTree-Importer/issues/1251) and [#1328](https://github.com/MitchReyno/InvenTree-Importer/issues/1328): their TODOs are gone. Every unknown create now settles and frees its source. Sending a corrected value for the same lot is task 15's.
+
+### Limits
+
+- Only a Part's newest 100 stock items are looked through. An item deleted between two pages can shift one out of view.
+- A create can still finish in InvenTree after "Nothing was made" settled it. The page says so.
+- After a cutover, an earlier run's answers may be offered and then refused by `requireEarlierWriteOpen`.
+- A create reply naming two records has no answer. InvenTree 1.5.0 never gives one for the stock this app sends.
+- A link to InvenTree under another address isn't read as an ID. The page asks for the ID instead.
+- An attachment whose file InvenTree answers 404 for can be kept as it is, though the 404 may pass. "Check again" stays beside it.
+
+### Pre-review impact check
+
+Searches ran over `intake-server/src`, leaving out tests: `certainty`, `rejected\b`, `executor_supported_effect|supportedEffects\b`, and `settle_without_link|own_record_missing|verify_effect|'part_missing'` (also over `contracts/src` and `frontend/src`).
+
+**Reads stored rows, so each was decided:**
+
+| Reader                                                 | Decision                                                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `effects-state.service.ts`                             | The one derivation: refusals, answers, the named record, what is ruled out                      |
+| `supported-journal.repository.ts` (four reads)         | Feed that derivation, or ask only whether a write was sent                                      |
+| `effects-index.service.ts`, `identities.repository.ts` | Were comparing the stored IDs of a prior Part. Now ask the derived state                        |
+| `match/local-reads.repository.ts`                      | Was reading stored certainty. Now asks the derived state through `approvedStock`                |
+| `lost-creates.repository.ts`                           | Asks who already has a record: a write's own reply, a matching check, or a record kept as found |
+| `grants.ts` (execution and processing), `schema.ts`    | Grants and constraints. The API role gained what `approvedStock` reads                          |
+
+**Reads the derived state, so it follows by itself:** `authority.service.ts`, `cutover.service.ts`, `apply.service.ts`, `verification.service.ts`, `effects-apply`, `stage-effects-apply`, `effects-body`, `effects-output`, `effects-recovery`, `deleted-parent`, `stock-attribution`, `stock-tags`, `link-recovery`, `tags-recovery`, `link-facts`, `tags-facts`, `state-rules`, `part-attachment-index`, `part-attachment-apply` and `stock-attachment-apply` under `execution/`; `runs.service.ts` and `supported-effect-result.ts` under `review/`; `attention/projection.ts`; `header/imports.service.ts`.
+
+**Not about supported effects:** `stock-journal.repository.ts`, `attachments/model.ts`, `attachment-journal`, `attachments.repository.ts`, `attachment-state`, `attachment-apply` and `attachment-recovery` keep the journal of plans before `/1`. `credential-command.ts`, `session-runner.service.ts`, `access/`, `child-lifecycle.ts`, `database.ts`, `server.ts`, `ownership.service.ts`, `transaction.ts`, `image-stage-tools.service.ts`, `drain.ts` and `figure-renders.service.ts` use the words for something else.
+
+**`rejected`** is read in `state-rules.ts` (`waiting`, `settledWithout`, `resumable`), `effects-apply.service.ts`, `supported-effect-result.ts` and `runs.service.ts`. All read the derived flag.
+
+**Recovery kinds and conflict reasons** reach the migration's constraints, `schema.ts`, `effects-recovery`, `effects-journal`, `effects-apply`, `stage-effects-apply`, `run-commands.service.ts`, `verification-entry.service.ts`, `supported-effect-result.ts`, `contracts/src/effects.ts`, and `EffectOutcome.tsx` and `RoundOutcome.tsx` on the page. The two maps over kinds (`REFUSAL_SAYS`, `MODELS`) don't compile without every kind.
+
+### Adversarial pass
+
+| Tried                                                                               | Result                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| An equal item added by hand, before or after the send, now or days old              | Contradicts "Nothing was made" once, unless proven older. The operator then uses it or rules it out                           |
+| Another equal item landing between the contradiction and the second answer          | Contradicts again, by the new item. A stale set of IDs is refused as `matching_stock_changed`                                 |
+| The real item landing between the stock read and the settle, or after it            | Settles as not made and the item stays in InvenTree: the accepted limit. Nothing is sent again                                |
+| Naming the item another line's create made                                          | Refused when selected, and again under the target lock when recorded                                                          |
+| A cancellation, stop or crash between any two calls of an answer                    | Settles nothing, or settles once. The same answer can be given again                                                          |
+| "Keep #1", then a check of #2, then the first answer dispatched                     | Found no test proving it does nothing; added one                                                                              |
+| A 400 with a list, a page, a cut-off body or over 64 KiB                            | Stays unknown and takes an answer                                                                                             |
+| An upload whose file InvenTree answers 404 for                                      | Can be kept or checked again. A file gone for good would otherwise leave no answer                                            |
+| Match searching for a lot approved by a run of an earlier build, or as the API role | Failed: the state read checked the deployment and a table that role can't read. `approvedStock` replaces it, with a role test |
+| An approved item whose check differed                                               | Not reported as the lot's confirmed stock                                                                                     |
+| A plan from before `/1` in Match                                                    | Reads its own journal, through the same function as the run's snapshot                                                        |
+| A `/3` or `/4` Part refused, with values, uploads and stock after it                | Every later step is ruled out by "not made", and the run frees its source                                                     |
+
+**Guards.** 22 guards were removed one at a time, and each removal failed at least one unit test. They cover the refusal's three conditions, the five-minute wait, a lost record, a differing check, "already attributed" at selection and at recording, both proofs of age, the exact set shown, the IDs ruled out before, unread items, the settle's fresh look, the cancellation version, the record a "keep" names (twice), and the rules for refused, ruled-out and earlier-version steps and Match's approvals. Two had no failing test at first ("keep" at recording and an unconfirmed approved item), so tests were added.
+
+**Seed search.** 270 seeds past the default ones for each of the answers sequence (37 to 306) and the catalogue sequence (137 to 406). It found one gap in the tests, not the code, by seeds 89 and 396: a link sent just after its item was deleted gets the fake's 501, since nobody recorded InvenTree's reply. The `/5` stock sequence already allowed for that, and the three now share the reason. Seeds 396 to 406 were then run again.
+
+**Fake.** An item now keeps its real creation time, so the three recorded-reply tests of the `/4` fake compare that field by its form. Nothing else that reads the fake's items uses the time.

@@ -175,6 +175,7 @@ const NAMED = { name: text, search: text, ordering: is('name') }
 const MAKER_LIST = { manufacturer_detail: is('true'), part_detail: is('true'), ordering: is('MPN') }
 const SUPPLIER_LIST = { supplier_detail: is('true'), part_detail: is('true'), ordering: is('SKU') }
 const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ordering: is('part') }
+const NEWEST_STOCK = { part: id, include_variants: is('false'), ordering: is('-creation_date') }
 const NEWEST_LAST = { ordering: is('upload_date') }
 
 /**
@@ -262,7 +263,11 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   reads('stock/location', `location_read*.json, ${TRANSPORT}`, locationDetail),
   creates('stock/location', EFFECTS, createLocation),
 
-  lists('stock', [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text })], TRANSPORT),
+  lists(
+    'stock',
+    [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text }), paged(NEWEST_STOCK)],
+    TRANSPORT,
+  ),
   reads('stock', 'stock_read.json, stock_read_tags.json, D3', undefined, TAGS),
   creates('stock', 'stock_create_*.json, sequence_stock_create_details.json, D3', undefined, {
     query: TAGS,

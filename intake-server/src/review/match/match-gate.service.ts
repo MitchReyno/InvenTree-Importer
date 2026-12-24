@@ -598,9 +598,13 @@ export async function publishValidations(
         kind: 'contribution_history',
         approvals: validation.search.approvals.map((approval) => ({
           run_id: approval.runId,
-          readable: approval.readable,
-          confirmed_stock: approval.confirmedStock,
-          uncertain: approval.uncertain,
+          ...(approval.readable
+            ? {
+                readable: true,
+                confirmed_stock: approval.confirmedStock,
+                uncertain: approval.uncertain,
+              }
+            : { readable: false }),
         })),
       }),
     )

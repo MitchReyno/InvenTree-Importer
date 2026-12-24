@@ -97,9 +97,24 @@ describe('effects', () => {
     assert.isTrue(result({}))
     assert.isTrue(result({ certainty: 'none', remote_pks: [], conflict: 'image_present' }))
     assert.isFalse(result({ conflict: 'unlisted' }))
-    for (const mark of ['rejected', 'manual_inspection', 'target_deleted', 'parent_deleted']) {
+    for (const mark of ['rejected', 'target_deleted', 'parent_deleted']) {
       assert.isTrue(result({ [mark]: true }), mark)
       assert.isFalse(result({ [mark]: false }), mark)
     }
+  })
+
+  test('an answer names exactly what its kind settles by', () => {
+    const answer = (value: object) => conforms('EffectAnswer', value)
+
+    assert.isTrue(answer({ kind: 'name_record', remote_pk: '42' }))
+    assert.isTrue(answer({ kind: 'keep_as_found', remote_pk: '42' }))
+    assert.isTrue(answer({ kind: 'settle_not_made', not_these: [] }))
+    assert.isTrue(answer({ kind: 'settle_not_made', not_these: ['42', '43'] }))
+    assert.isFalse(answer({ kind: 'name_record' }))
+    assert.isFalse(answer({ kind: 'name_record', remote_pk: '0' }))
+    assert.isFalse(answer({ kind: 'settle_not_made' }))
+    assert.isFalse(answer({ kind: 'settle_not_made', not_these: ['42', '42'] }))
+    assert.isFalse(answer({ kind: 'settle_not_made', not_these: [], remote_pk: '42' }))
+    assert.isFalse(answer({ kind: 'send_again' }))
   })
 })

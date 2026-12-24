@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm'
 import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
@@ -125,6 +125,7 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
         operationKey: supportedIntents.operationKey,
         requestBytes: supportedIntents.requestBytes,
         requestDigest: supportedIntents.requestDigest,
+        createdAt: supportedIntents.createdAt,
         certainty: supportedEffects.certainty,
         remotePks: supportedEffects.remotePks,
         outcome: supportedResults.outcome,
@@ -157,7 +158,10 @@ export function selectScanReplies(client: Pool | PoolClient, runId: string) {
   )
 }
 
-/** The run's reads and checks InvenTree answered 404, with the request each one kept. */
+/**
+ * The run's reads and checks InvenTree answered 404, with the request each one kept. A check of an
+ * ID the operator named is left out: InvenTree says the same of one it hasn't used yet.
+ */
 export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -170,11 +174,13 @@ export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
       })
       .from(supportedIntents)
       .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
+      .leftJoin(supportedRecoveries, eq(supportedRecoveries.id, supportedIntents.recoveryId))
       .where(
         and(
           eq(supportedIntents.runId, runId),
           inArray(supportedIntents.kind, ['read', 'verify']),
           eq(supportedResults.status, 404),
+          or(isNull(supportedRecoveries.kind), ne(supportedRecoveries.kind, 'name_record')),
         ),
       ),
   )

@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { EffectOutcome } from './EffectOutcome'
+import { lostAnswers } from './fixtures/catalogue-round'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
@@ -64,25 +65,52 @@ test('a recorded conflict says why nothing was written, and offers no retry', ()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-test('an effect needing manual inspection tells the operator to check the Part in InvenTree', () => {
+test('a reply that named two records leaves them to the operator in InvenTree', () => {
   render(
     <EffectOutcome
-      effect={fill({
-        kind: 'datasheet_fill',
-        label: 'Add datasheet to MCU-0012',
-        certainty: 'unknown',
-        manual_inspection: true,
-      })}
+      effect={line({ kind: 'create_stock', remote_pks: ['7101', '7102'], recovery_action: null })}
       busy={false}
       recover={() => {}}
     />,
   )
   expect(
     screen.getByText(
-      'It isn’t known whether this was written, and nothing here can check it. Look at Part 144 in InvenTree. It is never sent again.',
+      'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. It is never sent again.',
     ),
   ).toBeVisible()
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('a record that differs is named with its fields, and can be kept as it is', () => {
+  const answer = vi.fn()
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'create_stock',
+        label: 'Packet A',
+        recovery_action: 'verify_effect',
+        effect_answers: {
+          lost: null,
+          check: {
+            remote_pk: '7101',
+            found: 'differs',
+            fields: ['purchase_price'],
+            keepable: true,
+          },
+        },
+      })}
+      busy={false}
+      recover={() => {}}
+      answer={answer}
+    />,
+  )
+  expect(
+    screen.getByText('The record #7101 differs from what was sent in its purchase price.'),
+  ).toBeVisible()
+  expect(screen.queryByText(/^Latest inspection/)).not.toBeInTheDocument()
+  // Its record is known, so there is nothing to look for.
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep #7101 as it is' }))
+  expect(answer).toHaveBeenCalledExactlyOnceWith({ kind: 'keep_as_found', remote_pk: '7101' })
 })
 
 const line = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
@@ -391,7 +419,7 @@ test('an unsent effect whose record was deleted says it never will be sent, with
   ).toBeVisible()
 })
 
-test('a lost stock photo upload names the stock item to inspect', () => {
+test('an upload InvenTree didn’t confirm may have been kept, whether its reply was lost or a 400', () => {
   render(
     <EffectOutcome
       effect={line({
@@ -401,18 +429,22 @@ test('a lost stock photo upload names the stock item to inspect', () => {
         remote_pks: [],
         verification: null,
         recovery_action: null,
-        manual_inspection: true,
+        effect_answers: lostAnswers(),
         stock_item: '7101',
       })}
+      lost={{ noun: 'attachment', look: 'a file on stock item #7101', listPath: null }}
       busy={false}
       recover={() => {}}
+      answer={() => {}}
     />,
   )
   expect(
     screen.getByText(
-      'It isn’t known whether this was written, and nothing here can check it. Look at stock item #7101 in InvenTree. It is never sent again.',
+      'It isn’t known whether InvenTree kept this. Look there for a file on stock item #7101. It is never sent again.',
     ),
   ).toBeVisible()
+  expect(screen.queryByText(/nothing was created/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Nothing was made' })).toBeEnabled()
 })
 
 test('a lost tags update offers another read, then the tags again', () => {

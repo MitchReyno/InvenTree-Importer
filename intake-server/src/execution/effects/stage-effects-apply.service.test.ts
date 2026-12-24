@@ -199,6 +199,8 @@ describe('stage-effects-apply', () => {
           actorId: ACTOR,
           cancelVersion: 0n,
           kind: 'verify_effect',
+          remotePk: null,
+          ruledOutPks: null,
         }),
       state: async () =>
         (await supportedStates(run.pool, RUN, plan)).find(

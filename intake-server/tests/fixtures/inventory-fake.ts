@@ -1,6 +1,7 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
   commitDeferredLinks,
+  addItem,
   deleteItem,
   deletePart,
   dropDeferredLinks,
@@ -322,6 +323,10 @@ export async function inventoryFake(
     /** Changes an item's quantity, as someone taking stock would. */
     async takeFromItem(pk: string) {
       await change(() => takeFromItem(pool, pk))
+    },
+    /** Adds an item, as someone doing so in InvenTree would, now unless `created` says when. */
+    async addItem(item: Parameters<typeof addItem>[1]) {
+      return change(() => addItem(pool, item))
     },
     /** Deletes an item, as someone removing it in InvenTree would. */
     async deleteItem(pk: string) {

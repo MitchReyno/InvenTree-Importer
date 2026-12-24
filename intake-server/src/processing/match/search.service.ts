@@ -578,7 +578,7 @@ export async function contributionHitOf(
   if (!approvals.length) {
     return undefined
   }
-  const readable = approvals.find((approval) => approval.readable)
+  const readable = approvals.find((approval) => approval.readable === true)
   if (!readable) {
     return { readable: false }
   }

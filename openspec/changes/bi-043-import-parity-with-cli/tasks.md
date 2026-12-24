@@ -384,19 +384,19 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks: the merge with task 11's pull request, which changes the same files. A create can still land after "Nothing was made" (design risks).
 
-- [ ] 14.1 Baseline: run the effect state, recovery, sequence, runner and Added tests.
+- [x] 14.1 Baseline: run the effect state, recovery, sequence, runner and Added tests.
 
-- [ ] 14.2 RED then GREEN: refusals by kind, and what a settled create rules out on every plan version.
+- [x] 14.2 RED then GREEN: refusals by kind, and what a settled create rules out on every plan version.
 
-- [ ] 14.3 RED then GREEN: migration `0099`, the three answers, the stock read and the proof of age.
+- [x] 14.3 RED then GREEN: migration `0099`, the three answers, the stock read and the proof of age.
 
-- [ ] 14.4 RED then GREEN: the command, runner offer, result fields and read level; contracts regenerated.
+- [x] 14.4 RED then GREEN: the command, runner offer, result fields and read level; contracts regenerated.
 
-- [ ] 14.5 RED then GREEN: the pages.
+- [x] 14.5 RED then GREEN: the pages.
 
-- [ ] 14.6 Extend the sequence test and run one wide seed search. Prove each key guard by removing it.
+- [x] 14.6 Extend the sequence test and run one wide seed search. Prove each key guard by removing it.
 
-- [ ] 14.7 Refactor; update `intake-server/src/execution/ARCHITECTURE.md`, `effects.md` and the docs its rows change.
+- [x] 14.7 Refactor; update `intake-server/src/execution/ARCHITECTURE.md`, `effects.md` and the docs its rows change.
 
 - [ ] 14.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

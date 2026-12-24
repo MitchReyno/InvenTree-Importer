@@ -1,5 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
+import { mediaManifestDigest } from './media/media-plan.ts'
+import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
+import { manualClock, useClock } from '#test/support/clocks.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
@@ -186,6 +190,110 @@ describe('run-commands.service', () => {
       runCommand(pool, other, RUN.runId, 'key', { expected_run_revision: '1' }, 'cancel'),
     ).rejects.toMatchObject({ code: 'not_found' })
     assert.lengthOf(tables.executor_cancel!, 0)
+  })
+
+  describe('an answer for a stock item whose create was lost', () => {
+    const { plan: planned, keys } = newRecordsPlan({ makes: 'stock' })
+    // As `fakeManualRun` retains it: the batch has no photos, and its source's key is its ID.
+    const plan = {
+      ...planned,
+      sourceId: planned.originalSourceKey,
+      evidence: [],
+      mediaInputsDigest: mediaManifestDigest(new Map()),
+    }
+    const LOST = keys.stock
+    const SENT_AT = '2026-01-01T00:00:00.000Z'
+
+    /** A run that stopped on its second line's create, `minutes` after sending it. */
+    async function lost(t: TestContext, minutes: number, state = 'interrupted') {
+      const time = manualClock(undefined, new Date(SENT_AT).getTime() + minutes * 60_000)
+      useClock(t, time.clock)
+      const run = start({ plan, dispatches: [dispatchRow({ state })] })
+      await retainSupportedIndex(run.client, RUN.runId, plan)
+      const operation = run.tables.executor_supported_operation!.find(
+        (row) => row.operation_key === LOST,
+      )!
+      const intent = { id: testId('9', 1), run_id: RUN.runId, operation_key: LOST }
+      run.tables.executor_supported_intent!.push({
+        ...intent,
+        kind: 'create',
+        sequence: 1,
+        request_bytes: operation.request_bytes,
+        request_digest: operation.request_digest,
+        created_at: SENT_AT,
+      })
+      run.tables.executor_supported_result!.push({
+        intent_id: intent.id,
+        outcome: 'transport_loss',
+        status: null,
+        response_bytes: null,
+        response_digest: null,
+      })
+      run.tables.executor_supported_effect!.push({
+        intent_id: intent.id,
+        run_id: RUN.runId,
+        operation_key: LOST,
+        certainty: 'unknown',
+        remote_pks: [],
+      })
+      return run
+    }
+    const NAMED = { effect_key: LOST, answer: { kind: 'name_record', remote_pk: '7101' } } as const
+    const NOT_MADE = {
+      effect_key: LOST,
+      answer: { kind: 'settle_not_made', not_these: [] as string[] },
+    } as const
+
+    test('queues that answer alone, keeping what it names', async (t) => {
+      for (const [input, kept] of [
+        [NAMED, { kind: 'name_record', remote_pk: '7101' }],
+        [NOT_MADE, { kind: 'settle_not_made', remote_pk: null }],
+      ] as const) {
+        const run = await lost(t, 6)
+
+        assert.deepEqual(await run.command('recover', input), ACCEPTED)
+
+        const [recovery, ...others] = run.tables.executor_supported_recovery!
+        assert.isEmpty(others)
+        assert.deepInclude(recovery, { operation_key: LOST, ...kept })
+        assert.strictEqual(
+          String(run.dispatches().at(-1)!.recovery_bytes),
+          JSON.stringify([recovery!.id]),
+        )
+      }
+    })
+
+    test('is refused with its reason where the run can’t take it', async (t) => {
+      const early = await lost(t, 4)
+      await expect(early.command('recover', NOT_MADE)).rejects.toMatchObject({
+        code: 'effect_answer_not_offered',
+      })
+      const run = await lost(t, 6)
+      for (const [input, code] of [
+        [{ ...NAMED, effect_key: keys.newStock }, 'effect_answer_not_offered'],
+        [
+          { ...NOT_MADE, answer: { kind: 'settle_not_made', not_these: ['7101'] } },
+          'matching_stock_changed',
+        ],
+        [
+          { ...NAMED, answer: { kind: 'keep_as_found', remote_pk: '7101' } },
+          'effect_answer_not_offered',
+        ],
+      ] as const) {
+        await expect(
+          run.command('recover', input as Partial<Input>, JSON.stringify(input)),
+        ).rejects.toMatchObject({ code })
+      }
+      assert.isEmpty(run.tables.executor_supported_recovery!)
+    })
+
+    test('isn’t taken while the run is still sending', async (t) => {
+      const run = await lost(t, 6, 'running')
+
+      await expect(run.command('recover', NAMED)).rejects.toMatchObject({
+        code: 'effect_answer_not_offered',
+      })
+    })
   })
 
   describe('in sign-in mode', () => {

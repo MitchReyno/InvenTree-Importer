@@ -898,10 +898,13 @@ describe('stage-effects', () => {
           0,
           'unknown blocks the stock',
         )
-        assert.deepEqual(
-          supportedEffectResultState(effect, { inactive: true, recoveryRequired: true }, [effect]),
-          { recovery_action: null, manual_inspection: true },
+        const offered = supportedEffectResultState(
+          effect,
+          { inactive: true, recoveryRequired: true },
+          [effect],
         )
+        assert.isNull(offered.recovery_action)
+        assert.strictEqual(offered.effect_answers?.lost?.not_made_ready, false)
         await expect(stage.recover(runId, key, 'verify_effect')).rejects.toThrow(
           /unattributed_effect_not_verifiable/,
         )

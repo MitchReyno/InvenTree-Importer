@@ -43,6 +43,15 @@ describe('inventree-1.5.0-fake', () => {
     return copy
   }
 
+  /** A reply whose items' creation times keep only their form, since each run makes new items. */
+  function untimed(value: unknown): unknown {
+    return JSON.parse(JSON.stringify(value), (key, field: unknown) =>
+      key === 'creation_date' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(field))
+        ? 'YYYY-MM-DD HH:MM'
+        : field,
+    )
+  }
+
   function barcodeHash(data: string) {
     return createHash('md5').update(data).digest('hex')
   }
@@ -193,8 +202,8 @@ describe('inventree-1.5.0-fake', () => {
       const recordedRows = recorded.response.body as Json[]
       assert.strictEqual(rows.length, 1, name)
       assert.deepEqual(
-        without(rows[0], ['pk']),
-        without(recordedRows[0], ['pk', ...OMITTED_STOCK_KEYS]),
+        untimed(without(rows[0], ['pk'])),
+        untimed(without(recordedRows[0], ['pk', ...OMITTED_STOCK_KEYS])),
         name,
       )
     }
@@ -232,8 +241,8 @@ describe('inventree-1.5.0-fake', () => {
       assert.strictEqual(read.status, 200)
       // The recorded item carried a key; this one is fresh.
       assert.deepEqual(
-        without(read.body, ['pk', 'barcode_hash']),
-        without(recorded.response.body, ['pk', 'barcode_hash', 'part_detail']),
+        untimed(without(read.body, ['pk', 'barcode_hash'])),
+        untimed(without(recorded.response.body, ['pk', 'barcode_hash', 'part_detail'])),
         name,
       )
       assert.strictEqual((read.body as Json).barcode_hash, '')
@@ -261,11 +270,11 @@ describe('inventree-1.5.0-fake', () => {
         mapped(recorded.request.body, recordedPk, fakePk),
       )
       assert.deepEqual(
-        reply,
-        {
+        untimed(reply),
+        untimed({
           status: recorded.response.status,
           body: withoutPartDetail(mapped(recorded.response.body, 5, item)),
-        },
+        }),
         name,
       )
     }

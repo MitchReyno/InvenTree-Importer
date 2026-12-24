@@ -9525,7 +9525,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "create_not_made" | "record_kept_as_found";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -9549,6 +9549,30 @@ export interface components {
             deleted?: true;
             verification: null | "matches" | "missing_or_changed" | "unavailable";
         };
+        MatchingStock: {
+            /** Format: int64 */
+            pk: string;
+            quantity: string;
+            location_pk: null | string;
+            batch: string;
+            inventree_created: string;
+        };
+        EffectRecordCheck: {
+            /** Format: int64 */
+            remote_pk: string;
+            found: "differs" | "elsewhere" | "older" | "missing" | "unreadable";
+            fields: string[];
+            keepable: boolean;
+        };
+        EffectAnswers: {
+            lost: null | {
+                not_made_from: string;
+                not_made_ready: boolean;
+                matching_stock: components["schemas"]["MatchingStock"][];
+                stock_unread: boolean;
+            };
+            check: null | components["schemas"]["EffectRecordCheck"];
+        };
         SupportedEffectResult: {
             operation_key: string;
             part_subject_id: string;
@@ -9567,14 +9591,15 @@ export interface components {
             rejected?: true;
             refused_fields?: string[];
             conflict?: components["schemas"]["SupportedEffectConflict"];
-            /** @constant */
-            manual_inspection?: true;
+            effect_answered_at?: string;
+            effect_answers?: components["schemas"]["EffectAnswers"];
             /** Format: int64 */
             key_owner?: string;
             /** @constant */
             attribution_unreadable?: true;
             /** @constant */
             target_deleted?: true;
+            not_sent_because?: "not_made" | "kept_as_found";
             /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
@@ -9767,6 +9792,21 @@ export interface components {
             preparation_id: string;
         };
         ManualRunCommand: components["schemas"]["Cancellation"];
+        EffectAnswer: {
+            /** @constant */
+            kind: "name_record";
+            /** Format: int64 */
+            remote_pk: string;
+        } | {
+            /** @constant */
+            kind: "settle_not_made";
+            not_these: string[];
+        } | {
+            /** @constant */
+            kind: "keep_as_found";
+            /** Format: int64 */
+            remote_pk: string;
+        };
         ManualRecoveryCommand: {
             /** Format: int64 */
             expected_run_revision: string;
@@ -9783,6 +9823,11 @@ export interface components {
             /** Format: int64 */
             expected_run_revision: string;
             assessment_keys: string[];
+        } | {
+            /** Format: int64 */
+            expected_run_revision: string;
+            effect_key: string;
+            answer: components["schemas"]["EffectAnswer"];
         };
         ManualRun: {
             run_id: string;
@@ -18555,6 +18600,9 @@ export type SupportedEffectKind = components['schemas']['SupportedEffectKind']
 export type SupportedEffectConflict = components['schemas']['SupportedEffectConflict']
 export type SupportedEffectPreview = components['schemas']['SupportedEffectPreview']
 export type PartOutput = components['schemas']['PartOutput']
+export type MatchingStock = components['schemas']['MatchingStock']
+export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
+export type EffectAnswers = components['schemas']['EffectAnswers']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualIssue = components['schemas']['ManualIssue']
@@ -18569,6 +18617,7 @@ export type PreparationIssuePage = components['schemas']['PreparationIssuePage']
 export type ManualReviewResult = components['schemas']['ManualReviewResult']
 export type ManualAccepted = components['schemas']['ManualAccepted']
 export type ManualRunCommand = components['schemas']['ManualRunCommand']
+export type EffectAnswer = components['schemas']['EffectAnswer']
 export type ManualRecoveryCommand = components['schemas']['ManualRecoveryCommand']
 export type ManualRun = components['schemas']['ManualRun']
 export type ManualWorkspace = components['schemas']['ManualWorkspace']

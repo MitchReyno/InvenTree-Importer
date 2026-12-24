@@ -2009,6 +2009,20 @@
       "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
     },
     {
+      "file": "src/execution/effects/lost-creates.repository.ts",
+      "fingerprint": "54dbfdff903ffd0f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_approval": "execution",
+        "executor_run": "execution",
+        "manual_list_read_intent": "review",
+        "manual_list_read_result": "review",
+        "manual_preparation": "review"
+      },
+      "reason": "Reads the receipts the run's own preparation kept, so a stock item it held before the run was approved is never taken for one the run made."
+    },
+    {
       "file": "src/execution/runs.repository.ts",
       "fingerprint": "a348370f97e3755e",
       "count": 1,
@@ -2591,19 +2605,17 @@
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",
-      "fingerprint": "783d9ac0a9182709",
+      "fingerprint": "6072401b09ecc048",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot": "capture",
         "executor_approval": "execution",
-        "executor_effect": "execution",
         "executor_operation": "execution",
         "executor_run": "execution",
-        "executor_supported_effect": "execution",
         "manual_preparation": "review"
       },
-      "reason": "Reads the executor runs that applied the lot's contribution, with their approvals' preparations and confirmed effects, so Match finds Parts the lot already created."
+      "reason": "Reads the executor runs approved for the lot's contribution with their approvals' preparations, so Match finds Parts the lot already created."
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",

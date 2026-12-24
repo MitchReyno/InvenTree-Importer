@@ -4,6 +4,8 @@ import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import { isCatalogueCreateKind } from '#/execution/effects/catalogue-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { answerOffered, type GivenAnswer } from '#/execution/effects/create-answers.ts'
+import { neverSent } from '#/execution/effects/state-rules.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import {
   draftReference,
@@ -15,9 +17,12 @@ import {
 } from '#test/support/catalogue-plan.ts'
 import { catalogueRunFixture, draftedRun } from '#test/support/catalogue-run.ts'
 import { generator } from '#test/support/continuation.ts'
+import { answerEffect, type AnswerOptions } from '#test/support/create-answers.ts'
+import type { InProcessApply } from '#test/support/in-process-apply.ts'
+import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { id } from '#test/support/effects-run-plan.ts'
 import type { FourthEffects } from '#test/support/fourth-effects.ts'
-import { assertModelled, laterRun } from '#test/support/part-effects.ts'
+import { assertModelled, laterRun, LINK_ITEM_GONE } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
@@ -178,7 +183,19 @@ describe('catalogue-creates-sequence', () => {
     { plan: 'shared', kind: 'createPart', step: gone('eprom') },
     { plan: 'shared', kind: 'secondPart', step: { kind: 'stop' } },
   ]
-  const REACHED = ['held', 'own_record_missing', 'barred', 'refused', 'twin', 'lost', 'complete']
+  const REACHED = [
+    'held',
+    'own_record_missing',
+    'barred',
+    'refused',
+    'twin',
+    'lost',
+    'named',
+    'not_made',
+    'kept',
+    'ruled_out',
+    'complete',
+  ]
 
   const SEEDS = Number(process.env.CATALOGUE_SEQUENCE_SEEDS ?? FOCUSES.length)
   // A wide search runs as several processes, each from its own first seed.
@@ -201,6 +218,8 @@ describe('catalogue-creates-sequence', () => {
     renamed: Set<RecordName>
     stopping: boolean
     final: Map<string, string>
+    /** What the operator has said of each effect, as `kind` or `kind pk`. */
+    said: Map<string, Set<string>>
     reached: Set<string>
   }
 
@@ -432,10 +451,14 @@ describe('catalogue-creates-sequence', () => {
    * - a create settles as `own_record_missing` only once its record is deleted, and keeps the PK;
    * - an effect is barred only once a record it needs, or one that needs in turn, is deleted or
    *   settled, and is never offered again;
+   * - a refused create made nothing, and rules out what needs it as one the operator says made
+   *   nothing or keeps does;
+   * - a record the write's reply didn't name, a create settled as never made and a record kept as
+   *   found are each what the operator said;
    * - a create is not offered while a catalogue record it names was found changed;
    * - a confirmed, settled or barred effect stays so;
    * - a run holds at most one unknown effect, which leaves it requiring recovery. With one record
-   *   attributed it offers a check, and without one, or refused for a twin, it offers nothing.
+   *   attributed it offers a check, and without one it takes the operator's answer.
    */
   async function invariants(f: FourthEffects, runId: string, world: World) {
     const states = await f.states(runId)
@@ -446,7 +469,8 @@ describe('catalogue-creates-sequence', () => {
       const name = world.names.get(state.operationKey)
       const now =
         state.conflict ??
-        (state.targetDeleted ? 'barred' : undefined) ??
+        (neverSent(state) ? 'barred' : undefined) ??
+        (state.rejected ? 'refused' : undefined) ??
         (state.certainty === 'confirmed' ? 'confirmed' : undefined)
       const before = world.final.get(state.operationKey)
       assert.ok(before === undefined || before === now, `${state.kind} stays ${before}`)
@@ -475,8 +499,21 @@ describe('catalogue-creates-sequence', () => {
         world.reached.add('own_record_missing')
         assert.ok(name && world.deletedAt.has(name) && state.remotePks.length === 1, name)
       }
+      assertSaid(state, world)
+      if (state.ruledOutBy) {
+        world.reached.add('ruled_out')
+        assert.ok(!choices.some((choice) => choice.key === state.operationKey))
+        const without = (needed: RecordName) => {
+          const { rejected, conflict } = stateOf(states, world, needed)
+          return rejected || conflict === 'create_not_made' || conflict === 'record_kept_as_found'
+        }
+        assert.ok(
+          !name || everyNeed(world, name).some(without),
+          `${name} is ruled out only by a create that left no record to use`,
+        )
+      }
       if (state.rejected && name) {
-        assert.deepEqual([state.certainty, state.remotePks], ['unknown', []])
+        assert.deepEqual([state.certainty, state.remotePks], ['none', []])
         const twin = world.twins.has(name)
         const missing = needsOf(world, name).some((needed) => world.deletedAt.has(needed))
         assert.ok(twin || missing, `${name} was refused for a reason`)
@@ -495,8 +532,90 @@ describe('catalogue-creates-sequence', () => {
         unknown.remotePks.length === 1 ? 'verify_effect' : undefined,
         'only an attributed unknown is offered its check',
       )
+      assert.strictEqual(
+        answerOffered(unknown, 'name_record', new Date()),
+        unknown.remotePks.length === 0,
+        'any other takes the operator’s answer',
+      )
     }
     return states
+  }
+
+  /** An outcome the operator's answer makes is one they gave. */
+  function assertSaid(state: SupportedState, world: World) {
+    const said = world.said.get(state.operationKey)
+    const [pk] = state.remotePks
+    if (state.conflict === 'create_not_made') {
+      assert.ok(said?.has('settle_not_made'), 'the operator said nothing was made')
+      world.reached.add('not_made')
+    } else if (state.conflict === 'record_kept_as_found') {
+      assert.ok(said?.has(`keep_as_found ${pk}`), 'the operator kept that record')
+      world.reached.add('kept')
+    } else if (state.certainty === 'confirmed' && said?.has(`name_record ${pk}`)) {
+      world.reached.add('named')
+    }
+  }
+
+  const TABLES: Partial<Record<RecordName, string>> = {
+    memory: 'fake_match_category',
+    eprom: 'fake_match_category',
+    resistance: 'fake_template',
+    resistanceLink: 'fake_match_category_parameter',
+    acme: 'fake_company',
+  }
+
+  /** The newest record InvenTree gave a PK itself, which a lost create's is unless it was deleted. */
+  async function newestMade(f: FourthEffects, states: SupportedState[], name: RecordName) {
+    const table = TABLES[name]
+    if (!table) {
+      return null
+    }
+    const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
+      `SELECT pk::text FROM ${table} WHERE pk >= $1 ORDER BY pk DESC LIMIT 1`,
+      [FIRST_PKS.catalogue],
+    )
+    const pk = rows[0]?.pk
+    return pk && !states.some((state) => state.remotePks.includes(pk)) ? pk : null
+  }
+
+  /** What the operator can say of the unknown effect now, or null when it has a check to run. */
+  async function answerFor(
+    f: FourthEffects,
+    states: SupportedState[],
+    world: World,
+    random: Random,
+  ): Promise<{ key: string; answer: GivenAnswer } | null> {
+    const unknown = states.find((state) => state.certainty === 'unknown')
+    const name = unknown && world.names.get(unknown.operationKey)
+    if (!unknown?.answerFacts || !name) {
+      return null
+    }
+    const key = unknown.operationKey
+    const { check } = unknown.answerFacts
+    if (check?.found === 'differs') {
+      return { key, answer: { kind: 'keep_as_found', remotePk: check.remotePk } }
+    }
+    if (unknown.remotePks.length) {
+      return null
+    }
+    const pk = check ? null : await newestMade(f, states, name)
+    return pk && random.chance(0.7)
+      ? { key, answer: { kind: 'name_record', remotePk: pk } }
+      : { key, answer: { kind: 'settle_not_made', shownPks: [] } }
+  }
+
+  /** Notes what the operator says, then applies it. */
+  function give(
+    f: FourthEffects,
+    runId: string,
+    { key, answer }: { key: string; answer: GivenAnswer },
+    world: World,
+    options: AnswerOptions = {},
+  ) {
+    const said =
+      answer.kind === 'settle_not_made' ? answer.kind : `${answer.kind} ${answer.remotePk}`
+    world.said.set(key, new Set([...(world.said.get(key) ?? []), said]))
+    return answerEffect(f, runId, key, answer, options)
   }
 
   const describeStates = (states: SupportedState[]) =>
@@ -509,16 +628,15 @@ describe('catalogue-creates-sequence', () => {
 
   async function attempt(
     f: FourthEffects,
+    dispatch: (options: InProcessApply) => Promise<unknown>,
     runId: string,
-    recoveryIds: string[],
     world: World,
     random: Random,
     log: string[],
   ) {
     world.stopping = false
     try {
-      await f.apply(runId, {
-        recoveryIds,
+      await dispatch({
         stopped: () => world.stopping,
         checkpoint: async (phase, request, intentId) => {
           let sending: RecordName | undefined
@@ -544,12 +662,17 @@ describe('catalogue-creates-sequence', () => {
   }
 
   /**
-   * Once events stop, following what the run offers ends it: every effect is confirmed, settled or
-   * barred. What can still hold it is an unknown with no attributed record (#1244), or a record
-   * InvenTree moved when its category went or someone renamed, which holds whatever needs it until
-   * it is put back.
+   * Once events stop, following what the run offers and answering for what is left unknown ends it:
+   * every effect is confirmed, settled or barred. A confirmed record InvenTree moved when its
+   * category went, or someone renamed, still holds whatever needs it until it is put back.
    */
-  async function drain(f: FourthEffects, runId: string, world: World, log: string[]) {
+  async function drain(
+    f: FourthEffects,
+    runId: string,
+    world: World,
+    random: Random,
+    log: string[],
+  ) {
     const tried = new Set<string>()
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const states = await f.states(runId)
@@ -562,37 +685,28 @@ describe('catalogue-creates-sequence', () => {
           ![null, 'matches'].includes(state.verification)
         return useful && !tried.has(`${key} ${action} ${facts}`)
       })
-      if (!open) {
-        break
+      if (open) {
+        tried.add(`${open.key} ${open.action} ${facts}`)
+        log.push(`drain: ${open.action} ${world.names.get(open.key)}`)
+        await f.apply(runId, { recoveryIds: [await f.recover(runId, open.key, open.action)] })
+      } else {
+        const said = await answerFor(f, states, world, random)
+        if (!said) {
+          break
+        }
+        log.push(`drain: ${JSON.stringify(said.answer)} ${world.names.get(said.key)}`)
+        await give(f, runId, said, world)
       }
-      tried.add(`${open.key} ${open.action} ${facts}`)
-      log.push(`drain: ${open.action} ${world.names.get(open.key)}`)
-      await f.apply(runId, { recoveryIds: [await f.recover(runId, open.key, open.action)] })
       await invariants(f, runId, world)
     }
-    let states = await invariants(f, runId, world)
+    const states = await invariants(f, runId, world)
     const moved = Object.entries(MOVES).flatMap(([from, to]) =>
       world.deletedAt.has(from as RecordName) ? to : [],
     )
-    const changed = [...moved, ...world.renamed].filter((name) => !world.deletedAt.has(name))
-    const unproven = states.find(
-      (state) => state.certainty === 'unknown' && state.remotePks.length === 1,
-    )
-    if (unproven) {
-      // TODO(#1328): a record InvenTree moved or someone renamed settles only once deleted.
-      const name = world.names.get(unproven.operationKey)!
-      assert.include(changed, name)
-      log.push(`drain: delete=${name}`)
-      await land(f, runId, gone(name), world)
-      const check = await f.recover(runId, unproven.operationKey, 'verify_effect')
-      await f.apply(runId, { recoveryIds: [check] })
-      states = await invariants(f, runId, world)
-    }
     log.push(`drained -> ${(await f.snapshot(runId)).state} ${describeStates(states)}`)
-    const unknown = states.find((state) => state.certainty === 'unknown')
-    assert.ok(!unknown || unknown.remotePks.length === 0, 'an attributed unknown settles')
+    assert.ok(!states.some((state) => state.certainty === 'unknown'), 'every unknown settles')
     const waiting = offered(states, false).filter((choice) => choice.action === 'resume_effect')
-    for (const { key } of unknown ? [] : waiting) {
+    for (const { key } of waiting) {
       const name = world.names.get(key)
       // Stock reads its Part, which may have moved; every other hold is known before it is offered.
       assert.ok(
@@ -606,12 +720,7 @@ describe('catalogue-creates-sequence', () => {
     if (world.made.includes('secondStock')) {
       return
     }
-    const refusal = await laterRun(f).then(
-      () => null,
-      (error: Error) => error.message,
-    )
-    log.push(`later round: ${refusal ?? 'accepted'}`)
-    assert.strictEqual(refusal !== null, unknown !== undefined, 'only an unknown refuses it')
+    await laterRun(f)
   }
 
   /** The run a plan reserves; in `shared`, both lots' Parts go in the one new category. */
@@ -654,18 +763,35 @@ describe('catalogue-creates-sequence', () => {
         renamed: new Set(),
         stopping: false,
         final: new Map(),
+        said: new Map(),
         reached: new Set(),
       }
       log.push(`focus: ${focus.kind} ${describeEvent(focus.step)}`)
       for (let round = 0; round < ATTEMPTS; round += 1) {
-        let recoveryIds: string[] = []
-        if (round > 0) {
-          const states = await f.states(runId)
-          const required = (await f.snapshot(runId)).state === 'recovery_required'
-          const choices = offered(states, required)
-          if (!choices.length) {
-            break
+        const states = await f.states(runId)
+        const required = (await f.snapshot(runId)).state === 'recovery_required'
+        const unknown = states.find((state) => state.certainty === 'unknown')
+        const unknownName = unknown && world.names.get(unknown.operationKey)
+        // Selected while the record was there, and dispatched after it went.
+        const idle = async () => {
+          if (random.chance(unknownName ? 0.4 : 0.1)) {
+            const step = unknownName ? gone(unknownName) : anyEvent(random, world)
+            log.push(`  idle: ${describeEvent(step)}`)
+            if (step.kind !== 'crash') {
+              await land(f, runId, step, world)
+            }
           }
+        }
+        const said = random.chance(0.6) ? await answerFor(f, states, world, random) : null
+        const choices = offered(states, required)
+        if (round === 0) {
+          await attempt(f, (options) => f.apply(runId, options), runId, world, random, log)
+        } else if (said) {
+          log.push(`attempt ${round}: ${JSON.stringify(said.answer)} ${unknownName}`)
+          const answered = (options: InProcessApply) =>
+            give(f, runId, said, world, { ...options, selected: idle })
+          await attempt(f, answered, runId, world, random, log)
+        } else if (choices.length) {
           const first = choices.find(({ action }) => action === 'resume_effect')
           const renamed = choices.find(
             ({ key, action, state }) =>
@@ -676,18 +802,13 @@ describe('catalogue-creates-sequence', () => {
           const next = renamed ?? first
           const choice = next && random.chance(0.8) ? next : random.pick(choices)!
           log.push(`attempt ${round}: ${choice.action} ${world.names.get(choice.key)}`)
-          recoveryIds = [await f.recover(runId, choice.key, choice.action)]
-          // Selected while the record was there, and dispatched after it went.
-          const unknown = required && world.names.get(choice.key)
-          if (random.chance(unknown ? 0.4 : 0.1)) {
-            const step = unknown ? gone(unknown) : anyEvent(random, world)
-            log.push(`  idle: ${describeEvent(step)}`)
-            if (step.kind !== 'crash') {
-              await land(f, runId, step, world)
-            }
-          }
+          const recoveryIds = [await f.recover(runId, choice.key, choice.action)]
+          await idle()
+          const chosen = (options: InProcessApply) => f.apply(runId, { ...options, recoveryIds })
+          await attempt(f, chosen, runId, world, random, log)
+        } else {
+          break
         }
-        await attempt(f, runId, recoveryIds, world, random, log)
         log.push(`  -> ${describeStates(await invariants(f, runId, world))}`)
       }
       // An interrupted attempt keeps its source reserved until the operator's next one ends.
@@ -698,8 +819,8 @@ describe('catalogue-creates-sequence', () => {
         // Nothing was left to do: a settled run no longer owns its source.
         assert.strictEqual(error.message, 'source_not_owned')
       })
-      await drain(f, runId, world, log)
-      await assertModelled(f, runId)
+      await drain(f, runId, world, random, log)
+      await assertModelled(f, runId, [LINK_ITEM_GONE])
       if (process.env.CATALOGUE_SEQUENCE_TRACE) {
         console.log(`seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`)
       }

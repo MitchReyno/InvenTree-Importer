@@ -20,9 +20,11 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 7 reads whether a counted batch is archived, and whether more batches wait than are counted;
  * level 8 reads the value a proposed name or description would replace;
  * level 9 reads what became of a message sent to one session, and each lot's brief in a group's;
- * level 10 reads whether a question blocks approval, and a flagged problem that needs the operator.
+ * level 10 reads whether a question blocks approval, and a flagged problem that needs the operator;
+ * level 11 reads what the operator can answer for an unknown effect, what they answered, and which
+ * steps that answer or a refusal rules out.
  */
-export const READ_LEVEL = 10
+export const READ_LEVEL = 11
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

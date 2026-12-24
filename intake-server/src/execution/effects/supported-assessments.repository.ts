@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
   supportedAssessments,
@@ -86,7 +86,9 @@ export function selectSupportedConflicts(client: Pool | PoolClient, runId: strin
     db
       .select({
         operationKey: supportedConflicts.operationKey,
+        intentId: supportedConflicts.intentId,
         reason: supportedConflicts.reason,
+        createdAt: supportedConflicts.createdAt,
         responseBytes: supportedResults.responseBytes,
         intentKind: supportedIntents.kind,
       })
@@ -122,25 +124,5 @@ export function selectRunReceipts(client: Pool | PoolClient, runId: string) {
       .innerJoin(supportedIntents, eq(supportedIntents.id, supportedAssessments.intentId))
       .where(eq(supportedAssessments.runId, runId))
       .orderBy(asc(supportedIntents.sequence)),
-  )
-}
-
-export function selectMatchingAssessment(
-  client: Pool | PoolClient,
-  prior: { runId: string; intentId: string; pk: string },
-) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .select({ id: supportedAssessments.id })
-      .from(supportedAssessments)
-      .where(
-        and(
-          eq(supportedAssessments.runId, prior.runId),
-          eq(supportedAssessments.createIntentId, prior.intentId),
-          eq(supportedAssessments.remotePk, prior.pk),
-          eq(supportedAssessments.outcome, 'matches'),
-        ),
-      ),
   )
 }

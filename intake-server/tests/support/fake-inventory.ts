@@ -1,17 +1,23 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import type { inventoryTransport } from '#/inventory/transport.ts'
+import { NEWEST_STOCK_PAGE, type inventoryTransport } from '#/inventory/transport.ts'
+import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { caseNamed } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 export type Fields = Record<string, unknown>
-type Reply = { status: number; body: unknown }
+export type Reply = { status: number; body: unknown }
 /** One transport call: its method, then its arguments after the plan. */
 export type Call = [method: string, ...given: unknown[]]
 /** Replaces the reply to a call that has been carried out; `drop` loses the connection. */
 export type Instead = (call: Call) => Reply | 'drop' | undefined
+
+/** A creation time as InvenTree 1.5.0 answers one: its zone's minute (settings.py:514, 735). */
+export function createdText(at: Date) {
+  return at.toISOString().slice(0, 16).replace('T', ' ')
+}
 
 /** The PK InvenTree gives the first record of each kind. */
 export const FIRST = {
@@ -140,6 +146,15 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
+    // One Part's own stock ordered by `creation_date`, newest first (1.5.0's stock/api.py:1344).
+    listNewestStock: ({ part, offset }: { part: string; offset: number }) => {
+      const rows = [...records]
+        .filter(([key, row]) => key.startsWith('create_stock:') && String(row.part) === part)
+        .map(([, row]) => row)
+        .sort((a, b) => String(b.creation_date).localeCompare(String(a.creation_date)))
+      const results = rows.slice(offset, offset + NEWEST_STOCK_PAGE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
     // Only the fills of a Part already in InvenTree list its rows; their test gives the page.
     matchList: () => ({ status: 503, body: {} }),
     readSupported: (kind: string, pk: string) => {
@@ -155,7 +170,15 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         const quantity = Number(body.quantity)
         return {
           status: 201,
-          body: [store('create_stock', { ...body, ...price(body), quantity, barcode_hash: '' })],
+          body: [
+            store('create_stock', {
+              ...body,
+              ...price(body),
+              quantity,
+              barcode_hash: '',
+              creation_date: createdText(clock.wallNow()),
+            }),
+          ],
         }
       }
       const model = kind === 'parameter' ? { model_type: 'part.part' } : {}

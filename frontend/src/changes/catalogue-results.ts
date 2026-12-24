@@ -36,7 +36,7 @@ const RECORDS = {
  * A record an input names: made in this round, read into the batch, or made in another round.
  * `effects` are this round's, then the batch's other rounds'.
  */
-function inputName(
+export function inputName(
   input: keyof typeof RECORDS,
   effect: Effect,
   effects: Effects,
@@ -113,7 +113,7 @@ function dependantsOf(effect: Effect, effects: Effects) {
   return effects.filter((item) => {
     const waits =
       item.certainty === 'none' &&
-      !item.target_deleted &&
+      !ruledOut(item) &&
       item.dependencies.some((key) => needed.has(key))
     if (waits) {
       needed.add(item.operation_key)
@@ -149,22 +149,65 @@ const FIELDS: Record<string, string> = {
 }
 const listed = new Intl.ListFormat('en')
 
-/** Why nothing came of a create InvenTree answered as invalid. */
+/**
+ * How a value InvenTree refused can still be added, by what it was for. Its round never sends it
+ * again, and holds its lots and drafts, so they can't go into a later one.
+ */
+const WAY_ON = {
+  part: 'Add it to the Part in InvenTree instead.',
+  draft: 'To send a corrected one, make a new draft for a new lot.',
+  lot: 'To send a corrected value, add a new lot.',
+} as const
+
+/** Null for a kind whose refusal settles nothing, so it is never called refused. */
+const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
+  create_category: 'draft',
+  create_template: 'draft',
+  create_category_link: 'draft',
+  create_manufacturer: 'draft',
+  create_location: 'draft',
+  create_company: 'draft',
+  create_part: 'lot',
+  create_stock: 'lot',
+  parameter: 'part',
+  parameter_fill: 'part',
+  manufacturer: 'part',
+  supplier: 'part',
+  part_attachment: null,
+  datasheet_fill: null,
+  stock_attachment: null,
+  part_image: null,
+  link_stock_barcode: null,
+  stock_tags: null,
+}
+
+/** Why nothing came of a create InvenTree answered as invalid, and what can be done instead. */
 export function refusalText(effect: Effect) {
   const noun = catalogueNoun(effect)
-  const open = 'The round stays open, so a corrected value cannot be sent yet.'
+  const by = CORRECTED_BY[effect.kind]
+  const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
   if (!noun) {
-    return `InvenTree refused this value, so nothing was created. ${open}`
+    return `InvenTree refused this value, ${after}`
   }
   const fields = (effect.refused_fields ?? []).map(
     (field) => FIELDS[field] ?? field.replaceAll('_', ' '),
   )
   return fields.length
-    ? `InvenTree refused this ${noun}’s ${listed.format(fields)}, so nothing was created. ${open}`
-    : `InvenTree refused this ${noun} without naming a field, so nothing was created. It may already have the same record. ${open}`
+    ? `InvenTree refused this ${noun}’s ${listed.format(fields)}, ${after}`
+    : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
 }
 
-/** Whether an effect belongs to a Part this round will never create; any such Part, for stock. */
+/** Whether an effect never will be sent, because a record it needs is gone or was never made. */
+export const ruledOut = (effect: Effect) =>
+  effect.target_deleted === true || effect.not_sent_because !== undefined
+
+/** Why a step that needs another record never will be sent, when that record wasn't deleted. */
+export const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
+  not_made: 'a record it needs was never made.',
+  kept_as_found: 'a record it needs was kept as it is, not as this round planned it.',
+}
+
+/** Whether an effect's Part never will be made, since a record it needs was deleted; any Part, for stock. */
 export function partNeverMade(effect: Effect, effects: Effects) {
   return effects.some(
     (item) =>
@@ -182,7 +225,7 @@ export function stockNeverAdded(effect: Effect, effects: Effects) {
     effects.some(
       (item) =>
         item.kind === 'create_stock' &&
-        item.target_deleted === true &&
+        ruledOut(item) &&
         effect.dependencies.includes(item.operation_key),
     )
   )

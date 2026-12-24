@@ -8,9 +8,10 @@ import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
 import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { assertModelled } from '#test/support/part-effects.ts'
+import { assertModelled, LINK_ITEM_GONE } from '#test/support/part-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
+import { answerUnknowns } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
@@ -46,7 +47,7 @@ describe('fifth-effects-sequence', () => {
     'malformed',
   ] as const
   /** The fake's 501 for a link or photo whose item went after its last read: nobody recorded it. */
-  const UNRECORDED = ['link_item_missing', 'attachment_item_missing']
+  const UNRECORDED = [LINK_ITEM_GONE, 'attachment_item_missing']
   /** What a deleted item leaves the run with (`assertDeletion`). */
   const DELETED_OUTCOMES = ['confirmed', 'create settled', 'own_record_missing', 'ruled out']
   /**
@@ -379,13 +380,10 @@ describe('fifth-effects-sequence', () => {
       .map((state) => `${state.kind}:${state.certainty}/${state.verification}/${state.conflict}`)
       .join(' ')
 
-  /** Only an unknown with no attributed record is left to the operator in InvenTree. */
-  const onlyManualInspection = (states: SupportedState[]) =>
-    states
-      .filter((state) => state.certainty === 'unknown')
-      .every((state) => state.remotePks.length !== 1)
-
-  /** Once faults stop and late writes have landed or never will, offered recoveries settle it. */
+  /**
+   * Once faults stop and late writes have landed or never will, offered recoveries settle it, with
+   * the operator's answer for a create they can't.
+   */
   async function drain(
     f: FourthEffects,
     runId: string,
@@ -395,12 +393,6 @@ describe('fifth-effects-sequence', () => {
   ) {
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const states = await f.states(runId)
-      // TODO(#1328): an unknown create whose item was changed settles only once the item is deleted.
-      const create = states.find((state) => state.kind === 'create_stock')!
-      if (world.taken && !world.deleted && create.certainty === 'unknown') {
-        log.push(`drain ${round}: delete_stock`)
-        await land(f, runId, { kind: 'delete_stock' }, world)
-      }
       if ((await f.snapshot(runId)).state !== 'recovery_required') {
         return
       }
@@ -421,10 +413,12 @@ describe('fifth-effects-sequence', () => {
       await invariants(f, runId, world)
       log.push(`  -> ${(await f.snapshot(runId)).state} ${describeStates(await f.states(runId))}`)
     }
-    assert.ok(
-      (await f.snapshot(runId)).state !== 'recovery_required' ||
-        onlyManualInspection(await f.states(runId)),
-      'recoveries settle the run, or leave only unknowns InvenTree alone can settle',
+    log.push(`answers: ${JSON.stringify(await answerUnknowns(f, runId))}`)
+    await invariants(f, runId, world)
+    assert.notStrictEqual(
+      (await f.snapshot(runId)).state,
+      'recovery_required',
+      'recoveries and answers settle the run',
     )
   }
 
@@ -442,8 +436,8 @@ describe('fifth-effects-sequence', () => {
     if (!choices.length) {
       log.push(`nothing offered (${state})`)
       assert.ok(
-        state !== 'recovery_required' || onlyManualInspection(states),
-        'a run needing recovery offers one',
+        !states.some((item) => item.certainty === 'unknown' && item.remotePks.length === 1),
+        'an unknown effect whose record is known offers one',
       )
       return null
     }

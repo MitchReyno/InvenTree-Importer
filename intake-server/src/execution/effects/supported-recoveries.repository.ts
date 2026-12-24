@@ -11,6 +11,7 @@ export function insertSupportedRecovery(
   actorId: string,
   version: string,
   kind: SupportedRecoveryKind,
+  named: { remotePk: string | null; ruledOutPks: string[] | null },
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -22,6 +23,7 @@ export function insertSupportedRecovery(
         actorId,
         cancelVersion: BigInt(version),
         kind,
+        ...named,
       }),
   )
 }

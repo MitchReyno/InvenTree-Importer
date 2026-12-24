@@ -7,6 +7,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
+import { answerUnknowns } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
@@ -328,18 +329,9 @@ describe('fourth-effects-sequence', () => {
   }
 
   /**
-   * A run needing recovery offers something unless each unknown is one only InvenTree can settle:
-   * no attributed record, or several (design D4's lost create and two-row reply).
-   */
-  function onlyManualInspection(states: SupportedState[]) {
-    return states
-      .filter((state) => state.certainty === 'unknown')
-      .every((state) => state.remotePks.length !== 1)
-  }
-
-  /**
    * Once faults stop and every lost link has landed, been refused or been dropped, applying
-   * offered recoveries settles the run, or leaves only unknowns that InvenTree alone can settle.
+   * offered recoveries, then answering for a create they can't settle, settles the run. A reply
+   * that named two items stays unknown, since no answer covers it.
    * Verifying a confirmed step is not progress, so it is chosen only as an extra event, as are a
    * changed or deleted item. It stops each chosen resend before it is sent half the time, at most
    * twice.
@@ -409,11 +401,12 @@ describe('fourth-effects-sequence', () => {
       await invariants(f, runId, world)
       log.push(`  -> ${(await f.snapshot(runId)).state} ${describeStates(await f.states(runId))}`)
     }
+    log.push(`answers: ${JSON.stringify(await answerUnknowns(f, runId))}`)
+    await invariants(f, runId, world)
     const states = await f.states(runId)
-    const settled = (await f.snapshot(runId)).state !== 'recovery_required'
     assert.ok(
-      settled || onlyManualInspection(states),
-      'recoveries settle the run, or leave only unknowns InvenTree alone can settle',
+      states.every((state) => state.certainty !== 'unknown' || state.remotePks.length > 1),
+      'recoveries and answers settle the run',
     )
   }
 
@@ -447,9 +440,10 @@ describe('fourth-effects-sequence', () => {
           const choices = offered(states, snapshot.state === 'recovery_required')
           if (!choices.length) {
             log.push(`attempt ${attempt}: nothing offered (${snapshot.state})`)
-            if (snapshot.state === 'recovery_required') {
-              assert.ok(onlyManualInspection(states), 'a run needing recovery offers a recovery')
-            }
+            assert.ok(
+              !states.some((item) => item.certainty === 'unknown' && item.remotePks.length === 1),
+              'an unknown effect whose record is known offers a recovery',
+            )
             break
           }
           // Verifying a confirmed step changes little, so unsettled steps are chosen more often.

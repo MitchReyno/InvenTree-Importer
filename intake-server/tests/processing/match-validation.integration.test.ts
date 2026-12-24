@@ -28,6 +28,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { journalledReader } from '#/review/match/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
+import { approveContribution } from '#test/support/contribution-approval.ts'
 
 useSystemClock()
 
@@ -874,81 +875,6 @@ describe('match-validation', () => {
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 
-  /**
-   * A representative approval of a lot's original contribution in the execution journal, written
-   * with constraint triggers off: only the rows the history and import reference lookups read.
-   */
-  async function approveContribution(
-    fixture: Fixture,
-    lotId: string,
-    { actorId, contextId, stockPk }: { actorId: string; contextId: string; stockPk?: string },
-  ) {
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const ids = {
-        approval: randomUUID(),
-        preparation: randomUUID(),
-        run: randomUUID(),
-        operation: randomUUID(),
-        key: randomUUID(),
-      }
-      const bytes = "'\\x7b7d'"
-      await client.query(
-        `INSERT INTO manual_preparation(id,batch_id,prepare_command_id,actor_id,target_revision,plan_bytes,plan_digest,
-         review_bytes,review_digest,dependency_bytes,dependency_digest,preview_bytes)
-       SELECT $1,l.batch_id,$2,$3,1,${bytes},sha256(${bytes}),${bytes},sha256(${bytes}),${bytes},sha256(${bytes}),${bytes}
-       FROM capture_lot l WHERE l.id=$4`,
-        [ids.preparation, randomUUID(), actorId, lotId],
-      )
-      // Approved, so Changes doesn't list it as a preparation to approve.
-      await client.query(
-        `INSERT INTO manual_approval(id,batch_id,preparation_id,actor_id,round_number)
-       SELECT $1,l.batch_id,$2,$3,
-         (SELECT count(*)+90 FROM manual_approval a WHERE a.batch_id=l.batch_id)
-       FROM capture_lot l WHERE l.id=$4`,
-        [ids.approval, ids.preparation, actorId, lotId],
-      )
-      await client.query(
-        `INSERT INTO executor_approval(id,preparation_id,actor_id,deployment_id,target_id,context_id,source_id,original_key,plan_bytes,plan_digest)
-       SELECT $1,$2,$3,$4,$5,$6,l.source_id,$7,'\\x7b7d',sha256('\\x7b7d') FROM capture_lot l WHERE l.id=$8`,
-        [
-          ids.approval,
-          ids.preparation,
-          actorId,
-          randomUUID(),
-          fixture.config.targetId,
-          contextId,
-          ids.key,
-          lotId,
-        ],
-      )
-      await client.query(
-        'INSERT INTO executor_run(id,approval_id,command_id,target_id,original_key) VALUES ($1,$2,$3,$4,$5)',
-        [ids.run, ids.approval, randomUUID(), fixture.config.targetId, ids.key],
-      )
-      await client.query(
-        `INSERT INTO executor_operation(run_id,operation_key,target_id,original_key,contribution_key,request_bytes,request_digest)
-       SELECT $1,$2,$3,$4,l.contribution_key,'\\x7b7d',sha256('\\x7b7d') FROM capture_lot l WHERE l.id=$5`,
-        [ids.run, ids.operation, fixture.config.targetId, ids.key, lotId],
-      )
-      if (stockPk) {
-        await client.query(
-          "INSERT INTO executor_effect(intent_id,run_id,operation_key,certainty,remote_pk) VALUES ($1,$2,$3,'confirmed',$4)",
-          [randomUUID(), ids.run, ids.operation, stockPk],
-        )
-      }
-      await client.query('COMMIT')
-      return ids.run
-    } catch (error) {
-      await client.query('ROLLBACK')
-      throw error
-    } finally {
-      client.release()
-    }
-  }
-
   test('an approval made while preparation reads blocks pass 3, naming the run only to the actor who may read it', async (t) => {
     let between: (() => Promise<void>) | undefined
     // Acts once, at pass 3's first InvenTree read: after preparation's first locked step.
@@ -978,15 +904,15 @@ describe('match-validation', () => {
     between = async () => {
       // A's stock was never created by this operator's run; B was approved by another operator;
       // C by this operator under a target context since rotated.
-      runs.a = await approveContribution(fixture, capture.a.id, {
+      runs.a = await approveContribution(fixture.db.pool, fixture.config.targetId, capture.a.id, {
         actorId: fixture.config.actorId,
         contextId: fixture.config.targetContextId,
       })
-      runs.b = await approveContribution(fixture, capture.b.id, {
+      runs.b = await approveContribution(fixture.db.pool, fixture.config.targetId, capture.b.id, {
         actorId: randomUUID(),
         contextId: fixture.config.targetContextId,
       })
-      runs.c = await approveContribution(fixture, c.id, {
+      runs.c = await approveContribution(fixture.db.pool, fixture.config.targetId, c.id, {
         actorId: fixture.config.actorId,
         contextId: randomUUID(),
       })
@@ -1050,7 +976,7 @@ describe('match-validation', () => {
     await settle(fixture)
     await review(fixture, batchId, [capture.a.id])
     between = async () => {
-      await approveContribution(fixture, capture.a.id, {
+      await approveContribution(fixture.db.pool, fixture.config.targetId, capture.a.id, {
         actorId: fixture.config.actorId,
         contextId: fixture.config.targetContextId,
         stockPk: '7999',

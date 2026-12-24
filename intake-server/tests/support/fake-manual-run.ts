@@ -4,7 +4,10 @@ import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
+import { evidencePreview } from '#/review/media/media-preview.ts'
+import { supportedEffectsPreview } from '#/review/effects-preview.ts'
 import { fakeExecutor, ORIGIN, RUN, STOCK_PLAN, type FakeExecutor } from './fake-executor.ts'
 import type { Row, Tables } from './fake-tables.ts'
 
@@ -40,6 +43,15 @@ export function previewOf(plan: ExecutablePlan, reviewBytes: Buffer): ManualPrev
       location_label: 'Shelf',
       barcode: line.barcode,
     })),
+    ...(isEffectsPlan(plan)
+      ? {
+          supported_effects: supportedEffectsPreview(plan),
+          part_attachments: [],
+          attachments: [],
+          evidence: plan.evidence.map(evidencePreview),
+          media_inputs_sha256: plan.mediaInputsDigest,
+        }
+      : {}),
   } as ManualPreviewDto
 }
 

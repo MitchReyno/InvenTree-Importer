@@ -65,6 +65,25 @@ describe('transport-fifth', () => {
     }
   })
 
+  test('a Part’s newest stock is one page of its own items, not its variants’', async () => {
+    const { calls, transport } = recording('inventree-effects/1')
+
+    await transport.listNewestStock(binding, { part: '29', offset: 25 })
+
+    assert.deepEqual(calls, [
+      'GET /api/stock/?part=29&include_variants=false&ordering=-creation_date&limit=25&offset=25',
+    ])
+    for (const input of [
+      { part: '29&location=1', offset: 0 },
+      { part: '29', offset: -1 },
+    ]) {
+      await expect(transport.listNewestStock(binding, input)).rejects.toThrow(
+        'list_operation_refused',
+      )
+    }
+    assert.lengthOf(calls, 1)
+  })
+
   test('a tags request before the fifth version is refused unsent', async () => {
     for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
       const { calls, transport } = recording(capability)

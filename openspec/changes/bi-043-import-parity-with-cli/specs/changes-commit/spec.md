@@ -58,13 +58,13 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 
 - **GIVEN** a stock photo whose upload InvenTree answered with a 400
 - **WHEN** Added renders
-- **THEN** it says InvenTree may have kept the file, names the item to look on, and never says nothing was created.
+- **THEN** it says it isn't known whether InvenTree kept the file, names the item to look on, and never says nothing was created.
 
 #### Scenario: Create still being sent
 
 - **GIVEN** a create the runner has sent and has no answer for yet
 - **WHEN** Added renders
-- **THEN** it says the record is being added, and names nothing to look for.
+- **THEN** it says InvenTree may be adding it now and its result isn't known yet, and names nothing to look for.
 
 ### Requirement: Added stock checks follow the run's plan
 

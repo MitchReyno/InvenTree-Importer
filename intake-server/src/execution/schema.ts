@@ -90,15 +90,27 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
   actorId: uuid('actor_id').notNull(),
   cancelVersion: bigint('cancel_version', { mode: 'bigint' }).notNull(),
   kind: text().$type<SupportedRecoveryKind>().notNull(),
+  /** The record `name_record` checks or `keep_as_found` keeps; null for every other kind. */
+  remotePk: text('remote_pk'),
+  /** The stock items `settle_not_made` rules out; null for every other kind. */
+  ruledOutPks: text('ruled_out_pks').array(),
 })
 
 /**
  * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
- * 0092 adds `resend_tags`, another send of a lost tags update.
+ * 0092 adds `resend_tags`, another send of a lost tags update; 0099 adds the operator's answers
+ * for an effect nothing else can settle (`CreateAnswer`), which send nothing.
  */
 export type SupportedRecoveryKind =
-  'resume_effect' | 'verify_effect' | 'resend_link' | 'settle_without_link' | 'resend_tags'
+  | 'resume_effect'
+  | 'verify_effect'
+  | 'resend_link'
+  | 'settle_without_link'
+  | 'resend_tags'
+  | 'name_record'
+  | 'settle_not_made'
+  | 'keep_as_found'
 
 export const supportedIntents = pgTable('executor_supported_intent', {
   id: uuid().primaryKey(),
@@ -151,7 +163,7 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // never sent whose item is gone, and an unknown attachment whose record is gone.
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
 // upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
-// tags.
+// tags; 0099 a lost create the operator said made nothing, and a record they kept as it is.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -167,6 +179,8 @@ export type SupportedConflictReason =
   | 'part_missing'
   | 'own_record_missing'
   | 'tags_conflict'
+  | 'create_not_made'
+  | 'record_kept_as_found'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

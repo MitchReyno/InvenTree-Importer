@@ -1,5 +1,5 @@
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { recordGone, type GoneModel } from '#/execution/response.ts'
+import { recordGone } from '#/execution/response.ts'
 import {
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -8,6 +8,7 @@ import {
 import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKey, type EffectStep } from './effects-step.ts'
+import { recordModel } from './record-models.ts'
 
 /** The Part or stock item an effect was written to, and how to read it. */
 export interface EffectParent {
@@ -30,32 +31,9 @@ export interface OwnRecordRead {
   bytes: Buffer
 }
 
-/**
- * The record each effect makes, fills or tags. An image has none here: it is a field of its Part,
- * whose 404 `settleDeletedParent` reads.
- */
-const OWN_MODELS: Readonly<Record<string, GoneModel>> = {
-  create_part: 'Part',
-  create_stock: 'StockItem',
-  create_location: 'StockLocation',
-  create_company: 'Company',
-  create_category: 'PartCategory',
-  create_template: 'ParameterTemplate',
-  create_category_link: 'PartCategoryParameterTemplate',
-  create_manufacturer: 'Company',
-  parameter: 'Parameter',
-  manufacturer: 'ManufacturerPart',
-  supplier: 'SupplierPart',
-  parameter_fill: 'Parameter',
-  part_attachment: 'Attachment',
-  datasheet_fill: 'Attachment',
-  stock_attachment: 'Attachment',
-  stock_tags: 'StockItem',
-}
-
 /** Whether InvenTree said the effect's own record is deleted, which its parent's never proves. */
 function ownRecordGone(kind: string, own: OwnRecordRead | null): own is OwnRecordRead {
-  const model = Object.hasOwn(OWN_MODELS, kind) ? OWN_MODELS[kind] : null
+  const model = recordModel(kind)
   return own !== null && model !== null && recordGone(own.status, own.bytes, model)
 }
 

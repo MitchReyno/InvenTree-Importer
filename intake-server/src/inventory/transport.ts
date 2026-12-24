@@ -127,6 +127,27 @@ function listPath(operation: ListOperation) {
   return `${target.path}?${query.toString()}`
 }
 
+/** The page size of a Part's newest stock, small because each row carries the item's notes. */
+export const NEWEST_STOCK_PAGE = 25
+
+/**
+ * One Part's own stock, newest first. InvenTree 1.5.0 orders by `creation_date` (stock/api.py:1344)
+ * and adds the stock of the Part's variants unless told not to (stock/api.py:631-660).
+ */
+function newestStockPath(part: string, offset: number) {
+  if (!isPk(part) || !validPage({ limit: NEWEST_STOCK_PAGE, offset })) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    part,
+    include_variants: 'false',
+    ordering: '-creation_date',
+    limit: String(NEWEST_STOCK_PAGE),
+    offset: String(offset),
+  })
+  return `/api/stock/?${query.toString()}`
+}
+
 interface MatchPage {
   limit: number
   offset: number
@@ -816,6 +837,11 @@ export function inventoryTransport(
     ) {
       assertBinding(binding)
       return request(matchListPath(operation, timeoutMs), 'GET', undefined, {}, timeoutMs)
+    },
+    async listNewestStock(binding: TargetBinding, input: { part: string; offset: number }) {
+      assertBinding(binding)
+      const path = newestStockPath(input.part, input.offset)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)

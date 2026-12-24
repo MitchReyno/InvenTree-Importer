@@ -68,7 +68,6 @@ describe('effects-request.service', () => {
       [201, { pk: 12001, ...LOCATION, name: 'Shelf D' }, 'unknown'],
       [200, { pk: 12001, ...LOCATION }, 'unknown'],
       [201, [{ pk: 1 }, { pk: 2 }], 'unknown'],
-      [400, { name: ['Taken'] }, 'unknown'],
     ] as const) {
       const { request, kept, state, keys } = await sending()
 

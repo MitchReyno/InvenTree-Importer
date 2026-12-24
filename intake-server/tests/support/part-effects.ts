@@ -6,6 +6,7 @@ import {
   partImageKey,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
+import { answerOffered } from '#/execution/effects/create-answers.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
 import { stageEffectsFixture } from './stage-effects.ts'
@@ -163,12 +164,24 @@ export async function stateOf(f: PartEffects, runId: string, key: string) {
 export async function offer(f: PartEffects, runId: string, key: string) {
   const states = await f.states(runId)
   const recoveryRequired = (await f.snapshot(runId)).state === 'recovery_required'
-  return supportedEffectResultState(
+  const { effect_answers: _answers, ...result } = supportedEffectResultState(
     states.find((state) => state.operationKey === key)!,
     { inactive: true, recoveryRequired },
     states,
   )
+  return result
 }
+
+/** The record the operator may keep as InvenTree has it, or null when none is offered. */
+export async function keepableRecord(f: PartEffects, runId: string, key: string) {
+  const state = await stateOf(f, runId, key)
+  return answerOffered(state, 'keep_as_found', new Date())
+    ? state.answerFacts!.check!.remotePk
+    : null
+}
+
+/** The fake's reason for a link whose item went after its last read: nobody recorded that reply. */
+export const LINK_ITEM_GONE = 'link_item_missing'
 
 /**
  * No reply of the run came from the fake's refusal to guess (`fake_unmodelled`), but for the

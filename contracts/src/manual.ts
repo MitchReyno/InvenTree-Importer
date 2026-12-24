@@ -12,6 +12,7 @@ import {
 } from './capture-stock.ts'
 import { CatalogueDraftKindSchema, MAX_CATALOGUE_DRAFTS } from './capture-catalogue.ts'
 import {
+  MAX_MATCHING_STOCK,
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
   SupportedEffectPreview,
@@ -184,11 +185,24 @@ export const ManualPreparationResult = Type.Union([
 export const ManualReviewResult = object({ reviewed_subject_ids: Type.Array(Id), cursor })
 export const ManualAccepted = object({ run_id: Id, approval_id: Id, preparation_id: Id })
 export const ManualRunCommand = object({ expected_run_revision: Revision })
+/** The operator's answer for one unknown effect. None sends a write. */
+export const EffectAnswer = Type.Union([
+  /** Check this record, and take it as the effect's if it equals what was sent. */
+  object({ kind: Type.Literal('name_record'), remote_pk: PositivePk }),
+  /** Nothing was made; `not_these` are the matching stock items shown, none of them the one. */
+  object({
+    kind: Type.Literal('settle_not_made'),
+    not_these: Type.Array(PositivePk, { maxItems: MAX_MATCHING_STOCK, uniqueItems: true }),
+  }),
+  /** Keep the record the latest check read, though it differs from what was sent. */
+  object({ kind: Type.Literal('keep_as_found'), remote_pk: PositivePk }),
+])
 export const ManualRecoveryCommand = Type.Union([
   object({ expected_run_revision: Revision, operation_keys: selected }),
   object({ expected_run_revision: Revision, attachment_keys: selected }),
   object({ expected_run_revision: Revision, effect_keys: selected }),
   object({ expected_run_revision: Revision, assessment_keys: selected }),
+  object({ expected_run_revision: Revision, effect_key: Id, answer: EffectAnswer }),
 ])
 export const ManualRun = object({
   run_id: Id,
@@ -317,6 +331,7 @@ export const manualSchemas = {
   ManualReviewResult,
   ManualAccepted,
   ManualRunCommand,
+  EffectAnswer,
   ManualRecoveryCommand,
   ManualRun,
   ManualWorkspace,
@@ -325,6 +340,7 @@ export const manualSchemas = {
 export type ManualScopeDto = Static<typeof ManualScope>
 export type ManualRunCommandDto = Static<typeof ManualRunCommand>
 export type ManualRecoveryCommandDto = Static<typeof ManualRecoveryCommand>
+export type EffectAnswerDto = Static<typeof EffectAnswer>
 export type ManualIssueDto = Static<typeof ManualIssue>
 export type ManualStockDetailsDto = Static<typeof ManualStockDetails>
 export type ManualEffectDto = Static<typeof ManualEffect>
