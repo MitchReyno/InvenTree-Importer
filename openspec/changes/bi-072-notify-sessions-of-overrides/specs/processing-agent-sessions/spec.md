@@ -292,7 +292,7 @@ A session run on the host (`native-agent/3`) SHALL have no shell, filesystem, we
 
 A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the common tools above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs host sessions; a VM or synthetic `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
 
-**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including a listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
+**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server, or whose only argument names the intake server exactly, SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. The intake server answers a listing that names it with an error, and that error SHALL NOT end the turn. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including any other listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
 
 #### Scenario: Session starts with only app tools
 
@@ -302,14 +302,14 @@ A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-ag
 
 #### Scenario: Codex lists MCP resources
 
-- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates without naming a server
-- **WHEN** Codex reports each call starting and completing
+- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates, naming no server or only the intake server
+- **WHEN** Codex reports each call starting, then completing or failing
 - **THEN** the turn continues, and what the session goes on to propose is published
 
 #### Scenario: Codex uses another tool of its own
 
 - **GIVEN** a running Codex session
-- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server, or another server's tool of the same name, or sends the app a request
+- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server other than the intake server or adds another argument to its name, or another server's tool of the same name, or sends the app a request
 - **THEN** the turn ends as a refused tool
 
 #### Scenario: Intake server with a resource

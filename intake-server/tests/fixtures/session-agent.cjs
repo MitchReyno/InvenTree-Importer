@@ -544,6 +544,10 @@ const RESOURCE_CALLS = {
     { tool: 'list_mcp_resources', arguments: {}, reply: { resources: [] } },
     { tool: 'list_mcp_resource_templates', arguments: {}, reply: { resourceTemplates: [] } },
   ],
+  'named-listings': [
+    { tool: 'list_mcp_resources', arguments: { server: 'intake' } },
+    { tool: 'list_mcp_resource_templates', arguments: { server: 'intake' } },
+  ],
   'resource-read': [{ tool: 'read_mcp_resource', arguments: { server: 'intake', uri: 'x://y' } }],
 }
 
