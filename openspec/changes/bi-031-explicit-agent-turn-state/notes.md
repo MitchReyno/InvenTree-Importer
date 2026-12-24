@@ -1305,3 +1305,28 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 - **2026-12-24T15:18+11:00: nothing blocking.** Two small findings on the round 1 fixes, both fixed: a fixture comment named a Codex path that mode doesn't have, and the runner test's waits for the fake CLI had no limit. They now fail with a named error after 20 s.
 - **Impact of the fixes:** one test helper and one comment.
+
+## PR-E: settlement paths
+
+- **2026-12-24T15:07+11:00, task 6, what already covered each path.** None checked whether the raw-output writer was given the record, so the new file takes one snapshot of every path.
+  - Unstarted requeue: `turn-capacity.integration.test.ts`. Startup timeout: `startup-timeouts.integration.test.ts`. Reap pending and a normal failure: `session-failures.integration.test.ts`. Interruption: `session-failures` and `stale-slots.functional.test.ts`. Fence refusals: `supervisor-fence.service.integration.test.ts`.
+  - Not covered before: a stale settlement, by turn count or by slot; what a cancelled startup timeout or unstarted turn stores; a reap whose diagnostic insert is refused; one failure row after a fence replay.
+  - Keeping the failure on the stale path failed both stale tests on the old code. The runner was restored from a copy.
+- **Task 7, departures:**
+  - A startup timeout carries the state its error gives rather than a fixed `failed`. Today's code works that state out the same way, and a CLI crash caused by an admission timeout would be `interrupted`.
+  - `MAX_STARTUP_RETRIES` moved to the new module, which decides with it. No other production file used it.
+- **Pre-review impact and adversarial pass, tasks 6 and 7:**
+  - Searched `retainSessionFailure(`, `stores`, `unstarted`, `startupTimeout` and `MAX_STARTUP_RETRIES`. `retainTurn` is now the only caller of `retainSessionFailure`, and no flag is left in the runner.
+  - Order: the classification reads the abort signals at the same point as before, ahead of `cancelDeadline` and `turnControl.abort()`. The diagnostic is still built once, before the first settlement try. Lock, publication and release order did not move.
+  - Tried: a shutdown past the deadline, a reap pending under each signal, a thrown `undefined`, capacity or an admission timeout after a cancellation, and a path chosen again on a replay. `next` changes only after the fence check, as before.
+  - Mutations: `retainTurn` ignoring the table, and the runner ignoring `rawOutput`, each failed the integration tests.
+
+### PR-E review round 1 (Claude Opus 5.6, at `bef0802dd`)
+
+- **2026-12-24T15:18+11:00: nothing blocking, five small findings, all fixed.**
+  - The stale-settlement cases left states a replacement worker can't commit. They now claim the next turn, or interrupt and release, as the real code does.
+  - Task 7.1 claimed the replay test checks the diagnostic's IDs. It checks for one row and its timestamp, so the task now says that.
+  - The crash caused by an admission timeout has a unit row, and the design no longer says a startup timeout always asks for `failed`.
+  - Tasks 7.3 and 7.5 stay open until CI has run the full tiers.
+  - The reap diagnostic's stage, which no test checked before, is asserted.
+- **Impact of the fixes:** tests and plan only; no production line moved.

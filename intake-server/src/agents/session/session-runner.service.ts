@@ -1,10 +1,5 @@
 import { clock, sleep } from '#/time/clock.ts'
-import {
-  failureCauseCode,
-  NativeSessionError,
-  sessionFailure,
-} from '#/agents/failures/failure-model.ts'
-import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
+import { NativeSessionError, sessionFailure } from '#/agents/failures/failure-model.ts'
 import type {
   AgentSelectionDto,
   RawOutputCaptureDto,
@@ -84,6 +79,14 @@ import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
 import { nativeDriver } from './turn/turn-runtime.ts'
 import {
+  classifyTurnEnd,
+  retainTurn,
+  settlementPath,
+  turnRetention,
+  type SettlementPath,
+  type SettlingTurnEnd,
+} from './turn/turn-settlement.service.ts'
+import {
   claimSessionSlot,
   recordSlotTurn,
   recordTurnChild,
@@ -94,12 +97,7 @@ import {
   type TurnChild,
   type MountedCredential,
 } from './slots.service.ts'
-import {
-  SessionCapacityUnavailable,
-  SessionResumeUnavailable,
-  type SessionTurn,
-} from './session-adapters.ts'
-import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
+import { SessionCapacityUnavailable, type SessionTurn } from './session-adapters.ts'
 import { workerRuns } from './worker-profiles.ts'
 import { log } from '#/events/log.ts'
 import {
@@ -140,17 +138,11 @@ import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
 
-/** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
-/**
- * Admission timeouts in a row that put a session back in the queue; the next one fails it. A
- * loaded VM gets two more chances to start the CLI, and a VM that never can stops retrying.
- */
-export const MAX_STARTUP_RETRIES = 2
-
 const SLOT_WAIT_MS = 500
 const SLOT_WAIT_LIMIT_MS = 30_000
 const CANCEL_POLL_MS = 500
 
+/** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 export const SESSION_TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']
 /** The batch's Examine lead session also forms lots. */
 export const LEAD_SESSION_TOOLS = [
@@ -486,8 +478,9 @@ export async function interruptSessionState(
   }
   // A turn that started and was interrupted ends a run of startup timeouts.
   await updateStartupTimeouts(client, 0, session.attemptId)
-  await retainSessionFailure(
+  await retainTurn(
     client,
+    { kind: 'interrupted' },
     sessionFailure(new NativeSessionError('agent_worker_interrupted'), {
       attemptId: session.attemptId,
       lineageId: session.jobId,
@@ -1223,11 +1216,7 @@ export async function runSessionTurn(
     turnControl.abort()
   }
   const watching = watchAttempt(pool, attemptId, turnControl)
-  let next: SessionStateDto
-  // The driver found no free runner connection and sent nothing.
-  let unstarted = false
-  // The provider CLI didn't accept the session's setup in time; nothing was sent to it.
-  let startupTimeout = false
+  let end: SettlingTurnEnd
   try {
     const cwd = await privateDirectory(join(host.stateRoot, 'sessions', current.jobId))
     const turnNumber = current.turnCount + 1n
@@ -1349,9 +1338,14 @@ export async function runSessionTurn(
       ...(current.lots ? { lots: current.lots } : {}),
       ...(rawOutput ? { rawOutput } : {}),
     })
-    next = 'finished'
+    end = { kind: 'ran', next: 'finished' }
   } catch (error) {
-    if (error instanceof ResearchReapPendingError) {
+    const ended = classifyTurnEnd(error, {
+      expired,
+      shutdown: signal.aborted,
+      stopped: turnControl.signal.aborted,
+    })
+    if (ended.kind === 'reapPending') {
       cancelDeadline()
       signal.removeEventListener('abort', stopTurn)
       // A turn whose child isn't confirmed gone keeps no record.
@@ -1359,10 +1353,7 @@ export async function runSessionTurn(
       rawOutput?.discard()
       turnControl.abort()
       await watching
-      const pendingFailure = captureFailure(
-        new NativeSessionError('agent_reap_pending', { cause: error.interruption }),
-        'reap',
-      )
+      const pendingFailure = captureFailure(ended.failure.error, 'reap')
       log.warn({
         event: 'session_reap_pending',
         attempt_id: attemptId,
@@ -1371,7 +1362,7 @@ export async function runSessionTurn(
       })
       try {
         await transaction(pool, async (client) => {
-          if (await retainSessionFailure(client, pendingFailure)) {
+          if (await retainTurn(client, ended, pendingFailure)) {
             await publish(client, current.batchId, 'session_changed')
           }
         })
@@ -1385,46 +1376,14 @@ export async function runSessionTurn(
       // The child was not confirmed gone, so the session keeps its slot and stays visible.
       throw error
     }
-    // Nothing was sent, so there is no failure to record: the session goes back to the queue.
-    unstarted = error instanceof SessionCapacityUnavailable && !turnControl.signal.aborted
-    startupTimeout =
-      !turnControl.signal.aborted && failureCauseCode(error) === 'agent_admission_timeout'
-    if (startupTimeout) {
-      // Retained only if the retries are spent: then this is the failure, by its own code.
-      diagnostic = captureFailure(new NativeSessionError('agent_admission_timeout'))
-    } else if (!unstarted) {
-      diagnostic = captureFailure(
-        expired && !signal.aborted
-          ? new NativeSessionError('agent_timeout')
-          : signal.aborted
-            ? new NativeSessionError('agent_worker_interrupted')
-            : turnControl.signal.aborted
-              ? new NativeSessionError('agent_cancelled')
-              : error,
-      )
-    }
-    if (unstarted) {
-      next = 'queued'
-    } else if (error instanceof SessionResumeUnavailable) {
-      next = 'resume_unavailable'
-    } else if (expired && !signal.aborted) {
-      // The child was reaped (an unconfirmed reap throws above), so the slot can be released.
-      next = 'failed'
-    } else if (turnControl.signal.aborted) {
-      next = 'interrupted'
-    } else if (
-      error instanceof NativeSessionError &&
-      (error.code === 'agent_process_failed' || error.code === 'agent_delivery_failed')
-    ) {
-      // A provider crash is resumable, like a worker restart; refusals are failures.
-      next = 'interrupted'
-    } else if (error instanceof NativeSessionError && error.code === 'agent_login_required') {
-      next = 'waiting_for_login'
-    } else {
-      next = 'failed'
+    end = ended
+    // Built once, before settlement: a settlement the fence refuses is replayed with the same one.
+    if (ended.failure) {
+      diagnostic = captureFailure(ended.failure.error)
     }
   }
 
+  let next = end.next
   cancelDeadline()
   signal.removeEventListener('abort', stopTurn)
   turnControl.abort()
@@ -1456,7 +1415,8 @@ export async function runSessionTurn(
       // Nor is a slot a startup check already released for this turn.
       const ownSlot = await selectTurnSlot(client, attemptId, settledTurn)
       if (sessionNow[0]?.turnCount !== settledTurn || !ownSlot.length) {
-        return { state: sessionNow[0]?.state ?? next, stores: false }
+        const path = settlementPath(end, { stale: true })
+        return { state: sessionNow[0]?.state ?? next, path }
       }
       // A cancelled, superseded or replaced attempt leaves input pending for whatever replaces it.
       const live =
@@ -1464,18 +1424,15 @@ export async function runSessionTurn(
         (current.group
           ? await groupLive(client, attemptId)
           : locked.job.current_attempt_id === locked.attempt.id)
-      // An attempt cancelled since the driver gave up settles as a cancellation instead.
-      if (unstarted && live) {
-        const state = await requeueUnstartedTurn(client, current, attemptId)
-        return { state, stores: false }
-      }
       const startupTimeouts = sessionNow[0].startupTimeouts
-      if (startupTimeout && live && startupTimeouts < MAX_STARTUP_RETRIES) {
-        const state = await requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
-        return { state, stores: true }
+      const path = settlementPath(end, { stale: false, live, startupTimeouts })
+      if (path.kind === 'requeueUnstarted') {
+        return { state: await requeueUnstartedTurn(client, current, attemptId), path }
       }
-      // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
-      const retainedFailure = startupTimeout && !live ? undefined : diagnostic
+      if (path.kind === 'requeueStartupTimeout') {
+        const state = await requeueStartupTimeout(client, current, attemptId, path.startupTimeouts)
+        return { state, path }
+      }
       await settleCredentialTurn(client, attemptId, settledTurn, credentialOutcome())
       // A wake's earlier state no longer applies once a turn has run.
       await deleteResume(client, attemptId)
@@ -1514,19 +1471,16 @@ export async function runSessionTurn(
       }
       // Job and attempt first, then the session row, as the tool handlers lock them.
       const settled = (await setSessionState(client, attemptId, current.jobId, next)) || next
-      if (retainedFailure) {
-        await retainSessionFailure(client, retainedFailure)
-      }
+      await retainTurn(client, path, diagnostic)
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
       // A turn that settled any other way ends a run of startup timeouts.
       await updateSessionSettled(client, 'settled', clock.wallNow(), 0, attemptId)
       await publish(client, current.batchId, 'processing_changed')
-      return { state: settled, stores: true }
+      return { state: settled, path }
     })
 
-  // Whether this settlement's path keeps the turn's record: not a stale or unstarted turn.
-  let settlement: { state: SessionStateDto; stores: boolean }
+  let settlement: { state: SessionStateDto; path: SettlementPath }
   try {
     settlement = await retryFenceRefusal(
       settle,
@@ -1546,7 +1500,8 @@ export async function runSessionTurn(
     // A record that would not be kept is never finalized: no stale turn's or dropped record's
     // parsing and redaction competes with the turns.
     // Eligibility first, so only a record the writer's capacity refuses counts as dropped.
-    const stored = Boolean(settlement.stores && rawOutput.provider && rawOutputWriter?.accepts())
+    const { rawOutput: keeps } = turnRetention(settlement.path)
+    const stored = Boolean(keeps && rawOutput.provider && rawOutputWriter?.accepts())
     const capture =
       signal.aborted || !(stored || deps.onRawOutput)
         ? Promise.resolve(undefined)
@@ -1643,17 +1598,17 @@ async function lockMatchRows(
   return true
 }
 
+/** The turn's record, finalized; a failure there loses only the record. */
+function takeRawOutput(sink: RawOutputSink): Promise<RawOutputCaptureDto | undefined> {
+  return sink.take().catch(() => undefined)
+}
+
 /**
  * Puts back a claimed turn that sent nothing: queued with the turn count it had before the claim,
  * its capability revoked and its slot released. It joins the back of the queue, so a route whose
  * connections are all busy doesn't hold a free slot back from sessions of other routes. What only
  * a turn that ran changes (the wake's earlier state, acknowledgements, progress) is left as it was.
  */
-/** The turn's record, finalized; a failure there loses only the record. */
-function takeRawOutput(sink: RawOutputSink): Promise<RawOutputCaptureDto | undefined> {
-  return sink.take().catch(() => undefined)
-}
-
 async function requeueUnstartedTurn(
   client: PoolClient,
   current: { jobId: string; batchId: string; turnCount: bigint },
