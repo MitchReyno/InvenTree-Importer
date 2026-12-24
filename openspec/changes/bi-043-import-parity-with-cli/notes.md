@@ -765,8 +765,18 @@ Nothing blocking, eight smaller findings. All are fixed except the units half of
 - Preparation names an unusable draft, and approval still refuses with its code.
 - `retainedPreparation` works out the same reads as preparation, in the same order, so an existing record observed by Capture under the same PK keeps the stricter check in both.
 - Locations and suppliers keep their refusal by code.
-- `neverMade` still follows `dependencies` alone: what names a record also waits for a Part that needs it.
+- Ruling out still follows `dependencies` alone: what names a record also waits for a Part that needs it.
 - `/4` plans hold no catalogue, so none of these rules apply to them.
+
+### Review round 2 (2026-12-24, `e2ae75a4`)
+
+Nothing blocking, five small findings, all fixed.
+
+1. The same class as round 1's fourth: a step waiting for a held one, such as a supplier part behind a held manufacturer part, was still offered. The hold now follows the whole chain, by the walk that rules out what a deleted record leaves (`withDependants`). The sequence test has a supplier part, and excuses only stock whose Part moved.
+2. The choices check also blocked a Part an earlier run made, which sends no values. It moved from Review to preparation, which knows those Parts.
+3. A record that couldn't be read now says to prepare again first.
+4. A test covers one record that one lot names by its draft and another by its PK, in one preparation, and its rename.
+5. The fake's rename cites InvenTree. #1380 notes that a value is compared as InvenTree would store it but sent as typed (#1377).
 
 ### Measurement
 

@@ -11,10 +11,10 @@ import {
   referencesOf,
   type CatalogueBinding,
 } from '#/execution/effects/catalogue-plan.ts'
-import type { PartBinding } from '#/execution/effects/effects-plan.ts'
+import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
-import { draftIssue, draftName } from './catalogue-material.ts'
+import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
 import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
 
@@ -91,9 +91,9 @@ export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId:
 
 const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
   prior_record_spec_changed:
-    'was changed after an earlier run used it. Change it back, or draft a new one.',
+    'was changed after an earlier round used it. Change it back, or draft a new one.',
   prior_record_unconfirmed:
-    'was used by an earlier run that hasn’t confirmed its record. Check that run, or draft a new one.',
+    'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
 }
 
 export function priorDraftIssues(
@@ -110,6 +110,25 @@ export function priorDraftIssues(
       lotOfDraft(material, binding.draftId),
     )
   })
+}
+
+/** The values of new Parts InvenTree would refuse. A Part an earlier run made sends none. */
+export function draftedValueIssues(
+  material: Pick<ManualMaterial, 'effects'>,
+  parts: readonly PartBinding[],
+  catalogue: readonly CatalogueBinding[],
+) {
+  return parts
+    .filter((part) => !part.prior)
+    .flatMap(({ subjectId, spec }) =>
+      material.effects
+        .filter(
+          (effect) =>
+            'part_operation_key' in effect &&
+            effect.part_operation_key === logicalEffectKey(subjectId, 'create_part'),
+        )
+        .flatMap((effect) => refusedValueIssues(spec, catalogue, effect.lot_id)),
+    )
 }
 
 /**

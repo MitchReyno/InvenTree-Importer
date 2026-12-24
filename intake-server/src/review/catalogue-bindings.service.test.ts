@@ -13,8 +13,10 @@ import { id, SOURCE } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
+import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
+  draftedValueIssues,
   knownCatalogueBindings,
   lotOfDraft,
   partCategoryPk,
@@ -102,6 +104,28 @@ describe('catalogue-bindings.service', () => {
     )
     const { category } = SMALL.acme.spec!
     assert.strictEqual(partCategoryPk({ spec: { ...part!.spec, category: category! } }, []), '81')
+  })
+
+  test('a value its new parameter has no choice for blocks each lot of a new Part', () => {
+    const { grade } = DRAFTS
+    const drafts = { grade: { ...grade, spec: { ...grade.spec, choices: ['Industrial'] } } }
+    const issues = (records: CatalogueRecords) => {
+      const { parts } = cataloguePlan(records).plan
+      const effects = [...LOTS, id(103)].map((lot, at) => ({
+        lot_id: lot,
+        part_operation_key: logicalEffectKey(at < 2 ? parts[0]!.subjectId : id(402), 'create_part'),
+      })) as ManualMaterial['effects']
+      return draftedValueIssues({ effects }, parts, [...draftBindings(records).values()]).map(
+        (issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id],
+      )
+    }
+    assert.isEmpty(issues({}))
+    assert.deepEqual(
+      issues({ drafts }),
+      LOTS.map((lot) => ['catalogue_value_refused', grade.draftId, lot]),
+    )
+    const partPrior = { runId: id(901), intentId: id(902), pk: '610' }
+    assert.isEmpty(issues({ drafts, partPrior }), 'an earlier run’s Part sends no value')
   })
 
   test('two drafts that would be one record are named, once each', () => {

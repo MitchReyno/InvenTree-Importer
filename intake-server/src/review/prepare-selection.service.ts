@@ -37,6 +37,7 @@ import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contract
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
   knownCatalogueBindings,
+  draftedValueIssues,
   priorDraftIssues,
   partCategoryPk,
   repeatedDraftIssues,
@@ -494,6 +495,7 @@ export async function prepareSelection(
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
           ...repeatedDraftIssues(selected.material, catalogue),
+          ...draftedValueIssues(selected.material, parts, catalogue),
         ]
         if (unusable.length) {
           return blockedPreparation(client, batchId, unusable)

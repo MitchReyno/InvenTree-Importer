@@ -32,17 +32,14 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
   await fake.seedMatch({ categories: [{ pk: COMPONENTS, name: 'Components' }] })
   const capture = await fixture.seedCapture()
   const path = `/batches/${capture.batch.id}`
-  const observed = await fixture.http(`${path}/observations`, {
-    model: 'category',
-    pk: String(COMPONENTS),
-  })
-  assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-  const components = {
-    observation_id: observed.value.id,
-    target_context_id: observed.value.target_context_id,
-    model: 'category',
-    pk: String(COMPONENTS),
+  /** Reads an existing category into the batch, as choosing one in Review does. */
+  const category = async (pk: string) => {
+    const observed = await fixture.http(`${path}/observations`, { model: 'category', pk })
+    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+    const { id: observation_id, target_context_id } = observed.value
+    return { observation_id, target_context_id, model: 'category', pk }
   }
+  const components = await category(String(COMPONENTS))
   const ids = drafts()
   const reference = (name: DraftName, kind: string) => ({ draft_id: ids[name], kind })
   const values = {
@@ -94,6 +91,17 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
   const second = capture.batch.parts.find((part) => part.id !== capture.partId)!.id
   await create(second, { ...bare, name: 'TMS2716' })
   await edit({ kind: 'lot', id: capture.b.id, part_subject_id: second })
+
+  /** Adds a lot whose new Part goes in a category InvenTree already has, and returns its ID. */
+  const addLotIn = async (pk: string) => {
+    await edit({ kind: 'add_part', label: 'Third memory' })
+    const third = capture.batch.parts.find((part) => part.label === 'Third memory')!.id
+    await create(third, { ...bare, name: 'HM6116', category: await category(pk) })
+    await edit({ kind: 'add_lot', label: 'Packet C', note: 'Counted 5.', part_subject_id: third })
+    const { id } = capture.batch.lots.find((lot) => lot.label === 'Packet C')!
+    await edit({ kind: 'lot', id, quantity: { mode: 'set', value: '5' } })
+    return id
+  }
 
   const scope = (lots: string[]) => ({
     expected_batch_revision: capture.batch.revision,
@@ -159,6 +167,7 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
     capture,
     ids,
     edit,
+    addLotIn,
     review,
     prepare,
     prepared,
