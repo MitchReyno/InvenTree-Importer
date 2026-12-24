@@ -1,5 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { createRequire } = require('node:module')
+const { join } = require('node:path')
 const {
   agentChildEnvironment,
   apiChildEnvironment,
@@ -492,4 +494,55 @@ test('the recover-only check gets the worker environment in its check mode', () 
   assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
   assert.equal(env.INTAKE_BLOB_ROOT, '/state/blobs')
   assert.equal(env.PATH, '/bin')
+})
+
+test('a requested sign-in mode reaches the API whole, and is never started as anything else', () => {
+  const intakeRequire = createRequire(join(__dirname, '../../intake-server/package.json'))
+  const { accessSettings } = intakeRequire('#/access/settings.ts')
+  const tailnet = { origin: 'https://bench.example-tailnet.ts.net', login: 'owner@example.com' }
+  const launch = (settings, served = tailnet) => {
+    const env = apiChildEnvironment({
+      resolved: resolveDevelopmentSettings({ INTAKE_USE_LOCAL_INVENTREE: 'true', ...settings }),
+      publicOrigin: 'http://127.0.0.1:4330',
+      apiPort: 4331,
+      state: { apiUrl: 'postgres://127.0.0.1/api' },
+      targetEnv: {
+        INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
+        INTAKE_DEV_API_KEY: 'key',
+        INTAKE_CREDENTIAL_REF: 'local',
+      },
+      targetKind: 'local-inventree',
+      secretsDir: '/state/secrets',
+      tailnet: served,
+    })
+    const config = {
+      origin: env.INTAKE_ORIGIN,
+      secretsDir: env.INTAKE_SECRETS_DIR,
+      apiKey: env.INTAKE_DEV_API_KEY,
+      credentialRef: env.INTAKE_CREDENTIAL_REF,
+    }
+    return accessSettings(env, config)
+  }
+  const signIn = {
+    INTAKE_ACCESS_MODE: 'inventree-login',
+    INTAKE_SIGN_IN_CLIENT_ID: 'bench-intake',
+    INTAKE_OWNER_USER_ID: '7',
+  }
+  const complete = {
+    issuer: 'http://127.0.0.1:4320/o',
+    clientId: 'bench-intake',
+    ownerUserId: '7',
+    publicOrigins: ['http://127.0.0.1:4330', tailnet.origin],
+  }
+  assert.deepEqual(launch(signIn), { mode: 'inventree-login', signIn: complete, missing: [] })
+  assert.deepEqual(launch(signIn, null).signIn.publicOrigins, ['http://127.0.0.1:4330'])
+
+  // Incomplete settings still ask for sign-in; the API then waits for setup.
+  assert.deepEqual(launch({ INTAKE_ACCESS_MODE: 'inventree-login' }), {
+    mode: 'inventree-login',
+    signIn: undefined,
+    missing: ['INTAKE_SIGN_IN_CLIENT_ID', 'INTAKE_OWNER_USER_ID'],
+  })
+  const { INTAKE_ACCESS_MODE: _mode, ...valuesOnly } = signIn
+  assert.deepEqual(launch(valuesOnly), { mode: 'development-key' })
 })

@@ -42037,8 +42037,16 @@
             "type": "string"
           },
           "identity": {
-            "const": "deferred_T11",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "development_key",
+                "type": "string"
+              },
+              {
+                "const": "inventree_login",
+                "type": "string"
+              }
+            ]
           },
           "web": {
             "anyOf": [
