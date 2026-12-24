@@ -1322,6 +1322,22 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 
 - The first full CI run failed one integration shard before any test ran, because its database container did not start. The rerun passed.
 
+### PR-D: the live VM check (task 9)
+
+- **Setup.** One batch of four photos on the real VM agents, through the running app, on 2026-12-24. Low values were provisional and quantity was the only important field, as saved. Inventory writes were off.
+
+- **What Examine gave.** Four lots and eight records. 18 values carried a level: 7 High, 10 Medium, 1 Low. MPN was High on 1 of 4, quantity on 1 of 4, packaging on 3 of 4, NOS signals on 1 of 2, and the one NSN was High. Both date codes and the one condition were Medium. It left 9 values undetermined: all four manufacturers, two date codes and three conditions.
+
+- **Material for its doubtful fields.** Every undetermined value, and the one Low value (a quantity of 150, "very rough visual estimate"), had a question with its own prompt, reason and cropped picture. The two lots Research then identified no longer asked for the manufacturer. No pack wording needed changing.
+
+- **Asking and using.** Review showed the Low quantity as unconfirmed and used it until answered. Answering 220 saved it as the operator's and closed the question. High values that the plan can use counted as settled. Changes blocked each lot with Medium values, naming them, and not the lot whose quantity the operator had set.
+
+- **Answering an identity.** The manufacturer question's form started the lot's Part with the MPN and manufacturer as the operator's. Match cleared, and that lot's Research and Images, which had been waiting, started. Those two had not finished when this was written.
+
+- **Not seen live.** The hold of an undetermined or Low identity (design D8) did not act by itself: both lots without an identity were already waiting on Match's own question. The PostgreSQL tests cover it. Low values set to hold were not tried, since that would have changed the saved settings.
+
+- **Found.** The Processing read's cost, fixed in #1389. After it the read took 3.8 to 6.7 s on this batch with the machine busy, and once met its 10 s limit; the rest is #1097, where the measurements are. #1407: a new batch has no categories, so Research proposed one InvenTree already has, and the identity form had none to pick until one was read in by its ID.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
@@ -1337,6 +1353,10 @@ The identity-answer sequence test took 38.5 s of CI's 15.9 s for a component fil
 - \#1317 (Low): an unchanged answer can be refused as different when retried after a lost reply; found in PR-C round 12.
 
 - \#1390 (Low): the doubtful-identity check decodes every proposal, and session reads repeat it; found in PR-D's review.
+
+- \#1407 (Medium): a new batch has no InvenTree categories to choose from; found in the live check.
+
+- \#1097 (Medium): the Processing read runs hundreds of queries; predates this change, measured again in the live check.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 
