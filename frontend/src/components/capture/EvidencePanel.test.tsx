@@ -13,6 +13,8 @@ afterEach(() => setDebugMode(false))
 
 const note = (n: number, text: string, subject: string | null = null) =>
   ({
+    producer: 'human',
+    actor_id: batch.actor_id,
     id: `f0000000-0000-4000-8000-00000000000${n}`,
     subject_id: subject,
     text,
@@ -51,7 +53,7 @@ test('the latest note shows, with the earlier ones folded', async () => {
   expect(screen.getByText('Second look')).toBeVisible()
 })
 
-test('one note has nothing folded, and none shows nothing', () => {
+test('one note has nothing folded', () => {
   show([note(1, 'First look')])
   expect(screen.getByText('First look')).toBeVisible()
   expect(screen.queryByText(/^Earlier human notes/)).toBeNull()

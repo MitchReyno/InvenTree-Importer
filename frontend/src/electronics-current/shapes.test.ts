@@ -86,7 +86,9 @@ test('a ring of pins hangs below the base, evenly spaced', () => {
   expect(group.children).toHaveLength(8)
   expect(extent(group).max.y).toBeCloseTo(0)
   expect(extent(group).min.y).toBeCloseTo(-1.2)
-  for (const pin of group.children) {
-    expect(Math.hypot(pin.position.x, pin.position.z)).toBeCloseTo(0.7)
-  }
+  group.children.forEach(({ position }, index) => {
+    const angle = (index * Math.PI) / 4
+    expect(position.x).toBeCloseTo(0.7 * Math.cos(angle))
+    expect(position.z).toBeCloseTo(0.7 * Math.sin(angle))
+  })
 })

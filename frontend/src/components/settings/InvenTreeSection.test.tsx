@@ -102,7 +102,8 @@ test('a read-only server names no writer', async () => {
   expect(screen.queryByText(/^Approvals write to this server as/)).toBeNull()
 })
 
-test('a failed read claims nothing of the server', async () => {
+// TODO(#1254): the Name row still says no target is configured.
+test('a failed read leaves the server’s status unknown', async () => {
   await show({}, true)
   expect(fact('InvenTree server')).toBe('Current status unknown')
 })

@@ -6,7 +6,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { captureEditorDefaults, type CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { listedOptions, picker, pickOption } from '#/test/picker'
-import { batch, id, operatorOrigin } from '#/test/records-stage'
+import { batch, id } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { PartCreationFields } from './PartCreationFields'
 
@@ -18,9 +18,11 @@ const withDraft: CaptureSnapshotDto = {
     {
       draft_id: DRAFTED,
       kind: 'category',
-      value: { name: 'Thermistors', description: '', parent: null, default_location: null },
-      origin: operatorOrigin,
-    } as unknown as NonNullable<CaptureSnapshotDto['catalogue_drafts']>[number],
+      value: { name: 'Thermistors', parent: null },
+      version: batch.revision,
+      actor_id: batch.actor_id,
+      created_at: batch.updated_at,
+    },
   ],
 }
 
@@ -101,8 +103,17 @@ test('a parameter is added with its template and mapping, or taken away', async 
   expect(screen.getByText('Choose an observed template.')).toBeVisible()
   expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
 
+  await pick('Parameter template', /^Composition/)
+  await pick('Category parameter mapping', /^Resistors · Composition/)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Parameter value' }), 'Carbon')
+  await press('Save')
+  expect(submit.mock.lastCall![0].parameters).toEqual([
+    { templateId: id(903), mappingId: id(905), value: 'Carbon' },
+  ])
+
+  onDirty.mockClear()
   await press('Remove parameter')
-  expect(onDirty).toHaveBeenCalledTimes(3)
+  expect(onDirty).toHaveBeenCalledOnce()
   await press('Save')
   expect(submit.mock.lastCall![0]).toMatchObject({ parameters: [] })
 })

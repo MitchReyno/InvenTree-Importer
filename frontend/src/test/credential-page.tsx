@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
-import { vi } from 'vitest'
-import type { AgentCredentialMethod } from '@invimport/contracts'
+import { expect, vi } from 'vitest'
+import type { AgentCredentialMethod, AgentProviderId } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { credentialView, type CredentialInputs } from '#/components/settings/agents/credential-view'
 import type { AgentsPage } from '#/components/settings/agents/useAgentsPage'
@@ -14,12 +14,10 @@ export const drafted = { kind: 'hold', hold: hold(1) } as const
 /** No credential client call is expected: nothing here gets as far as a check. */
 export const noChecks = {} as ReturnType<typeof agentsClient>
 
-/** Renders over a page draft that knows this of the shown sign-in method's credential. */
-export function renderOnPage(
-  ui: ReactElement,
-  known: Partial<CredentialInputs>,
-  method: AgentCredentialMethod = 'subscription',
-) {
+type Shown = { provider: AgentProviderId; method: AgentCredentialMethod }
+
+/** Renders over a page draft that knows this of one credential, and refuses to be asked of another. */
+export function renderOnPage(ui: ReactElement, known: Partial<CredentialInputs>, shown: Shown) {
   const calls = { setCredential: vi.fn(), undoCredential: vi.fn() }
   const view = credentialView({
     draft: null,
@@ -31,8 +29,18 @@ export function renderOnPage(
     ...known,
   })
   const page = {
-    form: { watch: () => method },
-    credential: () => view,
+    form: {
+      watch: (field: string) => {
+        expect(field).toBe(`providers.${shown.provider}.authentication`)
+
+        return shown.method
+      },
+    },
+    credential: (provider: AgentProviderId, method: AgentCredentialMethod) => {
+      expect({ provider, method }).toEqual(shown)
+
+      return view
+    },
     ...calls,
   } as unknown as AgentsPage
   render(<AgentsPageContext.Provider value={page}>{ui}</AgentsPageContext.Provider>)

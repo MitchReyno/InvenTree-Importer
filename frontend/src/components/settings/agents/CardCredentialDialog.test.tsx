@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { AgentCredentialMethod, AgentProviderId } from '@invimport/contracts'
@@ -26,7 +26,7 @@ function show(
       onClose={onClose}
     />,
     known,
-    method,
+    { provider, method },
   )
 
   return { onRemove, onClose }
@@ -36,14 +36,14 @@ const offered = (name: RegExp) => screen.queryByRole('button', { name })
 
 const SIGN_OUT = /^(Sign out instead|Remove the unsaved sign-in)$/
 
-test.each<[AgentProviderId, AgentCredentialMethod]>([
-  ['claude', 'subscription'],
-  ['claude', 'api_key'],
-  ['codex', 'api_key'],
-])('a %s %s is pasted and checked', (provider, method) => {
+test.each<[AgentProviderId, AgentCredentialMethod, string, string]>([
+  ['claude', 'subscription', 'Claude subscription token', 'Subscription token'],
+  ['claude', 'api_key', 'Claude API key', 'API key'],
+  ['codex', 'api_key', 'Codex API key', 'API key'],
+])('a %s %s is asked for in “%s”', (provider, method, title, label) => {
   show(provider, method)
-  expect(screen.queryByRole('dialog', { name: /ChatGPT/ })).toBeNull()
-  expect(document.querySelector('input[type="password"], textarea, input')).toBeVisible()
+  const dialog = within(screen.getByRole('dialog', { name: title }))
+  expect(dialog.getByLabelText(label)).toBeVisible()
 })
 
 test('Codex signs in through ChatGPT', () => {
@@ -60,12 +60,12 @@ test('a host profile’s credential is only described', () => {
   expect(screen.queryByRole('textbox')).toBeNull()
 })
 
-test.each<[string, Known, boolean]>([
-  ['none', {}, false],
-  ['one in place', { status: true }, true],
-  ['one only drafted', { draft: drafted }, true],
-  ['one whose place is unknown', { status: undefined, draft: drafted }, false],
-])('with %s, removing it is offered: %#', async (_case, known, offers) => {
+test.each<[string, boolean, Known]>([
+  ['none', false, {}],
+  ['one in place', true, { status: true }],
+  ['one only drafted', true, { draft: drafted }],
+  ['one whose place is unknown', false, { status: undefined, draft: drafted }],
+])('with %s, removing it is offered: %s', async (_case, offers, known) => {
   const { onRemove } = show('claude', 'api_key', known)
   expect(offered(/^Remove key$/) !== null).toBe(offers)
   if (offers) {

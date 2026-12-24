@@ -6,7 +6,7 @@ import { batch, manualClient } from '#/test/operator-review'
 import { render } from '#/test/render'
 import { displaysRestored, RestoredTab } from './RestoredTab'
 
-const routes = {
+const routes: Record<string, BatchRoute> = {
   capture: { tab: 'capture' },
   processing: { tab: 'processing', step: 'overview' },
   lots: { tab: 'review', view: 'lots' },
@@ -14,7 +14,7 @@ const routes = {
   map: { tab: 'review', view: 'map' },
   ready: { tab: 'changes', view: 'ready' },
   added: { tab: 'changes', view: 'added' },
-} as unknown as Record<string, BatchRoute>
+}
 
 test.each([
   ['processing', { processing: true, snapshot: false, cached: false }],
@@ -52,7 +52,7 @@ test('Capture is drawn from the snapshot, with nothing to change', () => {
   expect(evidence.getByRole('button', { name: 'Write a note' })).toBeDisabled()
 })
 
-test('Review’s lots are listed before the live reads land', async () => {
+test('Review’s lots are listed but can’t be selected', async () => {
   show('lots')
   expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeDisabled()
 })

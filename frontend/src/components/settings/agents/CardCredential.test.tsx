@@ -15,7 +15,7 @@ function show(
 ) {
   const card = <CardCredential client={noChecks} provider={provider} host={profile.host} />
 
-  return renderOnPage(card, known, method)
+  return renderOnPage(card, known, { provider, method })
 }
 
 const button = (name: string) => screen.getByRole('button', { name })

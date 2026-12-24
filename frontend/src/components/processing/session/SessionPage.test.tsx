@@ -145,7 +145,9 @@ const both = history([chat], {
 })
 
 test('a session its lot has moved on from can be read but not messaged', async () => {
-  const { reads } = show(both, {
+  // A read pinned to a session names that session as current (`history.service.ts`).
+  const pinned = { ...both, session: { ...both.session, current_attempt_id: H.attempt } }
+  const { reads } = show(pinned, {
     attemptId: H.attempt,
     job: { ...job, attempt_id: H.attempt2 },
   })
@@ -153,6 +155,7 @@ test('a session its lot has moved on from can be read but not messaged', async (
   expect(reads.mock.calls[0]).toContain(H.attempt)
   expect(screen.queryByText(/Attempt 2/)).toBeNull()
   expect(screen.getByText(/Open its newest session to send a message\./)).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
 })
 
 test('a history behind the lot’s newest session waits before sending', async () => {

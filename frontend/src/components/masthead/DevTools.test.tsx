@@ -41,6 +41,8 @@ test('debug mode is turned on and off here', async () => {
   expect(debug).not.toBeChecked()
   await userEvent.click(debug)
   expect(debug).toBeChecked()
+  await userEvent.click(debug)
+  expect(debug).not.toBeChecked()
 })
 
 test('going to the settings closes the popover', async () => {

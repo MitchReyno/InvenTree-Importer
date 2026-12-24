@@ -149,12 +149,11 @@ test('a menu in its own layer is drawn over the page', async () => {
   expect(screen.getByRole('listbox').closest('form')).toBeNull()
 })
 
-test('an option drawn another way is still named by its label', async () => {
+test('an option is drawn as the caller asks, and named by what is drawn', async () => {
   const drawn = (shelf: Shelf, context: string) => <b>{`${context}: ${shelf.id}`}</b>
 
   show({ value: shelves[0], formatOptionLabel: drawn })
   expect(screen.getByText('value: 1')).toBeVisible()
   await userEvent.click(field())
-  expect(screen.getByText('menu: 3')).toBeVisible()
-  expect(screen.getAllByRole('option')).toHaveLength(3)
+  expect(screen.getByRole('option', { name: 'menu: 3' })).toBeVisible()
 })

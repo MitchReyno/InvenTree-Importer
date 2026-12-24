@@ -73,7 +73,7 @@ test('a failed read isn’t taken for no proposals', async () => {
 
 test.each([
   ['an older receipt, replayed, leaves the newer read', '8', '9'],
-  ['a newer receipt is shown at once', '10', '10'],
+  ['a newer receipt takes its place', '10', '10'],
 ])('%s', async (_case, receipt, kept) => {
   const media = (revision: string) =>
     ({ batch_id: mediaId(1), revision }) as unknown as MediaSnapshotDto
