@@ -216,6 +216,17 @@ test('a parent refused after its draft was removed says nothing', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+test('choosing an existing location drops a parent still being read', async () => {
+  const parent = deferred<CaptureObservationDto | null>()
+  const { onChange } = show(drafted, [draft()], async (_, pk) =>
+    pk === '43' ? parent.promise : seen(pk),
+  )
+  await pick('Parent location', /^Drawer 4/)
+  await pick('Default location', /^Shelf 5/)
+  await act(async () => parent.resolve(seen('43')))
+  expect(onChange.mock.calls).toEqual([[{ mode: 'set', value: reference('44') }, [draft()]]])
+})
+
 test('taking the parent away leaves the location’s own refusal', async () => {
   show(drafted, [draft({ parent: reference('43') })], async () => null)
   await pick('Default location', /^Shelf 5/)
