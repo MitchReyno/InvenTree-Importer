@@ -334,7 +334,7 @@ When a revision's values would make its item larger than the session inbox holds
 
 ### Requirement: An identity rests on its lot's observation set
 
-A `/7` `examine-identity/2` that gives anything beyond its markings (a candidate, the maker, an NSN, match notes or a field it could not determine), or that names `identity` among the fields it relies on, SHALL rely on `identity` and cite its lot's observation set. One that does not SHALL be refused with a correctable validation result. One that cites an earlier version of the set SHALL be refused as stale.
+A `/7` `examine-identity/2` that gives anything beyond its markings (a candidate, the maker, an NSN, match notes or a field it could not determine), or that names `identity` among the fields it relies on, SHALL rely on `identity` and cite its lot's observation set. One that does not SHALL be refused with a correctable validation result. One that cites an earlier version of the set SHALL be refused as stale. Each figure in its question material SHALL show only evidence given to the session.
 
 #### Scenario: Undetermined identity without its observation set
 
