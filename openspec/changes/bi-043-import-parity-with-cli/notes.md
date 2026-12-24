@@ -1014,3 +1014,132 @@ Recording the demo showed four things in the real app.
 - **Fixed here.** A template link's row repeated its name in a sentence too long for the tree, so it wrapped away from its label. It now says only which of the two records are new too.
 - **Pre-existing, left open:** a finished round counts as needing attention (#1401), and Changes says for a moment that a new round or preparation is unavailable (#1402).
 - **Pre-existing for Parts, left open:** Records still marks a record New after a round creates it (#1403). Catalogue drafts show it too since #1379.
+
+## PR-J: `/5` changes to existing Parts (2026-12-24)
+
+Task 11, the server half. The pages are task 13 (PR-L). The design is D5 and its state table rows.
+
+### Findings before the build
+
+- **Silently dropped.** Records listed Research's name, description, category and MPN for an existing Part as not supported, but left out a value for a parameter InvenTree already fills, which `review-records` forbids. `research/1` has no supplier field, so a supplier part is always the operator's choice.
+- **No new list path.** The transport already listed a Part's parameters, manufacturer parts and supplier parts, but didn't check company part rows against the Part and company asked for. It does now, so such a list can prove absence.
+- **A refused update stays unknown.** Only a 200 with the planned row confirms, and a 400 stops the run before its stock. So preparation and the executor check first what they can. Units stay with #1380.
+- **Locked Parts.** InvenTree refuses to save a locked Part's parameters while `PART_ENABLE_LOCKING` is on (`check_parameter_save`, part/models.py). Company parts have no such check.
+- **CLI.** A stock import never changes an existing Part's parameters. Only supplier imports do, with `--update-parameters` and no expected value.
+
+### Decisions
+
+The coordinator took these on 2026-12-24.
+
+1. **Absence is per company.** When InvenTree has another number for that company, preparation blocks and names it, so the operator can drop the choice.
+2. **Something already there** at preparation plans nothing; at apply it is a conflict. Values compare exactly as InvenTree returned them. If only the manufacturer part exists, the supplier part names that row.
+3. **Three kinds, one capability kind** (`existing_part_change`).
+4. **`expected` from the page proves nothing.** Preparation and the executor rely on their own reads.
+5. **Any decision that adds to an existing Part** can carry changes, a Part the operator chose included.
+6. **Choices, checkbox values and the lock** are checked by one helper at preparation and in the executor. `/5` fills went through it cheaply, so they are checked too.
+7. **Two PRs.** Task 13 is new, and task 8 waits for it.
+
+### Departures
+
+- **More conflicts than planned:** `part_locked` and `parameter_value_refused`, since the executor makes the same checks as preparation.
+- **A supplier part whose manufacturer part conflicted** has its own result field, `dependency_conflict`, and a refused change names what InvenTree holds in `existing_record`, so a page needn't guess what to blame.
+- **`GET …/records/existing/parts/{part_pk}`** gives what a Part holds, rather than adding lists to the mapped-record read, which is limited to names and descriptions.
+- **The fake** now gives InvenTree's 400 for a value outside a template's choices and for a company without the role, both read from 1.5.0's source. It also gives `template_detail` with a parameter whose template is held.
+- **No baseline run.** Task 11.1 is unticked: the gaps fill, records and `/5` tests were first run with part of the change in place.
+
+### Deferred limits
+
+Follow-ups for the PR body. None is built behaviour that breaks.
+
+- **A second number for one company.** The CLI adds a second MPN beside an existing one; the app blocks. Task 13's page says which number is there.
+- **A SKU already on another Part** isn't looked for, for new or existing Parts. The CLI skips that line.
+- **A template with a selection list** can't be used for a change: its allowed values aren't in the template's reply, so the change is refused.
+- **A locked Part is refused even where `PART_ENABLE_LOCKING` is off**, since the app doesn't read InvenTree's settings.
+- **More than 100 rows** can't be proved in one page, so a Part with more parameters can't be changed. The same limit holds for fills.
+- **A batch without the Match step** can't use changes, since that step's validation makes the reads.
+- **A planned value someone else set** counts as this run's when the run crashed between its intent and its send, since that can't be told from a lost reply. InvenTree holds the approved value either way. A fill of an empty row does the same.
+- **The write window.** An edit made between the last read and the write is overwritten, or gains a second company part. InvenTree has no conditional update.
+
+### Measurement
+
+A throwaway script built one preparation through `buildRealServerPlan` and read it back with `decodeEffectsPlan`: ten lots on ten existing Parts, each adding a manufacturer part and a supplier part, with 200-character notes and two tags.
+
+| Ten lots, each with                                             | Catalogue effects | Plan bytes |
+| --------------------------------------------------------------- | ----------------- | ---------- |
+| No parameter change, no draft                                   | 20                | 22,247     |
+| Three changes                                                   | 50                | 35,147     |
+| Nine changes and a drafted manufacturer                         | 120               | 66,576     |
+| The same, new values of 256 characters over old ones of 256     | 120               | 155,856    |
+| The same, new values of 256 characters over old ones of 500     | 120               | 199,776    |
+| Fifteen such changes and a drafted manufacturer                 | 180               | Over       |
+| Twenty-seven changes of 8 characters and a drafted manufacturer | 300               | 143,976    |
+| Twenty-eight                                                    | 310               | Over       |
+
+The limits stay at 300 effects and 262,144 bytes. Past either, preparation asks for fewer lots (`effects_capacity`). A lot targets a new Part or an existing one, so these replace the 230 of a new-Part lot's plan and don't add to it. Changes have their own section, since fills allow 32 a preparation.
+
+### Pre-review impact check
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a step kind** (`parameter_fill`, `create_manufacturer`). In `contracts/src`: `effects.ts`. In `intake-server/src/execution`: `schema.ts`, and in `effects/` `catalogue-plan`, `catalogue-records`, `deleted-parent.service`, `deleted-records`, `effects-capability`, `stage-effects-apply.service`, `stage-effects-scope` and `state-rules`. In `inventory/`: `transport.ts`. In `review/`: `effects-preview`, `preparation/preparation-tree` and `stage-plan.service`. Each covers the three kinds, except `stage-effects-scope`, which is gaps fills only, and `catalogue-plan`, which is creates only. `frontend/src/changes/catalogue-results.ts` is task 13's.
+- **Places that name a conflict** (`parameter_filled`, `part_missing`, `own_record_missing`): `effects.ts`, `schema.ts`, the migration, `effects-state.service`, `deleted-parent.service`, `stage-effects-apply.service` and the frontend's `EffectOutcome.tsx`, whose type makes it name all five new ones.
+- **Places keyed on the plan's version** (`FIFTH_EFFECTS_VERSION`): the encoder, decoder, capability, fill checks, plan builder and preparation tree. None asks whether a plan has any changes to decide what its version allows.
+- **Readers of a parameter confirmation** (`fillConfirmations`, `parameterConfirmations`): a change is not a fill, so the readers of fills (field questions, datasheet material, Match's confirmed fills) leave it out. The records read, Capture's edit check and review facts read both.
+- **`/1` to `/4`:** their plans have no `existingPartChanges`, and the decoder refuses one. Their byte and digest tests pass unchanged, a lot without changes has the same review facts, and a `/4` fill makes the same reads as before.
+- **Rules shared by preparation and the executor:** `parameterFinding`, `absenceFinding` and `valueRefusal`. Neither has its own copy.
+
+### Adversarial pass
+
+What can land between a change's calls:
+
+| Between                                  | Event                                            | Result                                                                      |
+| ---------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------- |
+| Review, preparation                      | The value, lock, template or company changes     | Blocked, naming which                                                       |
+| Review, approval                         | The operator edits or clears the choice          | The review no longer counts; the lot is reviewed again                      |
+| Review, preparation                      | The lot's Part is changed                        | The choice waits; it counts again if the Part is chosen again               |
+| Approval, the step's reads               | Anyone changes, deletes or adds the record       | A conflict naming what InvenTree holds; the stock is still added            |
+| The same                                 | Someone sets the very value planned              | `existing_value_changed`: this run didn't write it                          |
+| The last read, the write                 | Someone edits the value                          | Overwritten; no conditional update                                          |
+| The same                                 | Someone adds a company part with another number  | InvenTree keeps both                                                        |
+| The same                                 | Someone locks the Part or deletes a named record | InvenTree refuses the write; unknown, and the run stops                     |
+| The write, its confirmation              | Crash, stop, cancel or lost reply                | A change is settled by reading its row; a create without a PK stays unknown |
+| Manufacturer part settled, supplier part | The manufacturer part conflicted                 | Ruled out as `dependency_conflict`, never sent without its maker            |
+| The same                                 | The manufacturer part this run made is deleted   | Ruled out as `target_deleted`                                               |
+
+Also tried:
+
+- **Two lots** with one value, different values, a fill beside a change, one company by observation and by draft, and different numbers.
+- **Values** with outer spaces, HTML, the value already there, and 256 and 500 characters.
+- **Lists** refused, miscounted, repeating a row, longer than a page, or holding another Part's or company's row.
+- **`/5` plan bytes** with a change missing its step, a repeated target, an unselected Part, an unknown field or a missing draft. The decoder refuses each.
+- **`expected` from a page** that names another row, or a value InvenTree never had. Preparation blocks it.
+
+What it found, each fixed: the fake answered 501 to a value outside a template's choices and to a company without the role, where 1.5.0's source gives a 400, so a race the test reached could not be told from a gap in the fake; and the sequence test stopped following recovery offers once a changed row was deleted.
+
+### Guards proved by removing them
+
+Each was taken out alone, the named test failed, and it was put back.
+
+| Guard removed                                                       | Fails                                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| The executor's value comparison                                     | Scenario and sequence tests                                                                |
+| Its lock check                                                      | Scenario and sequence tests                                                                |
+| Its company part list                                               | Scenario and sequence tests                                                                |
+| The complete-list proof                                             | Scenario test                                                                              |
+| Ruling out after a manufacturer part's conflict                     | Scenario test; sequence test by coverage                                                   |
+| A supplier part waiting for its manufacturer part                   | Unit test                                                                                  |
+| The `/5` fills' lock and template checks                            | Sequence test                                                                              |
+| Preparation's value comparison, lock check and template check, each | Preparation tests                                                                          |
+| Preparation's unread list, another number and company role, each    | Preparation tests                                                                          |
+| Two lots having to agree                                            | Preparation tests                                                                          |
+| Approval's rebuild from the retained reads                          | Preparation tests                                                                          |
+| The changes in a lot's review facts                                 | Unit test. The preparation tests still pass, since an edit also moves the batch's revision |
+
+### Seed search
+
+The sequence test (`apply.service.existing-parts-sequence.integration.test.ts`) lands 31 kinds of event before the run or between a step's last read and its write, then random ones between any two calls. Its default seeds, 1 to 39, reach every kind of outcome.
+
+The wide search ran seeds 29 to 68 and 101 to 458, in parts. Two failed, both on the test's own model, and both pass since:
+
+- **Seed 266:** a crash before the send, then someone set the planned value. The check confirmed it (see the deferred limits).
+- **Seed 399:** the Part was deleted between its own read and its parameter list. InvenTree deletes a Part's parameters with it and doesn't check the Part in that list, so the change settles as `parameter_missing`, which is true, and sends nothing.
