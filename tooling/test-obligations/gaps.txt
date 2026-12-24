@@ -28,8 +28,6 @@ flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
 frontend/src/agents/useSessionList.ts unit-test
 frontend/src/attention/useBatchAttention.ts unit-test
-frontend/src/browser/useOutOfView.ts unit-test
-frontend/src/browser/usePastedFiles.ts unit-test
 frontend/src/components/AppSkeleton.tsx unit-test
 frontend/src/components/agents/AgentSessionCell.tsx unit-test
 frontend/src/components/agents/AgentsSkeleton.tsx unit-test
@@ -107,7 +105,6 @@ frontend/src/components/media/SubjectAttachmentChoice.tsx unit-test
 frontend/src/components/media/UploadTile.tsx unit-test
 frontend/src/components/media/fixtures/EvidenceDragProof.tsx unit-test
 frontend/src/components/media/fixtures/GroupedCaptureProof.tsx unit-test
-frontend/src/components/media/useSlotFileDrop.ts unit-test
 frontend/src/components/operations/LiveUpdates.tsx unit-test
 frontend/src/components/operations/LocalSetup.tsx unit-test
 frontend/src/components/operations/LocalSetupSkeleton.tsx unit-test
@@ -149,7 +146,6 @@ frontend/src/components/processing/figures/FigureThumbnails.tsx unit-test
 frontend/src/components/processing/figures/FigureTile.tsx unit-test
 frontend/src/components/processing/figures/FigureWholePage.tsx unit-test
 frontend/src/components/processing/figures/QuestionFigureDialog.tsx unit-test
-frontend/src/components/processing/figures/useRetriedImage.ts unit-test
 frontend/src/components/processing/fixtures/question-figures.ts unit-test
 frontend/src/components/processing/fixtures/session-history.ts unit-test
 frontend/src/components/processing/history-row-styles.ts unit-test
@@ -247,7 +243,6 @@ frontend/src/components/settings/agents/StepInstructions.tsx unit-test
 frontend/src/components/settings/agents/StepModels.tsx unit-test
 frontend/src/components/settings/agents/TagSuggestionsForm.tsx unit-test
 frontend/src/components/settings/agents/WebResearchForm.tsx unit-test
-frontend/src/components/settings/agents/useRegionVisible.ts unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
 frontend/src/components/ui/BulkBar.tsx unit-test
 frontend/src/components/ui/DebugPanel.tsx unit-test
@@ -262,7 +257,6 @@ frontend/src/components/ui/TargetChip.tsx unit-test
 frontend/src/components/ui/WritesBlockedNotice.tsx unit-test
 frontend/src/components/ui/fixtures/ComponentGallery.tsx unit-test
 frontend/src/components/ui/icons.tsx unit-test
-frontend/src/components/ui/useRovingFocus.ts unit-test
 frontend/src/context/AgentsPageContext.ts unit-test
 frontend/src/context/HeaderObservationsContext.tsx unit-test
 frontend/src/context/RefreshSignalContext.ts unit-test
@@ -287,13 +281,10 @@ frontend/src/forms/SearchablePicker.tsx unit-test
 frontend/src/header/useCachedBatchReads.ts unit-test
 frontend/src/header/useHeaderObservations.ts unit-test
 frontend/src/header/useTargetNavigation.ts unit-test
-frontend/src/lifecycle/useDraftHandle.ts unit-test
-frontend/src/lifecycle/useMountSignal.ts unit-test
 frontend/src/main.tsx unit-test
 frontend/src/media/pan-zoom-controller.ts unit-test
 frontend/src/media/useFigurePagePreview.ts unit-test
 frontend/src/media/useUploadQueue.ts unit-test
-frontend/src/operator/useReviewKeyboard.ts unit-test
 frontend/src/processing/useBatchActivity.ts unit-test
 frontend/src/processing/useQuestionsWithDrafts.ts unit-test
 frontend/src/processing/useSessionHistory.ts unit-test
