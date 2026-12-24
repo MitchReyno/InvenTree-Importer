@@ -13,8 +13,9 @@ import {
   categoryDeleted,
   madeBefore,
   refusal,
+  templateChanged,
 } from '#/components/changes/fixtures/catalogue-round'
-import { effectTitle, heldBack, partNeverMade, refusalText } from './catalogue-results'
+import { effectTitle, heldBack, partNeverMade, refusalText, waitingFor } from './catalogue-results'
 
 type Results = Parameters<typeof catalogueRun>[0]
 
@@ -145,4 +146,42 @@ it('a Part’s records and its stock know when that Part will never be made', ()
   }
   const { effect, effects } = resultOf(PARAMETER_KEY)
   expect(partNeverMade(effect, effects)).toBe(false)
+})
+
+describe('what an unsent effect waits for', () => {
+  const waits = (key: string, results: Results) => {
+    const { effect, effects } = resultOf(key, results)
+    return waitingFor(effect, effects, catalogueBatch)
+  }
+
+  const inspected = (
+    key: string,
+    verification: 'matches' | 'missing_or_changed' | 'unavailable',
+  ) => {
+    const made = madeBefore(PART_KEY)
+    return { ...made, [key]: { ...made[key], verification } }
+  }
+
+  it('is a record its input names, once an inspection finds that changed', () => {
+    expect(waits(PARAMETER_KEY, templateChanged())).toEqual([
+      'the new parameter template “Access time”',
+    ])
+    expect(waits(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toEqual([])
+  })
+
+  it('is a record it depends on, changed or unreadable, but not one that matches', () => {
+    expect(waits(PART_KEY, inspected(KEYS.gradeLink, 'missing_or_changed'))).toEqual([
+      'the new template link “Grade in EPROM”',
+    ])
+    expect(waits(PART_KEY, inspected(KEYS.maker, 'unavailable'))).toEqual([
+      'the new manufacturer “SEEQ”',
+    ])
+    expect(waits(PART_KEY, inspected(KEYS.maker, 'matches'))).toEqual([])
+  })
+
+  it('is nothing for what never will be sent, or was', () => {
+    const changed = inspected(KEYS.eprom, 'missing_or_changed')
+    expect(waits(PART_KEY, { ...changed, [PART_KEY]: RULED_OUT })).toEqual([])
+    expect(waits(KEYS.gradeLink, changed)).toEqual([])
+  })
 })

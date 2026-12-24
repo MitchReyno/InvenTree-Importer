@@ -82,6 +82,9 @@ function dependantsOf(effect: Effect, effects: Effects) {
   })
 }
 
+const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
+  `${catalogueNoun(effect)} “${recordName(effect, effects, batch)}”`
+
 /** The records an unknown catalogue create holds back, by name. */
 export function heldBack(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
   if (!isCatalogueCreate(effect) || effect.certainty !== 'unknown') {
@@ -90,8 +93,28 @@ export function heldBack(effect: Effect, effects: Effects, batch: CaptureSnapsho
   return dependantsOf(effect, effects).map((item) =>
     item.kind === 'create_part'
       ? `Part “${item.inputs.name}” with its records and stock`
-      : `${catalogueNoun(item)} “${recordName(item, effects, batch)}”`,
+      : quoted(item, effects, batch),
   )
+}
+
+/**
+ * The records of this round an unsent effect waits for: each it depends on, or names in its input,
+ * that an inspection found changed or couldn't read (`neededCatalogueCreates`, `recordUsable`).
+ */
+export function waitingFor(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+  if (effect.certainty !== 'none' || effect.target_deleted || effect.recovery_action) {
+    return []
+  }
+  const needed = [...effect.dependencies, ...Object.values(effect.inputs)]
+  return effects
+    .filter(
+      (item) =>
+        isCatalogueCreate(item) &&
+        needed.includes(item.operation_key) &&
+        item.certainty === 'confirmed' &&
+        (item.verification === 'missing_or_changed' || item.verification === 'unavailable'),
+    )
+    .map((item) => `the new ${quoted(item, effects, batch)}`)
 }
 
 const FIELDS: Record<string, string> = {

@@ -1034,12 +1034,12 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
   {
     code: 'prior_record_unconfirmed',
     message:
-      'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. To go on, choose or draft another: a category, parameter, template link or manufacturer in Review › Records, or a location or supplier in Capture › Batch settings.',
+      'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
   {
     code: 'prior_record_spec_changed',
     message:
-      'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. To go on, change the draft back, or choose another record: a category, parameter, template link or manufacturer in Review › Records, or a location or supplier in Capture › Batch settings.',
+      'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
 ]
 for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {

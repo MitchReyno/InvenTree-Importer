@@ -21,11 +21,14 @@ import {
   categoryDeleted,
   madeBefore,
   refusal,
+  templateChanged,
+  valueIssue,
 } from './catalogue-round'
 
 /**
  * Owned browser fixture for the catalogue records a round creates, one state under another:
- * blocked, as a Tree, rounds with a lost, a refused and a ruled-out create, then ready By type.
+ * blocked, as a Tree, rounds with a lost, a refused, a ruled-out and a changed create, then ready
+ * By type.
  * Nothing reaches an API, provider or InvenTree.
  */
 const scope = {
@@ -54,6 +57,7 @@ const rounds = [
   round(1, { ...madeBefore(KEYS.maker), [KEYS.maker]: LOST }),
   round(2, { ...madeBefore(KEYS.accessTime), [KEYS.accessTime]: refusal('units') }),
   round(3, categoryDeleted()),
+  round(4, templateChanged()),
 ]
 
 const nothing = () => undefined
@@ -65,6 +69,7 @@ export function CatalogueChangesProof() {
       <Main>
         <PageStack>
           <ApprovalCheck batch={catalogueBatch} issues={catalogueIssues} />
+          <ApprovalCheck batch={catalogueBatch} issues={[valueIssue]} />
           <PreparationTreeView
             label="By category"
             items={categoryTree(withCatalogueDetails(catalogueNodes, cataloguePreview))}

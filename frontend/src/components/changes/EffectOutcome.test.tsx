@@ -492,3 +492,17 @@ test('a long list of records held back ends with a count', () => {
     /category “C8” and 3 more\.$/,
   )
 })
+
+test('an effect that waits for several changed records asks for each to be put right', () => {
+  render(
+    <EffectOutcome
+      effect={fill({ kind: 'create_part', inputs: { name: '27C256' } })}
+      waitingFor={['the new category “EPROM”', 'the new manufacturer “SEEQ”']}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(screen.getByText(/^Not sent: it waits for/)).toHaveTextContent(
+    'the new category “EPROM”, the new manufacturer “SEEQ”. The latest inspection found each changed in InvenTree, or couldn’t read it. This can be sent once an inspection finds each as it was created.',
+  )
+})

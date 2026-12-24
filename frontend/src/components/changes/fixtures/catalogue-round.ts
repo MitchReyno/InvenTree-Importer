@@ -41,6 +41,7 @@ export const KEYS = Object.fromEntries(
   Object.keys(DRAFTS).map((name, index) => [name, id(901 + index)]),
 ) as Record<DraftName, string>
 export const PART_KEY = id(950)
+const CREATE_KEYS: ReadonlySet<string> = new Set(Object.values(KEYS))
 
 const observation = (n: number, model: string, pk: string, label: string, mapping = {}) => ({
   id: id(n),
@@ -448,6 +449,43 @@ export function categoryDeleted(): Record<string, Result> {
   }
 }
 
+/** A round stopped once its Part was made, whose new template was then changed and inspected. */
+export function templateChanged(): Record<string, Result> {
+  const made = madeBefore(PARAMETER_KEY)
+  return {
+    ...made,
+    [KEYS.accessTime]: { ...made[KEYS.accessTime], verification: 'missing_or_changed' },
+  }
+}
+
+const isUsable = ({ certainty, verification }: SupportedEffectResultDto) =>
+  certainty === 'confirmed' && (verification === null || verification === 'matches')
+
+/**
+ * What an inactive round offers for an effect, as `supportedEffectResultState` decides it: nothing
+ * to resume while any result is unknown, or while a catalogue create or stock line it needs isn't
+ * usable (`withUnconfirmedDependencies`).
+ */
+function offered(
+  effect: SupportedEffectResultDto,
+  all: readonly SupportedEffectResultDto[],
+): SupportedEffectResultDto['recovery_action'] {
+  if (effect.target_deleted) {
+    return null
+  }
+  if (effect.certainty !== 'none') {
+    return effect.remote_pks.length === 1 ? 'verify_effect' : null
+  }
+  const named = [...effect.dependencies, ...Object.values(effect.inputs)]
+  const held = all.some(
+    (item) =>
+      named.includes(item.operation_key) &&
+      (CREATE_KEYS.has(item.operation_key) || item.operation_key === LOT) &&
+      !isUsable(item),
+  )
+  return held || all.some(({ certainty }) => certainty === 'unknown') ? null : 'resume_effect'
+}
+
 /** A round that stopped to be checked, with what became of each effect its results name. */
 export function catalogueRun(results: Record<string, Result>): ManualRunDto {
   const all: Effect[] = [
@@ -461,10 +499,14 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
       inputs: {},
     },
   ]
-  const supported = all.map((effect) => ({
+  const states = all.map((effect) => ({
     ...effect,
     ...UNSENT,
     ...results[effect.operation_key],
+  }))
+  const supported = states.map((effect) => ({
+    ...effect,
+    recovery_action: offered(effect, states),
   }))
   const part = supported.find((effect) => effect.operation_key === PART_KEY)!
   const unknown = supported.some((effect) => effect.certainty === 'unknown')
@@ -530,7 +572,7 @@ export const catalogueIssues: ManualIssueDto[] = [
   {
     code: 'catalogue_record_exists',
     message:
-      'InvenTree would refuse the new category parameter: it already has this record. Use it instead.',
+      'InvenTree would refuse the new template link: it already has this record. Use it instead.',
     lot_id: LOT,
     run_id: null,
     catalogue: {
@@ -548,6 +590,56 @@ export const catalogueIssues: ManualIssueDto[] = [
     catalogue: { draft_id: DRAFTS.grade, kind: 'parameter_template', existing: null },
   },
 ]
+
+/** What blocks a later round whose drafts an earlier one used, and InvenTree or Capture changed. */
+export const earlierRunIssues: ManualIssueDto[] = [
+  {
+    code: 'target_choice_changed',
+    message:
+      'The record an earlier run made for the new parameter “Grade” can no longer be used. Look at it in InvenTree, or draft a new one.',
+    lot_id: LOT,
+    run_id: null,
+    catalogue: { draft_id: DRAFTS.grade, kind: 'parameter_template', existing: null },
+  },
+  {
+    code: 'inventory_read_unavailable',
+    message:
+      'The record an earlier run made for the new manufacturer “SEEQ” couldn’t be read in InvenTree. If it was deleted there, draft a new one.',
+    lot_id: LOT,
+    run_id: null,
+    catalogue: { draft_id: DRAFTS.maker, kind: 'manufacturer', existing: null },
+  },
+]
+
+/** What preparation says of a draft an earlier run used that it can't use again. */
+export const priorDraftIssues: ManualIssueDto[] = [
+  {
+    code: 'prior_record_spec_changed',
+    message:
+      'The new category “Memory” was changed after an earlier run used it. Change it back, or draft a new one.',
+    lot_id: LOT,
+    run_id: null,
+    catalogue: { draft_id: DRAFTS.memory, kind: 'category', existing: null },
+  },
+  {
+    code: 'prior_record_unconfirmed',
+    message:
+      'The new template link was used by an earlier run that hasn’t confirmed its record. Check that run, or draft a new one.',
+    lot_id: LOT,
+    run_id: null,
+    catalogue: { draft_id: DRAFTS.gradeLink, kind: 'category_parameter', existing: null },
+  },
+]
+
+/** A Part's value that isn't one of its new parameter's choices, found when its lot is reviewed. */
+export const valueIssue: ManualIssueDto = {
+  code: 'catalogue_value_refused',
+  message:
+    'InvenTree would refuse “Comm”: it isn’t one of the choices of the new parameter “Grade”. Change the value or the draft.',
+  lot_id: LOT,
+  run_id: null,
+  catalogue: { draft_id: DRAFTS.grade, kind: 'parameter_template', existing: null },
+}
 
 /** The batch once its manufacturer is renamed to text InvenTree would refuse, with that issue. */
 export const refusedText = {

@@ -24,6 +24,7 @@ import {
   categoryDeleted,
   madeBefore,
   refusal,
+  templateChanged,
 } from './fixtures/catalogue-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
@@ -1329,6 +1330,22 @@ describe('Added for a round that creates catalogue records', () => {
       'InvenTree refused this manufacturer without naming a field',
     )
     expect(round.queryByRole('link', { name: /See in/ })).not.toBeInTheDocument()
+  })
+
+  it('a value whose new template was changed says what it waits for, and offers no resume', () => {
+    const round = show(templateChanged())
+    const values = round.getAllByText('Create mapped parameter', { selector: 'strong' })
+    const [held, next] = values.map((title) => title.parentElement!)
+    expect(held).toHaveTextContent(
+      'Not sent: it waits for the new parameter template “Access time”. The latest inspection found it changed in InvenTree, or couldn’t read it. This can be sent once an inspection finds it as it was created.',
+    )
+    expect(within(held).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(next).getByRole('button', { name: /^Resume/ })).toBeVisible()
+    expect(
+      within(row(round, 'Create new parameter template: Access time')).getByRole('button', {
+        name: /^Inspect/,
+      }),
+    ).toBeVisible()
   })
 
   it('a deleted category rules out its Part and what goes on it, and promises neither', () => {

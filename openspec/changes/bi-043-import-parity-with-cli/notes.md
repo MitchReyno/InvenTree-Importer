@@ -828,14 +828,28 @@ What Changes, Review and Added show for the four creates. No server code changed
 ### Decisions
 
 - **Names.** The rows use Review's words: "Parameter templates", "Template links". A link's row says "Adds the parameter Access time (new) to the category EPROM (new)". A category's row says what it is under, or "Top level".
+
 - **New companies are in the category tree.** That view left out every company, so a new manufacturer had no row there. It now leaves out only companies InvenTree has. New supplier companies from Batch settings show there too. New templates and companies follow the categories and Parts. The location tree still holds only locations, stock and attachments.
+
 - **The case-only note** is part of its record's row, in both views. Nothing reads it to hold approval.
+
 - **Links to a draft** use the Records address with `draft:<id>`, which the page already used for categories and templates. A retired draft has no link.
+
 - **An Added row names what was sent**, not what the draft says now, since the two can differ.
+
 - **A refusal that names no field** says InvenTree may already have the record. The three such refusals recorded in design D4 are all duplicates.
+
 - **What an unknown create holds back** is listed on that create's row: the catalogue records and Parts not sent, at most eight by name. A Part stands for its records and stock.
+
 - **A ruled-out Part** said "Not created yet", and its parameters said the Part was deleted, though it never existed. Both now say a record the Part needs was deleted. A stock result doesn't say which Part it is of, so its text covers its Part, its location and what the Part needs.
+
 - **Parameters, manufacturer parts and supplier parts never sent** now name each record that could have gone, because a `/5` round also rules them out for a deleted template or company.
+
+- **A value its new parameter would refuse** (`catalogue_value_refused`) links to the draft and to the lot's Part, because either can be changed. With the draft retired, only the Part is linked.
+
+- **Refusals that carry only a code** (`prior_record_unconfirmed`, `prior_record_spec_changed`) still come from approval, and from preparing a new location or supplier. The text sends a location or supplier to Batch settings. For any other record it says to prepare the lots again, since preparation names the draft.
+
+- **An unsent effect waiting for a changed record** names it and offers no resume, following the server's `neededCatalogueCreates`. The record's own row offers the inspection that can release it.
 
 ### Found and fixed
 
@@ -843,7 +857,6 @@ What Changes, Review and Added show for the four creates. No server code changed
 
 ### Open items
 
-- **`prior_record_unconfirmed` and `prior_record_spec_changed` can't name the draft.** The refusal carries only a code. The text now covers all six kinds of record and where each is changed. Naming it needs `priorRecord`'s callers to block the preparation with `draftIssue`, whose `catalogue` field the interface already links.
 - **`prior_part_spec_changed`** has no message of its own either, and predates this change.
 - **Refused creates (#1244)** still can't be settled from the page. The row names the refused fields and links to the draft, and the round stays open.
 - Unticking a lot leaves new templates and companies counted until the lots are prepared again, as companies already were. The tree doesn't say which lots use them, and approval waits meanwhile.
@@ -873,3 +886,26 @@ Searches ran over `frontend/src`, leaving out tests.
 | A deployment before `/5`                                         | The lot is blocked with the server's reason, and Records keeps its own wording |
 
 The fixture `catalogue-round.ts` is checked against the contracts, and its effects were compared once by hand with `supportedEffectsPreview` of the server's `cataloguePlan` fixture: the same kinds, labels, input names, order and dependency rule. Its node keys follow `preparation-tree.ts`. The existing `changes` proof page renders the same as before this change.
+
+### Merge of the server half (`0c3dc65e2`)
+
+Only `notes.md` conflicted. The other files merged without overlap, and `design.md`, `tasks.md` and the specs are the server half's.
+
+**Impact check**
+
+- `git grep "resumable\|recovery_action"` over `frontend/src`: the only offer of a resume is the button in `EffectOutcome.tsx`, shown when the server sends `recovery_action`. A held effect sends none, so its row needed only the reason.
+- `git grep "\.issues"`: `ApprovalCheck.tsx` and `PreparationIssues.tsx` still are the two lists that link to a draft. Review's lot panel shows `ManualIssue` messages without links only when the operator review is unavailable, and the message names the draft.
+- `git grep "target_choice_changed\|inventory_read_unavailable"`: no code branches on them, so an issue links to its draft by its `catalogue` field, whatever its code.
+- `git grep "category parameter"`: only the issue fixture still used the old noun. It now says "template link", as the server does.
+
+**Adversarial pass**
+
+| Tried                                                                   | Result                                                                                                                          |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| A template changed after its Part was made                              | Only the value that names it waits. The Part's other values keep their resume                                                   |
+| A record inspected as unreadable, or as matching                        | Unreadable waits, matching doesn't                                                                                              |
+| A waiting effect that is also ruled out                                 | It says it never will be sent, not that it waits                                                                                |
+| A needed record whose create is unknown                                 | The effect doesn't say it waits; the create's own row lists what it holds back                                                  |
+| A refused value whose lot has left the batch, or whose draft is retired | The link that still leads somewhere stays; with neither, the lot's link is used                                                 |
+| The proof rounds against `supportedEffectResultState`                   | They offered no action on any effect, which an inactive round never does. The fixture now derives each offer as the server does |
+| Approval refused for a draft another round used meanwhile               | The text's way on works: preparing again returns the issue that names the draft                                                 |

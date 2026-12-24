@@ -7,9 +7,12 @@ import {
   BATCH_ID,
   DRAFTS,
   LOT,
+  PART,
   catalogueBatch,
   catalogueIssues,
+  priorDraftIssues,
   refusedText,
+  valueIssue,
 } from '#/components/changes/fixtures/catalogue-round'
 import { ApprovalCheck } from './ApprovalCheck'
 
@@ -78,6 +81,25 @@ describe('ApprovalCheck', () => {
       'href',
       expect.stringContaining(`/review/lots/${LOT}`),
     )
+  })
+
+  it('a value outside its new parameter’s choices opens the draft or the Part', () => {
+    render(<ApprovalCheck batch={catalogueBatch} issues={[valueIssue]} />)
+    const item = within(screen.getByRole('listitem'))
+    expect(item.getByRole('link', { name: 'Open draft' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/review/records/parameter_template/draft'),
+    )
+    expect(item.getByRole('link', { name: 'Open Part' })).toHaveAttribute(
+      'href',
+      `#${BATCH_ID}/review/records/part/${PART}`,
+    )
+  })
+
+  it('a draft an earlier run used opens in Review', () => {
+    render(<ApprovalCheck batch={catalogueBatch} issues={priorDraftIssues} refused />)
+    expect(screen.getAllByRole('link', { name: 'Open draft' })).toHaveLength(2)
+    expect(screen.queryByRole('link', { name: 'Open lot' })).not.toBeInTheDocument()
   })
 
   it('before new catalogue records can be created, says why the lot can’t be approved', () => {

@@ -21,6 +21,7 @@ import {
   heldBack,
   isCatalogueCreate,
   partNeverMade,
+  waitingFor,
 } from '#/changes/catalogue-results'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
@@ -375,6 +376,7 @@ export function RoundOutcome({ batch, run, busy, command, targetUrl, writesTo }:
           effect={effect}
           title={effectTitle(effect, effects, batch)}
           heldBack={heldBack(effect, effects, batch)}
+          waitingFor={waitingFor(effect, effects, batch)}
           partNeverMade={partNeverMade(effect, effects)}
           busy={busy}
           unstarted={unstarted}

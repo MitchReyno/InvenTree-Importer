@@ -8,8 +8,12 @@ import {
   cataloguePreview,
   catalogueNodes,
   catalogueRun,
+  earlierRunIssues,
+  priorDraftIssues,
   refusal,
   refusedText,
+  templateChanged,
+  valueIssue,
 } from './catalogue-round'
 
 test('the catalogue round’s fixtures are shapes the server can send', () => {
@@ -24,10 +28,17 @@ test('the catalogue round’s fixtures are shapes the server can send', () => {
       }),
     'a lost create': () => validate('ManualRun', catalogueRun({ [KEYS.memory]: LOST })),
     'a refusal': () => validate('ManualRun', catalogueRun({ [KEYS.grade]: refusal('choices') })),
+    'a changed template': () => validate('ManualRun', catalogueRun(templateChanged())),
     'its issues': () =>
       validate('ManualPreparationResult', {
         status: 'blocked',
-        issues: [...catalogueIssues, refusedText.issue],
+        issues: [
+          ...catalogueIssues,
+          ...earlierRunIssues,
+          ...priorDraftIssues,
+          refusedText.issue,
+          valueIssue,
+        ],
       }),
   }
   for (const [name, check] of Object.entries(read)) {
