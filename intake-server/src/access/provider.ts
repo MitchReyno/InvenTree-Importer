@@ -1,5 +1,5 @@
 import * as oidc from 'openid-client'
-import { readCurrentUser } from '#/execution/server-identity.ts'
+import { readCurrentUser, readRoles, type RoleMap } from '#/execution/server-identity.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { clock, timeoutSignal } from '#/time/clock.ts'
@@ -30,6 +30,25 @@ export type RefreshOutcome =
   | { kind: 'unspent'; reason: string }
   /** Sent, with no usable answer: the token may be spent. */
   | { kind: 'unknown' }
+
+/** What InvenTree said when asked for a token's roles. */
+export type RolesAnswer =
+  | { kind: 'roles'; roles: RoleMap }
+  /** The token no longer works. */
+  | { kind: 'rejected' }
+  /** It answered, but not with the user's roles. */
+  | { kind: 'unusable' }
+  | { kind: 'unreachable' }
+
+/** A gateway in front of InvenTree answering that InvenTree is away. */
+const AWAY: ReadonlySet<number> = new Set([502, 503, 504])
+
+function refusalOf(status: number) {
+  if (status === 401) {
+    return 'rejected'
+  }
+  return AWAY.has(status) ? 'unreachable' : 'unusable'
+}
 
 /** One sign-in's own values, kept from the request until its callback. */
 export interface LoginSecrets {
@@ -240,6 +259,31 @@ export function identityProvider(settings: {
         throw new ProviderError('provider_unreachable', reasonOf(error))
       } finally {
         cancel()
+      }
+    },
+
+    /** The user's roles. A failure to connect, or `limit` running out, is `unreachable`. */
+    async roles(accessToken: string, limit: AbortSignal): Promise<RolesAnswer> {
+      let reply: Response
+      try {
+        reply = await fetch(new URL('/api/user/me/roles/', issuer), {
+          headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+          redirect: 'manual',
+          signal: limit,
+        })
+      } catch {
+        return { kind: 'unreachable' }
+      }
+      if (reply.status !== 200) {
+        // The status decides: an error page can be too large to read, or cut off.
+        await reply.body?.cancel().catch(() => undefined)
+        return { kind: refusalOf(reply.status) }
+      }
+      try {
+        const reads = { currentUserRoles: async () => reply }
+        return { kind: 'roles', roles: await readRoles(reads, { targetId: '', contextId: '' }) }
+      } catch {
+        return { kind: limit.aborted ? 'unreachable' : 'unusable' }
       }
     },
 

@@ -133,7 +133,7 @@ export function planCapacityIssue(plan: ExecutablePlan) {
 }
 
 /** Matches the `preview_bytes` and `response_bytes` checks on a retained preparation. */
-const MAX_PREVIEW_BYTES = 245760
+export const MAX_PREVIEW_BYTES = 245760
 
 /** Long stock notes can fill the preview the operator approves before they fill the plan. */
 export function previewCapacityIssue(response: ManualPreparationResultDto) {

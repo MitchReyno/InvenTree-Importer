@@ -64,6 +64,16 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
     reportedUser?: number
   } = {}
 
+  const everything = ['view', 'add', 'change', 'delete']
+  /** Every user's roles; a test removes what it needs to. */
+  const roles: Record<string, string[] | null> = {
+    part: everything,
+    part_category: everything,
+    stock: everything,
+    stock_location: everything,
+    purchase_order: everything,
+  }
+
   const secret = () => {
     const value = opaque()
     secrets.push(value)
@@ -159,6 +169,13 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
       const pk = faults.reportedUser ?? pair.userId
       return send(res, 200, { pk, username: `user-${pk}` })
     }
+    if (pathname === '/api/user/me/roles/') {
+      // InvenTree's `RoleDetails`: 401 for a token that no longer works, else every ruleset.
+      const token = req.headers.authorization?.replace(/^Bearer /, '')
+      return pairs.some((candidate) => candidate.access === token)
+        ? send(res, 200, { roles, permissions: {}, is_staff: false, is_superuser: false })
+        : send(res, 401, { detail: 'Authentication credentials were not provided.' })
+    }
     // DOT accepts the client's ID and secret in the form (`authenticate_client`).
     if (
       body?.get('client_id') !== TEST_CLIENT.id ||
@@ -196,6 +213,7 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
     faults,
     requests,
     secrets,
+    roles,
     /** Pairs still usable. */
     pairs,
     /** A browser signed in to InvenTree as `userId` opens the address and agrees. */

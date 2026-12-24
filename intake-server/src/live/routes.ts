@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import type { WebSocket } from 'ws'
 import { LIVE_PROTOCOL, type LiveFrameDto } from '@invimport/contracts'
-import { authorizeLive } from '#/api/server.ts'
+import { LIVE_ROUTE, liveAuthority, refuseLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.service.ts'
@@ -45,7 +45,7 @@ export function registerLive(
       }
     })
     scope.get(
-      '/api/v1/live',
+      LIVE_ROUTE,
       {
         websocket: true,
         preValidation: async (request, reply) => {
@@ -54,12 +54,7 @@ export function registerLive(
             !configured ||
             sockets.size >= MAX_CONNECTIONS
           ) {
-            return reply.code(403).send({
-              code: 'live_unavailable',
-              message: 'Live connection unavailable.',
-              recovery: 'refresh',
-              correlation_id: request.id,
-            })
+            return refuseLive(reply, request.id)
           }
         },
         // The plugin's handler takes the socket next, so the response stops deciding the record.
@@ -93,6 +88,34 @@ export function registerLive(
 
         const send = (frame: LiveFrameDto) => sendLiveFrame(socket, frame)
 
+        const stillAllowed = async () => {
+          const allowed = await liveAuthority(app)
+            .stillAllowed(request)
+            .catch(() => false)
+          if (!allowed) {
+            socket.close(1012, 'access_changed')
+          }
+          return allowed
+        }
+
+        /** A heartbeat, unless the session has ended or lost access since the last one. */
+        const beat = async () => {
+          if (await stillAllowed()) {
+            send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
+          }
+        }
+
+        /** The first pass. The session may have ended between the upgrade and the subscription. */
+        const begin = async () => {
+          if (!(await stillAllowed()) || socket.readyState !== socket.OPEN) {
+            return
+          }
+          void read(true)
+          stopInterval = every(READ_INTERVAL_MS, () => {
+            void read(false)
+          })
+        }
+
         const read = async (initial: boolean) => {
           if (reading || socket.readyState !== socket.OPEN) {
             return
@@ -124,7 +147,7 @@ export function registerLive(
                 }
                 alive = false
                 socket.ping()
-                send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
+                void beat()
               })
             }
           } catch (error) {
@@ -154,7 +177,7 @@ export function registerLive(
           }
           subscribed = true
           const subscription = readSubscription(bytes.toString(), (token) =>
-            authorizeLive(app, token),
+            liveAuthority(app).authorized(request, token),
           )
           if (!subscription.accepted) {
             socket.close(subscription.code, subscription.reason)
@@ -162,10 +185,7 @@ export function registerLive(
           }
           cancelAuthDeadline()
           sent = { ...sent, cursors: subscription.cursors }
-          void read(true)
-          stopInterval = every(READ_INTERVAL_MS, () => {
-            void read(false)
-          })
+          void begin()
         })
 
         const cleanup = () => {

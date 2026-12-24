@@ -1,4 +1,5 @@
 import { customType, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import type { CheckResult } from './access-rule.ts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -37,6 +38,11 @@ export const accessSessions = pgTable('access_session', {
   refreshStartedAt: timestamp('refresh_started_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull(),
+  checkResult: text('check_result').$type<CheckResult>(),
+  checkMissing: text('check_missing').array(),
+  checkNeeded: text('check_needed'),
+  checkStartedAt: timestamp('check_started_at', { withTimezone: true }),
+  checkCompletedAt: timestamp('check_completed_at', { withTimezone: true }),
 })
 
 export type IdentityRow = typeof operatorIdentities.$inferSelect

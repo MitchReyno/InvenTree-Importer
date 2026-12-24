@@ -117,6 +117,35 @@ describe('identity provider', () => {
     }
   })
 
+  test('only a full answer gives roles, and only a gateway error or no answer is an outage', async () => {
+    const from = provider()
+    const { tokens } = await signIn(from)
+    const answer = await from.roles(tokens.accessToken, limit)
+    assert(answer.kind === 'roles')
+    assert.isTrue(answer.roles.get('stock')?.has('change'))
+
+    const tooLarge = 'x'.repeat(70 * 1024)
+    for (const [status, body, kind] of [
+      [401, '{}', 'rejected'],
+      [403, tooLarge, 'unusable'],
+      [500, tooLarge, 'unusable'],
+      [200, tooLarge, 'unusable'],
+      [200, '{"roles"', 'unusable'],
+      [503, '{}', 'unreachable'],
+    ] as const) {
+      issuer.faults.intercept = (_path, res) => {
+        res.writeHead(status, { 'content-type': 'application/json' }).end(body)
+        return true
+      }
+      assert.deepStrictEqual(await from.roles(tokens.accessToken, limit), { kind }, String(status))
+    }
+    issuer.faults.intercept = (_path, res) => {
+      res.destroy()
+      return true
+    }
+    assert.deepStrictEqual(await from.roles(tokens.accessToken, limit), { kind: 'unreachable' })
+  })
+
   test('discovery is tried again after a failure, and then only once', async () => {
     const from = provider()
     issuer.faults.intercept = (_path, res) => {

@@ -79,7 +79,7 @@ export function bootstrap(
 /** Bootstrap in sign-in mode, where a browser's access depends on its session. */
 export function signInBootstrap(
   config: DevConfig,
-  access: Pick<SignInBootstrapDto, 'status' | 'csrf_token'>,
+  access: Pick<SignInBootstrapDto, 'status' | 'missing_permissions' | 'csrf_token'>,
   features: RuntimeFeatures,
 ): SignInBootstrapDto {
   return { mode: 'inventree-login', ...access, ...servedIdentity(config, features) }

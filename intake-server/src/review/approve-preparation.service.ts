@@ -66,14 +66,27 @@ export interface ApprovalInput {
   expected_target_revision: string
 }
 
+/** Whether approving again only returns the first result. The page makes a new key each time. */
+function alreadyApproved(pool: Pool, config: ManualConfig, id: string) {
+  return transaction(
+    pool,
+    async (client) => (await selectPreparationApproval(client, { id }, config)).length > 0,
+  )
+}
+
 export async function approvePreparation(
   pool: Pool,
   config: ManualConfig,
   key: string,
   input: ApprovalInput,
   match: MatchGateDeps = {},
+  /** Refuses unless the operator's access was just checked. It asks InvenTree, so it runs first. */
+  requireFreshAccess?: () => Promise<void>,
 ) {
   const payload = { ...input, selected_lot_ids: [...input.selected_lot_ids].sort() }
+  if (requireFreshAccess && !(await alreadyApproved(pool, config, input.preparation_id))) {
+    await requireFreshAccess()
+  }
   return transaction(pool, (client) =>
     idempotent(
       client,

@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { FastifyRequest } from 'fastify'
 import type { SignInBootstrapDto } from '@invimport/contracts'
+import { fail } from '#/capture/model.ts'
+import type { Access, accessChecks } from './checks.service.ts'
 import type { AccessContext } from './context.ts'
 import { readCookie } from './cookies.ts'
 import { authenticate, type Session } from './sessions.service.ts'
@@ -34,6 +36,11 @@ const REFUSALS = {
     code: 'access_unverified',
     message: 'Your InvenTree permissions could not be checked.',
   },
+  denied: {
+    status: 403,
+    code: 'access_denied',
+    message: 'Your InvenTree account does not have the permissions required to use Bench Intake.',
+  },
 } as const satisfies Record<string, GateRefusal>
 
 /** What a request shows about itself. */
@@ -46,6 +53,20 @@ export interface GateRequest {
   csrfToken: unknown
 }
 
+/** Why access other than `allowed` refuses a request. */
+export function accessRefusal(access: Access): GateRefusal | undefined {
+  switch (access.status) {
+    case 'allowed':
+      return undefined
+    case 'access_denied':
+      return REFUSALS.denied
+    case 'access_unverified':
+      return REFUSALS.unverified
+    case 'sign_in_required':
+      return REFUSALS.signedOut
+  }
+}
+
 function sameToken(given: unknown, session: Session) {
   return (
     typeof given === 'string' &&
@@ -54,12 +75,15 @@ function sameToken(given: unknown, session: Session) {
   )
 }
 
-/** Refuses unless a rule here lets the request through, so a new route needs access by default. */
+/**
+ * Refuses unless a rule here lets the request through, so a new route needs access by default.
+ * `needs_access` leaves the answer to the session's permissions.
+ */
 export function gateDecision(
   request: GateRequest,
   ready: boolean,
   session: Session | undefined,
-): GateRefusal | undefined {
+): GateRefusal | 'needs_access' | undefined {
   const read = READS.includes(request.method)
   const api = request.route?.startsWith('/api/') === true
   if (read && (!api || OPEN_READS.has(request.route!))) {
@@ -84,22 +108,32 @@ export function gateDecision(
   if (request.route?.startsWith(SESSION_ROUTES)) {
     return undefined
   }
-  // Nothing checks the user's permissions yet, so nobody has access.
-  return REFUSALS.unverified
+  return 'needs_access'
 }
+
+export type SignInAccess = Pick<SignInBootstrapDto, 'status' | 'missing_permissions' | 'csrf_token'>
 
 /** Decides every request in sign-in mode, before any route runs. */
 export interface SignInGate {
   /** Why the request is refused, or undefined to let it through. */
   check(request: FastifyRequest, ownOrigin: string): Promise<GateRefusal | undefined>
   /** What bootstrap tells this browser about its access. */
-  access(request: FastifyRequest): Promise<Pick<SignInBootstrapDto, 'status' | 'csrf_token'>>
+  access(request: FastifyRequest): Promise<SignInAccess>
+  /** Refuses with a `CaptureError` unless a check made for this request grants access. */
+  requireFreshAccess(request: FastifyRequest): Promise<void>
+  /** Whether the session an upgrade came with still has access. */
+  stillAllowed(request: FastifyRequest): Promise<boolean>
+  /** Whether a live subscription's token belongs to the session its upgrade came with. */
+  ownsToken(request: FastifyRequest, token: string): boolean
   sessionOf(request: FastifyRequest): Session | undefined
   publicOriginOf(request: FastifyRequest): string | undefined
 }
 
-/** `context` is undefined while the settings are incomplete, when nobody can sign in. */
-export function signInGate(context: AccessContext | undefined): SignInGate {
+/** Both are undefined while the settings are incomplete, when nobody can sign in. */
+export function signInGate(
+  context: AccessContext | undefined,
+  checks: ReturnType<typeof accessChecks> | undefined,
+): SignInGate {
   const sessions = new WeakMap<FastifyRequest, Session>()
 
   /** The header only chooses from the configured list, so a forged one gains nothing. */
@@ -135,17 +169,48 @@ export function signInGate(context: AccessContext | undefined): SignInGate {
       if (!gateDecision(facts, ready, undefined)) {
         return undefined
       }
-      return gateDecision(facts, ready, await sessionFor(request))
+      const session = await sessionFor(request)
+      const decision = gateDecision(facts, ready, session)
+      return decision === 'needs_access'
+        ? accessRefusal(await checks!.access(session!.idHash))
+        : decision
     },
 
     async access(request) {
       if (!context) {
-        return { status: 'setup_required', csrf_token: null }
+        return { status: 'setup_required', missing_permissions: [], csrf_token: null }
       }
       const session = await sessionFor(request)
-      return session
-        ? { status: 'access_unverified', csrf_token: session.csrfToken }
-        : { status: 'sign_in_required', csrf_token: null }
+      const access = session && (await checks!.access(session.idHash))
+      if (!access || access.status === 'sign_in_required') {
+        return { status: 'sign_in_required', missing_permissions: [], csrf_token: null }
+      }
+      return {
+        status: access.status === 'allowed' ? 'configured' : access.status,
+        missing_permissions: access.status === 'access_denied' ? [...access.missing] : [],
+        csrf_token: session.csrfToken,
+      }
+    },
+
+    async requireFreshAccess(request) {
+      const session = sessions.get(request)
+      const access: Access = session
+        ? await checks!.freshAccess(session.idHash)
+        : { status: 'sign_in_required' }
+      const refusal = accessRefusal(access)
+      if (refusal) {
+        fail(refusal.code, refusal.status)
+      }
+    },
+
+    async stillAllowed(request) {
+      const session = sessions.get(request)
+      return session !== undefined && (await checks!.access(session.idHash)).status === 'allowed'
+    },
+
+    ownsToken(request, token) {
+      const session = sessions.get(request)
+      return session !== undefined && sameToken(token, session)
     },
 
     sessionOf: (request) => sessions.get(request),

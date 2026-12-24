@@ -407,7 +407,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. #1244 is fixed before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed first too: `/5` previews are larger, so fewer of them make a batch's Review and Changes unusable.
+- Prerequisites: tasks 6, 7; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. #1244 is fixed before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 

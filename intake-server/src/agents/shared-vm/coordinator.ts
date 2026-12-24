@@ -14,11 +14,29 @@ import type {
   SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
-import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
+import {
+  coordinatorEvidenceReplyLimit,
+  Frames,
+  RunnerFrameError,
+  protocol,
+  readBounded,
+} from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turns/turn-end.ts'
+import { dropReporter, readFinalFrame, readProbeAnswer } from './turns/turn-end.ts'
+import {
+  askTurnFaults,
+  INBOX_READ_FAILED,
+  logSettledInterruption,
+  probeRefusals,
+  speaksTurnFaults,
+  stoppedTurnInterruption,
+  throwRefusal,
+  TURN_FAULTS_FIELD,
+  turnInbox,
+  turnInterruption,
+} from './turns/turn-faults.ts'
 import { log } from '#/events/log.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import {
@@ -158,6 +176,8 @@ export async function startSessionBridge(
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
   const trailerPeers = new WeakSet<TLSSocket>()
+  // Guests that say why they refuse, and that take a failed inbox read as a reply.
+  const faultPeers = new WeakSet<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
@@ -258,6 +278,9 @@ export async function startSessionBridge(
           }
           if (greeting[RAW_OUTPUT_FIELD] === true) {
             trailerPeers.add(socket)
+          }
+          if (speaksTurnFaults(greeting[TURN_FAULTS_FIELD])) {
+            faultPeers.add(socket)
           }
           // A turn greeting's service flags say nothing about support: each service's own
           // connection decides it.
@@ -600,6 +623,7 @@ export async function startSessionBridge(
         command,
         AbortSignal.any([signal, closing.signal]),
         true,
+        faultPeers,
       )
       return proof?.terminalOutcome === 'worker_removed'
     } finally {
@@ -785,6 +809,13 @@ export async function startSessionBridge(
     // Set once the trailer reader owns the connection; nothing here closes it after that.
     let handedOff = false
 
+    const inbox = turnInbox({
+      attemptId: context.identity.attemptId,
+      reportsFailure: faultPeers.has(socket),
+      signal: context.signal,
+      nextDelivery: () => turn.nextDelivery(),
+    })
+
     const handOff = () => {
       if (!trailer || !selection) {
         return
@@ -829,12 +860,13 @@ export async function startSessionBridge(
           throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
-        // The cutoff goes beside the recorded command, as the time left when it is sent.
-        await frames.send(
-          trailer
-            ? { ...command, [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } }
-            : command,
-        )
+        // The cutoff goes beside the recorded command, as the time left when it is sent. Each
+        // field goes only to a guest that offered it: any other would hash it with the command.
+        await frames.send({
+          ...command,
+          ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
+          ...askTurnFaults(faultPeers.has(socket)),
+        })
       }
 
       await (context.sendGate ? context.sendGate(send) : send())
@@ -845,8 +877,9 @@ export async function startSessionBridge(
         if (end && end.outcome !== 'done') {
           dispatched = false
           handOff()
-          throw turnEndError(end)
+          throw inbox.endError(end)
         }
+        throwRefusal(msg)
         if (
           msg.provider &&
           typeof msg.provider === 'object' &&
@@ -900,7 +933,11 @@ export async function startSessionBridge(
           continue
         }
         if (msg.nextDelivery === true) {
-          const item = await turn.nextDelivery()
+          const item = await inbox.next()
+          if (item === 'read_failed') {
+            await frames.send(INBOX_READ_FAILED)
+            continue
+          }
           if (item) {
             deliveredItems.add(item.seq.toString())
           }
@@ -963,12 +1000,15 @@ export async function startSessionBridge(
           handOff()
           return
         }
-        throw new Error('runner_frame_refused')
+        // A whole frame, but none this turn takes.
+        throw new RunnerFrameError('invalid_runner_frame')
       }
     } catch (error) {
       if (dispatched) {
         socket.destroy()
         const cancelled = context.signal.aborted
+        // A cancellation closed the connection itself, so what the read then saw explains nothing.
+        const interruption = cancelled ? undefined : turnInterruption(error)
         if (cancelled) {
           // Cancellation has already closed the original connection. Wait only for the keeper's
           // removal record of the command's run, independently bounded from the cancelled
@@ -982,6 +1022,7 @@ export async function startSessionBridge(
             command,
             proofTimeout.signal,
             true,
+            faultPeers,
           ).finally(() => {
             proofTimeout.cancel()
             probe.leave()
@@ -1004,23 +1045,31 @@ export async function startSessionBridge(
             idle,
             command,
             probeTimeout.signal,
+            false,
+            faultPeers,
           ).finally(() => {
             probeTimeout.cancel()
             probe.leave()
           })
+
           if (answer?.terminalOutcome === 'worker_removed') {
-            throw new NativeSessionError('agent_process_failed')
+            logSettledInterruption(context.identity.attemptId, error)
+            throw new NativeSessionError('agent_process_failed', {
+              cause: stoppedTurnInterruption(error),
+            })
           }
           const end = answer && readProbeAnswer(answer, reportDrop)
+          if (end) {
+            logSettledInterruption(context.identity.attemptId, error)
+          }
           if (end?.outcome === 'done') {
             return
           }
           if (end) {
-            throw turnEndError(end)
+            throw inbox.endError(end)
           }
         }
-        // TODO(#441): the session's failure is an interruption with no causes; only the log keeps this one.
-        throw new ResearchReapPendingError({ cause: error })
+        throw new ResearchReapPendingError({ cause: error, interruption })
       }
       throw error
     } finally {
@@ -1097,9 +1146,11 @@ async function probeTerminal(
   idle: Map<TLSSocket, Frames>,
   command: Record<string, unknown>,
   deadline: AbortSignal,
-  requireReap = false,
+  requireReap: boolean,
+  faultPeers: WeakSet<TLSSocket>,
 ) {
   let claimed: TLSSocket | undefined
+  const throwRefusedProbe = probeRefusals(String(command.attemptId))
 
   const stop = () => claimed?.destroy()
 
@@ -1118,8 +1169,11 @@ async function probeTerminal(
         await frames.send({
           inspectTerminal: command,
           ...(requireReap ? { requireReap: true } : {}),
+          ...askTurnFaults(faultPeers.has(socket)),
         })
         const answer = await frames.read()
+        // A refusal is no answer, as from a guest that only closes: the next relay is asked.
+        throwRefusedProbe(answer)
         // A removal receipt can land after one relay has already given up. Ask the next one
         // until the budget ends; any other probe still takes the first answer it gets.
         if (!requireReap || answer.terminalOutcome === 'worker_removed') {

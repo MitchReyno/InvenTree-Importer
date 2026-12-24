@@ -118,15 +118,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
+- [x] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
 
-- [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
+- [x] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
-- [ ] 3.3 GREEN: the rule in bootstrap and the gate, the approval and run command checks, and the heartbeat check on live connections.
+- [x] 3.3 GREEN: the rule in bootstrap and the gate, the approval and run command checks, and the heartbeat check on live connections.
 
-- [ ] 3.4 Add the seeded sequence test described in the design.
+- [x] 3.4 Add the seeded sequence test described in the design.
 
-- [ ] 3.5 Add the `access-sign-in` flow to the register with its server evidence.
+- [x] 3.5 Add the new server evidence to the registered flows it extends. The `access-sign-in` flow itself is added in task 5, because the register takes a new flow only with tests for both sides.
 
 ## 4. Start the app in sign-in mode
 
@@ -144,7 +144,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the affected `tooling/dev` and operations tests, and `pnpm test`.
 
-- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal.
+- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal. The permissions needed depend on whether approvals can write, which an approval reads each time. The server must not go on using the read-only list after a deployment becomes writable while it runs.
 
 - [ ] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
 
@@ -185,7 +185,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping a started run by revoking the writer token, going back to development-key mode and the loopback cookie note.
 
-- [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
+- [ ] 5.6 Allow the mode at startup, and add the `access-sign-in` flow to the register with its server and UI evidence.
 
 - [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token with one run writing and another queued, and record what happens to each.
 

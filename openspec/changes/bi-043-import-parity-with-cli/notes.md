@@ -717,7 +717,7 @@ Main then brought #1346, which attributes an interrupted write to the record its
 - **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. Filed as #1343 (Low), with a `TODO` in `stock-tags.service.ts`.
 - **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes with Markdown it doesn't allow. Task 8 now needs it fixed before `/5` is provisioned.
 - **A new Part's long tag list** can exceed the 256 characters a preview input holds. This predates `/5`, whose tags step names its tags by digest.
-- **Several large preparations** can make a batch's Review and Changes unusable (#1363, High). It is on main already, and `/5` previews reach it sooner. Task 8 needs it fixed first.
+- **Several large preparations** can make a batch's Review and Changes unusable (#1363, High). Fixed on main by #1371, which lists the newest preparations that fit.
 
 ## PR-I: `/5` catalogue creates (2026-12-24)
 
@@ -795,5 +795,6 @@ The sequence test ran on seeds 1 to 131. It gives each create a lost reply, a re
 
 ### Open items
 
+- **`part_category.add` isn't checked yet.** InvenTree 1.5.0 needs it to create a category or a category link (`users/ruleset.py`), and answers 403 without it, which leaves the create unknown. Designation and sign-in share `WRITE_ROLES`, which would then refuse `/4` writers for a permission they never use. Task 8, which designates `/5`, adds it. A template needs only a signed-in user, and a manufacturer needs `purchase_order.add`, already listed.
 - **Refused creates (#1244)** can be reached under `/5` by a unit InvenTree doesn't know, or by someone making or deleting a record after the last check. Task 8 needs it fixed first.
 - **`/4`'s text gap:** Part names, descriptions, part numbers and parameter values, and company and location names, are still sent as typed, though InvenTree cleans them or refuses them as HTML. Reported for filing.
