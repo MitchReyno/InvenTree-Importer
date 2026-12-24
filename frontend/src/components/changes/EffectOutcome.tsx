@@ -33,6 +33,11 @@ const CONFLICTS: Record<Conflict, string> = {
   part_missing: 'the Part was deleted in InvenTree, with any change this run made to it',
   own_record_missing: 'the record it was written as was deleted in InvenTree',
   tags_conflict: 'the stock item already had tags',
+  existing_value_changed: 'the parameter no longer held the value it was to replace',
+  part_locked: 'the Part was locked in InvenTree, which refuses changes to its parameters',
+  parameter_value_refused: 'the parameter no longer takes this value',
+  manufacturer_part_present: 'the Part already had a manufacturer part from this company',
+  supplier_part_present: 'the Part already had a supplier part from this company',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */

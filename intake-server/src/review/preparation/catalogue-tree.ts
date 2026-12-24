@@ -16,8 +16,8 @@ import type { ExecutablePlan } from '#/execution/media-plan.ts'
 export interface CatalogueNames {
   /** The observation a mapped reference came from. */
   observation: (observationId: string) => string | undefined
-  /** A category or parameter template already in InvenTree that a draft names. */
-  record?: (model: 'category' | 'parameter_template', pk: string) => string | undefined
+  /** A record already in InvenTree that a draft, or a change to an existing Part, names. */
+  record?: (model: 'category' | 'parameter_template' | 'company', pk: string) => string | undefined
   /** A draft the plan leaves out, since only a Part an earlier run made names it. */
   draft?: (draftId: string) => string | undefined
 }
@@ -70,13 +70,17 @@ export function catalogueTree(plan: ExecutablePlan, names: CatalogueNames) {
         }
   }
 
-  /** The record a draft names. */
-  function namedBy(kind: 'category' | 'parameter_template', reference: CatalogueRef): Part {
+  /** The record a draft, or a change to an existing Part, names. */
+  function namedBy(
+    kind: 'category' | 'parameter_template' | 'manufacturer',
+    reference: CatalogueRef,
+  ): Part {
     if ('draftId' in reference) {
       return named(kind, { draft_id: reference.draftId, kind })
     }
     const { key, noun } = KINDS[kind]
-    const label = names.record?.(kind, reference.pk) || `${noun} ${reference.pk}`
+    const model = kind === 'manufacturer' ? 'company' : kind
+    const label = names.record?.(model, reference.pk) || `${noun} ${reference.pk}`
     return { key: `${key}:${reference.pk}`, label }
   }
 
@@ -144,5 +148,5 @@ export function catalogueTree(plan: ExecutablePlan, names: CatalogueNames) {
     return 'pk' in target ? target.pk : target.operationKey
   }
 
-  return { named, nodes, templateId }
+  return { named, namedBy, nodes, templateId }
 }

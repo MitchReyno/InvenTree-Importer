@@ -41,6 +41,7 @@ import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
 import {
   catalogueDraftsDeployed,
+  existingPartChangesDeployed,
   stageEffectsDeployed,
   stockDetailsDeployed,
 } from './review/authority.service.ts'
@@ -48,6 +49,7 @@ import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
 import { recordsReader } from './records/reader.service.ts'
+import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from './records/existing.ts'
 import { requireCurrentTargetContext } from './capture/target-context.service.ts'
 import {
@@ -329,6 +331,7 @@ async function main(configure: typeof processingConfig, options: StartOptions) {
         stageEffects: stageEffectsDeployed(manualConfig),
         stockDetails: stockDetailsDeployed(manualConfig),
         catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
+        existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(
         server,
@@ -340,13 +343,15 @@ async function main(configure: typeof processingConfig, options: StartOptions) {
         server,
         config,
         readRecords,
-        targetReads && {
-          read: existingValuesReader({
-            targetContextId: config.targetContextId,
-            read: targetReads.read,
-          }),
-          fence: () => requireCurrentTargetContext(db.pool, config),
-        },
+        targetReads &&
+          reader && {
+            read: existingValuesReader({
+              targetContextId: config.targetContextId,
+              read: targetReads.read,
+            }),
+            part: partHoldingsReader(reader),
+            fence: () => requireCurrentTargetContext(db.pool, config),
+          },
       )
       registerManual(
         server,

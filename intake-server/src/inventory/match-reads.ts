@@ -6,6 +6,7 @@ import { storableText } from '#/db/storable-text.ts'
 import {
   CATEGORY_PARAMETERS_MAX,
   InventoryTransportError,
+  LIST_MAX_PAGE_SIZE,
   LIST_MAX_TIMEOUT_MS,
   matchListPath,
   type MatchListKind,
@@ -13,6 +14,7 @@ import {
   type ReadOperation,
 } from './transport.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { templateValues, type TemplateValues } from './parameter-values.ts'
 
 /** Part fields Match uses; `category` and `variant_of` are absent from InvenTree's brief Part. */
 export interface MatchPart {
@@ -62,6 +64,11 @@ export interface MatchParameter {
   model_id: string
 }
 
+/** A Part's parameter with its template's name, for showing rather than deciding by. */
+export interface HeldParameter extends MatchParameter {
+  name: string | null
+}
+
 export interface MatchAttachment {
   pk: string
   attachment: string | null
@@ -82,6 +89,26 @@ export interface MatchCategory {
   pk: string
   name: string
   parent: string | null
+}
+
+/** A Part's lock, which stops its parameters being saved. */
+export interface MatchPartLock {
+  pk: string
+  locked: boolean
+}
+
+/** What a parameter template restricts its values to, as its own read gives it. */
+export interface MatchTemplateRules {
+  pk: string
+  values: TemplateValues
+}
+
+/** A company's roles, which its Part lists and new company parts need. */
+export interface MatchCompanyRoles {
+  pk: string
+  name: string
+  manufacturer: boolean
+  supplier: boolean
 }
 
 export interface MatchTemplate {
@@ -135,6 +162,14 @@ export interface MatchReader {
   category(pk: string): Promise<MatchRecordResult<MatchCategory>>
   part(pk: string): Promise<MatchRecordResult<MatchPart>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
+  partLock(pk: string): Promise<MatchRecordResult<MatchPartLock>>
+  template(pk: string): Promise<MatchRecordResult<MatchTemplateRules>>
+  company(pk: string): Promise<MatchRecordResult<MatchCompanyRoles>>
+}
+
+/** Match's reads, with a Part's parameters by name for Review to show. */
+export interface PartReader extends MatchReader {
+  heldParameters(part: string): Promise<MatchListResult<HeldParameter>>
 }
 
 /** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
@@ -328,6 +363,13 @@ function projectParameter(value: unknown): MatchParameter {
   }
 }
 
+/** `template_detail` is in every parameter reply (`ParameterSerializer`, common/serializers.py). */
+function projectHeldParameter(value: unknown): HeldParameter {
+  const detail = object(value).template_detail
+  const name = detail === undefined ? null : requiredText(object(detail).name)
+  return { ...projectParameter(value), name }
+}
+
 function projectAttachment(value: unknown): MatchAttachment {
   const row = object(value)
   return {
@@ -376,6 +418,30 @@ function projectCompany(value: unknown): MatchCompany {
   }
 }
 
+function flag(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : malformed()
+}
+
+function projectPartLock(value: unknown): MatchPartLock {
+  const row = object(value)
+  return { pk: pk(row.pk), locked: flag(row.locked) }
+}
+
+function projectTemplateRules(value: unknown): MatchTemplateRules {
+  const row = object(value)
+  return { pk: pk(row.pk), values: templateValues(row) ?? malformed() }
+}
+
+function projectCompanyRoles(value: unknown): MatchCompanyRoles {
+  const row = object(value)
+  return {
+    pk: pk(row.pk),
+    name: requiredText(row.name),
+    manufacturer: flag(row.is_manufacturer),
+    supplier: flag(row.is_supplier),
+  }
+}
+
 const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKind[K] } = {
   search_parts: projectPart,
   list_manufacturer_parts: projectManufacturerPart,
@@ -392,7 +458,7 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
 
 /**
  * Rows a filter should have excluded make the whole read malformed: another model's row with the
- * same id, or a variant's stock, must never pass as the requested Part's.
+ * same id, a variant's stock or another company's part, must never pass as the requested Part's.
  */
 function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   if (operation.kind === 'list_part_parameters') {
@@ -406,6 +472,17 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   if (operation.kind === 'list_stock' && operation.part !== undefined) {
     return (row as MatchStock).part === operation.part
   }
+  if (operation.kind === 'list_manufacturer_parts') {
+    const found = row as MatchManufacturerPart
+    return (
+      asFiltered(operation.part, found.part) &&
+      asFiltered(operation.manufacturer, found.manufacturer)
+    )
+  }
+  if (operation.kind === 'list_supplier_parts') {
+    const found = row as MatchSupplierPart
+    return asFiltered(operation.part, found.part) && asFiltered(operation.supplier, found.supplier)
+  }
   if (operation.kind === 'list_child_categories' || operation.kind === 'list_top_categories') {
     const category = row as MatchCategory
     const parent = operation.kind === 'list_child_categories' ? operation.parent : null
@@ -415,6 +492,11 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
     return namedAsAsked(operation, row as MatchCompany)
   }
   return true
+}
+
+/** Whether a row's Part or company is the one the list was filtered by, if it was. */
+function asFiltered(filter: string | undefined, value: string) {
+  return filter === undefined || value === filter
 }
 
 /** The `name` filter matches a whole name in the same case (`category_list_by_name*.json`). */
@@ -463,6 +545,7 @@ async function jsonBody(response: Response, maxBytes: number, deadlineMs: number
 function decodeRows<K extends MatchListKind>(
   operation: Extract<MatchListOperation, { kind: K }>,
   value: unknown,
+  project = ROW_PROJECTIONS[operation.kind] as (value: unknown) => MatchRowsByKind[K],
 ): { count: number; rows: MatchRowsByKind[K][] } {
   const envelope = object(value)
   const { count, results } = envelope
@@ -484,7 +567,6 @@ function decodeRows<K extends MatchListKind>(
   ) {
     malformed()
   }
-  const project = ROW_PROJECTIONS[operation.kind] as (value: unknown) => MatchRowsByKind[K]
   const rows = results.map(project)
   if (!rows.every((row) => rowMatchesOperation(operation, row))) {
     malformed()
@@ -532,7 +614,7 @@ function requirePk(value: string) {
  * Typed Match reads over the read-only target. Target failures are results, never errors; only an
  * invalid operation, a caller's mistake, throws before anything is sent.
  */
-export function matchReader(target: MatchTarget): MatchReader {
+export function matchReader(target: MatchTarget): PartReader {
   async function list<K extends MatchListKind>(
     operation: Extract<MatchListOperation, { kind: K }>,
     timeoutMs = LIST_MAX_TIMEOUT_MS,
@@ -556,8 +638,22 @@ export function matchReader(target: MatchTarget): MatchReader {
     }
   }
 
+  async function heldParameters(part: string): Promise<MatchListResult<HeldParameter>> {
+    const page = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
+    const operation = { kind: 'list_part_parameters', part, ...page } as const
+    matchListPath(operation)
+    try {
+      const response = await target.matchList(operation, LIST_MAX_TIMEOUT_MS)
+      const body = await jsonBody(response, PAGE_BODY_MAX_BYTES, LIST_MAX_TIMEOUT_MS)
+      const { count, rows } = decodeRows(operation, body, projectHeldParameter)
+      return { kind: 'found', count, rows: rows as HeldParameter[] }
+    } catch (error) {
+      return unavailable(error)
+    }
+  }
+
   async function record<Value>(
-    kind: 'get_category' | 'get_part' | 'get_stock',
+    kind: ReadOperation['kind'],
     pkText: string,
     project: (value: unknown) => Value & { pk: string },
   ): Promise<MatchRecordResult<Value>> {
@@ -587,5 +683,9 @@ export function matchReader(target: MatchTarget): MatchReader {
     category: (pkText) => record('get_category', pkText, projectCategory),
     part: (pkText) => record('get_part', pkText, projectPart),
     stock: (pkText) => record('get_stock', pkText, projectStock),
+    heldParameters,
+    partLock: (pkText) => record('get_part', pkText, projectPartLock),
+    template: (pkText) => record('get_parameter_template', pkText, projectTemplateRules),
+    company: (pkText) => record('get_company', pkText, projectCompanyRoles),
   }
 }

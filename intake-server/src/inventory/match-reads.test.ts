@@ -744,4 +744,73 @@ describe('match-reads', () => {
     )
     assert.strictEqual(reads.length, 6)
   })
+  test('a change reads the Part’s lock, the template’s rules and the company’s roles', async () => {
+    const answers: Record<string, unknown> = {
+      get_part: { pk: 1, name: 'Part', locked: true },
+      get_parameter_template: { pk: 1, checkbox: false, choices: 'a, b', selectionlist: null },
+      get_company: { pk: 1, name: 'Yageo', is_manufacturer: true, is_supplier: false },
+    }
+    const readerOf = (rows: Record<string, unknown>) =>
+      stubReader(
+        async () => page([]),
+        async ({ kind }) => json(rows[kind]),
+      )
+    const reader = readerOf(answers)
+    assert.deepEqual(await reader.partLock('1'), {
+      kind: 'found',
+      value: { pk: '1', locked: true },
+    })
+    assert.deepEqual(await reader.template('1'), {
+      kind: 'found',
+      value: { pk: '1', values: { checkbox: false, choices: ['a', 'b'], selectionList: false } },
+    })
+    assert.deepEqual(await reader.company('1'), {
+      kind: 'found',
+      value: { pk: '1', name: 'Yageo', manufacturer: true, supplier: false },
+    })
+    // A detail that leaves out what the change depends on is never read as its default.
+    const bare = { pk: 1, name: 'Bare' }
+    const silent = readerOf({ get_part: bare, get_parameter_template: bare, get_company: bare })
+    const malformed = { kind: 'unavailable', reason: 'malformed' } as const
+    assert.deepEqual(await silent.partLock('1'), malformed)
+    assert.deepEqual(await silent.template('1'), malformed)
+    assert.deepEqual(await silent.company('1'), malformed)
+  })
+
+  test('company parts of another Part or company make their list malformed', async () => {
+    const maker = {
+      pk: 3,
+      part: 12,
+      MPN: 'M',
+      manufacturer: 61,
+      manufacturer_detail: { name: 'Yageo' },
+      part_detail: brief(12, 'R'),
+    }
+    const supplier = {
+      pk: 4,
+      part: 12,
+      SKU: 'S',
+      supplier: 602,
+      supplier_detail: { name: 'Mouser' },
+      part_detail: brief(12, 'R'),
+    }
+    const reader = stubReader(async ({ kind }) =>
+      page([kind === 'list_supplier_parts' ? supplier : maker]),
+    )
+    const bounds = { limit: 5, offset: 0 }
+    const makers = (part: string, manufacturer: string) =>
+      reader.list({ kind: 'list_manufacturer_parts', part, manufacturer, ...bounds })
+    const suppliers = (part: string, company: string) =>
+      reader.list({ kind: 'list_supplier_parts', part, supplier: company, ...bounds })
+    assert.strictEqual((await makers('12', '61')).kind, 'found')
+    assert.strictEqual((await suppliers('12', '602')).kind, 'found')
+    for (const result of [
+      await makers('13', '61'),
+      await makers('12', '62'),
+      await suppliers('13', '602'),
+      await suppliers('12', '603'),
+    ]) {
+      assert.deepEqual(result, { kind: 'unavailable', reason: 'malformed' })
+    }
+  })
 })

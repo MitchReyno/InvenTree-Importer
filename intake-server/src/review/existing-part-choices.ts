@@ -1,0 +1,44 @@
+import type { ExpectedParameterDto } from '@invimport/contracts'
+
+type CompanyRole = 'manufacturer' | 'supplier'
+
+/** A manufacturer or supplier part the operator chose to add to an existing Part. */
+export interface CompanyChoice {
+  role: CompanyRole
+  company: { pk: string } | { draft_id: string }
+  /** The company's name as it was chosen: the record's then, or the draft's now. */
+  name: string
+  number: string
+}
+
+/** What the operator confirmed for the existing Part a lot adds stock to. */
+export interface LotPartChanges {
+  part_pk: string
+  parameters: { template_pk: string; value: string; expected: ExpectedParameterDto }[]
+  companies: CompanyChoice[]
+}
+
+/**
+ * What preparation read of one confirmed parameter: still what the confirmation expects, already
+ * the confirmed value, no longer either, on a locked Part, a value InvenTree wouldn't keep as
+ * confirmed, or unproved because a read failed.
+ */
+export type ParameterState = 'expected' | 'held' | 'changed' | 'locked' | 'refused' | 'unknown'
+
+/**
+ * What preparation read of one company: no part of it on this Part, one with the chosen number,
+ * one with another, a company that is no longer the one chosen, or absence it couldn't prove.
+ */
+export type CompanyState = 'absent' | 'held' | 'other' | 'changed' | 'unknown'
+
+/** Retained with the lot's validation, so approval rebuilds the same plan without reading again. */
+export interface ChangeFacts {
+  parameters: { template: string; state: ParameterState }[]
+  companies: {
+    role: CompanyRole
+    state: CompanyState
+    /** The company part InvenTree has, when it has one. */
+    row: string | null
+    number: string | null
+  }[]
+}

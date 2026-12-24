@@ -16,6 +16,7 @@ import {
   LIST_MAX_TIMEOUT_MS,
   type MatchListKind,
   type MatchListOperation,
+  type ReadOperation,
 } from '#/inventory/transport.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
@@ -37,6 +38,7 @@ import { decidedTarget } from '#/processing/match/outcome.ts'
 import { targetAgrees } from '@invimport/contracts'
 import { redactRuns } from '#/review/run-access.service.ts'
 import type { ConfirmedFillReader, StageFacts } from '#/review/stage-plan.service.ts'
+import { readChangeFacts, type ChangeReads } from './change-reads.service.ts'
 import { matchReadDigest, type MatchReadReceipt } from './match-receipts.service.ts'
 import {
   insertListReadIntent,
@@ -123,7 +125,7 @@ export function listIntent(operation: MatchListOperation) {
   }
 }
 
-function recordIntent(read: 'get_part' | 'get_category' | 'get_stock', pk: string) {
+function recordIntent(read: ReadOperation['kind'], pk: string) {
   return { schema_version: LIST_READ_VERSION, read, filters: { pk }, page: null }
 }
 
@@ -233,6 +235,17 @@ export function journalledReader(
     return work
   }
 
+  /** One record read by PK, journalled as `read`. */
+  function record<T extends { pk: string }>(
+    read: ReadOperation['kind'],
+    pk: string,
+    send: () => Promise<MatchRecordResult<T>>,
+  ) {
+    return tracked(
+      journal<MatchRecordResult<T>>(recordIntent(read, pk), send, recordReceipt, unavailableRecord),
+    )
+  }
+
   const unavailableList = { kind: 'unavailable', reason: 'transport' } as const
   const unavailableRecord = { kind: 'unavailable', reason: 'transport' } as const
   const journalled: MatchReader = {
@@ -251,33 +264,12 @@ export function journalledReader(
         ),
       )
     },
-    category: (pk) =>
-      tracked(
-        journal(
-          recordIntent('get_category', pk),
-          () => reader.category(pk),
-          recordReceipt,
-          unavailableRecord,
-        ),
-      ),
-    part: (pk) =>
-      tracked(
-        journal(
-          recordIntent('get_part', pk),
-          () => reader.part(pk),
-          recordReceipt,
-          unavailableRecord,
-        ),
-      ),
-    stock: (pk) =>
-      tracked(
-        journal(
-          recordIntent('get_stock', pk),
-          () => reader.stock(pk),
-          recordReceipt,
-          unavailableRecord,
-        ),
-      ),
+    category: (pk) => record('get_category', pk, () => reader.category(pk)),
+    part: (pk) => record('get_part', pk, () => reader.part(pk)),
+    stock: (pk) => record('get_stock', pk, () => reader.stock(pk)),
+    partLock: (pk) => record('get_part', pk, () => reader.partLock(pk)),
+    template: (pk) => record('get_parameter_template', pk, () => reader.template(pk)),
+    company: (pk) => record('get_company', pk, () => reader.company(pk)),
   }
   return {
     reader: journalled,
@@ -429,6 +421,8 @@ export async function runValidations(
   scope: { batchId: string; commandId: string },
   standings: readonly ValidationStanding[],
   deadline: number,
+  /** What each lot's confirmed changes to its existing Part need read. */
+  changes: ReadonlyMap<string, ChangeReads> = new Map(),
 ): Promise<LotValidation[]> {
   const validations: LotValidation[] = []
   for (const standing of standings) {
@@ -442,15 +436,24 @@ export async function runValidations(
       : undefined
     let search: ValidationSearch
     let stage: StageFacts | null
+    // A change's own failed read blocks that change, by name, and not the rest of the validation.
+    let incomplete: boolean
     try {
       search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
       stage = await stageFactsOf(standing, search, journal?.reader, deadline)
+      // Any read pass 3 couldn't complete, a follow-up read included, leaves it unavailable.
+      incomplete = stage === null || journal?.anyUnavailable() === true
+      const reads = changes.get(standing.lotId)
+      if (stage && reads && !incomplete) {
+        stage = {
+          ...stage,
+          changes: await readChangeFacts(journal?.reader, reads, deadline),
+        }
+      }
     } finally {
       await journal?.settled()
     }
     const findings = validationFindings(standing, search)
-    // Any read pass 3 couldn't complete, a follow-up read included, leaves it unavailable.
-    const incomplete = stage === null || journal?.anyUnavailable() === true
     if (incomplete && !findings.some((finding) => finding.kind === 'unavailable')) {
       findings.push({ kind: 'unavailable' })
     }

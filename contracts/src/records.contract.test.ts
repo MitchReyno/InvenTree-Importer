@@ -1,5 +1,6 @@
 import { assert, test } from 'vitest'
 import {
+  conforms,
   RecordEditError,
   RecordOperation,
   applyRecordChange,
@@ -696,4 +697,40 @@ test('an edit setting what is already saved replaces nothing, whatever it was ma
       specA as never,
     )
   }
+})
+
+test('an edit to an existing Part names what it replaces, or the company part to add', () => {
+  const edit = (change: object) =>
+    conforms('CaptureEdit', {
+      expected_revision: '3',
+      change: { lot_id: partA, part_pk: '144', ...change },
+    })
+  const fill = {
+    kind: 'confirm_fill',
+    template_pk: '12',
+    value: '1%',
+    source: { kind: 'operator' },
+    base: null,
+  }
+  const company = {
+    observation_id: partA,
+    target_context_id: partA,
+    model: 'company',
+    pk: '72',
+  }
+  const add = (choice: unknown, role = 'manufacturer') =>
+    edit({ kind: 'confirm_company_part', role, choice, base: null })
+
+  assert.isTrue(edit(fill))
+  assert.isTrue(edit({ ...fill, expected: { row_pk: '55', data: '5%' } }))
+  assert.isFalse(edit({ ...fill, expected: { row_pk: '55', data: '' } }))
+  assert.isFalse(edit({ ...fill, expected: { row_pk: '55', data: 'x'.repeat(501) } }))
+  assert.isFalse(edit({ ...fill, expected: null }))
+
+  assert.isTrue(add(null))
+  assert.isTrue(add({ company, number: 'MPN-1' }))
+  assert.isTrue(add({ company: { draft_id: partA, kind: 'manufacturer' }, number: 'MPN-1' }))
+  assert.isFalse(add({ company, number: '' }))
+  assert.isFalse(add({ company, number: 'x'.repeat(101) }))
+  assert.isFalse(add({ company, number: 'MPN-1' }, 'distributor'))
 })

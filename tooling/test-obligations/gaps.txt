@@ -389,7 +389,6 @@ intake-server/src/capture/lots.repository.ts integration-test
 intake-server/src/capture/observations.repository.ts integration-test
 intake-server/src/capture/privileges.repository.ts integration-test
 intake-server/src/capture/routes.ts integration-test
-intake-server/src/capture/selections.repository.ts integration-test
 intake-server/src/capture/settings.repository.ts integration-test
 intake-server/src/capture/subjects.repository.ts integration-test
 intake-server/src/db/command.repository.ts integration-test
@@ -505,7 +504,6 @@ intake-server/src/processing/questions/question-details.repository.ts integratio
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
-intake-server/src/records/routes.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/grants.ts integration-test
 intake-server/src/review/mark-reviewed.service.ts integration-test

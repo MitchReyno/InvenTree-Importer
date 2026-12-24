@@ -17,6 +17,7 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
+import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
@@ -74,7 +75,7 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
-    if (current.targetDeleted) {
+    if (current.targetDeleted || current.dependencyConflict) {
       continue
     }
     if ('kind' in step && isStageStep(step)) {
@@ -148,6 +149,15 @@ export async function applySupportedEffects(
     )
     if (!complete) {
       break
+    }
+    if ('kind' in step && isCompanyPartStep(step)) {
+      const next = await companyPartAbsent(deps, context, transport, step, body, recovery)
+      if (next === 'stop') {
+        break
+      }
+      if (next === 'conflict') {
+        continue
+      }
     }
     const logo =
       'kind' in step && step.kind === 'create_company'

@@ -5,11 +5,13 @@ import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { CapturePartSpecDto } from '@invimport/contracts'
 import {
+  manufacturerDraft,
   neededDrafts,
   refusedDraftIssue,
   reviewedDrafts,
   type MaterialCatalogueDraft,
 } from './catalogue-material.ts'
+import type { LotPartChanges } from './existing-part-choices.ts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
   agentIssues,
@@ -92,6 +94,8 @@ export interface LotStageInputs {
     recipe_sha256: string
   }[]
   fills: { part_pk: string; template_pk: string; value: string }[]
+  /** What it changes of the existing Part it uses now; absent when nothing. */
+  changes?: LotPartChanges
   /** The agent values the lot uses and what blocks it (design D9); absent when there are none. */
   agent?: LotAgentUse
   /**
@@ -115,6 +119,10 @@ export interface ManualMaterial {
   effects: ManualEffectDto[]
   /** Each selected lot's stock details, which `stockDetailIssues` judges by the deployment. */
   stockDetails: ReadonlyMap<string, LotStockDetails>
+  /** Each selected lot's confirmed changes to the existing Part it uses. */
+  partChanges: ReadonlyMap<string, LotPartChanges>
+  /** Each selected lot's confirmed gaps fills, for every Part it was matched to. */
+  partFills: ReadonlyMap<string, LotStageInputs['fills']>
   subjects: SubjectDependency[]
   issues: ManualIssueDto[]
   warnings: ReviewWarning[]
@@ -292,10 +300,11 @@ function stageInputFacts(inputs: LotStageInputs | undefined) {
   if (!inputs) {
     return null
   }
-  const { images, fills, agent } = inputs
+  const { images, fills, changes, agent } = inputs
   return {
     images,
     fillsSha256: fills.length ? digestOf(fills) : null,
+    ...(changes ? { existingPartChangesSha256: digestOf(changes) } : {}),
     ...(agent ? { agentSha256: digestOf(agent) } : {}),
   }
 }
@@ -390,6 +399,7 @@ export function materialize(
   const stockDetails = new Map<string, LotStockDetails>()
   const newParts = new Map<string, CapturePartSpecDto>()
   const catalogue = new Map<string, MaterialCatalogueDraft>()
+  const partChanges = new Map<string, LotPartChanges>()
   const partDestinations = new Map<string, string | null>()
   const subjects = new Map<string, SubjectDependency>()
   const warnings = new Map<string, ReviewWarning>()
@@ -433,6 +443,39 @@ export function materialize(
       }),
     )
     subjects.set(subjectId, { subjectId, bytes, digest: sha256(bytes), factDigest })
+  }
+
+  /** Adds a draft the lot's plan creates, or the issue that InvenTree would refuse it. */
+  function useDraft(draft: Omit<MaterialCatalogueDraft, 'lotIds'>, lotId: string) {
+    const { draftId } = draft.record
+    const lotIds = [...(catalogue.get(draftId)?.lotIds ?? []), lotId]
+    catalogue.set(draftId, { ...draft, lotIds })
+    const blocked = refusedDraftIssue(draft.record, lotId)
+    if (blocked) {
+      issues.push(blocked)
+    }
+  }
+
+  /** A lot's changes to its existing Part, with the manufacturer they draft. */
+  function useChanges(lotId: string, changes: LotPartChanges) {
+    partChanges.set(lotId, changes)
+    for (const { company } of changes.companies) {
+      if ('pk' in company) {
+        continue
+      }
+      const draft = manufacturerDraft(company.draft_id, snapshot.catalogue_drafts)
+      if (draft && createsCatalogue) {
+        useDraft(draft, lotId)
+      } else {
+        issues.push(
+          issue(
+            'catalogue_draft_unplanned',
+            'This lot’s manufacturer part uses a new manufacturer, which this deployment can’t create yet.',
+            lotId,
+          ),
+        )
+      }
+    }
   }
 
   if (snapshot.archived) {
@@ -649,13 +692,7 @@ export function materialize(
         }
       }
       for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
-        const { draftId } = draft.record
-        const lotIds = [...(catalogue.get(draftId)?.lotIds ?? []), lotId]
-        catalogue.set(draftId, { ...draft, lotIds })
-        const blocked = refusedDraftIssue(draft.record, lotId)
-        if (blocked) {
-          issues.push(blocked)
-        }
+        useDraft(draft, lotId)
       }
       newParts.set(part.id, spec)
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
@@ -712,6 +749,10 @@ export function materialize(
           })
         }
       }
+    }
+    const changes = stageInputs.get(lotId)?.changes
+    if (part?.choice.mode === 'set' && changes) {
+      useChanges(lotId, changes)
     }
     if (part?.choice.mode === 'set' && quantity.mode === 'set' && draftLocation?.parentValid) {
       const partRef = part.choice.value
@@ -839,6 +880,8 @@ export function materialize(
     catalogue: [...catalogue.values()],
     effects,
     stockDetails,
+    partChanges,
+    partFills: new Map(selected.map((lotId) => [lotId, stageInputs.get(lotId)?.fills ?? []])),
     subjects: retainedSubjects,
     issues,
     warnings: [...warnings.values()],

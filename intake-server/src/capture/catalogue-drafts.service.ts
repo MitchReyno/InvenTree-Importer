@@ -57,6 +57,8 @@ export interface CatalogueDraftState {
   observations: readonly CaptureObservationDto[]
   /** Every Part spec, so a draft a Part still names cannot be retired. */
   specs: readonly CapturePartSpecDto[]
+  /** The drafts chosen as the maker of a manufacturer part to add to an existing Part. */
+  companyPartDraftIds: readonly string[]
   /** The batch's supplier drafts' names, which a manufacturer draft can't share. */
   supplierNames: readonly string[]
 }
@@ -162,7 +164,9 @@ export async function applyCatalogueDraftChange(
   if (change.base !== head.version) {
     fail('catalogue_draft_changed', 409)
   }
-  const named = state.specs.some((spec) => partSpecDraftIds(spec).includes(head.draft_id))
+  const named =
+    state.companyPartDraftIds.includes(head.draft_id) ||
+    state.specs.some((spec) => partSpecDraftIds(spec).includes(head.draft_id))
   if (named || draftDependants(active, head.draft_id).length) {
     fail('catalogue_draft_in_use', 409)
   }

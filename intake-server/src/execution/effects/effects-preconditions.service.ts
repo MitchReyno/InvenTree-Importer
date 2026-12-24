@@ -28,7 +28,7 @@ import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
-/** A record the create names: from the catalogue, or a manufacturer Part this run made. */
+/** A record the create names: from the catalogue, or a manufacturer part. */
 type PreconditionRead = ReadOperation | { kind: 'manufacturer'; pk: string }
 
 export async function cataloguePreconditionsComplete(
@@ -179,6 +179,14 @@ function catalogueReads(
   return reads
 }
 
+/** The role a company needs for each kind of company part. */
+const COMPANY_ROLES: Partial<Record<string, 'manufacturer' | 'supplier'>> = {
+  manufacturer: 'manufacturer',
+  add_manufacturer_part: 'manufacturer',
+  supplier: 'supplier',
+  add_supplier_part: 'supplier',
+}
+
 function mappingAllowsCreate(
   kind: ReturnType<typeof effectStepKind>,
   read: PreconditionRead,
@@ -204,13 +212,10 @@ function mappingAllowsCreate(
       (observed.mapping.model_type === null || observed.mapping.model_type === 'part.part')
     )
   }
-  if (kind === 'manufacturer' || kind === 'supplier') {
-    const observed = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
-    return (
-      observed.mapping?.kind === 'company' &&
-      (kind !== 'manufacturer' || observed.mapping.manufacturer) &&
-      (kind !== 'supplier' || observed.mapping.supplier)
-    )
+  const role = COMPANY_ROLES[kind]
+  if (role) {
+    const { mapping } = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
+    return mapping?.kind === 'company' && mapping[role]
   }
   if (kind === 'create_stock' && read.kind === 'get_tagged_part') {
     const { stocked } = part
