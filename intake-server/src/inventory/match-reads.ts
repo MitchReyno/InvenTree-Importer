@@ -84,6 +84,19 @@ export interface MatchCategory {
   parent: string | null
 }
 
+export interface MatchTemplate {
+  pk: string
+  name: string
+}
+
+export interface MatchCompany {
+  pk: string
+  name: string
+  /** Null for a company with none, which InvenTree stores as empty text. */
+  email: string | null
+  is_manufacturer: boolean
+}
+
 export interface MatchRowsByKind {
   search_parts: MatchPart
   list_manufacturer_parts: MatchManufacturerPart
@@ -92,6 +105,10 @@ export interface MatchRowsByKind {
   list_part_parameters: MatchParameter
   list_part_attachments: MatchAttachment
   list_category_parameters: MatchCategoryParameter
+  list_child_categories: MatchCategory
+  list_top_categories: MatchCategory
+  search_parameter_templates: MatchTemplate
+  list_companies: MatchCompany
 }
 
 export type MatchUnavailableReason =
@@ -341,6 +358,24 @@ function projectCategory(value: unknown): MatchCategory {
   return { pk: pk(row.pk), name: requiredText(row.name), parent: nullablePk(row.parent) }
 }
 
+function projectTemplate(value: unknown): MatchTemplate {
+  const row = object(value)
+  return { pk: pk(row.pk), name: requiredText(row.name) }
+}
+
+function projectCompany(value: unknown): MatchCompany {
+  const row = object(value)
+  if (typeof row.is_manufacturer !== 'boolean') {
+    malformed()
+  }
+  return {
+    pk: pk(row.pk),
+    name: requiredText(row.name),
+    email: blankAsNull(row.email),
+    is_manufacturer: row.is_manufacturer,
+  }
+}
+
 const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKind[K] } = {
   search_parts: projectPart,
   list_manufacturer_parts: projectManufacturerPart,
@@ -349,6 +384,10 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   list_part_parameters: projectParameter,
   list_part_attachments: projectAttachment,
   list_category_parameters: projectCategoryParameter,
+  list_child_categories: projectCategory,
+  list_top_categories: projectCategory,
+  search_parameter_templates: projectTemplate,
+  list_companies: projectCompany,
 }
 
 /**
@@ -367,7 +406,20 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   if (operation.kind === 'list_stock' && operation.part !== undefined) {
     return (row as MatchStock).part === operation.part
   }
+  if (operation.kind === 'list_child_categories' || operation.kind === 'list_top_categories') {
+    const category = row as MatchCategory
+    const parent = operation.kind === 'list_child_categories' ? operation.parent : null
+    return category.parent === parent && namedAsAsked(operation, category)
+  }
+  if (operation.kind === 'list_companies') {
+    return namedAsAsked(operation, row as MatchCompany)
+  }
   return true
+}
+
+/** The `name` filter matches a whole name in the same case (`category_list_by_name*.json`). */
+function namedAsAsked(operation: { name?: string }, row: { name: string }) {
+  return operation.name === undefined || row.name === operation.name
 }
 
 async function cancelBody(response: Response) {

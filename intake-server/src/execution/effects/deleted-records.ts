@@ -3,7 +3,14 @@ import { recordGone, responseObject, type GoneModel } from '#/execution/response
 /** The records other effects are written to or name, and so can't once InvenTree deleted them. */
 export type TargetModel = Extract<
   GoneModel,
-  'Part' | 'StockItem' | 'ManufacturerPart' | 'StockLocation'
+  | 'Part'
+  | 'StockItem'
+  | 'ManufacturerPart'
+  | 'StockLocation'
+  | 'PartCategory'
+  | 'ParameterTemplate'
+  | 'PartCategoryParameterTemplate'
+  | 'Company'
 >
 
 export interface TargetRecord {
@@ -29,6 +36,15 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   manufacturer: 'ManufacturerPart',
   get_location: 'StockLocation',
   create_location: 'StockLocation',
+  get_category: 'PartCategory',
+  create_category: 'PartCategory',
+  get_parameter_template: 'ParameterTemplate',
+  create_template: 'ParameterTemplate',
+  get_category_parameter: 'PartCategoryParameterTemplate',
+  create_category_link: 'PartCategoryParameterTemplate',
+  get_company: 'Company',
+  create_company: 'Company',
+  create_manufacturer: 'Company',
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {

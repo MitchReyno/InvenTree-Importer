@@ -73,6 +73,10 @@ export const SupportedEffectKind = Type.Union(
       'part_attachment',
       'create_location',
       'create_company',
+      'create_category',
+      'create_template',
+      'create_category_link',
+      'create_manufacturer',
       'part_image',
       'datasheet_fill',
       'parameter_fill',
@@ -116,16 +120,22 @@ export const SupportedEffectConflict = Type.Union(
     ] as const
   ).map((value) => Type.Literal(value)),
 )
+/** A `/5` Part waits for its new category and manufacturer, and 32 new templates and their links. */
+const MAX_EFFECT_DEPENDENCIES = 66
 export const SupportedEffectPreview = object({
   operation_key: Id,
-  /** The Part subject, or the reference draft for a new location or company. */
+  /** The Part subject, or the draft a new location, company or catalogue record comes from. */
   part_subject_id: Id,
   kind: SupportedEffectKind,
   label: text,
-  dependencies: Type.Array(Id, { maxItems: 32, uniqueItems: true }),
+  dependencies: Type.Array(Id, { maxItems: MAX_EFFECT_DEPENDENCIES, uniqueItems: true }),
   inputs: Type.Record(Type.String({ maxLength: 64 }), Type.String({ maxLength: 256 }), {
     maxProperties: 16,
   }),
+  /** The choices a `/5` template is created with, whose `inputs` hold only their count and digest. */
+  choices: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { minItems: 1, maxItems: 48 }),
+  ),
 })
 export const PartOutput = object({
   label: text,
@@ -165,6 +175,10 @@ export const SupportedEffectResult = object({
   ]),
   /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
   rejected: Type.Optional(Type.Literal(true)),
+  /** The fields InvenTree's refusal of a `/5` catalogue create names, such as `units`. */
+  refused_fields: Type.Optional(
+    Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
+  ),
   /** Refused before sending: the field it expected to be empty was filled. Nothing was written. */
   conflict: Type.Optional(SupportedEffectConflict),
   /**

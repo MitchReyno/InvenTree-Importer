@@ -9,6 +9,7 @@ import {
   supportedEffects,
   supportedIntents,
   supportedOperations,
+  type RecordIdentityKind,
 } from '#/execution/schema.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import type { EffectsPlan } from './effects-plan.ts'
@@ -37,7 +38,7 @@ export function insertSupportedOperation(
 export function insertRecordIdentity(
   client: PoolClient,
   plan: SourceKey,
-  binding: { draftId: string; kind: 'location' | 'company'; key: string; specDigest: string },
+  binding: { draftId: string; kind: RecordIdentityKind; key: string; specDigest: string },
   runId: string,
 ) {
   const db = queryDatabase(client)

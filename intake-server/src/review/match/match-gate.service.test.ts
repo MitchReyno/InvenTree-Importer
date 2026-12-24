@@ -12,8 +12,9 @@ describe('match-gate-budgets', () => {
   const scope = {
     batchId: '00000000-0000-4000-8000-000000000010',
     commandId: '00000000-0000-4000-8000-000000000011',
-    lotId: '00000000-0000-4000-8000-000000000020',
-  }
+    subjectKind: 'lot',
+    subjectId: '00000000-0000-4000-8000-000000000020',
+  } as const
 
   test('journalledReader.list floors fractional monotonic remaining budget for matchListPath', async (t) => {
     const manual = manualClock()

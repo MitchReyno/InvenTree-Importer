@@ -465,9 +465,7 @@ intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/routes.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/grants.ts integration-test
-intake-server/src/review/manual.service.ts integration-test
 intake-server/src/review/mark-reviewed.service.ts integration-test
-intake-server/src/review/match/match-validations.repository.ts integration-test
 intake-server/src/review/part-attachments.service.ts integration-test
 intake-server/src/review/preparation/preparation-issues.repository.ts integration-test
 intake-server/src/review/preparation/preparation-issues.service.ts integration-test

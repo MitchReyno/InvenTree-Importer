@@ -14,7 +14,13 @@ import {
   ownRecordExists,
   type OwnRecordModel,
 } from './inventree-1.5.0-fake.ts'
-import { seedCatalogue, type CatalogueRecords } from './inventree-1.5.0-catalogue-fake.ts'
+import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
+import {
+  renameCatalogueRecord,
+  seedCatalogue,
+  type CatalogueModel,
+  type CatalogueRecords,
+} from './inventree-1.5.0-catalogue-fake.ts'
 import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
 import { editParameter } from './inventree-1.5.0-parameters.ts'
 import { initializeFifthFake } from './inventree-1.5.0-records.ts'
@@ -327,7 +333,19 @@ export async function inventoryFake(
     },
     /** Deletes one record a run made, leaving the Part or stock item it is on. */
     async deleteOwnRecord(model: OwnRecordModel, pk: string) {
-      await change(() => deleteOwnRecord(pool, model, pk))
+      await change(() =>
+        fifth && model === 'company'
+          ? deleteCatalogueRecord(pool, model, pk)
+          : deleteOwnRecord(pool, model, pk),
+      )
+    },
+    /** Deletes a category, template, category link or company, for the `/5` behaviour. */
+    async deleteCatalogue(model: CatalogueModel, pk: string) {
+      await change(() => deleteCatalogueRecord(pool, model, pk))
+    },
+    /** Renames a category, template or company, for the `/5` behaviour. */
+    async renameCatalogue(model: 'category' | 'template' | 'company', pk: string, name: string) {
+      await change(() => renameCatalogueRecord(pool, model, pk, name))
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {
