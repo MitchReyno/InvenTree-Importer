@@ -1276,3 +1276,32 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 ### Plan refresh review round 4
 
 - **2026-12-24T14:25+11:00, Claude Opus 5.6, on `569e11c9e`:** no blocking finding, seven non-blocking, all valid, all fixed: what a startup timeout and an unstarted turn carry into settlement, a missing case in task 6's list, the wait after a success, the count of shared claim helpers (six), who finalizes a capture, two pieces of evidence task 5 didn't list, and a mis-nested line. These fixes are wording only and were not reviewed again.
+
+## PR-D: refused operator writes
+
+- **2026-12-24T14:37+11:00, task 5, departures:**
+  - `child.ts` had no unit test. `child.test.ts` now runs the interpreter on a scripted process and clock. It is the only test where the input's `error` event comes before the write's callback, which no real process does.
+  - In the runner tests the agent reads or acknowledges the chat after it is handed out and before its write is refused. An item acknowledged before delivery starts is never handed out, so no write would be refused.
+  - The VM route, group instructions and owed continuations have no new runner test. The adapter gives the same result on both routes, `native-outcome.test.ts` and `session-failures.policy.test.ts` map it, and settlement's code did not change.
+  - BI-032's task 3.5 asked to keep a stop-wins test on the failing path. Codex's teardown and refused-steer tests are that path.
+- **Pre-review impact and adversarial pass, task 5:**
+  - Readers: `send` has one caller that opts in. Every other caller passes no option, and the differential test still matches the old `AgentChild` on that path. `sendCheck`, `readStep` and `exitFailure` were read against the new `input` state. `turn-error.ts` didn't change.
+  - Siblings: searched for `child.send(`, `noteRefusedWrite` and `inputError`. The Codex steer has the same defect and stays #420's, marked at its site.
+  - State: `input` is set only by a refusal, never cleared, and read by `sendCheck`, the companion notification and the wait's timer. A new `AgentChild` starts open.
+  - Tried: both notification orders; an input error with no write in flight; the exit before, at and after the deadline; a memory kill before and after the wait ran out; an earlier limit failure; a cancellation during the wait; a refusal after the success, with delivery already stopped; an item handed out in the exit's own step. Each has a test.
+  - Six mutations were each caught: treating every input error as a waiting one, removing the exit guard, not stopping the loop, not latching at the callback, never arming the timer, and ignoring the event-first order.
+
+### PR-D review round 1 (Claude Opus 5.6, at `f8d71f1fe`)
+
+- **2026-12-24T14:55+11:00: nothing blocking, three small findings, all fixed.**
+  - The runner tests had the agent call its tools inside the one-second wait, so a loaded machine could fail them. It now acts before the write is refused.
+  - Two fixture comments described the order from before this change.
+  - \#420 has to be narrowed to Codex when this merges.
+- **The Linux `--init` loop found a race in a test, once in 30 runs.** A second send after a failing CLI's refusal is refused with the exit's own code when the exit was seen first. The code is right; the test accepted only `agent_input_closed`. `child.test.ts` still pins the latch.
+- **Impact of the fixes:** tests, a fixture and notes only. `inboxActions` has one caller, and modes without `agent` skip the new wait.
+- **Open: the guest-side turn on the real VM.** It launches through the VM's shared turn keeper, which needs Mitch's go-ahead each time. Task 5.5 stays unticked until it has run.
+
+### PR-D review round 2 (Claude Opus 5.6, at `cc119b771`)
+
+- **2026-12-24T15:18+11:00: nothing blocking.** Two small findings on the round 1 fixes, both fixed: a fixture comment named a Codex path that mode doesn't have, and the runner test's waits for the fake CLI had no limit. They now fail with a named error after 20 s.
+- **Impact of the fixes:** one test helper and one comment.
