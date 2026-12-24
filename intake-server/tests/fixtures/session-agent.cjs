@@ -545,10 +545,24 @@ const RESOURCE_CALLS = {
     { tool: 'list_mcp_resource_templates', arguments: {}, reply: { resourceTemplates: [] } },
   ],
   'named-listings': [
-    { tool: 'list_mcp_resources', arguments: { server: 'intake' } },
-    { tool: 'list_mcp_resource_templates', arguments: { server: 'intake' } },
+    {
+      tool: 'list_mcp_resources',
+      arguments: { server: 'intake' },
+      failed: 'resources/list failed: resources/list failed for `intake`',
+    },
+    {
+      tool: 'list_mcp_resource_templates',
+      arguments: { server: 'intake' },
+      failed: 'resources/templates/list failed: resources/templates/list failed for `intake`',
+    },
   ],
-  'resource-read': [{ tool: 'read_mcp_resource', arguments: { server: 'intake', uri: 'x://y' } }],
+  'resource-read': [
+    {
+      tool: 'read_mcp_resource',
+      arguments: { server: 'intake', uri: 'x://y' },
+      failed: 'resources/read failed: resources/read failed for `intake` (x://y)',
+    },
+  ],
 }
 
 /** Each call's started and completed frames; one without a reply fails, as the intake server does. */
@@ -572,7 +586,7 @@ function reportResourceCalls(calls, turn) {
     const content = [{ type: 'text', text: JSON.stringify(call.reply) }]
     const end = call.reply
       ? { status: 'completed', result: { content, structuredContent: null, _meta: null } }
-      : { status: 'failed', error: { message: 'Mcp error: -32601: Method not found' } }
+      : { status: 'failed', error: { message: `${call.failed}: Mcp error: -32601: Method not found` } }
     send({ method: 'item/started', params: { ...turn, item } })
     send({
       method: 'item/completed',
