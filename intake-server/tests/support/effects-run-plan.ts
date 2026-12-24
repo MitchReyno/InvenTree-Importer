@@ -328,7 +328,6 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     recordDeleted: false,
     targetDeleted: false,
     ruledOutBy: null,
-    dependencyConflict: false,
     existingRecord: null,
     parentDeleted: false,
     answerFacts: null,

@@ -1,10 +1,11 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import {
   existingPartChangeKey,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
 import {
   manufacturerPartAddition,
   suppliedBy,
@@ -20,6 +21,7 @@ import {
   writesSent,
 } from '#test/support/existing-part-run.ts'
 import type { FourthEffects } from '#test/support/fourth-effects.ts'
+import { assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
@@ -176,7 +178,7 @@ describe('existing-part-changes', () => {
           conflict: 'manufacturer_part_present',
           existing_record: { pk: '88', value: 'OTHER' },
         },
-        { certainty: 'none', recovery_action: null, dependency_conflict: true },
+        { certainty: 'none', recovery_action: null, not_sent_because: 'not_made' },
       ])
       const sent = await writesSent(f, runId)
       assert.notInclude(sent, MAKER_PART)
@@ -248,7 +250,7 @@ describe('existing-part-changes', () => {
 
       assert.deepEqual(await results(f, runId, changes), [
         { ...NOT_SENT, conflict: 'company_role_missing' },
-        { ...NOT_SENT, dependency_conflict: true },
+        { ...NOT_SENT, not_sent_because: 'not_made' },
         { ...NOT_SENT, conflict: 'company_role_missing' },
       ])
       const sent = await writesSent(f, runId)
@@ -371,21 +373,187 @@ describe('existing-part-changes', () => {
     })
   })
 
-  test('a company part whose reply was lost stays unknown, for someone to look at', async () => {
-    await withFixture(async (f) => {
-      const maker = manufacturerPartAddition()
-      const changes = [maker, suppliedBy(maker)]
-      const { runId } = await reserveChanges(f, changes)
-      await f.fixture.fake.fault('manufacturer_part_create_lost')
-      await f.apply(runId)
-      const [lost, waiting] = await results(f, runId, changes)
-      assert.deepInclude(lost, { certainty: 'unknown', recovery_action: null })
-      assert.isDefined(lost!.effect_answers)
-      assert.deepEqual(waiting, { certainty: 'none', recovery_action: null })
-      assert.lengthOf(
-        (await writesSent(f, runId)).filter((sent) => sent === MAKER_PART),
-        1,
-      )
+  describe('a change InvenTree refuses', () => {
+    /** Applies the run, with `event` after `change`'s last read and before its write. */
+    async function applyWith(
+      f: FourthEffects,
+      runId: string,
+      change: ExistingPartChange,
+      event: () => Promise<unknown>,
+    ) {
+      return f.apply(runId, {
+        checkpoint: async (phase, request, intentId) => {
+          const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
+          if (
+            phase === 'intent_committed' &&
+            request === 'create' &&
+            sending?.operationKey === existingPartChangeKey(change)
+          ) {
+            await event()
+          }
+        },
+      })
+    }
+
+    test('a value is left as it was, unchecked, and the stock is still added', async () => {
+      await withFixture(async (f) => {
+        const changes = [changeOf(HELD.value, '4.7 kΩ')]
+        const { runId } = await reserveChanges(f, changes)
+
+        const { state } = await applyWith(f, runId, changes[0]!, () =>
+          f.fixture.fake.lockPart('144'),
+        )
+
+        assert.strictEqual(state, 'settled_incomplete')
+        assert.deepEqual(await results(f, runId, changes), [NOT_SENT])
+        assert.deepEqual(await assertRefusalsSettled(f, runId, await f.states(runId)), [
+          'parameter_change',
+        ])
+        assert.strictEqual((await partHolds(f)).parameters[HELD.value.pk], HELD.value.data)
+        const sent = await writesSent(f, runId)
+        assert.lengthOf(
+          sent.filter((path) => path === PARAMETER),
+          1,
+        )
+        assert.include(sent, 'POST /api/stock/')
+        await laterRun(f)
+      })
+    })
+
+    test('a manufacturer part rules out its supplier part, and the stock is still added', async () => {
+      await withFixture(async (f) => {
+        const maker = manufacturerPartAddition()
+        const changes = [maker, suppliedBy(maker)]
+        const { runId } = await reserveChanges(f, changes)
+
+        const { state } = await applyWith(f, runId, maker, () =>
+          f.fixture.fake.setCompanyRoles(String(HELD.maker), {
+            manufacturer: false,
+            supplier: true,
+          }),
+        )
+
+        assert.strictEqual(state, 'settled_incomplete')
+        assert.deepEqual(await results(f, runId, changes), [
+          NOT_SENT,
+          { ...NOT_SENT, not_sent_because: 'not_made' },
+        ])
+        assert.deepEqual(await assertRefusalsSettled(f, runId, await f.states(runId)), [
+          'add_manufacturer_part',
+        ])
+        const sent = await writesSent(f, runId)
+        assert.notInclude(sent, SUPPLIER_PART)
+        assert.include(sent, 'POST /api/stock/')
+        await laterRun(f)
+      })
+    })
+
+    test('a supplier part settles alone', async () => {
+      await withFixture(async (f) => {
+        const maker = manufacturerPartAddition()
+        const changes = [maker, suppliedBy(maker)]
+        const { runId } = await reserveChanges(f, changes)
+
+        const { state } = await applyWith(f, runId, changes[1]!, () =>
+          f.fixture.fake.setPurchaseable('144', false),
+        )
+
+        assert.strictEqual(state, 'settled_incomplete')
+        const [made, refused] = await results(f, runId, changes)
+        assert.strictEqual(made!.certainty, 'confirmed')
+        assert.deepEqual(refused, NOT_SENT)
+        assert.deepEqual(await assertRefusalsSettled(f, runId, await f.states(runId)), [
+          'add_supplier_part',
+        ])
+        assert.include(await writesSent(f, runId), 'POST /api/stock/')
+        await laterRun(f)
+      })
+    })
+  })
+
+  describe('a manufacturer part whose reply was lost', () => {
+    async function withLost(
+      body: (f: FourthEffects, runId: string, changes: ExistingPartChange[]) => Promise<void>,
+    ) {
+      await withFixture(async (f) => {
+        const maker = manufacturerPartAddition()
+        const changes = [maker, suppliedBy(maker)]
+        const { runId } = await reserveChanges(f, changes)
+        await f.fixture.fake.fault('manufacturer_part_create_lost')
+        assert.strictEqual((await f.apply(runId)).state, 'recovery_required')
+        await f.fixture.fake.fault('none')
+        await body(f, runId, changes)
+        assert.lengthOf(
+          (await writesSent(f, runId)).filter((sent) => sent === MAKER_PART),
+          1,
+        )
+      })
+    }
+
+    test('stays unknown and holds its supplier part, until someone answers', async () => {
+      await withLost(async (f, runId, changes) => {
+        const [lost, waiting] = await results(f, runId, changes)
+        assert.deepInclude(lost, { certainty: 'unknown', recovery_action: null })
+        assert.isNotNull(lost!.effect_answers!.lost)
+        assert.deepEqual(waiting, NOT_SENT)
+        await expect(laterRun(f)).rejects.toThrow()
+      })
+    })
+
+    test('is found by its ID, and its supplier part is then made on it', async () => {
+      await withLost(async (f, runId, changes) => {
+        const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
+          "SELECT pk::text FROM fake_supported WHERE family = 'manufacturer'",
+        )
+        const { pk } = rows[0]!
+
+        await answerEffect(f, runId, existingPartChangeKey(changes[0]!), {
+          kind: 'name_record',
+          remotePk: pk,
+        })
+        await f.apply(runId, { recoveryIds: await resumeAll(f, runId) })
+
+        assert.deepEqual(
+          (await results(f, runId, changes)).map(({ certainty }) => certainty),
+          ['confirmed', 'confirmed'],
+        )
+        const supplier = await f.fixture.db.pool.query(
+          "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE family = 'supplier'",
+        )
+        assert.deepEqual(supplier.rows, [{ part: pk }])
+      })
+    })
+
+    test('never made, or kept as it is, rules out its supplier part and lets the stock go on', async () => {
+      for (const kept of [false, true]) {
+        await withLost(async (f, runId, changes) => {
+          const key = existingPartChangeKey(changes[0]!)
+          if (kept) {
+            const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
+              `UPDATE fake_supported SET body = body || '{"MPN":"OTHER"}'
+               WHERE family = 'manufacturer' RETURNING pk::text`,
+            )
+            const remotePk = rows[0]!.pk
+            await answerEffect(f, runId, key, { kind: 'name_record', remotePk })
+            await answerEffect(f, runId, key, { kind: 'keep_as_found', remotePk })
+          } else {
+            await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
+          }
+          await f.apply(runId, { recoveryIds: await resumeAll(f, runId) })
+
+          const [maker, supplier] = await results(f, runId, changes)
+          assert.strictEqual(maker!.conflict, kept ? 'record_kept_as_found' : 'create_not_made')
+          assert.deepEqual(supplier, {
+            ...NOT_SENT,
+            not_sent_because: kept ? 'kept_as_found' : 'not_made',
+          })
+          const sent = await writesSent(f, runId)
+          assert.notInclude(sent, SUPPLIER_PART)
+          assert.include(sent, 'POST /api/stock/')
+          assert.strictEqual((await f.snapshot(runId)).state, 'settled_incomplete')
+          await laterRun(f)
+        })
+      }
     })
   })
 

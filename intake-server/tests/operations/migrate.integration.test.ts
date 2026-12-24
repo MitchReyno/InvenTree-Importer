@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { assert, expect, test, type TestContext, describe } from 'vitest'
+import { SupportedEffectConflict, SupportedEffectKind } from '@invimport/contracts'
 import { testCleanup } from '@invimport/test-kit'
 import type { Pool } from 'pg'
 import { migrate } from '#/operations/migrate.service.ts'
@@ -65,6 +66,25 @@ describe('migrate', () => {
       [await migratedTemplateName()],
     )
     assert.deepEqual(template.rows, [{ datistemplate: true, datallowconn: false }])
+  })
+
+  // A migration that adds a value lists every earlier one again, so it can leave some out.
+  test('the journal takes every effect kind and conflict the contract names', async (t) => {
+    const { pool } = await ownedDatabase(t)
+    for (const [constraint, values] of [
+      ['executor_supported_operation_kind_check', SupportedEffectKind],
+      ['executor_supported_conflict_reason_check', SupportedEffectConflict],
+    ] as const) {
+      const { rows } = await pool.query<{ rule: string }>(
+        'SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE conname=$1',
+        [constraint],
+      )
+      assert.sameMembers(
+        [...rows[0]!.rule.matchAll(/'([a-z_]+)'/g)].map(([, value]) => value!),
+        values.anyOf.map((value) => value.const),
+        constraint,
+      )
+    }
   })
 
   test('each clone has its own immutable media store identity', async (t) => {

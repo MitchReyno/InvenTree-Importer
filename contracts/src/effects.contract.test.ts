@@ -102,7 +102,7 @@ describe('effects', () => {
     assert.isTrue(result({}))
     assert.isTrue(result({ certainty: 'none', remote_pks: [], conflict: 'image_present' }))
     assert.isFalse(result({ conflict: 'unlisted' }))
-    for (const mark of ['rejected', 'target_deleted', 'parent_deleted', 'dependency_conflict']) {
+    for (const mark of ['rejected', 'target_deleted', 'parent_deleted']) {
       assert.isTrue(result({ [mark]: true }), mark)
       assert.isFalse(result({ [mark]: false }), mark)
     }

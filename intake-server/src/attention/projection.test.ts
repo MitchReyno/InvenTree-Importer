@@ -163,7 +163,8 @@ describe('projection', () => {
   } as unknown as OperatorReviewDto
 
   function run(n: number, state: string, certainty: string) {
-    return { run_id: id(n), preparation_id: id(n), state, effect_certainty: certainty }
+    const ids = { run_id: id(n), preparation_id: id(n) }
+    return { ...ids, state, effect_certainty: certainty, operations: [] }
   }
 
   const manual = {
@@ -274,6 +275,60 @@ describe('projection', () => {
     assert.strictEqual(byKey[`result:${id(6)}`].route, `${batch}/changes/added/${id(6)}`)
     assert.strictEqual(byKey[`result:${id(7)}`].group, 'result')
     assert.strictEqual(byKey[`result:${id(5)}`], undefined)
+  })
+
+  test('a round that only left changes out has nothing to recover, so it says that', () => {
+    const settled = (run: object) => ({
+      ...manual,
+      runs: [
+        {
+          run_id: id(6),
+          preparation_id: id(6),
+          state: 'settled_incomplete',
+          effect_certainty: 'mixed',
+          operations: [{ recovery_allowed: false }],
+          ...run,
+        },
+      ],
+    })
+    const effect = (fields: object) => ({
+      supported_effects: [{ certainty: 'none', recovery_action: null, ...fields }],
+    })
+    const read = (run: object) => {
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: settled(run) as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const title = attention.items.find((item) => item.group === 'result')?.title
+      return { title, failed: attention.changes.failed }
+    }
+    const check = (verification: string | null) =>
+      effect({ certainty: 'confirmed', recovery_action: 'verify_effect', verification })
+
+    for (const run of [
+      effect({ rejected: true }),
+      effect({ conflict: 'create_not_made' }),
+      // Any confirmed record can be checked again, which recovers nothing.
+      check(null),
+      check('matches'),
+      { attachments: [{ certainty: 'confirmed', recovery_action: 'verify_attachment' }] },
+    ]) {
+      assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
+    }
+    for (const run of [
+      effect({ recovery_action: 'resume_effect' }),
+      effect({ recovery_action: 'resend_tags' }),
+      check('missing_or_changed'),
+      check('unavailable'),
+      { operations: [{ recovery_allowed: true }] },
+      { attachments: [{ certainty: 'none', recovery_action: 'repair_attachment' }] },
+      { ...effect({ rejected: true }), state: 'recovery_required' },
+    ]) {
+      assert.deepEqual(read(run), { title: 'A run needs recovery', failed: 1 })
+    }
   })
 
   test('orders items by tab and keeps counts exact when items are truncated', () => {

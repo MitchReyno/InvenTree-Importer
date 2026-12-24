@@ -331,6 +331,18 @@ describe('state-rules', () => {
       assert.sameMembers(ruledOut({ [keys.createPart]: KEPT }, 'kept_as_found'), NEEDS_PART)
     })
 
+    test('a stock line that stopped before its create rules out its own steps', () => {
+      const taken = { [keys.createdStock]: { conflict: 'attribution_key_taken' as const } }
+
+      assert.sameMembers(ruledOut(taken, 'not_made'), [keys.link, keys.stockAttachment])
+    })
+
+    test('a link stopped by another barcode made no record to miss, so its photo stays held', () => {
+      const stopped = { [keys.link]: { conflict: 'attribution_conflict' as const } }
+
+      assert.isEmpty(ruledOut(stopped, 'not_made'))
+    })
+
     test('leaves what was already sent, and what doesn’t need it', () => {
       const states = withUnmadeNeeds(
         plan,
@@ -355,11 +367,12 @@ describe('state-rules', () => {
     })
 
     test('a deletion or a lost create rules nothing out here', () => {
-      for (const settled of [
-        { conflict: 'own_record_missing' },
+      const others: readonly Partial<SupportedState>[] = [
+        { conflict: 'own_record_missing', remotePks: ['900'] },
         { certainty: 'unknown' },
         madePart,
-      ] as const) {
+      ]
+      for (const settled of others) {
         assert.isEmpty(ruledOut({ [keys.createPart]: settled }, 'not_made'))
       }
     })

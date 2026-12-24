@@ -274,10 +274,6 @@ export const SupportedEffectResult = object({
     Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),
   ),
   /**
-   * Never sent, and the manufacturer part it needs was refused as a conflict, so it never will be.
-   */
-  dependency_conflict: Type.Optional(Type.Literal(true)),
-  /**
    * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
    * wrote may have gone too, or be left on no record.
    */

@@ -32,11 +32,19 @@ const OWN_RECORDS: Readonly<Record<EffectKind | 'create_stock', OwnRecord | null
   link_stock_barcode: null,
 }
 
+function ownRecord(kind: string) {
+  return Object.hasOwn(OWN_RECORDS, kind) ? OWN_RECORDS[kind as keyof typeof OWN_RECORDS] : null
+}
+
 export function recordModel(kind: string): GoneModel | null {
-  const own = Object.hasOwn(OWN_RECORDS, kind)
-    ? OWN_RECORDS[kind as keyof typeof OWN_RECORDS]
-    : null
+  const own = ownRecord(kind)
   return own && ('makes' in own ? own.makes : own.changes)
+}
+
+/** Whether an effect of this kind makes a record, rather than changing one that is there. */
+export function makesRecord(kind: string) {
+  const own = ownRecord(kind)
+  return own !== null && 'makes' in own
 }
 
 /**

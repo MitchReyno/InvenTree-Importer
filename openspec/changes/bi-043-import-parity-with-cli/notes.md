@@ -1204,7 +1204,7 @@ On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by th
 
 **Open items, introduced:**
 
-- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
+- **#1417** (closed by the merge with task 14, below). An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
 
 **Open items, pre-existing:**
 
@@ -1367,17 +1367,7 @@ The review of the existing-Part branch found that D11 left updates out: a 400 to
 - A refused parameter or image links to its Part record, and a refused barcode or tags step to its lot.
 - What a refused link rules out says the item was never linked to its intake barcode.
 
-**When the existing-Part branch merges**, its three kinds need an entry in each of these, and none compiles without one:
-
-| Record                                              | `parameter_change`         | `add_manufacturer_part`         | `add_supplier_part`         |
-| --------------------------------------------------- | -------------------------- | ------------------------------- | --------------------------- |
-| `REFUSAL_SAYS` in `effects/write-refusals.ts`       | `'nothing_stored'`         | `'nothing_stored'`              | `'nothing_stored'`          |
-| `OWN_RECORDS` in `effects/record-models.ts`         | `{ changes: 'Parameter' }` | `{ makes: 'ManufacturerPart' }` | `{ makes: 'SupplierPart' }` |
-| `CORRECTED_BY` in the page's `catalogue-results.ts` | `'part'`                   | `'part'`                        | `'part'`                    |
-| `MODELS` in the page's `lost-records.ts`            | `null`                     | `'manufacturer_part'`           | `'supplier_part'`           |
-| `SET_IN` in the page's `RoundOutcome.tsx`           | `'part'`                   | `'part'`                        | `'part'`                    |
-
-`OWN_RECORDS` replaces `OWN_MODELS` in `deleted-parent.service.ts`, where that branch adds them. Its sequence test then drops the deletion in `drain()` and asserts that a refused update is never left unknown.
+The existing-Part branch's three kinds follow the same rule since [the merge](#merge-of-the-existing-part-changes-2026-12-24).
 
 **Limit.** A tags update that is lost and then refused stays unknown, since the first send may have landed. It offers another read or resend. It needs both to happen to one step.
 
@@ -1411,3 +1401,58 @@ The review of the existing-Part branch found that D11 left updates out: a 400 to
 - it expected one check to settle a link, which can also need a resend and then a read-back.
 
 **Fakes.** A link to a deleted item is now refused as 1.5.0's source says, where the fake answered 501. New faults refuse a parameter update, a Part image and a tags update. The three are read from the source, not recorded.
+
+### Merge of the existing-Part changes (2026-12-24)
+
+Task 11's branch (`3e59ff058`) merged into task 14's, with everything past the conflicts in a second commit. Its last unit tests (`c524b1087`) followed.
+
+**A 400 to each new kind stores nothing.** Read from 1.5.0's source, not run.
+
+- **`parameter_change`:** `run_validation` runs `full_clean`, whose `Parameter.clean` checks choices, units, uniqueness and plugins (`common/models.py:2896-2946`). `Parameter.save` calls `check_save`, which refuses a locked Part (`part/models.py:579-582`), before `super().save()` (`common/models.py:2876-2889`), which runs the plugins before it stores the row (`InvenTree/models.py:148-154`).
+- **`add_manufacturer_part`:** the serializer's `create` is atomic (`company/serializers.py:273-274`), and `ManufacturerPart` has no `save` of its own (`company/models.py:489`).
+- **`add_supplier_part`:** `SupplierPart.save` runs `clean` and `validate_unique` first, and after the save only updates other rows (`company/models.py:717-760`). Its `create` is atomic too (`company/serializers.py:576-577`), so a later failure undoes the row.
+- **Signals:** the only receivers in `company/models.py` are for price breaks (`:1042`, `:1070`). The general one queues an event (`plugin/base/event/events.py:293-309`).
+
+**Found by the merge**
+
+- **Migration 0099 dropped 0098's conflict reasons.** Each rewrites the same constraint, and 0099 was written before 0098 existed on its branch. No existing-Part conflict could have been recorded. Fixed in 0099, which no database outside the tests has run. A test now compares the migrated constraints with the contract's effect kinds and conflicts.
+- **A run of refusals was titled "A run needs recovery"** in the needs-you list. Pre-existing for conflicts, and common now that refusals settle. It says "Some changes weren’t made", unless a step can be resumed, a check found a record changed or unreadable, or the run still waits for an answer.
+
+**Decisions**
+
+- **One rule for what is ruled out.** `dependencyConflict`, its pass and the result field `dependency_conflict` are gone. `ruledOutBy` covers them: any create that settled without a record rules out what needs it, whatever settled it.
+- **It reaches one more case.** A `/4` or `/5` stock line whose barcode is already taken now rules out its own link, tags and photos. They were held as unconfirmed for good, so nothing is sent or offered that wasn't before, but the result now says why.
+- **`existing-part-changes.md`** is a new guide. Together the two branches took `effects.md` past its 5,000 words, so its section on existing Parts moved out.
+- **The page's text goes by kind.** A supplier part blames its manufacturer part, and a manufacturer part its manufacturer.
+- **No read level** for the new kinds, conflicts and `existing_record`: no `/5` target is provisioned, so no open tab can be sent one. Task 8's list of what needs a level before the switch now names them.
+
+**Impact check.** Searched `dependencyConflict|dependency_conflict|withDependencyConflicts`, `neverSent|ruledOutBy|not_sent_because`, `rejected\b` and `A run needs recovery` over `intake-server`, `contracts/src` and `frontend/src`, and `#1417|#1244|#1328` over the whole tree.
+
+- **Every reader of the dropped field** was in `state-rules.ts`, `effects-state.service.ts`, `effects-apply.service.ts`, `supported-effect-result.ts`, the contract and their tests. None is left.
+- **`neverSent`** now decides apply's skip, `resumable` and the hold on a waiting step. `resumable` is the only reader of `dependencyUnconfirmed`, and refuses a ruled-out step first, so no longer setting it on one changes nothing else. `linkRecovery` and `tagsRecovery` take only unknown steps.
+- **The page's readers** of `not_sent_because` are `EffectOutcome.tsx`, `RoundOutcome.tsx`, and `catalogue-results.ts`, whose `ruledOut` `catalogue-holds.ts` asks. A line's step whose stock was ruled out still says its stock item can't be added.
+- **Order.** `withDeletedTargets`, then `withUnmadeNeeds`, then the hold. A step both ruled out and on a deleted record says it was deleted, as before.
+- **The title** is only text: the item's group, route and the tab's counts are the same.
+
+**Adversarial pass**
+
+| Tried                                                                             | Result                                                                                        |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The Part locked, or a company's role or the Part's flag lost, just before a write | Refused and settled; the stock is still added and a later round is accepted                   |
+| A lost manufacturer part named, kept as another number, or answered as never made | Its supplier part is made on the named record, or ruled out for that reason                   |
+| A drafted manufacturer refused                                                    | Rules out its manufacturer part and, through it, the supplier part                            |
+| A value edited after its update's reply was lost                                  | The check shows the difference, and the operator keeps it. The test no longer deletes the row |
+| A deleted create (`own_record_missing` with its ID)                               | Left to the deletion rule, not called "never made"                                            |
+| A confirmed record's optional check beside refusals                               | Still nothing to recover                                                                      |
+
+**Guards.** 13 were removed one at a time: the three parts of the ruled-out rule, the hold and `resumable` asking `neverSent`, apply's skip, the refusal entry of a new kind, the five conditions of the title, and a reason in 0099. Each failed a unit test, or the migration test for 0099. One had no failing test at first (only a create can have made nothing, so a link's conflict still holds its photo), so a test was added.
+
+**Sequence test.** The existing-Part sequence no longer deletes a row to get past an unknown.
+
+- **It gives each answer,** between attempts and once events stop, with other events landing while an answer is applied. It checks that an answer's outcome is one the operator gave.
+- **It ends with nothing unknown** and a later round accepted, for every seed.
+- **It must reach** a refusal of each of the three kinds, a named, a not made and a kept record, and a supplier part made on a named manufacturer part.
+
+**Unit coverage.** Run on this branch with `written-lines.cjs`, unit tests cover 91.5% of the lines both branches write. Each file task 14 adds is over 80%. The two that fell short are task 11's, and `c524b1087` covers them.
+
+**`uncertain()` in `RoundOutcome.tsx`** was suspected of counting a stock photo twice, as a result and as an attachment. It doesn't: `attachmentOperations` gives none for `/4` and `/5`, the only plans whose photos are effects, and earlier plans' photos are attachments alone.

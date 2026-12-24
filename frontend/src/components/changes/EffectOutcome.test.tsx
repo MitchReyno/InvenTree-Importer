@@ -110,6 +110,29 @@ test('a photo ruled out by a refused barcode link blames the link, not a missing
   ).toBeVisible()
 })
 
+test('a company part ruled out blames the record it is of', () => {
+  for (const [kind, because, text] of [
+    ['add_supplier_part', 'not_made', 'its manufacturer part was never added.'],
+    [
+      'add_supplier_part',
+      'kept_as_found',
+      'its manufacturer part, or that part’s manufacturer, was kept as it is, not as this round planned it.',
+    ],
+    ['add_manufacturer_part', 'not_made', 'its manufacturer was never added.'],
+    [
+      'add_manufacturer_part',
+      'kept_as_found',
+      'its manufacturer was kept as it is, not as this round planned it.',
+    ],
+  ] as const) {
+    const effect = fill({ kind, inputs: {}, not_sent_because: because })
+    const { unmount } = render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+    expect(screen.getByText(`Not sent, and never will be: ${text}`)).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    unmount()
+  }
+})
+
 test('a reply that named two records leaves them to the operator in InvenTree', () => {
   render(
     <EffectOutcome

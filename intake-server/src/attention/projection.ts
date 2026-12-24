@@ -45,6 +45,7 @@ const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
 
 const FAILED_RUN_STATES = new Set(['recovery_required', 'settled_incomplete'])
 const UNCERTAIN_CERTAINTY = new Set(['unknown', 'mixed'])
+const BAD_CHECKS = new Set<string | null>(['missing_or_changed', 'unavailable'])
 
 /** Open agent questions: those that hold a lot's approval first, then the oldest. */
 function questionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
@@ -219,6 +220,32 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
     }))
 }
 
+/**
+ * Whether a stopped run still has something to recover. An optional check of a record that was last
+ * seen as created recovers nothing.
+ */
+function recoverable(run: ManualWorkspaceDto['runs'][number]) {
+  return (
+    run.state === 'recovery_required' ||
+    run.operations.some((line) => line.recovery_allowed) ||
+    (run.attachments ?? []).some(
+      ({ recovery_action: action, verification }) =>
+        action === 'repair_attachment' || (action !== null && BAD_CHECKS.has(verification)),
+    ) ||
+    (run.supported_effects ?? []).some(
+      ({ recovery_action: action, verification }) =>
+        action !== null && (action !== 'verify_effect' || BAD_CHECKS.has(verification)),
+    )
+  )
+}
+
+function runTitle(run: ManualWorkspaceDto['runs'][number]) {
+  if (!FAILED_RUN_STATES.has(run.state)) {
+    return 'Some changes may or may not have been applied'
+  }
+  return recoverable(run) ? 'A run needs recovery' : 'Some changes weren’t made'
+}
+
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
   return manual.runs
     .filter(
@@ -228,9 +255,7 @@ function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] 
       key: `result:${run.run_id}`,
       group: 'result' as const,
       tab: 'changes' as const,
-      title: FAILED_RUN_STATES.has(run.state)
-        ? 'A run needs recovery'
-        : 'Some changes may or may not have been applied',
+      title: runTitle(run),
       detail: null,
       route: `${batchId}/changes/added/${run.run_id}`,
     }))

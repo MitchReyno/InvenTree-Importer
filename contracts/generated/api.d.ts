@@ -9793,8 +9793,6 @@ export interface components {
             target_deleted?: true;
             not_sent_because?: "not_made" | "kept_as_found";
             /** @constant */
-            dependency_conflict?: true;
-            /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
             stock_item?: string;

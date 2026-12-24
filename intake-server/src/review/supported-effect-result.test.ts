@@ -71,9 +71,9 @@ describe('supported-effect-result', () => {
       existing_record: held,
     })
     // The supplier part of it says why it was left, and that it can't be resumed.
-    assert.deepEqual(result({ kind: 'add_supplier_part', dependencyConflict: true }), {
+    assert.deepEqual(result({ kind: 'add_supplier_part', ruledOutBy: 'not_made' }), {
       recovery_action: null,
-      dependency_conflict: true,
+      not_sent_because: 'not_made',
     })
   })
 

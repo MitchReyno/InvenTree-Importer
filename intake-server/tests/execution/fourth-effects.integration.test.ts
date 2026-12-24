@@ -627,7 +627,7 @@ describe('fourth-effects', () => {
         stockAttachmentKey(attachment.artifactKey),
       ]) {
         const state = await stateOf(f, runId, key)
-        assert.deepEqual([state.certainty, state.dependencyUnconfirmed], ['none', true])
+        assert.deepEqual([state.certainty, state.ruledOutBy], ['none', 'not_made'])
         assert.strictEqual((await offer(f, runId, state)).recovery_action, null)
         await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow(
           /effect_create_not_recoverable/,

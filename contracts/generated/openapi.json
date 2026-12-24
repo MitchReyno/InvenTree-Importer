@@ -22895,10 +22895,6 @@
               }
             ]
           },
-          "dependency_conflict": {
-            "const": true,
-            "type": "boolean"
-          },
           "parent_deleted": {
             "const": true,
             "type": "boolean"

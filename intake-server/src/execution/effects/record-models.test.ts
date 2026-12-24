@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { kindsOfModel, recordModel } from './record-models.ts'
+import { kindsOfModel, makesRecord, recordModel } from './record-models.ts'
 
 describe('record-models', () => {
   test('kinds that make one model share its records', () => {
@@ -15,6 +15,14 @@ describe('record-models', () => {
   test('tags change an item, so they never take it from the create that made it', () => {
     assert.strictEqual(recordModel('stock_tags'), 'StockItem')
     assert.deepEqual(kindsOfModel('create_stock'), ['create_stock'])
+  })
+
+  test('an existing Part’s new value changes its row, and its company parts are records of their own', () => {
+    assert.strictEqual(recordModel('parameter_change'), 'Parameter')
+    assert.isFalse(makesRecord('parameter_change'))
+    assert.isTrue(makesRecord('add_manufacturer_part'))
+    assert.sameMembers(kindsOfModel('supplier'), ['supplier', 'add_supplier_part'])
+    assert.isFalse(makesRecord('link_stock_barcode'))
   })
 
   test('a kind that makes no record of its own shares none', () => {

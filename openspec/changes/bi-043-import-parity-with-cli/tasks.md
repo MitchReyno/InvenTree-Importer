@@ -55,7 +55,7 @@
 | PR-K   | Changes, preview and results show the catalogue creates, and refusals link to their drafts                                                                                | Task 12                 | Display only, on data PR-I already returns; reviewed with a demo                                   | PR-I                                                  | `main`; `feat/bi-043-import-parity-with-cli-effects-5-catalogue-rows`; `feat(bi-043-import-parity-with-cli): show catalogue creates`                | Frontend tests; review; CI                                                                                                                                                                      |
 | PR-J   | `/5` changes populated parameters and adds manufacturer and supplier parts on existing Parts: Capture, preparation, plan, executor and contracts                          | Task 11                 | Expected-state writes share one re-read rule, unlike creates                                       | PR-I, PR-K                                            | `main`; `feat/bi-043-import-parity-with-cli-effects-5-existing-parts`; `feat(bi-043-import-parity-with-cli): change existing Parts`                 | PG tests per step; sequence test extended; `/1`–`/4` byte stability; review; CI                                                                                                                 |
 | PR-L   | Review offers and confirms the changes, and Changes shows their preview and results                                                                                       | Task 13                 | Pages on data PR-J already returns; reviewed with a demo                                           | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-effects-5-existing-part-rows`; `feat(bi-043-import-parity-with-cli): show changes to existing Parts`    | Frontend tests; review; CI                                                                                                                                                                      |
-| PR-M   | A refused write settles; a lost create takes the operator's answer; pages say what was never made                                                                         | Task 14                 | Everything one run can settle about its own effects; no claim changes                              | PR-K                                                  | `main`; `feat/bi-043-import-parity-with-cli-settle-unknown`; `feat(bi-043-import-parity-with-cli): settle creates with no record ID`                | State and PG tests; sequence test extended; frontend tests; review; CI                                                                                                                          |
+| PR-M   | A refused write settles; a lost create takes the operator's answer; pages say what was never made                                                                         | Task 14                 | Everything one run can settle about its own effects; no claim changes                              | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-settle-unknown`; `feat(bi-043-import-parity-with-cli): settle creates with no record ID`                | State and PG tests; sequence test extended; frontend tests; review; CI                                                                                                                          |
 | PR-N   | What a settled run never made can be prepared and approved again                                                                                                          | Task 15                 | Changes who may claim a lot, apart from how a run settles                                          | PR-M                                                  | `main`; `feat/bi-043-import-parity-with-cli-release-claims`; `feat(bi-043-import-parity-with-cli): prepare again what a run never made`             | Preparation, approval and identity PG tests; sequence test extended; review; CI                                                                                                                 |
 | PR-F   | Datasheet extracts, Fetch PDF and placement                                                                                                                               | Task 6                  | Adds a dependency and a fetch path, reviewed apart                                                 | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-datasheets`; `feat(bi-043-import-parity-with-cli): attach datasheets like the CLI`                      | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI                                                                                                                         |
 | PR-G   | Provenance and archive                                                                                                                                                    | Task 7                  | Generated-bytes steps with their own recovery rules                                                | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-provenance`; `feat(bi-043-import-parity-with-cli): attach provenance and the import archive`            | Golden-bytes tests; recovery PG tests; review; CI                                                                                                                                               |
@@ -371,7 +371,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Scope and approach:
   - **Records actions:** compare the chosen value with the read of what the Part holds, send that row and value as `expected`, and pick a company the batch has observed or drafted. A list that is null or incomplete offers nothing and says why. A Part that isn't purchaseable has null company lists, and the read doesn't say so yet.
   - **Ready to add:** rows for the three kinds, and the blocking issues PR-J adds.
-  - **Added:** rows and texts for the seven new conflicts, `existing_record` and `dependency_conflict`, each naming the record to blame.
+  - **Added:** rows and texts for the seven new conflicts and `existing_record`, each naming the record to blame. Task 14 has the text for a company part ruled out with the one it is of.
   - **From task 11:** the preparation tree names a parameter only when the batch has observed its template, so the page observes the template when it confirms a change to one.
 
 - Prerequisites: task 11.
@@ -407,7 +407,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - **Pages:** the refused, lost, differing, contradicted, settled and ruled-out texts, for effects, uploads and stock lines.
   - **Not here:** sending a corrected value again (task 15).
 
-- Prerequisites: task 12. Independent of task 11, which adds kinds to the same files.
+- Prerequisites: tasks 11 and 12. Task 11's three kinds follow the same rules, and close #1417.
 
 - Acceptance: listed in the task map.
 
@@ -415,7 +415,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: the touched PG test files and the sequence tests; `/1`–`/5` byte-stability and review fingerprint tests; contract regeneration; frontend typecheck, lint, tests and build; a demo on the PR.
 
-- Risks: the merge with task 11's pull request, which changes the same files. A create can still land after "Nothing was made" (design risks).
+- Risks: a create can still land after "Nothing was made" (design risks).
 
 - [x] 14.1 Baseline: run the effect state, recovery, sequence, runner and Added tests.
 
@@ -433,7 +433,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 14.8 RED then GREEN: the same rule for updates, links and tags (#1417), with their page text, the refusals in the fakes and the invariant in every effect sequence test.
 
-- [ ] 14.9 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 14.9 Task 11's kinds: one rule for what is ruled out, answers in its sequence test, and a truthful title for a run with nothing to recover.
+
+- [ ] 14.10 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 15. Releasing what a settled run never made
 
@@ -548,7 +550,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` in a fresh namespace, so an older mock namespace, `/4` included, fails normal validation with `invalid_dev_profile`.
   - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with `pnpm inventree:dev reset --yes --database-server` and designated again.
   - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
-  - Before `/5` is switched on, either give `catalogue`, `catalogue_notes`, `choices` and `refused_fields` a level in `intake-server/src/api/read-level.ts`, or say that open tabs must be reloaded at the switch.
+  - Before `/5` is switched on, either give `catalogue`, `catalogue_notes`, `choices`, `refused_fields`, `existing_record`, and the `/5` effect kinds and conflicts a level in `intake-server/src/api/read-level.ts`, or say that open tabs must be reloaded at the switch.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 

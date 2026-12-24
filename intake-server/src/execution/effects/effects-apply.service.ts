@@ -80,7 +80,7 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
-    if (neverSent(current) || current.dependencyConflict || current.rejected) {
+    if (neverSent(current) || current.rejected) {
       continue
     }
     if (recovery && isCreateAnswer(recovery.kind)) {

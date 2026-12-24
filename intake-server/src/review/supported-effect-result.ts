@@ -27,17 +27,15 @@ type ResultState = Pick<
   | 'attribution_unreadable'
   | 'target_deleted'
   | 'not_sent_because'
-  | 'dependency_conflict'
   | 'parent_deleted'
 >
 
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
- * an unsent effect that needs a record deleted, never made or kept as found, or a manufacturer part
- * that conflicted. An unknown link or tags step offers whatever `stepRecovery` decides: a
- * verification, a resend or a link's settle. Any other unknown effect also says which answers the
- * operator can give (`answerOffered`).
+ * an unsent effect that needs a record deleted, never made or kept as found. An unknown link or tags
+ * step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle. Any other
+ * unknown effect also says which answers the operator can give (`answerOffered`).
  */
 export function supportedEffectResultState(
   state: Pick<
@@ -56,7 +54,6 @@ export function supportedEffectResultState(
     | 'dependencyUnconfirmed'
     | 'recordDeleted'
     | 'targetDeleted'
-    | 'dependencyConflict'
     | 'parentDeleted'
     | 'rejected'
     | 'ruledOutBy'
@@ -83,9 +80,6 @@ export function supportedEffectResultState(
   }
   if (state.ruledOutBy) {
     return { recovery_action: null, not_sent_because: state.ruledOutBy }
-  }
-  if (state.dependencyConflict) {
-    return { recovery_action: null, dependency_conflict: true }
   }
   const parent = state.parentDeleted ? { parent_deleted: true as const } : {}
   const unreadable = state.attributionUnreadable ? { attribution_unreadable: true as const } : {}

@@ -11,6 +11,7 @@ import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
+import { makesRecord } from './record-models.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 /** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
@@ -273,17 +274,26 @@ export function withDeletedTargets(
 /** Why a step will never be sent: a record it needs was never made, or was kept as found. */
 export type RuledOutBy = 'not_made' | 'kept_as_found'
 
-/** How a create settled without a record later steps may use, or null if it didn't. */
-function settledWithout({ rejected, conflict }: SupportedState): RuledOutBy | null {
-  if (rejected || conflict === 'create_not_made') {
-    return 'not_made'
+/**
+ * How a step settled without a record later steps may use, or null if it didn't. Any conflict on a
+ * create that names no record is one that made nothing; a deleted one is `targetDeleted`'s.
+ */
+function settledWithout({
+  kind,
+  rejected,
+  conflict,
+  remotePks,
+}: SupportedState): RuledOutBy | null {
+  if (conflict === 'record_kept_as_found') {
+    return 'kept_as_found'
   }
-  return conflict === 'record_kept_as_found' ? 'kept_as_found' : null
+  const madeNothing = conflict && makesRecord(kind) && remotePks.length === 0
+  return rejected || madeNothing ? 'not_made' : null
 }
 
 /**
- * Marks each step never sent that needs a create which settled without a usable record. Every plan
- * version follows every step here, stock steps included, since that create is never sent again.
+ * Marks each step never sent that needs one which settled without a usable record. Every plan
+ * version follows every step here, stock steps included, since what they need is never sent again.
  */
 export function withUnmadeNeeds(plan: EffectsPlan, states: SupportedState[]) {
   const steps = everyStep(plan)
@@ -306,13 +316,7 @@ export function neverSent(state: Pick<SupportedState, 'targetDeleted' | 'ruledOu
 export function resumable(
   state: Pick<
     SupportedState,
-    | 'certainty'
-    | 'conflict'
-    | 'dependencyUnconfirmed'
-    | 'targetDeleted'
-    | 'ruledOutBy'
-    | 'rejected'
-    | 'dependencyConflict'
+    'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted' | 'ruledOutBy' | 'rejected'
   >,
 ) {
   return (
@@ -320,8 +324,7 @@ export function resumable(
     !state.conflict &&
     !state.rejected &&
     !state.dependencyUnconfirmed &&
-    !neverSent(state) &&
-    !state.dependencyConflict
+    !neverSent(state)
   )
 }
 
@@ -333,22 +336,6 @@ function neededManufacturerPart(effect: EffectOperation, states: readonly Suppor
           item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operationKey),
       )
     : undefined
-}
-
-/**
- * Marks a supplier part never sent whose manufacturer part settled as a conflict, so was never
- * made. One that needs a deleted record is already ruled out for that, which says more.
- */
-export function withDependencyConflicts(plan: EffectsPlan, states: SupportedState[]) {
-  return states.map((state) => {
-    if (!waiting(state) || state.targetDeleted) {
-      return state
-    }
-    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    return effect && neededManufacturerPart(effect, states)?.conflict
-      ? { ...state, dependencyConflict: true }
-      : state
-  })
 }
 
 /**
@@ -365,7 +352,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   const held = states.filter((state) => {
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     // A step already ruled out waits for nothing.
-    if (!effect || state.dependencyConflict) {
+    if (!effect || neverSent(state)) {
       return false
     }
     const manufacturerPart = neededManufacturerPart(effect, states)

@@ -26,7 +26,6 @@ import {
   createdRecord,
   fileExpectation,
   withDeletedTargets,
-  withDependencyConflicts,
   withUnconfirmedDependencies,
   withUnmadeNeeds,
   type RuledOutBy,
@@ -88,8 +87,6 @@ export interface SupportedState {
   targetDeleted: boolean
   /** Never sent, and a create it needs made no record it may use. */
   ruledOutBy: RuledOutBy | null
-  /** A supplier part never sent, whose manufacturer part this run should have added conflicted. */
-  dependencyConflict: boolean
   /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
   parentDeleted: boolean
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
@@ -239,7 +236,6 @@ export async function supportedStates(
       existingRecord: null,
       targetDeleted: false,
       ruledOutBy: null,
-      dependencyConflict: false,
       parentDeleted: false,
       answerFacts: null,
     }
@@ -266,7 +262,7 @@ export async function supportedStates(
     ),
   }))
   const ruledOut = withUnmadeNeeds(plan, withDeletedTargets(plan, named, deleted))
-  return withUnconfirmedDependencies(plan, withDependencyConflicts(plan, ruledOut))
+  return withUnconfirmedDependencies(plan, ruledOut)
 }
 
 /** A link or tags step settles by its own reads (`stepRecovery`), never by an answer. */

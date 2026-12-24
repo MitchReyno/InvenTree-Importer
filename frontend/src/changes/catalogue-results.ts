@@ -234,10 +234,27 @@ const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
   kept_as_found: 'a record it needs was kept as it is, not as this round planned it.',
 }
 
+/** The same for a company part added to an existing Part, which needs only what it is a part of. */
+const COMPANY_PART_NEVER_SENT: Partial<Record<Effect['kind'], typeof NEVER_SENT>> = {
+  add_manufacturer_part: {
+    not_made: 'its manufacturer was never added.',
+    kept_as_found: 'its manufacturer was kept as it is, not as this round planned it.',
+  },
+  add_supplier_part: {
+    not_made: 'its manufacturer part was never added.',
+    kept_as_found:
+      'its manufacturer part, or that part’s manufacturer, was kept as it is, not as this round planned it.',
+  },
+}
+
 /** `NEVER_SENT` for one step; a line's own steps can also be ruled out by its refused barcode link. */
-export function neverSentBecause({ not_sent_because: because, stock_item: item }: Effect) {
+export function neverSentBecause({ kind, not_sent_because: because, stock_item: item }: Effect) {
   if (!because) {
     return null
+  }
+  const companyPart = COMPANY_PART_NEVER_SENT[kind]
+  if (companyPart) {
+    return companyPart[because]
   }
   return because === 'not_made' && item
     ? `stock item #${item} was never linked to this line’s intake barcode.`

@@ -14,9 +14,11 @@ const CREATES = [
   'create_category_link',
   'create_manufacturer',
   'parameter_fill',
+  'add_manufacturer_part',
+  'add_supplier_part',
 ]
 const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment']
-const UPDATES = ['part_image', 'link_stock_barcode', 'stock_tags']
+const UPDATES = ['part_image', 'link_stock_barcode', 'stock_tags', 'parameter_change']
 
 const reply = (status: number, body: string) => ({
   outcome: 'response',

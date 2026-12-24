@@ -421,6 +421,12 @@ A change to an existing Part's parameter value, a new manufacturer part or suppl
 - **WHEN** the step applies
 - **THEN** no create is sent, the step settles as a conflict naming which it was, and the lot's stock is still added.
 
+#### Scenario: Change InvenTree refuses
+
+- **GIVEN** an approved change of Tolerance to `1%`, on a Part someone locks just before the update is sent
+- **WHEN** InvenTree refuses the update
+- **THEN** the value stays as it was, no check is offered, and the lot's stock is still added.
+
 ### Requirement: Apply generated provenance attachments
 
 A provenance attachment SHALL be generated during the run from its sealed basis and the run's confirmed primary keys, as canonical JSON whose bytes depend on nothing else. Its digest SHALL be committed in the upload's intent before the upload is sent. It SHALL be confirmed as other attachments are, by downloaded bytes matching that digest. It SHALL be uploaded only after the record it describes is confirmed. A record whose create is unknown SHALL get no provenance attachment.
@@ -567,13 +573,25 @@ When the latest check of an unknown effect read a record of its kind, on its Par
 
 ### Requirement: Apply what a settled create rules out
 
-A refused create, one answered as not made and a record kept as found SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
+A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
 
 #### Scenario: Refused Part on the fourth version
 
 - **GIVEN** a `/4` run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
 - **WHEN** the run is read
 - **THEN** all three say the Part was never made, none offers a resume, and another Part's steps are applied.
+
+#### Scenario: Supplier part of a manufacturer part never added
+
+- **GIVEN** a new manufacturer part on existing Part RES-0144 that was refused, stopped by a conflict or answered as not made, and a new supplier part of it
+- **WHEN** the run is read
+- **THEN** the supplier part says its manufacturer part was never added, offers no resume, and the lot's stock is still added.
+
+#### Scenario: Supplier part of a manufacturer part the operator found
+
+- **GIVEN** a new manufacturer part whose reply was lost, and a new supplier part of it
+- **WHEN** the operator names the record InvenTree made, and it equals what was sent
+- **THEN** the supplier part can be resumed and is created on that record.
 
 ### Requirement: Reasons a deleted record settles with
 

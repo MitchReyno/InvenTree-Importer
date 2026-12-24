@@ -217,11 +217,11 @@ Preparation reads the expectation, and the executor re-reads it immediately befo
 - **Values** are compared character for character, as InvenTree returned them.
 - **A locked Part, or a value its template won't keep,** is checked before each parameter write, at preparation and in the executor (`part_locked`, `parameter_value_refused`). `/5` fills are checked too; `/3` and `/4` fills are unchanged. A lock doesn't stop company parts (`check_parameter_save`, part/models.py; company/models.py has no such check).
 - **A company without the role, or a Part that isn't purchaseable,** can't have the company part: InvenTree refuses its create, and answers its list with a 400 that doesn't say why (`limit_choices_to`, company/models.py). So the company and the Part are read before the list, at preparation and in the executor, by one rule (`effects/company-part-target.ts`). At apply the read that shows it settles the step as `company_role_missing` or `part_not_purchaseable`, and the run goes on to its stock. A new Part's company parts keep stopping the run.
-- **Dependencies.** A manufacturer part waits for the manufacturer draft it names. A supplier part waits for the manufacturer part it names. If that one conflicts, the supplier part is ruled out as `dependency_conflict`, and if it is deleted, as `target_deleted`.
+- **Dependencies.** A manufacturer part waits for the manufacturer draft it names. A supplier part waits for the manufacturer part it names. If that one conflicts, is refused or is answered as not made, the supplier part is ruled out as `not_made`; if the operator keeps another record in its place, as `kept_as_found`; and if it is deleted, as `target_deleted` (D11).
 - **Refused lists.** Anything but a complete 200 is unknown, never absence. At preparation it gives `absence_unproved`; at apply nothing is sent and the run stops. Both read a page of up to 512 KiB (`LIST_BODY_MAX_BYTES`), fills included. The journal keeps a reply of up to 64 KiB, so a conflict found on a longer one can't name what InvenTree holds.
 - **A company that is still a draft** has no records, so preparation reads nothing for it. The executor lists by its new PK.
-- **Lost reply.** A change names its row, so its own read settles it. A create without a PK stays unknown (#1244).
-- **Refused write.** A change InvenTree refuses also stays unknown, and its check doesn't find the value (#1417; see the risks).
+- **Lost reply.** A change names its row, so its own read settles it, or the operator keeps the value found there. A company part names no record, so it takes the operator's answer (D11).
+- **Refused write.** It settles by itself, and the run goes on to its stock (D11).
 - **What remains open.** InvenTree has no compare-and-set. A change made between the last read and the write is overwritten, or gains a second company part. The guard is per source, so another batch's run can be that writer.
 
 **Two lots.** Equal choices for one Part become one step. Differing values, or differing numbers for one company, block each lot until the operator picks one.
@@ -345,7 +345,7 @@ A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed
 - **Refused:** any write, create or update, that InvenTree answered 400 and stored nothing for (#1417).
 - **Lost:** an effect whose certainty is `unknown` and that has no attributed record. Updates, links and tags always name the record they were sent to, so only a create or an upload can be lost. A lost update keeps its check.
 
-One typed record over every supported effect kind says whether InvenTree 1.5.0 can answer 400 after it saved something. A new kind doesn't compile until it has an entry.
+One typed record over every supported effect kind says whether InvenTree 1.5.0 can answer 400 after it saved something. A new kind doesn't compile until it has an entry. D5's three kinds are marked "400 means nothing was stored".
 
 **A refusal settles by itself.**
 
@@ -387,7 +387,7 @@ An item's own read counts only when it answers 200 with the item asked for, or 4
 - **No answer is a search.** The stock list never picks a record.
 - **What a wrong answer does.** "I found it" can attach only a record equal to what was sent. "Nothing was made" can leave an extra record: InvenTree refuses an exact second Part, location, parameter, company part or catalogue record, but not a second stock item, hence the stock read. An extra attachment is a second copy of the same file.
 
-**Later steps.** A refused create, `create_not_made` and `record_kept_as_found` rule out what depends on them on every plan version, through the one `withDependants` pass, so no such step says it is waiting. The result says why: its record was deleted, never made, or kept as found.
+**Later steps.** A refused create, `create_not_made` and `record_kept_as_found` rule out what depends on them on every plan version, through the one `withDependants` pass, so no such step says it is waiting. So does any conflict on a create that names no record, since it made nothing: a manufacturer part the Part already has one of, or a stock line whose barcode is taken. The result says why: its record was deleted, never made, or kept as found.
 
 **Command.** `recover` gains a fifth form, one effect with one answer. It keeps the operator session, fresh access check, idempotency key, `expected_run_revision` and run events. It writes a recovery row with the actor, any named ID and the IDs the operator ruled out, then the runner settles it under the writer claim, as `settle_without_link` works. The runner accepts these while the run is `recovery_required`, and drops one the run no longer offers. A create interrupted before its result is first closed as `transport_loss` with no ID, so the outcome has a result to refer to.
 
@@ -406,7 +406,8 @@ An item's own read counts only when it answers 200 with the item asked for, or 4
 - **Not yet:** the server says when "Nothing was made" becomes available, so the page doesn't use its own clock.
 - **Maybe being sent:** "InvenTree may be adding this now. Its result isn't known yet.", with nothing to look for.
 - **After an answer:** the usual created text, or "You said nothing was made" or "You kept #42 as it is", each with the time.
-- **Counts:** a refusal no longer counts as unknown, and a round with only refusals reads as stopped, not as needing a check.
+- **Counts:** a refusal no longer counts as unknown, and a round with only refusals reads as stopped, not as needing a check. Its item in the needs-you list says "Some changes weren't made", not that a run needs recovery.
+- **Company parts:** a supplier part never sent says "its manufacturer part was never added", and a manufacturer part blames its manufacturer.
 
 **Delivery.** Two tasks in this change, before task 8:
 
