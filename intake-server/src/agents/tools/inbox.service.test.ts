@@ -99,7 +99,13 @@ vi.mock('./inbox.repository.ts', () => {
       db.cursor = acked
     },
     insertAck: async (_client: unknown, row: (typeof db.acks)[number]) => db.acks.push(row),
-    insertItemReleases: async (_client: unknown, ids: string[]) => db.released.push(...ids),
+    // The statement keeps only a group's instruction or a message naming its session.
+    insertItemReleases: async (_client: unknown, ids: string[]) =>
+      db.released.push(
+        ...db.items
+          .filter(({ id, expectedAttemptId }) => ids.includes(id) && expectedAttemptId !== null)
+          .map(({ id }) => id),
+      ),
     selectPendingCount: async (
       _client: unknown,
       _lineage: string,
@@ -161,7 +167,7 @@ describe('a session’s inbox', () => {
       live: true,
       events: 0,
       modes: false,
-      member: { grouped: false, membership: null, held: false },
+      member: { grouped: false, membership: 'active', held: false },
     })
   })
 
@@ -189,8 +195,13 @@ describe('a session’s inbox', () => {
 
   describe('taking an item', () => {
     test('items count up from one and tell the batch', async () => {
+      const notice: Partial<InboxSubmission> = {
+        actorId: null,
+        kind: 'evidence',
+        payload: { evidence_id: testId('e', 1), version_id: testId('7', 1) },
+      }
       assert.strictEqual((await send('a')).seq, '1')
-      assert.strictEqual((await send('b', { actorId: null })).seq, '2')
+      assert.strictEqual((await send('b', notice)).seq, '2')
       assert.deepEqual(
         db.items.map(({ actorId }) => actorId),
         [BINDING.actorId, null],
@@ -280,9 +291,9 @@ describe('a session’s inbox', () => {
   })
 
   describe('reading and acknowledging', () => {
-    const fill = async (count: number) => {
+    const fill = async (count: number, more: Partial<InboxSubmission> = {}) => {
       for (let index = 1; index <= count; index += 1) {
-        await send(`item ${index}`)
+        await send(`item ${index}`, more)
       }
     }
 
@@ -295,7 +306,7 @@ describe('a session’s inbox', () => {
     })
 
     test('a page is bounded, and what it gives is recorded as given', async () => {
-      await fill(INBOX_READ_LIMIT + 1)
+      await fill(INBOX_READ_LIMIT + 1, { attemptId: READER })
       assert.lengthOf(await read(0n), INBOX_READ_LIMIT)
       assert.lengthOf(db.released, INBOX_READ_LIMIT)
       assert.deepEqual(await read(BigInt(INBOX_READ_LIMIT)), [String(INBOX_READ_LIMIT + 1)])
@@ -340,6 +351,7 @@ describe('a session’s inbox', () => {
 
   describe('a revision about evidence since removed', () => {
     const [KEPT, GONE, ALSO_GONE] = [testId('4', 1), testId('4', 2), testId('4', 3)]
+    const ALSO_KEPT = testId('4', 4)
     const EVIDENCE = testId('e', 1)
     const removal = { kind: 'evidence', evidence_id: EVIDENCE, removed: true }
     const corrected = (id: string): RevisionChangeDto => ({
@@ -375,15 +387,17 @@ describe('a session’s inbox', () => {
     })
 
     test('a same-item mark is withheld when either photo is gone', async () => {
-      const mark = (id: string, to: string | null): RevisionChangeDto => ({
+      const mark = (id: string, from: string | null, to: string | null): RevisionChangeDto => ({
         kind: 'same_item',
         observation_id: id,
-        same_as_from: null,
+        same_as_from: from,
         same_as_to: to,
       })
-      assert.deepEqual(await given([mark(KEPT, GONE)]), [removal])
-      assert.deepEqual(await given([mark(GONE, null)]), [removal])
-      assert.deepEqual(await given([mark(KEPT, null)]), [mark(KEPT, null)])
+      assert.deepEqual(await given([mark(KEPT, null, GONE)]), [removal])
+      assert.deepEqual(await given([mark(KEPT, GONE, null)]), [removal])
+      assert.deepEqual(await given([mark(GONE, null, KEPT)]), [removal])
+      const unmarked = mark(KEPT, ALSO_KEPT, null)
+      assert.deepEqual(await given([unmarked]), [unmarked])
     })
 
     test('any other payload is given as stored', async () => {

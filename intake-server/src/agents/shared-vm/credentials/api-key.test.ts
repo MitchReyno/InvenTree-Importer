@@ -185,8 +185,12 @@ describe('a saved API key', () => {
     test('aren’t read for a refused key, a deleted one or a subscription', async () => {
       const id = await held()
       assert.strictEqual(await refused(read(id, 'subscription')), 'unavailable')
-      assert.strictEqual(await refused(read('a'.repeat(32))), 'signed_out')
+      const accepted = answer
       answer = async () => new Response(null, { status: 401 })
+      assert.strictEqual(await refused(read(id)), 'signed_out')
+      answer = accepted
+      assert.strictEqual((await read(id)).versionId, id)
+      await run({ ...base, action: 'delete', version_id: id, owner_id: OWNER })
       assert.strictEqual(await refused(read(id)), 'signed_out')
     })
 

@@ -11,7 +11,7 @@ import { AcceptedDeliveries, nativeTurn } from './native-turn.ts'
 
 useSystemClock()
 
-/** The provider CLI and the loopback tool server, which `worker-turn` and VM tests run for real. */
+/** The CLI's driver and the tool server; `shared-vm-lanes.functional.test.ts` runs the real ones. */
 const guest = vi.hoisted(() => ({
   host: undefined as unknown,
   drive: async (_turn: unknown): Promise<void> => undefined,

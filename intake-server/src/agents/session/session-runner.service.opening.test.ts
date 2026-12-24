@@ -75,8 +75,8 @@ describe('how a session opens', () => {
       const guided = { ...plain, stage_instructions: 'Prefer metric sizes.' }
       assert.notInclude(opening(plain).instructions, 'Operator guidance for this step')
       const { instructions } = opening(guided)
-      const last = instructions.indexOf('Operator guidance for this step')
-      assert.isAbove(last, instructions.indexOf('Check read_inbox whenever'))
+      // The guidance is the last sentence: it ends by saying which rules win, and nothing follows.
+      assert.match(instructions, /Operator guidance for this step:[^.]*\.[^.]*\bwins?\.$/)
     }
   })
 

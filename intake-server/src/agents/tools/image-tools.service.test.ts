@@ -243,8 +243,8 @@ describe('the photos an image tool may read', () => {
     )
   })
 
-  test('a lot’s evidence is listed once each', async () => {
-    const rows = [PHOTO, testId('e', 2), PHOTO].map((evidence_id) => ({ evidence_id }))
+  test('a lot’s evidence is given by its ids', async () => {
+    const rows = [PHOTO, testId('e', 2)].map((evidence_id) => ({ evidence_id }))
     const { pool } = fakePool([{ match: 'evidence_id', reply: () => rows }])
     const ids = await lotEvidenceIds(await pool.connect(), BATCH, testId('4', 1))
     assert.deepEqual(ids, new Set([PHOTO, testId('e', 2)]))

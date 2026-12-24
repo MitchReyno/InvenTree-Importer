@@ -6,7 +6,7 @@ import { assert, beforeEach, describe, test, vi } from 'vitest'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { launchDecoder } from './docker-decoder.ts'
 
-/** Docker, replaced: `decoder-output.view.functional.test.ts` runs the real decoder image. */
+/** Docker, replaced: `media-admission.functional.test.ts` launches the real decoder image. */
 const docker = vi.hoisted(() => ({
   create: async (): Promise<string> => '',
   created: [] as string[][],
