@@ -32,6 +32,8 @@ type Props = {
   /** The record's values to fill, which a change to the same parameter waits for. */
   fills: NonNullable<BatchRecordDto['fills']>
   held: HeldRows
+  /** What was read of each list nothing can be changed in, for a reason the section gives. */
+  blocked: HeldRows
   ready: boolean
   save: Save
   disabled: boolean
@@ -53,6 +55,7 @@ export function LotPartChanges({
   heading,
   fills,
   held,
+  blocked,
   ready,
   save,
   disabled,
@@ -130,6 +133,7 @@ export function LotPartChanges({
           {...shared}
           change={change}
           rows={held.parameters}
+          blocked={blocked.parameters}
           filled={waitsFor(change, fills)}
           report={drafts.forSource(change.template_pk)}
           onEdit={() => open(change.template_pk, change.label)}
@@ -158,6 +162,7 @@ export function LotPartChanges({
           role={role}
           change={change}
           rows={held[role]}
+          blocked={blocked[role]}
           report={drafts.forSource(role)}
         />
       ))}

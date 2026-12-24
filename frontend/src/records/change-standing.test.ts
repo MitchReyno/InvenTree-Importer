@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { confirmedTolerance, holdings } from '#/test/existing-part'
 import { NOT_APPLIED_HERE } from './part-lots'
-import { changeStanding, companyPartFound, parameterFound } from './change-standing'
+import { changeStanding, companyPartFound, parameterFound, whereBlocked } from './change-standing'
 
 const PART = 'RES-0144'
 const change = confirmedTolerance()
@@ -45,6 +45,16 @@ it('has nothing left to do for a value or company part InvenTree has already', (
       moved: false,
     })
   }
+})
+
+it('is confirmed but stuck where nothing can be changed, unless InvenTree has it already', () => {
+  expect(changeStanding(change, true, whereBlocked(valueNow('5%')))).toEqual({
+    tone: 'warn',
+    pill: 'Confirmed; can’t be applied now',
+    text: null,
+    moved: false,
+  })
+  expect(whereBlocked(valueNow('1%'))).toEqual(valueNow('1%'))
 })
 
 it('asks for another look, in amber, once what InvenTree has moved', () => {

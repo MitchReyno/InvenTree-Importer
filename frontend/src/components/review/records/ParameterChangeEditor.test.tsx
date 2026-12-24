@@ -66,6 +66,7 @@ function editor({
       change={{ ...change, template_pk: change.template_pk! }}
       partName="RES-0144"
       rows={rest.rows === undefined ? rows : rest.rows}
+      blocked={null}
       save={save}
       disabled={false}
       ready={ready}

@@ -10,16 +10,22 @@ import {
 } from './part-holdings'
 
 /**
- * What the Part has now, against what was confirmed for it: as it was then or not read, the same
- * already, or something else, so preparation blocks the lot until the operator looks again.
+ * What the Part has now, against what was confirmed for it: as it was then or not read, not to be
+ * changed for a reason the section gives, the same already, or something else, so preparation
+ * blocks the lot until the operator looks again.
  */
 export type Found =
   | { kind: 'as_confirmed' }
+  | { kind: 'blocked' }
   | { kind: 'held'; text: string }
   | { kind: 'moved'; pill: string; text: string }
 
 const AS_CONFIRMED: Found = { kind: 'as_confirmed' }
 const NOTHING_LEFT = 'Nothing is left to do here.'
+
+/** In a list where nothing can be changed: only what InvenTree has already still stands. */
+export const whereBlocked = (found: Found): Found =>
+  found.kind === 'held' ? found : { kind: 'blocked' }
 
 /** The server's rules are `heldState` and `parameterFinding`. */
 export function parameterFound(
@@ -111,6 +117,8 @@ export function changeStanding(
     }
   }
   switch (found.kind) {
+    case 'blocked':
+      return { tone: 'warn', pill: 'Confirmed; can’t be applied now', text: null, moved: false }
     case 'held':
       return { tone: 'neutral', pill: 'InvenTree has this already', text: found.text, moved: false }
     case 'moved':

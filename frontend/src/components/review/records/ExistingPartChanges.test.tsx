@@ -6,6 +6,7 @@ import type { BatchRecordDto, ExistingPartHoldingsDto } from '@invimport/contrac
 import {
   LOT_1,
   LOT_2,
+  YAGEO,
   confirmedTolerance,
   holdings,
   makerPart,
@@ -94,6 +95,35 @@ describe('ExistingPartChanges', () => {
     expect(await screen.findAllByText(/isn’t purchaseable in InvenTree/)).toHaveLength(1)
     expect(screen.getByLabelText('New value for Tolerance')).toBeEnabled()
     expect(screen.queryByLabelText('MPN')).toBeNull()
+  })
+
+  it('calls a confirmed change confirmed only while the Part can take it', async () => {
+    const maker = makerPart({
+      state: 'ready',
+      detail: 'One approval adds RC0603 from Yageo to RES-0144.',
+      chosen: { company: YAGEO, number: 'RC0603' },
+    })
+    const changes = [confirmedTolerance(), maker]
+    const stuck = 'Confirmed; can’t be applied now'
+    const { unmount } = render(section(partRecord(changes), reads(holdings({ locked: true }))))
+    // The lock refuses the parameter and not the company part.
+    expect(await screen.findByText(stuck)).toBeVisible()
+    expect(screen.getByText('Confirmed')).toBeVisible()
+    expect(screen.queryByText(changes[0].detail)).toBeNull()
+    unmount()
+
+    const sold = holdings({ purchaseable: false, manufacturer_parts: null, supplier_parts: null })
+    const second = render(section(partRecord(changes), reads(sold)))
+    expect(await screen.findByText(stuck)).toBeVisible()
+    expect(screen.getByText('Confirmed')).toBeVisible()
+    second.unmount()
+
+    // Locked after an earlier round made the change, which leaves nothing for the lock to stop.
+    const made = holdings({ locked: true })
+    made.parameters!.rows[0].data = '1%'
+    render(section(partRecord([confirmedTolerance()]), reads(made)))
+    expect(await screen.findByText('InvenTree has this already')).toBeVisible()
+    expect(screen.queryByText(stuck)).toBeNull()
   })
 
   it('says a Part InvenTree no longer has once, and keeps Clear for what was confirmed', async () => {

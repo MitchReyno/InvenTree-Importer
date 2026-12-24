@@ -407,6 +407,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
 }
 
 /** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+// TODO(#1432): the write has its own row as new, so it is counted twice.
 function partGains(nodes: Node[], partKey: string, field: string, after: string) {
   const part = nodes.find((node) => node.key === partKey)
   if (!part || part.state === 'new') {

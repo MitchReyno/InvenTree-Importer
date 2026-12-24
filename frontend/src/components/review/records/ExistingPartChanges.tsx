@@ -40,6 +40,12 @@ const UNKNOWN: HeldRows = { parameters: null, manufacturer: null, supplier: null
 
 const rowsOf = <Row,>(held: Held<Row> | undefined) => (held && 'rows' in held ? held.rows : null)
 
+/** What was read of a list nothing can be changed in, or null when it can or wasn't read. */
+const blockedRows = <Row,>(
+  held: Held<Row> | undefined,
+  list: { rows: readonly Row[] } | null | undefined,
+) => (held && 'why' in held ? (list?.rows ?? []) : null)
+
 function readProblem(state: ExistingPartState, name: string) {
   if (state === 'failed') {
     return `${name} couldn’t be read from InvenTree, so nothing on it can be changed yet.`
@@ -108,6 +114,11 @@ export function ExistingPartChanges({
       held && 'why' in held ? [held.why] : [],
     ),
   )
+  const blocked = {
+    parameters: blockedRows(parameters, holdings?.parameters),
+    manufacturer: blockedRows(manufacturer, holdings?.manufacturer_parts),
+    supplier: blockedRows(supplier, holdings?.supplier_parts),
+  }
   const problem = readProblem(state, name)
   const held = {
     parameters: rowsOf(parameters),
@@ -172,6 +183,7 @@ export function ExistingPartChanges({
           heading={headingOf(row, current, isUndecided(row, record))}
           fills={record.fills ?? []}
           held={current ? held : UNKNOWN}
+          blocked={current ? blocked : UNKNOWN}
           ready={ready}
           save={save}
           disabled={disabled}

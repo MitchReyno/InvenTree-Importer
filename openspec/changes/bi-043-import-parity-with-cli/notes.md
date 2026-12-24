@@ -1428,6 +1428,7 @@ A dropped record also showed an empty "Changes to …" section when its only uns
 | -------------------------------- | -------------------------------------------------------------- | ------------------------------- |
 | Not decided for this record now  | Confirmed; not applied here now                                | None                            |
 | The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                             |
+| The section says why it can't be | Confirmed; can't be applied now                                | None                            |
 | InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here      |
 | InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do |
 | As it was confirmed, or not read | Confirmed                                                      | What one approval does          |
@@ -1450,7 +1451,10 @@ A dropped record also showed an empty "Changes to …" section when its only uns
 
 **Limits.**
 
-- A fill, Part image or datasheet still counts as new and as an update to its Part. That is older than this change, and `/3` and `/4` show it too.
-- A confirmed fill still says one approval applies it after a round did, until Match looks again. The fills don't read the Part. (Pre-existing.)
+- A fill, Part image or datasheet still counts as new and as an update to its Part. That is older than this change, and `/3` and `/4` show it too (#1432).
+- A confirmed fill still says one approval applies it after a round did, until Match looks again. The fills don't read the Part. (Pre-existing, #1432.)
 - A value to fill keeps its ID in a message when the batch never read its template.
-- While the Part is locked or can't be read, a confirmed change keeps its green pill, and the section's banner says why nothing can change.
+- Records doesn't count confirmed changes to an existing Part (#1431), and its page jumps after each save (#1430, pre-existing). A batch's attention read can use up the web process's database connections (#1429, pre-existing).
+- While the Part can't be read at all, a confirmed change stays "Confirmed", since nothing says otherwise, and the section's alert says it couldn't be read.
+
+**Coordinator's pass (2026-12-25).** One more case of finding 3 was left as a limit, and is fixed here. A confirmed change stayed green on a locked Part, on one that isn't purchaseable, on one InvenTree no longer has, and where a list wasn't whole, though preparation blocks each. The pill is now "Confirmed; can't be applied now", in amber, and the section's banner gives the reason. A value InvenTree has already comes first, as in `heldState`, since a lock can't stop what is done. Each list is judged alone: a lock leaves a company part "Confirmed". Checked too: a draft's company with no name can't match an InvenTree company, whose name is always text; and only a list the read gave decides a pill, so a lot that has left the record keeps "Confirmed; not applied here now".

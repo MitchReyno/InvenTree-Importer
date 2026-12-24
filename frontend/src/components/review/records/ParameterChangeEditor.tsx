@@ -8,7 +8,12 @@ import { useBatchCommands, useRecordSaving } from '#/context'
 import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
-import { changeStanding, parameterFound, type Standing } from '#/records/change-standing'
+import {
+  changeStanding,
+  parameterFound,
+  whereBlocked,
+  type Standing,
+} from '#/records/change-standing'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
 import { space } from '#/theme/generated/tokens'
 import { ChangeHead } from './ChangeHead'
@@ -26,6 +31,8 @@ type Props = {
   partName: string
   /** The Part's parameters, or null when they aren't known whole. */
   rows: readonly HeldParameter[] | null
+  /** What was read when none can be changed, for a reason the section gives; null otherwise. */
+  blocked: readonly HeldParameter[] | null
   /** False once Records no longer decides so, when what was confirmed isn't applied here. */
   current: boolean
   save: Save
@@ -65,6 +72,7 @@ export function ParameterChangeEditor({
   change,
   partName,
   rows,
+  blocked,
   current,
   save,
   disabled,
@@ -93,7 +101,13 @@ export function ParameterChangeEditor({
   const nothingNew = held !== null && text === held.data
   // A clean confirmed value is sent again only over a value it wasn't confirmed over.
   const standing = confirmed
-    ? changeStanding(change, current, parameterFound(confirmed, rows, change.template_pk, partName))
+    ? changeStanding(
+        change,
+        current,
+        blocked
+          ? whereBlocked(parameterFound(confirmed, blocked, change.template_pk, partName))
+          : parameterFound(confirmed, rows, change.template_pk, partName),
+      )
     : unconfirmed(change, held?.data)
   const unsent = draft.dirty || standing.moved
   const target = {

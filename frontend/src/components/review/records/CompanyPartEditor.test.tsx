@@ -38,6 +38,7 @@ function editor({ role = 'manufacturer', change, rows = makers, save, ready = tr
       role={role}
       change={change}
       rows={rows}
+      blocked={null}
       save={save ?? vi.fn()}
       disabled={false}
       ready={ready}
