@@ -316,11 +316,6 @@ frontend/src/navigation/unsaved-changes.ts unit-test
 frontend/src/operator/command-failure.ts unit-test
 frontend/src/operator/evidence-location.ts unit-test
 frontend/src/operator/useReviewKeyboard.ts unit-test
-frontend/src/processing/answer-outcomes.ts unit-test
-frontend/src/processing/images-review.ts unit-test
-frontend/src/processing/match-question.ts unit-test
-frontend/src/processing/match-view.ts unit-test
-frontend/src/processing/pending-messages.ts unit-test
 frontend/src/processing/useBatchActivity.ts unit-test
 frontend/src/processing/useQuestionsWithDrafts.ts unit-test
 frontend/src/processing/useSessionHistory.ts unit-test
