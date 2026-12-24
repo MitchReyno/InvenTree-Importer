@@ -13,7 +13,7 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 
 - A Vitest package's `vitest.config.ts` takes its projects and reporters from that list. Every project, the frontend's included, uses one runner, `tooling/test-placement/vitest-runner.mjs`.
   It gives the guard's verdict for the file, restores spies, stubbed globals and stubbed environment variables after each test's own teardown, and fails a file with a case Vitest would run concurrently.
-  In a Node package it also puts real timers back with that restoration.
+  In a Node package it also puts real timers back with that restoration. In every project it ends a fake clock a file left on, once the file has finished.
 - `node tooling/test-placement/node-collection.cjs` follows every `test` script of each package and every root script that calls one, checks that `test`, `test:all` and `test:intake` reach every package, and reads the workflows for a call to a missing script, an argument after a script's name and an incomplete shard list.
   It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list.
   A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone.

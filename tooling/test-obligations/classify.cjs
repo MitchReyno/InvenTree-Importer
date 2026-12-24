@@ -227,6 +227,152 @@ function onlyForwards(statement, imported) {
   return ts.isImportDeclaration(statement) || declaresTypes(statement)
 }
 
+/** The tag and attributes of a JSX element, or undefined for any other node. */
+function openingOf(node) {
+  if (ts.isJsxElement(node)) {
+    return node.openingElement
+  }
+  return ts.isJsxSelfClosingElement(node) ? node : undefined
+}
+
+/** Whether an attribute is a fixed value. A handler or a ref is behaviour, whatever it names. */
+function isFixedAttribute(attribute, names) {
+  if (!ts.isJsxAttribute(attribute)) {
+    return false
+  }
+  const { initializer, name } = attribute
+  if (/^(?:on[A-Z]|(?:ref|action|formAction)$)/.test(name.getText())) {
+    return false
+  }
+  return !initializer || isFixed(initializer, names)
+}
+
+/** Whether a call only repeats markup over one of the file's own arrays: `ROWS.map((row) => …)`. */
+function isFixedList(call, { lists, values }) {
+  const [callback, ...rest] = call.arguments
+  if (
+    !ts.isPropertyAccessExpression(call.expression) ||
+    call.expression.name.text !== 'map' ||
+    !ts.isIdentifier(call.expression.expression) ||
+    !lists.has(call.expression.expression.text) ||
+    rest.length > 0 ||
+    !callback ||
+    !ts.isArrowFunction(callback) ||
+    callback.parameters.some(({ name, initializer }) => !ts.isIdentifier(name) || initializer)
+  ) {
+    return false
+  }
+  const own = callback.parameters.map(({ name }) => name.text)
+  const body = onlyExpression(callback.body)
+  return body !== undefined && isFixed(body, { lists, values: new Set([...values, ...own]) })
+}
+
+/** Whether an expression is the same on every render: literals, constants, imports and JSX. */
+function isFixed(expression, names) {
+  const node = unwrapped(expression)
+  const every = (nodes) => nodes.every((inner) => isFixed(inner, names))
+  if (LITERALS.has(node.kind) || ts.isJsxText(node)) {
+    return true
+  }
+  if (ts.isIdentifier(node)) {
+    return names.values.has(node.text)
+  }
+  if (ts.isJsxExpression(node)) {
+    // An empty one holds a comment.
+    return !node.dotDotDotToken && (!node.expression || isFixed(node.expression, names))
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    return isFixed(node.expression, names)
+  }
+  if (ts.isElementAccessExpression(node)) {
+    return every([node.expression, node.argumentExpression])
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    return every([...node.elements])
+  }
+  if (ts.isCallExpression(node)) {
+    return isFixedList(node, names)
+  }
+  if (ts.isJsxFragment(node)) {
+    return every([...node.children])
+  }
+  const opening = openingOf(node)
+  return (
+    opening !== undefined &&
+    opening.attributes.properties.every((attribute) => isFixedAttribute(attribute, names)) &&
+    (!ts.isJsxElement(node) || every([...node.children]))
+  )
+}
+
+/** Whether an expression is a styled component whose styles are fixed, such as styled.div`…`. */
+function isFixedStyle(expression, names) {
+  if (!ts.isTaggedTemplateExpression(expression)) {
+    return false
+  }
+  const { tag, template } = expression
+  const base = ts.isPropertyAccessExpression(tag) || ts.isCallExpression(tag) ? tag.expression : tag
+  return (
+    (!ts.isCallExpression(tag) || tag.arguments.every(ts.isIdentifier)) &&
+    ts.isIdentifier(base) &&
+    base.text === 'styled' &&
+    names.values.has('styled') &&
+    (!ts.isTemplateExpression(template) ||
+      template.templateSpans.every((span) => isFixed(span.expression, names)))
+  )
+}
+
+/** Whether a function is a component that takes nothing and always returns the same markup. */
+function isFixedComponent(statement, names) {
+  const { asteriskToken, body, modifiers = [], name, parameters } = statement
+  const returned = body && onlyExpression(body)
+  return (
+    name !== undefined &&
+    /^[A-Z]/.test(name.text) &&
+    parameters.length === 0 &&
+    !asteriskToken &&
+    !modifiers.some(({ kind }) => kind === ts.SyntaxKind.AsyncKeyword) &&
+    returned !== undefined &&
+    ts.isReturnStatement(body.statements[0]) &&
+    isFixed(returned, names)
+  )
+}
+
+/** Whether a file is only markup that never changes: such components, with constants and styles. */
+function isMarkup(statements, imported) {
+  const constants = statements
+    .filter(ts.isVariableStatement)
+    .filter(({ declarationList }) => (declarationList.flags & ts.NodeFlags.Const) !== 0)
+    .flatMap(({ declarationList }) => [...declarationList.declarations])
+    .filter(({ initializer, name }) => ts.isIdentifier(name) && initializer)
+  const lists = constants.filter(({ initializer }) =>
+    ts.isArrayLiteralExpression(unwrapped(initializer)),
+  )
+  const names = {
+    lists: new Set(lists.map(({ name }) => name.text)),
+    values: new Set([
+      ...imported.functions,
+      ...imported.namespaces,
+      ...constants.map(({ name }) => name.text),
+    ]),
+  }
+  return statements.every((statement) => {
+    if (ts.isFunctionDeclaration(statement)) {
+      return isFixedComponent(statement, names)
+    }
+    if (ts.isVariableStatement(statement)) {
+      return statement.declarationList.declarations.every(
+        (declaration) =>
+          constants.includes(declaration) &&
+          (isFixed(declaration.initializer, names) || isFixedStyle(declaration.initializer, names)),
+      )
+    }
+    // An import with no names runs a file for what it does.
+    return ts.isImportDeclaration(statement)
+      ? statement.importClause !== undefined
+      : declaresTypes(statement)
+  })
+}
+
 /**
  * `logic` when the file has a top-level function or class, a `const` initialized by one, or a
  * statement that runs; `declarations` otherwise. A `const` initialized by a call is declarations
@@ -236,6 +382,10 @@ function onlyForwards(statement, imported) {
  * parameters and literals, and besides them only imports, types and literal constants. A React
  * context the file makes, and a hook that only reads it, count too. Anything else, such as state
  * the file keeps, leaves it logic.
+ *
+ * `markup` is a file whose components take nothing and always return the same JSX, such as a
+ * loading skeleton. A prop, a hook, a condition, an event handler or a style that reads props
+ * leaves it logic.
  */
 function classOf(text, fileName) {
   const { statements } = parse(text, fileName)
@@ -244,7 +394,10 @@ function classOf(text, fileName) {
   }
   const names = importedNames(statements)
   const imported = { ...names, contexts: contextNames(statements, names) }
-  return statements.every((statement) => onlyForwards(statement, imported)) ? 'forwarding' : 'logic'
+  if (statements.every((statement) => onlyForwards(statement, imported))) {
+    return 'forwarding'
+  }
+  return isMarkup(statements, names) ? 'markup' : 'logic'
 }
 
 /**
