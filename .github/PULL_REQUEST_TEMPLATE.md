@@ -16,7 +16,7 @@ Commands run, their results, and the commit they were run on when it is not this
 
 Only a PR that delivers the fix uses a closing keyword (`Fixes #n`, `Closes #n`, `Resolves #n` and their forms), here or in a commit message. Plan, docs and partial PRs write `Planned fix for #n` or `Related: #n`; CI fails a docs-only PR that closes an issue, and a fix that leaves the issue's `TODO(#n)`.
 
-List every issue left in merged code (an open issue labelled `known-issue`, with `TODO(#n)` at the site) under its origin.
+List every issue left in merged code under its origin. Each is an open issue labelled `known-issue`. Add `TODO(#n)` in the code only when the problem sits at one site.
 
 Introduced by this PR, or an earlier PR of the same change (it causes the problem, or makes it worse or newly reachable, or the origin is uncertain). Say why each was left:
 

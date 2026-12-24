@@ -39,7 +39,7 @@ Register debt when you find it and don't fix it in the same change, whatever its
    - **Reached by:** the kind of change that runs into it.
    - **Impact:** what it costs that change, with evidence such as the number of copies or a past failure.
    - **Direction:** the likely fix, and the OpenSpec change that plans it, if any.
-   - **Found in:** the change that found it.
+   - **Found in:** the change that found it, or how it was found outside one, such as in an audit.
    - **Origin:** `Introduced` or `Pre-existing`, as [stating the origin](KNOWN_ISSUES.md#stating-the-origin) defines them, with the evidence and, when easily found, the PR that added it.
 5. **[Connect it](#connecting-debt)** to related debt.
 
