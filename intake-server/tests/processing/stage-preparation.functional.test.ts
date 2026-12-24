@@ -17,11 +17,7 @@ useSystemClock()
 describe('stage-preparation', () => {
   type Fixture = StageFixture
 
-  async function approveAndRun(
-    fixture: Fixture,
-    preview: ManualPreviewDto,
-    afterApproval?: () => Promise<void>,
-  ) {
+  async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
     const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
       preparation_id: preview.id,
       expected_plan_sha256: preview.plan_sha256,
@@ -31,7 +27,6 @@ describe('stage-preparation', () => {
     })
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
     const runId = approved.value.run_id as string
-    await afterApproval?.()
     const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
     const started = await fixture.http(`/runs/${runId}/start`, {
       expected_run_revision: before.revision,

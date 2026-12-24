@@ -269,15 +269,6 @@ export async function executeManualDispatch(
   send?: typeof fetch,
   apply?: ManualDispatchApply,
 ) {
-  const work: DispatchWork = apply
-    ? {
-        ...DISPATCH_WORK,
-        apply: (runConfig, { readOnly, runId, recoveryIds }) =>
-          readOnly
-            ? verifyInProcess(runConfig, runId, recoveryIds)
-            : apply(runConfig, runId, recoveryIds),
-      }
-    : DISPATCH_WORK
   const outcome = await attemptManualDispatch(
     pool,
     config,
@@ -285,7 +276,7 @@ export async function executeManualDispatch(
     payload,
     () => requireDesignatedWriter(pool, config.deploymentId, config.profile, send),
     undefined,
-    work,
+    apply ? dispatchWork(apply) : DISPATCH_WORK,
   )
   if (outcome.kind === 'waiting') {
     throw new Error(outcome.reason)
@@ -332,13 +323,15 @@ export interface DispatchWork {
   release(config: ManualRunnerConfig, authority: RunAuthority): Promise<void>
 }
 
-const DISPATCH_WORK: DispatchWork = {
-  apply: (config, { readOnly, runId, recoveryIds }) =>
-    readOnly
-      ? verifyInProcess(config, runId, recoveryIds)
-      : superviseApply(config, runId, recoveryIds),
-  release: releaseSettledSource,
+function dispatchWork(apply: ManualDispatchApply = superviseApply): DispatchWork {
+  return {
+    apply: (config, { readOnly, runId, recoveryIds }) =>
+      readOnly ? verifyInProcess(config, runId, recoveryIds) : apply(config, runId, recoveryIds),
+    release: releaseSettledSource,
+  }
 }
+
+const DISPATCH_WORK = dispatchWork()
 
 interface CheckedDispatch {
   row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]

@@ -52,15 +52,8 @@ describe('record-effects', () => {
   }
 
   /** Packet A resolves to the batch default, which becomes a new-location draft. */
-  async function draftedBatch(
-    fixture: Fixture,
-    parentPk: string | null = '43',
-    logoFor: (
-      batchId: string,
-    ) => Promise<{ evidence_id: string; version_id: string } | null> = async () => null,
-  ) {
+  async function draftedBatch(fixture: Fixture, parentPk: string | null = '43') {
     const capture = await fixture.seedCapture()
-    const logo = await logoFor(capture.batch.id)
     const batch = capture.batch
     const parentObservation = parentPk
       ? batch.observations.find((item) => item.model === 'location' && item.pk === parentPk)!
@@ -97,7 +90,7 @@ describe('record-effects', () => {
         {
           draft_id: companyDraft,
           kind: 'company',
-          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo },
+          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
         },
       ],
     })

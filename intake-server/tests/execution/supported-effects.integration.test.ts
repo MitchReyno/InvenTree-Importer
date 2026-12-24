@@ -6,10 +6,10 @@ import type {
   ManualRunDto,
   CaptureObservationDto,
 } from '@invimport/contracts'
-import { createHash, randomUUID } from 'node:crypto'
-import { transaction } from '#/db/database.ts'
+import { randomUUID } from 'node:crypto'
 import { manualFixture } from '#test/support/manual.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
+import { seedReadyVersion } from '#test/support/stage-effects.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts'
@@ -603,35 +603,7 @@ describe('supported-effects', () => {
 
   async function selectPartAttachment(fixture: Fixture, batchId: string, partId: string) {
     assert.ok(fixture.store)
-    const digest = createHash('sha256').update(png).digest()
-    const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
-    await transaction(fixture.db.pool, async (client) => {
-      await fixture.store!.publish(client, png)
-      await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [
-        batchId,
-      ])
-      await client.query(
-        'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
-        [digest, String(png.length)],
-      )
-      await client.query(
-        'INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
-        [ids.evidence, batchId, 'datasheet.png', fixture.identity.actor],
-      )
-      await client.query(
-        `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
-         VALUES($1,$2,$3,'original',$4,'image/png',$5)`,
-        [ids.version, batchId, ids.evidence, digest, fixture.identity.actor],
-      )
-      await client.query(
-        "INSERT INTO media_decode_command(id,batch_id,version_id,build) VALUES($1,$2,$3,'supported-effects-fixture/1')",
-        [ids.decode, batchId, ids.version],
-      )
-      await client.query(
-        "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','supported-effects-fixture/1')",
-        [ids.decode],
-      )
-    })
+    const seeded = await seedReadyVersion(fixture, batchId, 'image/png', png, 'datasheet.png')
     const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
     const snapshot = await repository.snapshot(batchId)
     const changed = await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
@@ -640,7 +612,7 @@ describe('supported-effects', () => {
         kind: 'select_attachment',
         subject_id: partId,
         mode: 'selected',
-        version_id: ids.version,
+        version_id: seeded.versionId,
         destination: 'part_attachment',
       },
     })

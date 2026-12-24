@@ -19,6 +19,9 @@ export async function applyInProcess(
   options: InProcessApply = {},
 ) {
   const runConfig = options.config ?? fixture.runnerConfig
+  if (runConfig.mediaBlobRoot !== fixture.runnerConfig.mediaBlobRoot) {
+    throw new Error('in_process_apply_media_blob_root_override_unsupported')
+  }
   const gate = new ExternalGate(runConfig.gateRoot)
   const claim = await gate.claim()
   const writer = new WriterConnection(runConfig.applyDatabaseUrl)

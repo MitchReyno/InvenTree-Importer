@@ -7,12 +7,12 @@ import {
   type ManualPreviewDto,
   type ManualRunDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
+import { seedReadyVersion } from '#test/support/stage-effects.ts'
 
 useSystemClock()
 
@@ -44,42 +44,20 @@ describe('media-executor', () => {
   async function preparedAttachment(fixture: Fixture) {
     assert.ok(fixture.store)
     const capture = await fixture.seedCapture()
-    const digest = createHash('sha256').update(png).digest()
-    const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
-    await transaction(fixture.db.pool, async (client) => {
-      await fixture.store!.publish(client, png)
-      await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [
-        capture.batch.id,
-      ])
-      await client.query(
-        'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
-        [digest, String(png.length)],
-      )
-      await client.query(
-        'INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
-        [ids.evidence, capture.batch.id, 'literal.png', fixture.identity.actor],
-      )
-      await client.query(
-        `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
-         VALUES($1,$2,$3,'original',$4,'image/png',$5)`,
-        [ids.version, capture.batch.id, ids.evidence, digest, fixture.identity.actor],
-      )
-      await client.query(
-        "INSERT INTO media_decode_command(id,batch_id,version_id,build) VALUES($1,$2,$3,'media-executor-fixture/1')",
-        [ids.decode, capture.batch.id, ids.version],
-      )
-      await client.query(
-        "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','media-executor-fixture/1')",
-        [ids.decode],
-      )
-    })
+    const seeded = await seedReadyVersion(
+      fixture,
+      capture.batch.id,
+      'image/png',
+      png,
+      'literal.png',
+    )
     const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
     let snapshot = await repository.snapshot(capture.batch.id)
     assert.strictEqual(snapshot.evidence[0].versions[0].state, 'ready')
     for (const change of [
       {
         kind: 'link' as const,
-        evidence_id: ids.evidence,
+        evidence_id: seeded.evidenceId,
         subject_id: capture.a.id,
         linked: true,
       },
@@ -87,7 +65,7 @@ describe('media-executor', () => {
         kind: 'select_attachment' as const,
         subject_id: capture.a.id,
         mode: 'selected' as const,
-        version_id: ids.version,
+        version_id: seeded.versionId,
         destination: 'lot_attachment' as const,
       },
     ]) {

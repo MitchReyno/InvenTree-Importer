@@ -365,7 +365,7 @@
   {
     "file": "tests/execution/effects-cutover.functional.test.ts",
     "reason": "cross-area",
-    "areas": ["execution", "review", "operations"],
+    "areas": ["execution", "review"],
     "why": "cases hold an earlier apply child's create open while a cutover fence, switch and claim bind run against it"
   },
   {

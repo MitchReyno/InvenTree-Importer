@@ -773,7 +773,7 @@ describe('runner.service', () => {
     const fixture = await manualFixture()
     try {
       const dispatch = await startedDispatch(fixture)
-      let called: { runId: string; recoveryIds: string[] } | undefined
+      let called: { config: unknown; runId: string; recoveryIds: string[] } | undefined
       const inProcess = inProcessDispatchApply(fixture)
       const snapshot = await executeManualDispatch(
         fixture.runner.pool,
@@ -782,11 +782,15 @@ describe('runner.service', () => {
         dispatch.payload,
         undefined,
         (config, runId, recoveryIds) => {
-          called = { runId, recoveryIds }
+          called = { config, runId, recoveryIds }
           return inProcess(config, runId, recoveryIds)
         },
       )
-      assert.deepEqual(called, { runId: dispatch.runId, recoveryIds: [] })
+      assert.strictEqual(called?.config, fixture.runnerConfig)
+      assert.deepEqual(
+        { runId: called?.runId, recoveryIds: called?.recoveryIds },
+        { runId: dispatch.runId, recoveryIds: [] },
+      )
       assert.strictEqual(snapshot.runId, dispatch.runId)
       assert.strictEqual(snapshot.state, 'settled_complete')
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
