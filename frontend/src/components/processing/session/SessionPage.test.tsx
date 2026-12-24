@@ -1,0 +1,189 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { createServerQueryClient } from '#/queries/client'
+import { deferred } from '#/test/deferred'
+import { render } from '#/test/render'
+import { attemptHeader, H, history, input, status } from '#/test/session-history'
+import { SessionPage } from './SessionPage'
+
+type Props = Parameters<typeof SessionPage>[0]
+
+const chat = input(1, 1, { kind: 'chat', text: 'Use the reel' })
+const reading = status(1, 2, 'Reading the bag')
+const job = { id: H.job, attempt_id: H.attempt, session_state: 'running' } as ProcessingJobDto
+
+function show(
+  read: Props['client']['history'] | SessionHistoryDto = history([chat, reading]),
+  props: Partial<Props> = {},
+) {
+  const reads = vi.fn<Props['client']['history']>(
+    typeof read === 'function' ? read : async () => read,
+  )
+  const send = vi.fn<Props['client']['chat']>(async () => ({ item_id: H.inboxItem, seq: '9' }))
+  const cache = createServerQueryClient()
+  render(
+    <SessionPage
+      batchId={H.batch}
+      jobId={H.job}
+      step="research"
+      client={{ history: reads, chat: send }}
+      job={job}
+      subjectLabel={(id) => (id === H.lot ? 'Packet A' : 'Packet B')}
+      isLot={(id) => id === H.lot}
+      answerForm={() => null}
+      isAnswerDirty={() => false}
+      startFresh={vi.fn()}
+      freshDisabled={false}
+      {...props}
+    />,
+    { cache },
+  )
+
+  return { reads, send, cache }
+}
+
+const loaded = () => screen.findByRole('heading', { name: 'Research · Packet A' })
+
+const chip = (name: RegExp) =>
+  within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name })
+
+test('the page shows the whole session, under its step and lot', async () => {
+  show()
+  await loaded()
+  expect(screen.getByText('Use the reel')).toBeVisible()
+  expect(screen.getByText('Reading the bag')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Back to Research' })).toHaveAttribute(
+    'href',
+    `#${H.batch}/processing/research`,
+  )
+})
+
+test('a filter counts and keeps its own entries', async () => {
+  show()
+  await loaded()
+  expect(chip(/^All/)).toHaveTextContent('2')
+  expect(chip(/^Messages/)).toHaveTextContent('1')
+  await userEvent.click(chip(/^Messages/))
+  expect(screen.getByText('Use the reel')).toBeVisible()
+  expect(screen.getByText('Reading the bag')).not.toBeVisible()
+})
+
+test('only a live lot is linked in Review', async () => {
+  show(undefined, { isLot: () => false })
+  await loaded()
+  expect(document.querySelector('a[href*="/review/lots"]')).toBeNull()
+  show()
+  await waitFor(() =>
+    expect(document.querySelector('a[href*="/review/lots"]')).toHaveAttribute(
+      'href',
+      expect.stringContaining(H.lot),
+    ),
+  )
+})
+
+test('until the history lands there is nothing to message', async () => {
+  const read = deferred<SessionHistoryDto>()
+  show(() => read.promise)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  read.resolve(history([chat]))
+  await loaded()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeEnabled()
+})
+
+test.each([
+  ['a session that isn’t there', new IntakeRequestError(404, 'session_not_found'), 'not found'],
+  ['a read that fails', new Error('down'), 'Session history is unavailable.'],
+])('%s is told apart', async (_case, error, words) => {
+  show(async () => {
+    throw error
+  })
+  expect(await screen.findByText(new RegExp(words), {}, { timeout: 5000 })).toBeVisible()
+})
+
+test('older entries are loaded on request, and a failure can be tried again', async () => {
+  let down = true
+  const { reads } = show(async (_batch, _job, before) => {
+    if (!before) {
+      return history([reading], { before: '100' })
+    }
+    if (down) {
+      throw new Error('down')
+    }
+
+    return history([chat])
+  })
+  await loaded()
+  const older = screen.getByRole('button', { name: 'Load older' })
+  await userEvent.click(older)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Older entries couldn’t be loaded.')
+  down = false
+  await userEvent.click(older)
+  expect(await screen.findByText('Use the reel')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
+  expect(reads).toHaveBeenLastCalledWith(H.batch, H.job, '100')
+})
+
+test('a message goes to the session shown', async () => {
+  const { send } = show()
+  await loaded()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message Research' }), 'Look again')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  const [batchId, jobId, body, key] = send.mock.calls[0]
+  expect([batchId, jobId]).toEqual([H.batch, H.job])
+  expect(body).toEqual({ idempotency_key: key, text: 'Look again', attempt_id: H.attempt })
+})
+
+const both = history([chat], {
+  attempts: [
+    attemptHeader({ state: 'superseded', session_state: 'interrupted' }),
+    attemptHeader({ id: H.attempt2, number: 2 }),
+  ],
+})
+
+test('a session its lot has moved on from can be read but not messaged', async () => {
+  // A read pinned to a session names that session as current (`history.service.ts`).
+  const pinned = { ...both, session: { ...both.session, current_attempt_id: H.attempt } }
+  const { reads } = show(pinned, {
+    attemptId: H.attempt,
+    job: { ...job, attempt_id: H.attempt2 },
+  })
+  await loaded()
+  expect(reads.mock.calls[0]).toContain(H.attempt)
+  expect(screen.queryByText(/Attempt 2/)).toBeNull()
+  expect(screen.getByText(/Open its newest session to send a message\./)).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+})
+
+test('a history behind the lot’s newest session waits before sending', async () => {
+  show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
+  await loaded()
+  expect(screen.getByText(/Wait for its history to refresh before sending\./)).toBeInTheDocument()
+})
+
+test('the job’s own page shows every session it has had', async () => {
+  show(both, { job: { ...job, attempt_id: H.attempt2 } })
+  await loaded()
+  expect(screen.getAllByText(/Attempt 2/).length).toBeGreaterThan(0)
+})
+
+test('a refresh that fails keeps the last copy, and says so', async () => {
+  let down = false
+  const { cache } = show(async () => {
+    if (down) {
+      throw new Error('down')
+    }
+
+    return history([chat])
+  })
+  await loaded()
+  expect(screen.queryByText(/could not be refreshed/)).toBeNull()
+  down = true
+  await act(async () => cache.invalidateQueries())
+  expect(await screen.findByText(/could not be refreshed/, {}, { timeout: 5000 })).toBeVisible()
+  expect(screen.getByText('Use the reel')).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
