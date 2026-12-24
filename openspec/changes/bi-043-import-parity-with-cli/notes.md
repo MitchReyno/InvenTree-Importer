@@ -1208,4 +1208,14 @@ On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by th
 
 **Open items, pre-existing:**
 
-- **Match can't read a Part that isn't purchaseable.** It lists the Part's manufacturer and supplier parts to say what it lacks (`partGaps`, #305), InvenTree refuses both lists, and the lot's whole Match is unavailable, for stock alone too. A Part the operator chose by hand is not affected. It needs its own issue: Match has no way yet to say that company parts don't apply, and leaving them out would tell the operator the Part has them.
+- **Match can't read a Part that isn't purchaseable.** It lists the Part's manufacturer and supplier parts to say what it lacks (`partGaps`, #305), InvenTree refuses both lists, and the lot's whole Match is unavailable, for stock alone too. A Part the operator chose by hand is not affected. Filed as #1419, pre-existing: Match has no way yet to say that company parts don't apply, and leaving them out would tell the operator the Part has them.
+
+### Coordinator's pass on the round 1 fixes (2026-12-24)
+
+- **A conflict found before the list read** settles the step as the list's own conflict does, so a supplier part waiting for its manufacturer part is still ruled out.
+- **New-Part creates** pass through the same function, now with three outcomes. Only the two new kinds can get a conflict from it; the others still stop the run.
+- **A company deleted, or a Part detail without the flag,** still stops the run, since neither proves a role or a flag.
+- **Reading the changes when the rest of the validation failed** can't make a lot ready: the validation stays unavailable, which blocks it whatever the changes say.
+- **The larger list bound** covers the gaps fills of `/3` and `/4` too. Their requests are the same; only a reply between 64 and 512 KiB is now read instead of stopping the run.
+
+Nothing needed a fix. Match's own trouble with a Part that isn't purchaseable is #1419.
