@@ -1227,6 +1227,10 @@ Nothing blocking on `8eb2b7ea0`. All the round 1 fixes hold, and #1417 is gated 
 - **The way out of a refused change** was put too narrowly: a check also confirms once someone enters the approved value in InvenTree. The design, `effects.md` and #1417 now say so.
 - **#1417 names task 14,** which arrives with the branch that fixes #1244. That branch's sequence test must assert that a refused update is never left unknown, since the one here deletes the parameter to get past it.
 
+### After review: unit coverage (2026-12-24)
+
+CI's Coverage job holds each new file to 80% from unit tests alone. `existing-part-choices.service.ts` had 27.5% and `company-part-absence.service.ts` 52%, since database tests cover them. Unit tests now run every line of both. No product code changed.
+
 ## PR-L
 
 Task 13, the pages for changes to existing Parts. The server half is task 11 (PR-J).
@@ -1274,3 +1278,15 @@ Task 13, the pages for changes to existing Parts. The server half is task 11 (PR
 - Refused and lost writes keep their present texts (#1244, #1417).
 
 **Open item, pre-existing.** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.
+
+### Coordinator's pass before review (2026-12-24)
+
+Read every page rule against the server code it relies on, then tried to break them.
+
+- **The live wiring.** The app's Records client has the Part read, and the inputs the Added texts use (`expected`, `data`, `MPN`, `SKU`, each `..._operation_key`) are the ones `existingPartEffects` writes.
+- **A value that moves while a draft is open** turns Confirm off until the operator keeps or takes it, and what is sent as `expected` is then the value last shown.
+- **A deployment without `/5`** makes no Part read. It shows only choices confirmed earlier, so they can be cleared.
+- **An issue with a shared code and no lot,** such as a target read that ran out of time, gets no link to a Part it isn't about.
+- **A company part from a drafted maker** has no record to compare with what the Part holds, so nothing is refused early. Preparation still checks it.
+
+Nothing needed a fix.
