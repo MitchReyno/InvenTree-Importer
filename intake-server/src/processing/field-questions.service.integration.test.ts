@@ -19,7 +19,7 @@ import {
   temporaryStore,
 } from '#test/support/field-figures.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
-import { mediaRole } from '#test/support/question-figures.ts'
+import { mediaRole, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
@@ -720,6 +720,52 @@ describe('field questions', () => {
     )
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     assert.strictEqual(asked.existing_question, undefined)
+  })
+
+  test('figures on NOS signals are checked as the other facts’ are, and shown to nobody', async (t) => {
+    const { batch, session, lead, reel } = await fieldFigureBatch(t)
+    const { fixture } = batch
+    const led = await ledLot(batch)
+    const signals = (level: 'low' | 'undetermined', figures: object[]) => {
+      const question = { prompt: 'Is the label an old one?', free_text: true, figures }
+      const nos_signals =
+        level === 'low'
+          ? { value: ['Faded label'], confidence: 'low', sources: [led.reading], question }
+          : { determined: false, why: 'The label is torn.', question }
+      return { proposal: { ...facts(led, estimate(led, '50', 'high')).proposal, nos_signals } }
+    }
+    const store = await temporaryStore(t, fixture.db.pool)
+    const unread = await seedPages(fixture, store, batch.batchId, {
+      label: 'Never fetched',
+      mediaType: 'image/png',
+      pages: [await patternedPage(384, 256)],
+    })
+    const undelivered = {
+      ...reel,
+      source: { ...reel.source, evidence_id: unread.evidence, version_id: unread.version },
+    }
+    for (const level of ['low', 'undetermined'] as const) {
+      const unseen = await result(session.propose(lead, signals(level, [reel, undelivered])))
+      assert.strictEqual(unseen.error, 'source_not_delivered', JSON.stringify(unseen))
+      assert.deepEqual(
+        (unseen.issues as { path: string }[]).map((issue) => issue.path),
+        ['/proposal/nos_signals/question/figures/1/source/version_id'],
+      )
+      const noPage = await result(
+        session.propose(lead, signals(level, [{ ...reel, source: { ...reel.source, page: 2 } }])),
+      )
+      assert.strictEqual(noPage.error, 'validation_failed', JSON.stringify(noPage))
+
+      const published = await result(session.propose(lead, signals(level, [reel])))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      const kept = await fixture.db.pool.query(
+        `SELECT 1 FROM processing_proposal_figure WHERE proposal_id=$1
+         UNION ALL SELECT 1 FROM processing_figure_render`,
+        [published.id],
+      )
+      assert.strictEqual(kept.rowCount, 0, 'no figure row and no view to render')
+      assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    }
   })
 
   test('a field question’s figures are stored with its record, charged, and shown with their render state', async (t) => {
