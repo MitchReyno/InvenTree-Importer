@@ -4,6 +4,7 @@ import type {
   ProcessingBlockerDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
+import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   readProcessingMediaScopes,
@@ -53,6 +54,11 @@ export function jobMedia(
   return job.subjectId === null ? BATCH_SCOPED : processingMediaFor(scopes, job.subjectId)
 }
 
+/** Whether a job's input is its latest, on a live batch with media the job can still use. */
+function inputCurrent(job: SelectedJob, capture: CaptureSnapshotDto, media: JobMedia) {
+  return media.available && job.currentAttemptId === job.attemptId && !capture.archived
+}
+
 export function inputCurrency(
   config: ProcessingConfig,
   job: SelectedJob,
@@ -64,13 +70,16 @@ export function inputCurrency(
   if (!media.available) {
     return { current: false, blockedCode: media.blockedCode }
   }
-  const current = job.currentAttemptId === job.attemptId && !capture.archived
+  const current = inputCurrent(job, capture, media)
   const incompatibleQueued =
     job.attemptState === 'queued' && input.profile_id !== String(config.profileId)
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 
-export function currentJobState(job: SelectedJob, currency: InputCurrency): ProcessingStateDto {
+export function currentJobState(
+  job: SelectedJob,
+  currency: Pick<InputCurrency, 'current'>,
+): ProcessingStateDto {
   return currency.current ? job.state : 'superseded'
 }
 
@@ -89,18 +98,26 @@ export function staleOpenQuestion(
   )
 }
 
-/** Each job's state as the Processing read shows it, with its current attempt. */
+export interface EffectiveJob {
+  state: ProcessingStateDto
+  attemptId: string
+}
+
+/**
+ * Each job's state as the Processing read shows it, with its current attempt. No state depends on
+ * the profile, so a batch with no Examine lead to name one has them too.
+ */
 export async function effectiveJobStates(
   client: PoolClient,
-  config: ProcessingConfig,
+  binding: CaptureBinding,
   capture: CaptureSnapshotDto,
 ) {
   const jobs = await selectedJobs(client, capture.id)
-  const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(jobs))
-  const states = new Map<string, { state: ProcessingStateDto; attemptId: string }>()
+  const media = await readProcessingMediaScopes(client, binding, capture, lotSubjects(jobs))
+  const states = new Map<string, EffectiveJob>()
   for (const job of jobs) {
-    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
-    states.set(job.id, { state: currentJobState(job, currency), attemptId: job.attemptId })
+    const current = inputCurrent(job, capture, jobMedia(media, job))
+    states.set(job.id, { state: currentJobState(job, { current }), attemptId: job.attemptId })
   }
   return states
 }

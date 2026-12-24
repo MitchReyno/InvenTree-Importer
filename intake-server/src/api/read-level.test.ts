@@ -11,8 +11,13 @@ function read() {
     continuation: { state: 'open' },
     read_underway: false,
     refused_tool: { event: 'item' },
+    blocks_approval: true,
     batch_archived: true,
     waiting_truncated: true,
+    undelivered: 'unconfirmed',
+    moved_from: 'attempt',
+    moved_to: null,
+    lot_briefs: [],
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
       { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
@@ -25,12 +30,23 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('7'), value), value)
+    assert.strictEqual(forReadLevel(at('10'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = read()
+    const { blocks_approval: _blocks, ...nine } = read()
+    assert.deepEqual(forReadLevel(at('9'), read()) as unknown, nine)
+    const {
+      undelivered: _undelivered,
+      moved_from: _from,
+      moved_to: _to,
+      lot_briefs: _briefs,
+      ...eight
+    } = nine
+    assert.deepEqual(forReadLevel(at('8'), read()) as unknown, eight)
+    assert.deepEqual(forReadLevel(at('7'), read()) as unknown, eight)
+    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = eight
     assert.deepEqual(forReadLevel(at('6'), read()) as unknown, six)
     const five = { ...six, removed: [{ id: 'file' }], origin: { confidence: 'high' } }
     assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
@@ -63,6 +79,18 @@ describe('read-level', () => {
     })
   })
 
+  test('an older level gets no item of a group it doesn’t know', () => {
+    const value = {
+      items: [
+        { key: 'question:q', group: 'question', route: 'b/processing/examine/q' },
+        { key: 'problem:f', group: 'problem', route: 'b/review/lots/l?settle=problem' },
+      ],
+      items_truncated: false,
+    }
+    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
+  })
+
   test('a value an older level doesn’t know takes its field out, and only there', () => {
     const value = {
       jobs: [
@@ -88,6 +116,23 @@ describe('read-level', () => {
       ],
       values: [{}, {}, { source_kind: 'distributor_page' }, { kind: 'datasheet' }],
     })
+  })
+
+  test('a record edit’s base is taken out only where an older level doesn’t know it', () => {
+    const confirms = [
+      { kind: 'record', operation: { op: 'set_name', value: 'New', base: 'Old' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New', base: null } },
+      { kind: 'record', operation: { op: 'set_mpn', mpn: 'New', base: null } },
+      // A stock edit has always carried its base, and its schema requires it.
+      { kind: 'lot', stock: { set: { packaging: 'Reel' }, base: { packaging: null } } },
+    ]
+    assert.deepEqual(forReadLevel(at('8'), confirms), confirms)
+    assert.deepEqual(forReadLevel(at('7'), confirms) as unknown, [
+      { kind: 'record', operation: { op: 'set_name', value: 'New' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New' } },
+      confirms[2],
+      confirms[3],
+    ])
   })
 
   test('a missing or unreadable level is a build from before levels', () => {

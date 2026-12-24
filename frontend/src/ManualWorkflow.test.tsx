@@ -298,6 +298,7 @@ const connectionTarget: Required<ConnectionStatusDto['target']> = {
   writes: 'owned_test',
   write_label: null,
   writer_username: null,
+  stock_details: false,
   credential_source: 'environment',
   credential_saved_at: null,
 }
@@ -599,7 +600,7 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   expect(navigate).not.toHaveBeenCalled()
   preparations = [later]
   await waitFor(
-    () => expect(screen.getByText(/This preparation is no longer current/)).toBeVisible(),
+    () => expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible(),
     { timeout: 4000 },
   )
   expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
@@ -616,9 +617,21 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   )
   view.unmount()
   render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />)
-  await screen.findByText(/This preparation is no longer current/)
+  await screen.findByText(/This preparation can’t be approved here/)
   expect(screen.queryByText('Packet B · 23')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Approve 0 lots and add to InvenTree' })).toBeDisabled()
+})
+
+test('a shortened list of preparations says so and how to approve an older one', async () => {
+  const client = fakeClient()
+  const read = await client.workspace(batchId)
+  vi.mocked(client.workspace).mockResolvedValue({ ...read, preparations_truncated: true })
+
+  render(<ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />)
+
+  expect(
+    await screen.findByText(/Changes lists only the most recent unapproved preparations/),
+  ).toHaveTextContent('To approve an older one, prepare its lots again.')
 })
 
 test(

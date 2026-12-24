@@ -18,6 +18,8 @@ export interface RetainedCommand<I, R> {
   /** True once a retained intent hit a history or update boundary and can only be discarded. */
   boundary: boolean
   hasPendingIntent: () => boolean
+  /** The latest failure as it is now, for a caller that awaited an attempt. */
+  failureNow: () => { code: string | null; message: string } | null
   submit: (input: I) => Promise<R | null>
   retry: () => Promise<R | null>
   discard: () => void
@@ -33,7 +35,13 @@ export function useRetainedCommand<I, R>(
 ): RetainedCommand<I, R> {
   const intent = useRef<Intent<I> | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<CommandFailure | null>(null)
+  const [failure, showFailure] = useState<CommandFailure | null>(null)
+  const latestFailure = useRef<CommandFailure | null>(null)
+
+  function setFailure(value: CommandFailure | null) {
+    latestFailure.current = value
+    showFailure(value)
+  }
 
   async function run(current: Intent<I>) {
     setBusy(true)
@@ -72,6 +80,10 @@ export function useRetainedCommand<I, R>(
     pending: intent.current !== null,
     boundary: intent.current?.boundary ?? false,
     hasPendingIntent: () => intent.current !== null,
+    failureNow() {
+      const latest = latestFailure.current
+      return latest && { code: latest.code, message: failureMessage(latest) }
+    },
 
     submit(input) {
       if (intent.current?.boundary) {

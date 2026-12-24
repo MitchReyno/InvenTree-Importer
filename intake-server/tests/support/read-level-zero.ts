@@ -31,12 +31,27 @@ const ADDED_AT: Readonly<Record<string, number>> = {
   removed_versions: 6,
   batch_archived: 7,
   waiting_truncated: 7,
+  undelivered: 9,
+  moved_from: 9,
+  moved_to: 9,
+  lot_briefs: 9,
+  blocks_approval: 10,
 }
 
 /** The values each read level added to a field an older build already reads. */
 const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  group: { problem: 10 },
+}
+
+/** The record operations whose `base` a read level added; on others the field is older. */
+const BASE_ADDED_AT: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
+
+/** The level that added a property of an object schema. */
+function addedAt(name: string, properties: Record<string, unknown>) {
+  const op = (properties.op as { const?: string } | undefined)?.const
+  return (name === 'base' && op ? BASE_ADDED_AT[op] : ADDED_AT[name]) ?? 0
 }
 
 /** The schemas a build at `level` validates these reads with: today's, without later fields and values. */
@@ -53,8 +68,9 @@ function before(schema: unknown, level: number, property?: string): unknown {
   return Object.fromEntries(
     Object.entries(schema).flatMap(([key, value]) => {
       if (key === 'properties') {
-        const kept = Object.entries(value as Record<string, unknown>).filter(
-          ([name]) => (ADDED_AT[name] ?? 0) <= level,
+        const properties = value as Record<string, unknown>
+        const kept = Object.entries(properties).filter(
+          ([name]) => addedAt(name, properties) <= level,
         )
         return [
           [key, Object.fromEntries(kept.map(([name, item]) => [name, before(item, level, name)]))],

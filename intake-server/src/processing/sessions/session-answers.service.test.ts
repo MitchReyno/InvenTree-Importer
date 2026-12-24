@@ -11,6 +11,7 @@ import {
   fakeQuestion,
   PLACED,
   QUESTION,
+  RELIED_ON,
   RELYING,
 } from '#test/support/fake-question.ts'
 
@@ -90,6 +91,7 @@ describe('session-answers.service', () => {
     await setup.answer([COUNTED, PLACED])
 
     assert.deepEqual(setup.superseded, [{ subject: LOT, fields: ['quantity'], countsFacts: false }])
+    assert.deepEqual(setup.staled, [RELIED_ON])
     assert.lengthOf(setup.told(ASKER), 1, 'only its answer')
   })
 

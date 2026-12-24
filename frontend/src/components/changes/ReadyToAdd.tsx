@@ -14,11 +14,11 @@ import {
   issuesToSettle,
   leftOutLots,
   locationTree,
+  nodeLines,
   overridingLocation,
   previewNodes,
   readyLotIds,
   STATE_LABELS,
-  changeLines,
   summary,
   withTicks,
 } from '#/changes/model'
@@ -165,8 +165,9 @@ export function ReadyToAdd({
     <Layout data-columns="two" data-view={treeShown ? 'tree' : 'type'}>
       {pinnedPreparationId && !current && (
         <Banner tone="warn">
-          This preparation is no longer current: it is stale or already approved, and no other has
-          been put in its place. Choose a current one, or change the lots below.
+          This preparation can’t be approved here: it is stale, already approved or older than those
+          shown, and no other has been put in its place. Choose a current one, or change the lots
+          below.
         </Banner>
       )}
       <Panel aria-labelledby="ready-lots">
@@ -347,8 +348,7 @@ export function ReadyToAdd({
                         {STATE_LABELS[node.state]}
                       </RecordStatePill>
                     ),
-                    detail:
-                      [node.detail, ...changeLines(node)].filter(Boolean).join(' · ') || undefined,
+                    detail: nodeLines(node).join(' · ') || undefined,
                   })),
                 }))}
               />

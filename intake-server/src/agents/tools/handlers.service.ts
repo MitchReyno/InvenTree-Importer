@@ -81,7 +81,7 @@ import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
 import { memberWork } from '#/agents/session/group/group-turn.service.ts'
 import { deliveryLineages, readGroupInbox } from '#/agents/session/lot-delivery.service.ts'
-import { stepRefusal, subjectRefusal } from './question-checks.ts'
+import { blockingRefusal, stepRefusal, subjectRefusal } from './question-checks.ts'
 import { resolveFigures, type ResolvedFigure } from './figures.service.ts'
 import {
   enqueueFigureRenders,
@@ -111,6 +111,7 @@ import {
   addQuestionFigure,
   addQuestion,
   addQuestionReplacement,
+  setQuestionBlocking,
   setQuestionState,
 } from '#/processing/writes.service.ts'
 import { lockInboxReply, selectReplyForItem } from './outbox.repository.ts'
@@ -150,6 +151,7 @@ import {
   finishImageTool,
   type DeliveredImage,
 } from './image-delivery.service.ts'
+import { briefWithFlags, flagTool } from './flag-tool.service.ts'
 import {
   runImageTool,
   inspectRegionPlan,
@@ -648,7 +650,14 @@ async function requireDeliveredSources(
         refuse('source_not_delivered', 'A relied-on source was not delivered to this session.')
       }
     } else if (source.kind === 'inbox_item') {
-      if (!(await sessionInboxItem(client, principal.lineageId!, source.inbox_item_id))) {
+      if (
+        !(await sessionInboxItem(
+          client,
+          principal.lineageId!,
+          principal.attemptId,
+          source.inbox_item_id,
+        ))
+      ) {
         refuse('source_not_delivered', 'A relied-on inbox item does not belong to this session.')
       }
     } else if (source.kind === 'proposal') {
@@ -1045,18 +1054,24 @@ async function requireOwnMarkings(
 
 /**
  * The question an `ask` publishes. A `/7` session may also name evidence the question rests on
- * and the conflict it settles, which the duplicate check compares and are kept beside it.
+ * and the conflict it settles, which the duplicate check compares and are kept beside it, and
+ * whether its lot's approval waits for the answer (`blocks`).
  */
 function askOf(
   principal: SessionPrincipal,
   args: unknown,
-): { ask: SessionAskArgsV2Dto; basis: QuestionBasis | null } {
+): { ask: SessionAskArgsV2Dto; basis: QuestionBasis | null; blocks: boolean } {
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return { ask: validated<SessionAskArgsV2Dto>('SessionAskArgsV2', args), basis: null }
+    return {
+      ask: validated<SessionAskArgsV2Dto>('SessionAskArgsV2', args),
+      basis: null,
+      blocks: false,
+    }
   }
   const {
     new_evidence: newEvidence,
     conflict,
+    blocks_approval: blocks = false,
     ...ask
   } = validated<SessionStageAskArgsDto>('SessionStageAskArgs', args)
   // Kept in a text column, which refuses NUL and unpaired surrogates.
@@ -1073,6 +1088,7 @@ function askOf(
   return {
     ask: conflict === undefined ? ask : withConflictShown(ask, conflict),
     basis: { evidence: newEvidence ?? [], conflict: conflict ?? null },
+    blocks,
   }
 }
 
@@ -1725,7 +1741,7 @@ export function sessionTools(context: SessionToolContext) {
           }
           const read = await readBriefPage(client, context.config, stage, input)
           return {
-            result: await ok(client, principal, { revision: read.page.revision, brief: read.page }),
+            result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
             read,
           }
         })
@@ -1757,7 +1773,7 @@ export function sessionTools(context: SessionToolContext) {
         const { lot_id: _lotId, ...request } = input
         const read = await readBriefPage(client, context.config, stage, request)
         return {
-          result: await ok(client, principal, { revision: read.page.revision, brief: read.page }),
+          result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
           read,
         }
       }),
@@ -1876,7 +1892,7 @@ export function sessionTools(context: SessionToolContext) {
           ]
           const known = await Promise.all(
             replyLineages.map((lineageId) =>
-              sessionInboxItem(client, lineageId, reply.inbox_item_id),
+              sessionInboxItem(client, lineageId, principal.attemptId, reply.inbox_item_id),
             ),
           )
           if (!known.some(Boolean)) {
@@ -1936,7 +1952,12 @@ export function sessionTools(context: SessionToolContext) {
             }
             return ok(client, principal, { items: grouped.items, read_token: grouped.readToken })
           }
-          const read = await readSessionInbox(client, principal.lineageId!, BigInt(after_seq))
+          const read = await readSessionInbox(
+            client,
+            principal.lineageId!,
+            principal.attemptId,
+            BigInt(after_seq),
+          )
           // An open drawer or session page shows which inputs the session has read; an applied
           // `match` mode changed Processing state too.
           if (read.acknowledged !== 'unchanged') {
@@ -1975,7 +1996,7 @@ export function sessionTools(context: SessionToolContext) {
         token,
         { capture: true, lot: (principal) => publicationLot(principal, args, 'ask') },
         async (client, principal, capture) => {
-          const { ask, basis } = askOf(principal, args)
+          const { ask, basis, blocks } = askOf(principal, args)
           // Only the lead session may ask about the whole batch or another subject of it.
           const liveLots = capture!.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)
           const subjects = [...liveLots, ...capture!.snapshot.parts.map((part) => part.id)]
@@ -2001,6 +2022,12 @@ export function sessionTools(context: SessionToolContext) {
               'stale',
               'Your lot was retired in Review; there is nothing more to ask about it.',
             )
+          }
+          const blockingProblem = blocks ? blockingRefusal(ask, new Set(liveLots)) : null
+          if (blockingProblem) {
+            throw new ToolRefusal('validation_failed', blockingProblem.message, [
+              blockingProblem.issue,
+            ])
           }
           if (ask.replaces !== undefined) {
             await requireReplaceable(
@@ -2055,6 +2082,15 @@ export function sessionTools(context: SessionToolContext) {
               },
             )
             if (existing) {
+              // The repeat may block where the question it matched didn't.
+              const marked = blocks
+                ? await setQuestionBlocking(client, existing.question.question_id)
+                : null
+              if (marked?.rowCount) {
+                await appendEvent(client, capture!.streamId, 'processing_changed', {
+                  batch_id: principal.batchId,
+                })
+              }
               return ok(client, principal, {
                 id: existing.question.question_id,
                 existing_question: existing,
@@ -2086,7 +2122,7 @@ export function sessionTools(context: SessionToolContext) {
           )
           const spec = sealed(ask)
           const id = randomUUID()
-          // Questions do not block: the attempt keeps running on the stated assumption.
+          // No question stops its session: the attempt keeps running on the stated assumption.
           await addQuestion(client, {
             id,
             batchId: principal.batchId,
@@ -2098,6 +2134,7 @@ export function sessionTools(context: SessionToolContext) {
             state: 'open',
             specBytes: spec.bytes,
             specDigest: spec.digest,
+            blocksApproval: blocks,
           })
           if (ask.replaces !== undefined) {
             await replaceQuestion(client, principal.jobId, ask.replaces, id)
@@ -2119,6 +2156,8 @@ export function sessionTools(context: SessionToolContext) {
       }
       return previewOutput(context, token, previews, asked)
     },
+
+    flag: (token: string, args: unknown) => flagTool(context, token, args),
 
     fetch_evidence: async (token: string, args: unknown): Promise<SessionToolOutput> =>
       fetchEvidenceImage(context, token, capabilityDigest(token).toString('hex'), args),

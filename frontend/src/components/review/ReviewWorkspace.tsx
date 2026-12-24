@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Banner,
   SegmentedControl,
@@ -33,6 +33,7 @@ import {
   questionedLotIds,
   parseReviewLocation,
   reviewHash,
+  settleFromHash,
   retiredLotIds,
   type ReviewFilter,
   type ReviewLocation,
@@ -217,6 +218,8 @@ export function ReviewWorkspace({
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
   const [quickEditLotId, setQuickEditLotId] = useState<string | null>(null)
   const [editing, setEditing] = useState(() => initialEditor(batch))
+  // What the link that opened this lot asked to settle, until it has been shown.
+  const [settle, setSettle] = useState(() => (displayOnly ? null : settleFromHash(location.hash)))
   const evidenceRef = useRef<HTMLElement>(null)
   const queueRef = useRef<HTMLDivElement>(null)
   const previousFocus = useRef(route.lotId)
@@ -253,12 +256,46 @@ export function ReviewWorkspace({
     if (focused && skipEvidenceFocus.current) {
       skipEvidenceFocus.current = false
     } else if (focused) {
-      evidenceRef.current?.focus({ preventScroll: true })
+      // A link to what holds the lot focuses that line instead.
+      if (!settle) {
+        evidenceRef.current?.focus({ preventScroll: true })
+      }
     } else if (previousFocus.current) {
       queueRef.current?.focus({ preventScroll: true })
     }
     previousFocus.current = focused
+    // Only a move to another lot takes focus, not the end of what a link asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focused])
+
+  // A link to a lot, such as the approval check's, opens it here too. Review writes its own moves
+  // with replaceState, which fires no hashchange. Unsaved work keeps the lot it belongs to.
+  const { isDirty } = drafts
+  useEffect(() => {
+    function follow() {
+      const next = parseReviewLocation(location.hash)
+      if (isDirty() || !next.lotId || !batch.lots.some((lot) => lot.id === next.lotId)) {
+        return
+      }
+      setNavigationBlocked(false)
+      setQuickEditLotId(null)
+      setRoute(next)
+      setSettle(settleFromHash(location.hash))
+    }
+
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [batch.lots, isDirty])
+
+  /** The link is spent, so nothing takes focus again and the same link works a second time. */
+  const settleShown = useCallback(() => {
+    setSettle(null)
+    const [path, query = ''] = location.hash.split('?')
+    const params = new URLSearchParams(query)
+    params.delete('settle')
+    const rest = params.toString()
+    writeHash(`${path}${rest ? `?${rest}` : ''}`)
+  }, [])
 
   function navigate(next: Partial<ReviewLocation>): boolean {
     if (drafts.isDirty()) {
@@ -268,6 +305,8 @@ export function ReviewWorkspace({
     setNavigationBlocked(false)
     // A quick-edit request belongs to the lot and view being left; a blocked move keeps it.
     setQuickEditLotId(null)
+    // Nor does what a link asked for follow the operator to another lot.
+    setSettle(null)
     const value = { ...route, ...next }
     setRoute(value)
     const sameLot = value.lotId === route.lotId
@@ -578,10 +617,13 @@ export function ReviewWorkspace({
                 }
                 inspect={inspect}
                 markReviewed={() => reviewLots([lot.id])}
+                processing={processing}
                 openQuestion={openQuestions.get(lot.id) ?? null}
                 answerQuestion={answerQuestion}
                 answerWaitReason={answerWaitReason}
                 agent={agentLines.get(lot.id) ?? null}
+                settle={settle}
+                onSettleShown={settleShown}
                 editPart={openEditor}
                 subjectsDisabled={busy || batch.archived || drafts.dirty}
                 openEvidence={() => evidenceRef.current?.focus()}

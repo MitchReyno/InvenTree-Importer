@@ -11,8 +11,9 @@ import {
   partSpecDigest,
   recordSpecDigest,
 } from '#/execution/effects/effects-plan.ts'
+import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
 import { partImageKey, type StageEffectsPlanInput } from '#/execution/effects/stage-effects-plan.ts'
-import type { PartEffects } from './part-effects.ts'
+import { pngOf, type PartEffects } from './part-effects.ts'
 
 type CatalogueModel = 'category' | 'parameter_template' | 'category_parameter' | 'company'
 
@@ -29,6 +30,8 @@ export interface CreatedPart {
   companies?: boolean
   /** Whether the run makes the stock line's location, and an unrelated company. */
   records?: boolean
+  /** What a `/5` stock line's create sends besides. */
+  details?: StockLineDetails
 }
 
 /** A plan that creates a Part with one parameter, then its files and one stock line on it. */
@@ -41,6 +44,7 @@ export async function createdPartPlan(
     lot = 'a',
     companies = false,
     records = false,
+    details,
   }: CreatedPart,
 ) {
   async function observe<M extends CatalogueModel>(model: M, pk: string) {
@@ -66,7 +70,7 @@ export async function createdPartPlan(
     tags: [],
   }
   const createKey = logicalEffectKey(subject, 'create_part')
-  const evidence = await f.seedVersion('image/png', Buffer.from(`${name} photo`))
+  const evidence = await f.seedVersion('image/png', pngOf(`${name} photo`))
   const part = { subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }
   const created = { partSubjectId: subject, part: null, partOperationKey: createKey }
   const image = { ...created, version: evidence, expected: { image: null } }
@@ -81,7 +85,8 @@ export async function createdPartPlan(
   const company = { name: `${name} seller`, description: '', isManufacturer: false, logo: null }
   const drafts = { location: randomUUID(), company: randomUUID() }
   const locationKey = locationCreateKey(drafts.location)
-  const line = records ? { location: null, locationOperationKey: locationKey } : {}
+  const placed = records ? { location: null, locationOperationKey: locationKey } : {}
+  const line = { ...placed, ...(details ? { details } : {}) }
   const sends = (file: 'part_image' | 'part_attachment') => files === 'both' || files === file
   const fields: Partial<StageEffectsPlanInput> = {
     parts: [part],
@@ -122,6 +127,16 @@ export async function createdPartPlan(
     imageKey: partImageKey(image),
     attachmentKey: partTransferKey(transfer),
   }
+}
+
+/** Every detail a `/5` stock line can carry, each stored as sent. */
+export const STOCK_DETAILS: StockLineDetails = {
+  batch: '9402',
+  packaging: 'Tube, sealed',
+  status: '50',
+  notes: 'Bent lead',
+  purchase_price: '0.35',
+  purchase_price_currency: 'AUD',
 }
 
 /** Each record `createdPartPlan` makes, in the order the run makes them. */

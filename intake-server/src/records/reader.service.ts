@@ -22,6 +22,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
+import { openLotFlags } from '#/processing/flags/lot-flags.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 
 export interface RecordsReadOptions {
@@ -32,6 +33,8 @@ export interface RecordsReadOptions {
   stageEffects?: (client: PoolClient) => Promise<boolean>
   /** Whether the deployment can create catalogue drafts; absent means it can't. */
   catalogueCreation?: (client: PoolClient) => Promise<boolean>
+  /** Whether the deployment adds stock with its details and tags. */
+  stockDetails?: (client: PoolClient) => Promise<boolean>
   /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
   afterCapture?: () => Promise<void>
 }
@@ -89,6 +92,7 @@ export function recordsReader(
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false
       const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
+      const stockDetails = (await options.stockDetails?.(client)) ?? false
       const records = projectRecords({
         capture: snapshot,
         processing,
@@ -113,15 +117,19 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
         catalogueCreation,
+        stockDetails,
         settings,
       })
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
-      // Attention counts field questions beside the agents' own; Records alone needs none.
+      // Attention lists field questions and flags beside the agents' questions; Records alone
+      // needs none.
       const fieldQuestions =
         requireProcessing && processing
           ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
           : []
+      const flags =
+        requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
       const stageWork = processing
@@ -145,7 +153,7 @@ export function recordsReader(
               snapshot.archived,
             )
           : undefined
-      return { records, processing, fieldQuestions, match, matchWork, stageWork }
+      return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
     })
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>

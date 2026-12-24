@@ -15,8 +15,10 @@
 - **Outbox and inbox** (`tools/outbox.service.ts`, `tools/inbox.service.ts`): outbox items are append-only with gap-free sequences per session.
   A `photo_view` item (migration `0036`) records each image `fetch_evidence` prepared for its response: evidence, version, page, any region, and the delivered size, media type and SHA-256, never the bytes.
   Inbox items (answers, chat, new evidence, revisions) belong to the session lineage, which is the Processing job. Delivery is at least once: `read_inbox` acknowledges up to its cursor and returns the next unacknowledged items with stable IDs.
-  Operator chat (`POST /api/v1/batches/:id/processing/:jobId/inbox`) waits on the lot for whichever session holds it next; one that names its session (`attempt_id`, as the drawer's does) is refused as `session_not_reading` unless that session reads the lot now: it is the job's current attempt and, for a lot group, the lot's membership is active and Match doesn't hold the lot.
-  A receipt already given is replayed first, to a send naming a session only when the saved item belongs to that session by the history's rule; otherwise the key conflicts.
+  Operator chat (`POST /api/v1/batches/:id/processing/:jobId/inbox`) that names no session waits on the lot for whichever session holds it next; one that names its session (`attempt_id`, as the drawer's does) is refused as `session_not_reading` unless that session reads the lot now: it is the job's current attempt and, for a lot group, the lot's membership is active and Match doesn't hold the lot.
+- **Messages that name a session** (`tools/handover.service.ts`): only the named session is given the message (`inbox_item_reads`, which every reader of pending items asks). Start fresh moves the ones the replaced session was never given to its replacement (`agent_session_inbox_handover`), under the batch lock deliveries share.
+  A `/7` lot has no replacement until its queue entry is claimed, so the claim names it. Any other ending leaves the message in its session's history as `undelivered`. `namedDelivery` decides what a history shows, from the acknowledging session (`agent_session_ack.attempt_id`), not the lot's cursor alone.
+  A receipt already given is replayed first, but only when the retry names the same session as the saved item, or neither names one; otherwise the key conflicts.
 
 ## Handler modules
 
@@ -33,6 +35,9 @@ Put a helper used by two modules in the lowest layer below both. Reach worker-wi
 ## Questions and deliveries
 
 Validate the entire question against the runtime contract and PostgreSQL text limits before publication. A preview queues bounded renders without storing a question. A replacement must belong to this job and still be open. Never answer a superseded question.
+Check `blocks_approval` after the subject's own checks and before the preview, and mark a matched question only while it is open.
+A `flag` either raises (`kind`, `lot_id`, `fields` and `text` together) or withdraws; the schema can't say so, so [`flag-call.ts`](flag-call.ts) does. Look for the same flag before counting toward a limit, so a repeat is never refused for a full lot.
+`open_flags` is read live beside the sealed brief. Never seal it: it would name flags settled since.
 Check exact evidence versions and delivered pages before accepting figures. Keep view identity and crop parameters bound to the attempt. Recheck removal on every read.
 Commit answer effects, the note, the inbox entry and events in one transaction under the capture lock. Reject an oversized or malformed answer without partial effects. Record cursor advances and acknowledgement ranges together. A delivered answer is distinct from an acknowledged one.
 When shaping a bounded read, preserve required question identity and state before including optional answer detail. A missing detail cannot justify sending an answer again.

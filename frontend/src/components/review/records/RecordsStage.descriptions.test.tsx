@@ -598,22 +598,21 @@ describe('Descriptions on records', () => {
     expect(detail).not.toHaveTextContent('Workshop › Incoming inspection drawer › Bench bin B3')
   })
 
-  it('asks the Inventory session about a location', async () => {
+  it('offers no message to an agent about a location, and reads no sessions for one', async () => {
     const user = userEvent.setup()
-    const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
         jobs: [
           {
-            id: 'inventory-job',
-            stage: 'inventory',
+            id: 'research-job',
+            stage: 'research',
             subject_id: id(104),
             session_state: 'running',
           },
         ],
       })),
       session: vi.fn(),
-      chat,
+      chat: vi.fn(),
     } as unknown as ProcessingClient
     render(
       <ApiClientsProvider value={{ processing }}>
@@ -629,26 +628,9 @@ describe('Descriptions on records', () => {
       </ApiClientsProvider>,
     )
     await open(user, /^Locations/, 'Bench bin B3')
-    const detail = screen.getByRole('region', { name: 'Bench bin B3' })
-    await user.click(await within(detail).findByRole('button', { name: 'Ask Inventory' }))
-    expect(within(detail).getByLabelText('Message to Inventory')).toHaveValue(
-      'Please check the location Bench bin B3.',
-    )
-    await user.click(within(detail).getByRole('button', { name: 'Send to Inventory' }))
-    expect(chat).toHaveBeenCalledWith(
-      batch.id,
-      'inventory-job',
-      { idempotency_key: expect.any(String), text: 'Please check the location Bench bin B3.' },
-      expect.any(String),
-    )
-    // No Inventory session works on the default's lots, so there is no one to ask there.
-    await user.click(screen.getByRole('button', { name: 'Incoming inspection drawer' }))
-    expect(
-      within(screen.getByRole('region', { name: 'Incoming inspection drawer' })).queryByRole(
-        'button',
-        { name: 'Ask Inventory' },
-      ),
-    ).not.toBeInTheDocument()
+    const detail = await screen.findByRole('region', { name: 'Bench bin B3' })
+    expect(within(detail).queryByRole('button', { name: /^Ask / })).toBeNull()
+    expect(processing.read).not.toHaveBeenCalled()
   })
 
   it('counts a new Part’s description as it will be saved, so a trailing space can still save', async () => {
@@ -667,7 +649,7 @@ describe('Descriptions on records', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_description', value: 'x'.repeat(250) },
+      operation: { op: 'set_description', value: 'x'.repeat(250), base: 'Through-hole' },
     })
   })
 

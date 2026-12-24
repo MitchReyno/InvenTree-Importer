@@ -131,6 +131,366 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignInStart"];
+                };
+            };
+            responses: {
+                /** @description SignInStarted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignInStarted"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description SignInActivity */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignInActivity"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description SignInChecked */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignInChecked"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description SignedOut */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SignedOut"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox": {
         parameters: {
             query?: never;
@@ -2949,6 +3309,153 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{id}/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description LotFlags */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LotFlags"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{id}/flags/{flagId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                flagId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    flagId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FlagResolution"];
+                };
+            };
+            responses: {
+                /** @description FlagResolutionReceipt */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FlagResolutionReceipt"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -6351,28 +6858,59 @@ export interface components {
             questions?: components["schemas"]["FieldQuestion"][];
             fields?: string[];
         };
+        Health: {
+            /** @constant */
+            status: "ok";
+            /** @constant */
+            api_version: "bench-intake-app/1";
+        };
         Bootstrap: {
             /** @constant */
             mode: "development-key";
             /** @constant */
             banner: "Single-operator development mode — not a verified human session";
             status: "configured" | "setup_required";
+            /** @constant */
+            permission_gate: "not_checked";
             actor_id: string;
             target_id: string;
             target_context_id: string;
             /** @constant */
             mutation_enabled: false;
             media_enabled?: boolean;
+            csrf_token: string | null;
+            history_id?: string;
+        } | {
             /** @constant */
-            permission_gate: "deferred_T11";
+            mode: "inventree-login";
+            status: "setup_required" | "sign_in_required" | "access_unverified" | "access_denied" | "configured";
+            missing_permissions: string[];
+            actor_id: string;
+            target_id: string;
+            target_context_id: string;
+            /** @constant */
+            mutation_enabled: false;
+            media_enabled?: boolean;
             csrf_token: string | null;
             history_id?: string;
         };
-        Health: {
+        SignInStart: {
+            return_path: string;
+        };
+        SignInStarted: {
+            authorization_url: string;
+        };
+        SignInActivity: {
             /** @constant */
-            status: "ok";
+            status: "active";
+        };
+        SignInChecked: {
             /** @constant */
-            api_version: "bench-intake-app/1";
+            status: "checked";
+        };
+        SignedOut: {
+            /** @constant */
+            status: "signed_out";
         };
         CaptureSettingsIntent: {
             supplier: {
@@ -7710,6 +8248,7 @@ export interface components {
                     /** @constant */
                     kind: "operator";
                 };
+                base?: string | null;
             } | {
                 /** @constant */
                 kind: "confirm_location";
@@ -7896,6 +8435,7 @@ export interface components {
                 /** Format: int64 */
                 pk: string;
             };
+            base_parts?: string[];
         } | {
             /** @constant */
             op: "map_template";
@@ -7916,6 +8456,7 @@ export interface components {
                 pk: string;
             }[];
             exclude_parts: string[];
+            base_parts?: string[];
         } | {
             /** @constant */
             op: "set_category";
@@ -7975,18 +8516,48 @@ export interface components {
                 /** @constant */
                 kind: "category";
             };
+            base_dropped?: {
+                template: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "parameter_template";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "parameter_template";
+                };
+                category_mapping: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "category_parameter";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "category_parameter";
+                };
+                value: string;
+            }[];
         } | {
             /** @constant */
             op: "set_name";
             value: string;
+            base?: string;
         } | {
             /** @constant */
             op: "set_tags";
             tags: string[];
+            base?: string[];
         } | {
             /** @constant */
             op: "set_description";
             value: string | null;
+            base?: string | null;
         } | {
             /** @constant */
             op: "set_parameter";
@@ -8115,6 +8686,17 @@ export interface components {
                 pk: string;
             };
             sku: string;
+            base?: null | {
+                company: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                sku: string;
+            };
         };
         RecordChange: {
             /** @constant */
@@ -8645,6 +9227,7 @@ export interface components {
                 version?: string | null;
                 kind?: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
+                stock_details?: boolean;
                 write_label?: string | null;
                 writer_username?: string | null;
                 credential_source?: "environment" | "saved";
@@ -8776,7 +9359,7 @@ export interface components {
         };
         AttentionItem: {
             key: string;
-            group: "question" | "failed_job" | "changed_lot" | "decision" | "result";
+            group: "question" | "problem" | "failed_job" | "changed_lot" | "decision" | "result";
             tab: "processing" | "review" | "changes";
             title: string;
             detail: string | null;
@@ -8941,8 +9524,8 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -8977,7 +9560,7 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
-            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
+            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags";
             /** @constant */
             rejected?: true;
             conflict?: components["schemas"]["SupportedEffectConflict"];
@@ -9015,6 +9598,7 @@ export interface components {
             location_operation_key?: string;
             contribution_key: string;
             barcode: string;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             /** Format: int64 */
             part_id: string;
         } | {
@@ -9027,8 +9611,21 @@ export interface components {
             location_operation_key?: string;
             contribution_key: string;
             barcode: string;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             part_id: null;
             part_operation_key: string;
+        };
+        ManualStockDetails: {
+            batch?: string;
+            packaging?: string;
+            condition?: "ok" | "unopened" | "attention" | "damaged" | "quarantined";
+            notes?: string;
+            price?: {
+                amount: string;
+                currency: string;
+            };
+            tags?: string[];
+            not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
         ManualPreview: {
             id: string;
@@ -9039,7 +9636,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
+            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             attachments?: components["schemas"]["ManualAttachment"][];
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
             evidence?: components["schemas"]["ManualMediaEvidence"][];
@@ -9177,7 +9774,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at?: string;
-            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
+            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -9219,7 +9816,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1") | null;
+            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;
@@ -9248,6 +9845,7 @@ export interface components {
             location_key: string | null;
             lot_id: string | null;
             part_subject_id: string | null;
+            stock_details?: components["schemas"]["ManualStockDetails"];
             changes?: {
                 field: string;
                 before: string | null;
@@ -11613,6 +12211,8 @@ export interface components {
             session_history?: boolean;
             replaced_by?: string;
             /** @constant */
+            blocks_approval?: true;
+            /** @constant */
             schema_version: "bench-intake-question/2";
             fields: components["schemas"]["ProcessingField"][];
             title?: string;
@@ -12454,8 +13054,7 @@ export interface components {
             api_version: "bench-intake-app/1";
             /** @constant */
             deployment: "restricted-local-development";
-            /** @constant */
-            identity: "deferred_T11";
+            identity: "development_key" | "inventree_login";
             web: "available" | "unavailable";
             media: "configured" | "disabled";
             /** @constant */
@@ -13281,6 +13880,9 @@ export interface components {
                     })[];
                     who: "operator" | "app";
                     read: boolean;
+                    undelivered?: "not_delivered" | "unconfirmed";
+                    moved_from?: string;
+                    moved_to?: string | null;
                     details: {
                         /** @constant */
                         kind: "status";
@@ -13831,6 +14433,9 @@ export interface components {
                 })[];
                 who: "operator" | "app";
                 read: boolean;
+                undelivered?: "not_delivered" | "unconfirmed";
+                moved_from?: string;
+                moved_to?: string | null;
                 details: {
                     /** @constant */
                     kind: "status";
@@ -14019,6 +14624,14 @@ export interface components {
             sections: {
                 name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
                 count: number;
+            }[];
+            lot_briefs?: {
+                job_id: string;
+                lot_id: string;
+                sections: {
+                    name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
+                    count: number;
+                }[];
             }[];
         };
         SessionHistoryCursor: string;
@@ -14343,6 +14956,7 @@ export interface components {
                 version_id: string;
             }[];
             conflict?: string;
+            blocks_approval?: boolean;
         };
         SessionFlagArgs: {
             kind?: "suggestion" | "problem";
@@ -14350,6 +14964,26 @@ export interface components {
             fields?: components["schemas"]["ProcessingField"][];
             text?: string;
             withdraw?: string;
+        };
+        LotFlags: {
+            batch_id: string;
+            flags: {
+                id: string;
+                lot_id: string;
+                kind: "suggestion" | "problem";
+                fields: components["schemas"]["ProcessingField"][];
+                text: string;
+                stage: components["schemas"]["ProcessingStageV2"];
+                raised_at: string;
+            }[];
+        };
+        FlagResolution: {
+            reason?: string;
+        };
+        FlagResolutionReceipt: {
+            flag_id: string;
+            /** @constant */
+            state: "resolved";
         };
         SessionRevisionV2: {
             /** @constant */
@@ -14650,6 +15284,13 @@ export interface components {
                 family: string;
                 page: string;
                 score: number;
+            }[];
+            open_flags?: {
+                id: string;
+                kind: "suggestion" | "problem";
+                lot_id: string;
+                fields: components["schemas"]["ProcessingField"][];
+                text: string;
             }[];
             flag?: {
                 id: string;
@@ -17811,8 +18452,13 @@ export type Cancellation = components['schemas']['Cancellation']
 export type RunSnapshot = components['schemas']['RunSnapshot']
 export type WorkerEnvelope = components['schemas']['WorkerEnvelope']
 export type ErrorDto = components['schemas']['ErrorDto']
-export type Bootstrap = components['schemas']['Bootstrap']
 export type Health = components['schemas']['Health']
+export type Bootstrap = components['schemas']['Bootstrap']
+export type SignInStart = components['schemas']['SignInStart']
+export type SignInStarted = components['schemas']['SignInStarted']
+export type SignInActivity = components['schemas']['SignInActivity']
+export type SignInChecked = components['schemas']['SignInChecked']
+export type SignedOut = components['schemas']['SignedOut']
 export type CaptureSettingsIntent = components['schemas']['CaptureSettingsIntent']
 export type CaptureSettingsIntentRecord = components['schemas']['CaptureSettingsIntentRecord']
 export type CaptureSettingNoteRecord = components['schemas']['CaptureSettingNoteRecord']
@@ -17893,6 +18539,7 @@ export type SupportedEffectResult = components['schemas']['SupportedEffectResult
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
+export type ManualStockDetails = components['schemas']['ManualStockDetails']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']
@@ -18049,6 +18696,9 @@ export type SessionProposeImagesArgs = components['schemas']['SessionProposeImag
 export type SessionToolImage = components['schemas']['SessionToolImage']
 export type SessionStageAskArgs = components['schemas']['SessionStageAskArgs']
 export type SessionFlagArgs = components['schemas']['SessionFlagArgs']
+export type LotFlags = components['schemas']['LotFlags']
+export type FlagResolution = components['schemas']['FlagResolution']
+export type FlagResolutionReceipt = components['schemas']['FlagResolutionReceipt']
 export type SessionRevisionV2 = components['schemas']['SessionRevisionV2']
 export type RevisionChange = components['schemas']['RevisionChange']
 export type SessionToolError = components['schemas']['SessionToolError']

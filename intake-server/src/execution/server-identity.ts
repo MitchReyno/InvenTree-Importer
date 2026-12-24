@@ -52,7 +52,7 @@ export async function readApiVersion(reads: IdentityReads, binding: TargetBindin
 }
 
 export async function readCurrentUser(
-  reads: IdentityReads,
+  reads: Pick<IdentityReads, 'currentUser'>,
   binding: TargetBinding,
 ): Promise<InventoryUser> {
   const user = await okObject(await reads.currentUser(binding))
@@ -68,7 +68,10 @@ export async function readCurrentUser(
 }
 
 /** A ruleset with no permissions may be reported as null; it then grants nothing. */
-export async function readRoles(reads: IdentityReads, binding: TargetBinding): Promise<RoleMap> {
+export async function readRoles(
+  reads: Pick<IdentityReads, 'currentUserRoles'>,
+  binding: TargetBinding,
+): Promise<RoleMap> {
   const reply = await okObject(await reads.currentUserRoles(binding))
   const roles = reply.roles
   if (!roles || typeof roles !== 'object' || Array.isArray(roles)) {

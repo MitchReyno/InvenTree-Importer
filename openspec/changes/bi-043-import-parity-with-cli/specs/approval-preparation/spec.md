@@ -19,11 +19,33 @@ The confirmed values SHALL be bound into the lot's review facts, so changing one
 - **WHEN** it is prepared
 - **THEN** its stock line carries batch `8231`, packaging `Tube, sealed`, status 50 and tags `NOS`.
 
+#### Scenario: Approximate quantity
+
+- **GIVEN** a lot whose quantity is marked approximate, with the notes `Bent leads`
+- **WHEN** it is prepared
+- **THEN** its stock line's notes are `Quantity is approximate.`, a blank line and `Bent leads`.
+
 #### Scenario: Edit after review
 
 - **GIVEN** a reviewed lot
 - **WHEN** its batch is changed
 - **THEN** the lot needs review again before it can be prepared.
+
+### Requirement: Undecided stock details and too many tags
+
+A detail left undecided SHALL NOT block preparation: the plan writes nothing for it, and the preview SHALL show it as not set. A lot whose own and default tags together exceed 32 SHALL be blocked with `stock_tags_limit`, naming the lot and the tags over the limit.
+
+#### Scenario: Too many tags once merged
+
+- **GIVEN** a lot with 30 tags of its own and three other default tags
+- **WHEN** it is prepared
+- **THEN** preparation is blocked with `stock_tags_limit`, naming the lot and the one tag over the limit.
+
+#### Scenario: Undecided batch
+
+- **GIVEN** a merged lot whose batch is undecided
+- **WHEN** it is prepared
+- **THEN** it is prepared, its stock line carries no batch, and the preview shows the batch as not set.
 
 ### Requirement: New old stock needs its packaging
 
@@ -34,6 +56,16 @@ A lot tagged `NOS` without both a packaging kind and a seal state SHALL be block
 - **GIVEN** a lot tagged `NOS` with packaging `Tube` and no seal state
 - **WHEN** it is prepared
 - **THEN** preparation is blocked with `nos_packaging_required` naming the lot.
+
+### Requirement: Stock text InvenTree would refuse
+
+A lot whose stock batch, packaging or notes InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
+
+#### Scenario: A comparison typed without a space
+
+- **GIVEN** a lot whose stock notes are `If<Imax`
+- **WHEN** it is prepared
+- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock notes.
 
 ### Requirement: Catalogue records created before the Parts that use them
 

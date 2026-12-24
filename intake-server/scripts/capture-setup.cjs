@@ -2,6 +2,7 @@
 const { Pool } = require('pg')
 const { devConfig } = require('#/config.ts')
 const { grantCapture } = require('#/capture/grants.ts')
+const { grantAccess } = require('#/access/grants.ts')
 const { grantFoundation } = require('#/operations/grants.ts')
 async function main() {
   if (!process.env.INTAKE_DATABASE_URL || !process.env.INTAKE_CAPTURE_ROLE) {
@@ -32,6 +33,7 @@ async function main() {
       throw new Error('capture_binding_conflict')
     }
     await grantFoundation(pool, process.env.INTAKE_CAPTURE_ROLE)
+    await grantAccess(pool, process.env.INTAKE_CAPTURE_ROLE)
     await grantCapture(pool, process.env.INTAKE_CAPTURE_ROLE)
     await pool.query('COMMIT')
     process.stdout.write(

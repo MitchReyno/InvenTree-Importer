@@ -72,8 +72,8 @@ function batchReads() {
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 /**
- * A batch part-way through: Examine formed its lots and waits on two questions, Research's turn runs,
- * Images has 9 of 12 lots and Inventory waits on both. Pausing it hatches the unfinished stages.
+ * A batch part-way through: Examine formed its lots and waits on two questions, Research's turn runs
+ * and Images has 9 of 12 lots. Pausing it hatches the unfinished stages.
  */
 function stagesWork(paused: boolean): HeaderWorkDto {
   const id = (n: number) => `2000000${n}-0000-4000-8000-00000000000${n}`
@@ -149,9 +149,8 @@ const quietMatch = {
 }
 
 /**
- * A `/7` batch going through Match beside an earlier-pipeline batch at Inventory: Match asks about
- * one lot and searches InvenTree for another while Research works on the two it has settled, and
- * holds their Research and Images; the other batch's Inventory job runs.
+ * Two batches: in one, Match asks about one lot and searches InvenTree for another while Research
+ * works on the two it has settled, and holds their Research and Images; the other's Images job runs.
  */
 function matchWork(): HeaderWorkDto {
   const job = (n: number, batch: string, stage: string, state: 'running') =>
@@ -171,7 +170,7 @@ function matchWork(): HeaderWorkDto {
   return {
     ...identity,
     observed_at: new Date().toISOString(),
-    work: [job(1, batchId, 'research', 'running'), job(2, otherBatch, 'inventory', 'running')],
+    work: [job(1, batchId, 'research', 'running'), job(2, otherBatch, 'images', 'running')],
     active_sessions: [
       {
         attempt_id: '30000001-0000-4000-8000-000000000001',
@@ -213,12 +212,18 @@ function matchWork(): HeaderWorkDto {
         steps: {
           examine: { ...noWork, jobs: 1, ready: 1 },
           research: { ...noWork, jobs: 3, ready: 3, ready_lots: 3 },
-          images: { ...noWork, jobs: 3, ready: 3, ready_lots: 3 },
-          inventory: { ...noWork, jobs: 3, ready: 2, running: 1, ready_lots: 2 },
+          images: { ...noWork, jobs: 3, ready: 2, running: 1, ready_lots: 2 },
+          inventory: noWork,
+        },
+        match_work: {
+          examine: quietMatch,
+          research: quietMatch,
+          open_questions: 0,
+          held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
         },
       },
     ],
-    match_batches: [batchId],
+    match_batches: [batchId, otherBatch],
     paused_batches: [],
     paused_truncated: false,
     work_truncated: false,
@@ -359,13 +364,11 @@ export function HeaderStatusProof() {
                 [1, 'examine', 'waiting_for_user'],
                 [2, 'images', 'running'],
                 [3, 'research', 'failed'],
-                [4, 'inventory', 'queued'],
               ] as const)
             : ([
                 [1, 'examine', 'ready'],
                 [2, 'research', 'running'],
                 [3, 'images', 'queued'],
-                [4, 'inventory', 'queued'],
               ] as const)
         for (const [index, stage, state] of steps) {
           const jobId = index === 2 ? attempt : `2000000${index}-0000-4000-8000-00000000000${index}`

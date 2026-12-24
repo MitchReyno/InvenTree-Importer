@@ -83,7 +83,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures.
   Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `components/ui/PanZoomStage.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 
@@ -106,5 +106,5 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
 - `pnpm --filter @invimport/frontend check:request-targets` loads the home, Settings and Agents pages in headless Chrome, in the dev server and in the production build, and fails when a page's script sends a request or opens a socket outside the page origin's `/api/v1`, when a page asks for Vite's development client, when a route's own page did not show, or when its fake server recorded a problem.
   It answers the API from `src/test/request-targets-api.ts`, a `fakeIntake` that gives each route the reply its server handler sends, Settings and Agents included, and refuses a query that handler would refuse (`request-targets-api.test.ts`).
   `Test / Frontend other` runs this check. A failure also fails the frontend rollup.
-- The [end-to-end journeys](../e2e/README.md) run the built UI against a real intake server and PostgreSQL. Journey `routes.spec.ts` loads every route but Processing's Match step, which shows only for a `/7` batch (see [its coverage](../e2e/README.md#journeys)).
+- The [end-to-end journeys](../e2e/README.md) run the built UI against a real intake server and PostgreSQL. Journey `routes.spec.ts` loads every route (see [its coverage](../e2e/README.md#journeys)).
   It loads the batch's routes and the Settings › Agents subsection links too, audits its requests against the real server, and also fails on an API read refused or broken off, or any load from another origin.

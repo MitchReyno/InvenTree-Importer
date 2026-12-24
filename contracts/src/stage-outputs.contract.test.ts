@@ -325,6 +325,12 @@ test('a `/7` ask may name new evidence or a conflict; a `/6` ask may not', () =>
   validate('SessionStageAskArgs', extended)
   assert.throws(() => validate('SessionAskArgsV2', extended))
   assert.throws(() => validate('SessionStageAskArgs', { ...ask, conflict: '' }))
+  // Only a stage session's question can block approval.
+  for (const blocks of [true, false]) {
+    validate('SessionStageAskArgs', { ...ask, blocks_approval: blocks })
+    assert.throws(() => validate('SessionAskArgsV2', { ...ask, blocks_approval: blocks }))
+  }
+  assert.throws(() => validate('SessionStageAskArgs', { ...ask, blocks_approval: 'yes' }))
 })
 
 test('a photo release names the view it releases; ask and fetch results carry their extras', () => {

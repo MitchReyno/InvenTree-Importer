@@ -1,3 +1,5 @@
+import { issue } from './issue.ts'
+import { lotStockDetails, reviewedStockDetails, type LotStockDetails } from './stock-details.ts'
 import { captureContextRecords } from '#/capture/context-input.ts'
 import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
@@ -11,12 +13,14 @@ import {
   resolveLotLocation,
   type LotLocationGroups,
   type LotLocationResolution,
+  type AgentStock,
   type AgentValueSource,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { PartAgentUse } from '#/processing/field-questions.service.ts'
+import { sessionBlockIssues, type SessionBlocks } from '#/processing/flags/session-blocks.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
@@ -24,6 +28,8 @@ import {
   type CaptureReviewContext,
   type IssueDispositionRecord,
 } from '#/capture/review-context.service.ts'
+
+export { issue }
 
 /**
  * The most bytes one subject's review holds: the `manual_review` check, and what `strictJson`
@@ -87,6 +93,8 @@ export interface LotStageInputs {
    * output that gives the same value again keeps the review.
    */
   sources?: AgentValueSource[]
+  /** The stock details its accepted agent values fill, bound as the lot's `stockDetails`. */
+  stock?: AgentStock
 }
 
 export interface ManualMaterial {
@@ -97,6 +105,8 @@ export interface ManualMaterial {
   companies: MaterialCompany[]
   partDestinations: Map<string, string | null>
   effects: ManualEffectDto[]
+  /** Each selected lot's stock details, which `stockDetailIssues` judges by the deployment. */
+  stockDetails: ReadonlyMap<string, LotStockDetails>
   subjects: SubjectDependency[]
   issues: ManualIssueDto[]
   warnings: ReviewWarning[]
@@ -125,15 +135,6 @@ const MAX_LINEAGE_DEPTH = 100
 function clipReason(reason: string) {
   const characters = Array.from(reason)
   return characters.length > 200 ? `${characters.slice(0, 199).join('')}…` : reason
-}
-
-export function issue(
-  code: string,
-  message: string,
-  lotId: string | null = null,
-  runId: string | null = null,
-): ManualIssueDto {
-  return { code, message, lot_id: lotId, run_id: runId }
 }
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -343,6 +344,8 @@ export function materialize(
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
   /** What `/7` Parts take from their agent values (design D9); one with none has no entry. */
   partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
+  /** What sessions raised that blocks a lot. No review binds it: settling one changes no fact. */
+  sessionBlocks: ReadonlyMap<string, SessionBlocks> = new Map(),
 ): ManualMaterial {
   // The plan, and the Part's review, use the spec with its accepted values.
   const snapshot = withAgentSpecs(captured, partUses)
@@ -352,6 +355,7 @@ export function materialize(
   const usedLocationDrafts = new Map<string, MaterialLocation>()
   const issues: ManualIssueDto[] = []
   const effects: ManualEffectDto[] = []
+  const stockDetails = new Map<string, LotStockDetails>()
   const newParts = new Map<string, InventoryPartSpecDto>()
   const partDestinations = new Map<string, string | null>()
   const subjects = new Map<string, SubjectDependency>()
@@ -460,7 +464,11 @@ export function materialize(
       )
     }
     const agentBlocks = agentIssues(agent)
-    issues.push(...agentBlocks.map(({ code, detail }) => issue(code, detail, lotId)))
+    issues.push(
+      ...[...agentBlocks, ...sessionBlockIssues(sessionBlocks.get(lotId))].map(({ code, detail }) =>
+        issue(code, detail, lotId),
+      ),
+    )
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
@@ -539,6 +547,10 @@ export function materialize(
       }
       retain(part.id, null, partFacts, partWarnings)
     }
+    const lotStock = lotStockDetails(snapshot.stock, lotId, stageInputs.get(lotId)?.stock)
+    stockDetails.set(lotId, lotStock)
+    const boundDetails = reviewedStockDetails(lotStock.details)
+    const added = lotStock.details ? { stock_details: lotStock.details } : {}
     const lotFacts = {
       version: 'manual-lot-review/3',
       captureContext: captureContextRecords(snapshot, lotId),
@@ -555,6 +567,7 @@ export function materialize(
       ...(draftLocation ? { locationDraft: draftLocation.location } : {}),
       // A selected supplier draft is created for every lot's run, so its content binds review.
       supplierDraft: supplier,
+      ...(boundDetails ? { stockDetails: boundDetails } : {}),
       locationSource: locationSourceFact(resolution),
       partDigest: part ? subjects.get(part.id)!.digest.toString('hex') : null,
       notes,
@@ -623,6 +636,7 @@ export function materialize(
           location_operation_key: locationCreateKey(draftLocation.location.draftId),
           contribution_key: lot.contribution_key,
           barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+          ...added,
         })
       } else if (
         quantity.mode === 'set' &&
@@ -658,6 +672,7 @@ export function materialize(
             location_label: observed?.label ?? 'No location',
             contribution_key: lot.contribution_key,
             barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+            ...added,
           })
         }
       }
@@ -696,6 +711,7 @@ export function materialize(
         location_operation_key: locationCreateKey(draftLocation.location.draftId),
         contribution_key: lot.contribution_key,
         barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+        ...added,
       })
     } else if (
       part?.choice.mode === 'set' &&
@@ -744,6 +760,7 @@ export function materialize(
         location_label: locationObservation?.label ?? 'No location',
         contribution_key: lot.contribution_key,
         barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+        ...added,
       })
     }
   }
@@ -771,7 +788,8 @@ export function materialize(
         subjectId: value.subjectId,
         digest: value.digest.toString('hex'),
       })),
-      effects,
+      // Each lot's digest above already binds its stock details, whose notes can be long.
+      effects: effects.map(({ stock_details: _bound, ...effect }) => effect),
       records: { locations, companies },
       ...(agentValues.length ? { agentValues } : {}),
     }),
@@ -783,6 +801,7 @@ export function materialize(
     locations,
     companies,
     effects,
+    stockDetails,
     subjects: retainedSubjects,
     issues,
     warnings: [...warnings.values()],

@@ -5,7 +5,7 @@
 - Change name: `bi-083-sign-in-with-inventree` (appears in every delivering branch and commit/PR subject).
 - Related changes: follows [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/proposal.md) on the live channel.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
-- Reuse decision: `openid-client` for the protocol, and `@fastify/cookie` with an application-owned session row.
+- Reuse decision: `openid-client` for the protocol, and `cookie` with an application-owned session row.
 - Review scope: one owner on a loopback or tailnet origin. A finding blocks when someone can see workspace data or approve without a granted check, when a secret leaks, or when the owner loses saved work in normal use.
 
 ## Completion and commit ordering
@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
   - [x] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
   - [x] 1.2.7 Signing out in InvenTree and continuing as another user.
 
-- [ ] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
+- [x] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
 
 ## 2. Create sessions from InvenTree sign-in
 
@@ -88,17 +88,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: update the table ownership, database grants and module architecture with the migration. No transaction or pooled connection may be held during a call to InvenTree, because the API has only two for HTTP.
 
-- [ ] 2.1 Confirm that `openid-client` and `@fastify/cookie` work with the pinned Node and Fastify, and review their advisories.
+- [x] 2.1 Confirm that `openid-client` and `cookie` work with the pinned Node and Fastify, and review their advisories.
 
-- [ ] 2.2 RED: protocol, sign-in start, owner, binding mismatch, cookie, return address, expiry and log-redaction tests.
+- [x] 2.2 RED: protocol, sign-in start, owner, binding mismatch, cookie, return address, expiry and log-redaction tests.
 
-- [ ] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, activity, sign-out and token encryption.
+- [x] 2.3 GREEN: configuration, migration, sign-in start, callback, owner binding, session creation, activity, sign-out and token encryption.
 
-- [ ] 2.4 RED then GREEN: refresh, with tests for concurrent requests, a request never sent, an unknown outcome, a crash after sending, and sign-out during a refresh.
+- [x] 2.4 RED then GREEN: refresh, with tests for concurrent requests, a request never sent, an unknown outcome, a crash after sending, and sign-out during a refresh.
 
-- [ ] 2.5 RED then GREEN: backup and restore of the new tables.
+- [x] 2.5 RED then GREEN: backup and restore of the new tables.
 
-- [ ] 2.6 Confirm that logs and errors carry no code, token, session ID or callback query.
+- [x] 2.6 Confirm that logs and errors carry no code, token, session ID or callback query.
 
 ## 3. Require permissions everywhere
 
@@ -118,15 +118,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
+- [x] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
 
-- [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
+- [x] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
-- [ ] 3.3 GREEN: the rule in bootstrap and the gate, the approval and run command checks, and the heartbeat check on live connections.
+- [x] 3.3 GREEN: the rule in bootstrap and the gate, the approval and run command checks, and the heartbeat check on live connections.
 
-- [ ] 3.4 Add the seeded sequence test described in the design.
+- [x] 3.4 Add the seeded sequence test described in the design.
 
-- [ ] 3.5 Add the `access-sign-in` flow to the register with its server evidence.
+- [x] 3.5 Add the new server evidence to the registered flows it extends. The `access-sign-in` flow itself is added in task 5, because the register takes a new flow only with tests for both sides.
 
 ## 4. Start the app in sign-in mode
 
@@ -144,13 +144,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the affected `tooling/dev` and operations tests, and `pnpm test`.
 
-- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal.
+- Risks and decisions: outside tests, startup still refuses the mode, and the launcher shows that refusal. The permissions needed depend on whether approvals can write, which an approval reads each time. The server must not go on using the read-only list after a deployment becomes writable while it runs.
 
-- [ ] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
+- [x] 4.1 RED then GREEN: launcher mode, sign-in settings and public origins.
 
-- [ ] 4.2 RED then GREEN: the gateway overwrites any incoming origin header with its own.
+- [x] 4.2 RED then GREEN: the gateway overwrites any incoming origin header with its own.
 
-- [ ] 4.3 RED then GREEN: readiness identity for both modes.
+- [x] 4.3 RED then GREEN: readiness identity for both modes.
 
 ## 5. Add the pages and allow the mode
 
@@ -185,7 +185,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, stopping a started run by revoking the writer token, going back to development-key mode and the loopback cookie note.
 
-- [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
+- [ ] 5.6 Allow the mode at startup, and add the `access-sign-in` flow to the register with its server and UI evidence.
 
 - [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token with one run writing and another queued, and record what happens to each.
 

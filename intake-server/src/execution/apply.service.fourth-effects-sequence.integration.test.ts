@@ -2,10 +2,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, chai, expect, test, describe } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
-import { linkEffectKey } from '#/execution/effects/fourth-effects-scope.ts'
+import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 
 useSystemClock()
 
@@ -63,21 +64,6 @@ describe('fourth-effects-sequence', () => {
   const STOP_AT_COMMIT = PROFILE === 'lost_links' ? 0.12 : 0.04
   /** The fault left in place between attempts. */
   const RESTING_FAULT = PROFILE === 'lost_links' ? 'link_deferred' : ''
-
-  /** mulberry32: a fixed seed gives the same sequence on every run. */
-  function random(seed: number) {
-    let value = seed >>> 0
-    return () => {
-      value = (value + 0x6d2b79f5) >>> 0
-      let mixed = Math.imul(value ^ (value >>> 15), 1 | value)
-      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
-      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
-    }
-  }
-
-  function pick<T>(next: () => number, values: readonly T[]) {
-    return values[Math.floor(next() * values.length)]
-  }
 
   function event(next: () => number, phase: string, kind: string, settling: boolean): Event | null {
     // Only a stop between an intent's commit and its health check proves the request unsent.
@@ -439,7 +425,7 @@ describe('fourth-effects-sequence', () => {
   }
 
   async function sequence(seed: number) {
-    const next = random(seed)
+    const next = seededRandom(seed)
     const log: string[] = []
     const f = await fourthEffectsFixture()
     try {

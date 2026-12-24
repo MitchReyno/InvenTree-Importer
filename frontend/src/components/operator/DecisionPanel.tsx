@@ -23,14 +23,19 @@ import type {
   MediaSnapshotDto,
   OperatorLotDto,
   ProcessingAnswerDto,
+  ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
 import {
+  blockingIssues,
+  countsEach,
   lotLocationFact,
   lotProvenance,
   partProvenance,
+  questionInRead,
   type OpenQuestion,
+  type SettleTarget,
 } from '#/operator/review-model'
 import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
 import { CompareMatches } from './CompareMatches'
@@ -43,6 +48,8 @@ import { ExcludeForm } from './ExcludeLot'
 import { RestructureDialog, type RestructureKind } from './RestructureDialog'
 import { batchHref } from '#/navigation/batch-route'
 import { AgentLine } from './AgentLine'
+import { AgentQuestion } from './AgentQuestion'
+import { LotFlags } from './LotFlags'
 import type { LotStatus } from '#/processing/source'
 import { problemActions } from '#/operator/problem-actions'
 import type { Provenance } from '#/operator/review-model'
@@ -64,6 +71,8 @@ interface Props {
   activeLotIds: string[]
   disabled: boolean
   inspect: (lotId: string) => void
+  /** The Processing read, for the question being answered, whichever the lot offers now. */
+  processing?: ProcessingSnapshotDto
   /** The lot's open Processing question, which problems can offer to answer. */
   openQuestion?: OpenQuestion | null
   /** Answers the open question in place, queued to the asking session. */
@@ -83,6 +92,10 @@ interface Props {
   quickEditRequested?: boolean
   /** The requested quick editor was closed. */
   onQuickEditClosed?: () => void
+  /** What a link to this lot asked to settle, which takes focus once it shows. */
+  settle?: SettleTarget | null
+  /** That was shown, or is no longer there to settle. */
+  onSettleShown?: () => void
   /** The lot's latest agent status line, where a session works on it. */
   agent?: LotStatus | null
   onDirtyChange?: DirtyReport
@@ -102,9 +115,11 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   if (lot.review_state === 'reviewed') {
     return 'Already reviewed'
   }
-  const blocking = lot.issues.filter((issue) => issue.severity === 'blocking').length
-  if (blocking) {
-    return `Fix ${blocking} blocking ${blocking === 1 ? 'problem' : 'problems'} first`
+  const blocking = blockingIssues(lot)
+  if (blocking.length) {
+    return countsEach(blocking)
+      ? `Fix ${blocking.length} blocking ${blocking.length === 1 ? 'problem' : 'problems'} first`
+      : 'Fix what blocks this lot first'
   }
   const warnings = lot.issues.filter(
     (issue) => issue.severity === 'warning' && !issue.disposition,
@@ -182,6 +197,7 @@ export function DecisionPanel({
   disabled,
   inspect,
   markReviewed,
+  processing,
   openQuestion = null,
   answerQuestion,
   answerWaitReason,
@@ -192,6 +208,8 @@ export function DecisionPanel({
   onQuickEditClosed,
   onDirtyChange,
   agent = null,
+  settle = null,
+  onSettleShown,
 }: Props) {
   const { edit, reload } = useBatchCommands()
   const { operator } = useApiClients()
@@ -210,6 +228,11 @@ export function DecisionPanel({
   const [excluding, setExcluding] = useState(false)
   // The question being answered is pinned, so a later read cannot drop the draft or its retry.
   const [answering, setAnswering] = useState<OpenQuestion | null>(null)
+  const answeringNow = answering ? questionInRead(processing, answering.id) : undefined
+  const answeringAnother =
+    answering !== null && openQuestion !== null && openQuestion.id !== answering.id
+  // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
+  const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
   const [restructure, setRestructure] = useState<RestructureKind | null>(null)
   const sharing = batch.lots.filter(
     (other) =>
@@ -281,32 +304,15 @@ export function DecisionPanel({
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
       <AgentLine batchId={batch.id} status={agent} />
-      {openQuestion && (
-        <Paragraph>
-          Processing has an open question about this lot.{' '}
-          {answerQuestion && !answering && (
-            <>
-              <Button
-                size="sm"
-                reasonDisplay="quiet"
-                disabledReason={answerWaitReason}
-                onClick={() => setAnswering(openQuestion)}
-              >
-                Answer here
-              </Button>{' '}
-            </>
-          )}
-          <Link
-            href={batchHref(batch.id, {
-              tab: 'processing',
-              step: openQuestion.step,
-              questionId: openQuestion.id,
-            })}
-          >
-            Answer the open question
-          </Link>
-        </Paragraph>
-      )}
+      <AgentQuestion
+        batchId={batch.id}
+        question={openQuestion}
+        waitReason={answerWaitReason}
+        answeringAnother={answeringAnother}
+        onAnswer={answerQuestion && canOpenAnswer ? () => setAnswering(openQuestion) : undefined}
+        focus={settle === 'question'}
+        onFocused={onSettleShown}
+      />
       {answerQuestion && answering && (
         <>
           <QuestionAnswer
@@ -315,8 +321,8 @@ export function DecisionPanel({
             lot={lot.label}
             question={answering.question}
             captureRevision={answering.captureRevision}
-            currentQuestion={openQuestion?.id === answering.id ? openQuestion.question : undefined}
-            currentCaptureRevision={openQuestion?.captureRevision ?? answering.captureRevision}
+            currentQuestion={answeringNow?.question}
+            currentCaptureRevision={answeringNow?.captureRevision ?? answering.captureRevision}
             disabled={
               disabled || drafts.hasOtherSources('answer') || answerWaitReason !== undefined
             }
@@ -335,6 +341,15 @@ export function DecisionPanel({
           )}
         </>
       )}
+      <Flags>
+        <LotFlags
+          batch={batch}
+          lotId={lot.id}
+          report={drafts.forSource('flags')}
+          focusProblem={settle === 'problem'}
+          onFocused={onSettleShown}
+        />
+      </Flags>
       <KeyValue rows={lotRows} />
       <PartExtras aria-label="Shared Part proposal">
         <Small>{part?.label ?? 'No shared proposal'}</Small>
@@ -624,6 +639,13 @@ const ButtonKbd = styled(Kbd)`
   background: transparent;
   color: inherit;
 `
+const Flags = styled.div`
+  margin: ${space[5]} 0;
+  &:empty {
+    display: none;
+  }
+`
+
 const PartExtras = styled.div`
   display: grid;
   justify-items: start;

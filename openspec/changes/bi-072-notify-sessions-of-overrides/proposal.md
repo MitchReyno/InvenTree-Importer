@@ -120,7 +120,8 @@ None.
 - `processing-stage-pipeline`: per-value reliance, its publish check and its staleness; which observation edits make the identity stale.
 - `processing-match`: which parts of a lot's Match identity must be current, and what an amendment may rely on.
 - `approval-preparation`: open blocking questions and flagged problems block approval.
-- `review-workspace`: Review shows a session's flags and lets the operator resolve or dismiss them.
+- `processing-workspace`: Needs you's order, with blocking questions first and flagged problems after the questions.
+- `review-workspace`: Review shows a session's flags and lets the operator resolve or dismiss them, and lists an open problem in Needs you.
 
 ## Impact and dependencies
 

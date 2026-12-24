@@ -12,6 +12,8 @@ import {
   type CommandLocks,
 } from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
+import { accessSettings } from './access/settings.ts'
+import { signInMode } from './access/start.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.service.ts'
@@ -37,7 +39,11 @@ import { registerMediaRoutes } from './media/routes.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
-import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
+import {
+  catalogueDraftsDeployed,
+  stageEffectsDeployed,
+  stockDetailsDeployed,
+} from './review/authority.service.ts'
 import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
@@ -113,6 +119,12 @@ function startupFailureCode(error: unknown) {
     'invalid_secrets_directory',
     'secret_store_in_use',
     'unsupported_synthetic_route',
+    'sign_in_mode_unavailable',
+    'invalid_access_mode',
+    'invalid_sign_in_issuer',
+    'invalid_sign_in_client',
+    'invalid_owner_user',
+    'invalid_public_origin',
     'unsupported_processing_profile',
   ]
   return error instanceof Error && safe.includes(error.message)
@@ -141,8 +153,18 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main(configure: typeof processingConfig) {
+interface StartOptions {
+  /** Sign-in mode, which has no pages yet, may start. */
+  allowSignIn?: boolean
+}
+
+async function main(configure: typeof processingConfig, options: StartOptions) {
   const config = devConfig(process.env)
+  const access = accessSettings(process.env, config)
+  if (access.mode === 'inventree-login' && !options.allowSignIn) {
+    // The pages for signing in don't exist yet.
+    throw new Error('sign_in_mode_unavailable')
+  }
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
@@ -197,11 +219,20 @@ async function main(configure: typeof processingConfig) {
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(config, {
-      mediaEnabled: mediaStore !== undefined,
-      noDatabase: db === undefined,
-      historyId,
+    const signIn = await signInMode(access, config, {
+      pool: db?.pool,
+      secretsDir,
+      deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
     })
+    server = createServer(
+      config,
+      {
+        mediaEnabled: mediaStore !== undefined,
+        noDatabase: db === undefined,
+        historyId,
+      },
+      signIn?.gate,
+    )
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -210,10 +241,12 @@ async function main(configure: typeof processingConfig) {
       mediaStore !== undefined,
       process.env.INTAKE_PROCESSING_PROFILE,
       process.env.INTAKE_DEPLOYMENT_ID,
+      signIn?.ready,
     )
     if (db) {
       registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
+      signIn?.register(server)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
       const transport = readTarget?.transport
@@ -294,6 +327,7 @@ async function main(configure: typeof processingConfig) {
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
+        stockDetails: stockDetailsDeployed(manualConfig),
         catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
       })
       registerAttention(
@@ -314,9 +348,16 @@ async function main(configure: typeof processingConfig) {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
-        reader,
-      })
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        { reader },
+        signIn?.gate.requireFreshAccess,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)
@@ -366,12 +407,12 @@ function logConfigured() {
   }
 }
 
-/** Starts the web process. Only a test's own entry module passes another `configure`. */
-export function startWeb(configure = processingConfig) {
+/** Starts the web process. Only a test's own entry module passes anything. */
+export function startWeb(configure = processingConfig, options: StartOptions = {}) {
   if (!logConfigured()) {
     return
   }
-  main(configure).catch((error: unknown) => {
+  main(configure, options).catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })

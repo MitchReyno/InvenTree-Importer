@@ -74,13 +74,13 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
   Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The unit-dom gate is higher, 60 s, because slow CI runners took up to 35 s with every test passing. The `test:unit` runs and the unit, unit-dom and policy projects fail CI over their gates; the scripts, component and feature runs report only, since their time depends on the machine.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
-- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the frontend's run-speed scaling below.
+- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
 - A feature test has a budget of its own: 9.2 s per test, twice the 95th percentile of the feature tests' times in a CI run with coverage on.
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
-- A slow runner raises every file's time together, so the frontend's file budgets scale with the run's speed: the median time of its files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files.
-  The Node packages' budgets do not scale. Elapsed gates do not scale either, so a slowdown across an enforced run still fails its gate; the component and feature gates report only.
+- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed: the median time of the package's files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files.
+  Only unit files count towards the intake server's, so its slower tiers cannot loosen a budget. The other Node packages' budgets do not scale. Elapsed gates do not scale either. A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit

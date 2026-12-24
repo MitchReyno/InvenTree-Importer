@@ -2,6 +2,7 @@ import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
   stageEffectsAdmitted,
+  stockDetailsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { selectSubjectReviews } from './reviews.repository.ts'
 import {
@@ -64,8 +65,14 @@ export function stageEffectsDeployed(config: ManualConfig) {
     stageEffectsAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
+/** Whether this deployment adds stock with its details and tags, as preparation decides. */
+export function stockDetailsDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    stockDetailsAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
 /**
- * Whether this deployment can create catalogue drafts; until `/5` none can. `testSwitch` is
+ * Whether this deployment can create catalogue drafts; none can yet. `testSwitch` is
  * `catalogueCreationSwitch`, which only the owned test fake takes.
  */
 export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {

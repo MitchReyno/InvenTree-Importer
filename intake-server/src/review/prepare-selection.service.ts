@@ -3,16 +3,16 @@ import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import {
   catalogueEffects,
   effectsCapable,
-  FOURTH_EFFECTS_VERSION,
   isEffectsPlan,
   MAX_PLAN_BYTES,
-  MAX_PLAN_EFFECTS,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
+  maxCatalogueEffects,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
-import { uploadsOverServerLimit } from '#/execution/effects/fourth-effects-scope.ts'
+import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
+import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
@@ -92,8 +92,11 @@ export function planCapacityIssue(plan: ExecutablePlan) {
   const effectsExceeded =
     isEffectsPlan(plan) &&
     (plan.parts.length > MAX_PLAN_PARTS ||
-      catalogueEffects(plan).length > MAX_PLAN_EFFECTS ||
+      catalogueEffects(plan).length > maxCatalogueEffects(plan.version) ||
       plan.operations.length > MAX_PLAN_OPERATIONS)
+  const effectLimit = maxCatalogueEffects(
+    isEffectsPlan(plan) ? plan.version : 'bench-effects-plan/1',
+  )
   const fills = isEffectsPlan(plan) ? (plan.gapsFills?.length ?? 0) : 0
   if (fills > MAX_GAPS_FILLS) {
     return issue(
@@ -112,10 +115,23 @@ export function planCapacityIssue(plan: ExecutablePlan) {
   if (effectsExceeded || Buffer.byteLength(canonical(plan)) > MAX_PLAN_BYTES) {
     return issue(
       'effects_capacity',
-      `Choose fewer lots, Parts or parameters: one preparation supports at most ${MAX_PLAN_OPERATIONS} lots, ${MAX_PLAN_PARTS} Parts created by this intake, ${MAX_PLAN_EFFECTS} inventory effects and 256 KiB of approved plan.`,
+      `Choose fewer lots, Parts or parameters: one preparation supports at most ${MAX_PLAN_OPERATIONS} lots, ${MAX_PLAN_PARTS} Parts created by this intake, ${effectLimit} inventory effects and 256 KiB of approved plan.`,
     )
   }
   return null
+}
+
+/** Matches the `preview_bytes` and `response_bytes` checks on a retained preparation. */
+export const MAX_PREVIEW_BYTES = 245760
+
+/** Long stock notes can fill the preview the operator approves before they fill the plan. */
+export function previewCapacityIssue(response: ManualPreparationResultDto) {
+  return Buffer.byteLength(canonical(response)) > MAX_PREVIEW_BYTES
+    ? issue(
+        'preview_capacity',
+        'Choose fewer lots, or shorten their stock notes: one preparation shows at most 240 KiB of detail.',
+      )
+    : null
 }
 
 interface PreparationContext {
@@ -310,11 +326,12 @@ async function observePreparation(
 }
 
 /**
- * `/4` blocks each file InvenTree 1.5.0 would refuse as too large, naming it (design D6). A reused
- * Part file or logo may come from another batch, so its label is looked up wherever it is.
+ * A plan for a real server blocks each file InvenTree 1.5.0 would refuse as too large, naming it
+ * (design D6). A reused Part file or logo may come from another batch, so its label is looked up
+ * wherever it is.
  */
 async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
-  if (plan.version !== FOURTH_EFFECTS_VERSION) {
+  if (!isEffectsPlan(plan) || !isRealServerVersion(plan.version)) {
     return []
   }
   const oversized = uploadsOverServerLimit(plan)
@@ -668,31 +685,37 @@ export async function prepareSelection(
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
       }
       validate('ManualPreview', preview)
-      await insertPreparation(
-        client,
-        preparationId,
-        batchId,
-        retained.commandId,
-        config,
-        BigInt(binding!.targetRevision),
-        encoded,
-        retained.reviewBytes,
-        sha256(retained.reviewBytes),
-        material,
-        Buffer.from(canonical(preview)),
-        await matchValidationDigest(client, batchId, retained.commandId),
-      )
-      if (plan.version !== 'bench-stock-plan/1') {
-        await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
+      const prepared: ManualPreparationResultDto = { status: 'prepared', preparation: preview }
+      const tooLarge = previewCapacityIssue(prepared)
+      if (tooLarge) {
+        response = await blockedPreparation(client, batchId, [tooLarge])
+      } else {
+        await insertPreparation(
+          client,
+          preparationId,
+          batchId,
+          retained.commandId,
+          config,
+          BigInt(binding!.targetRevision),
+          encoded,
+          retained.reviewBytes,
+          sha256(retained.reviewBytes),
+          material,
+          Buffer.from(canonical(preview)),
+          await matchValidationDigest(client, batchId, retained.commandId),
+        )
+        if (plan.version !== 'bench-stock-plan/1') {
+          await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
+        }
+        for (const review of reviews) {
+          await insertPreparationReview(client, batchId, preparationId, review)
+        }
+        for (const effect of material.effects) {
+          const review = reviews.find((value) => value.subjectId === effect.lot_id)!
+          await insertPreparationLot(client, batchId, preparationId, effect, review, capture)
+        }
+        response = prepared
       }
-      for (const review of reviews) {
-        await insertPreparationReview(client, batchId, preparationId, review)
-      }
-      for (const effect of material.effects) {
-        const review = reviews.find((value) => value.subjectId === effect.lot_id)!
-        await insertPreparationLot(client, batchId, preparationId, effect, review, capture)
-      }
-      response = { status: 'prepared', preparation: preview }
     }
     validate('ManualPreparationResult', response)
     const bytes = Buffer.from(canonical(response))

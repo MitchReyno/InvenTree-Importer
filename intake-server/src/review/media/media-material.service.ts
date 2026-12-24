@@ -1,6 +1,7 @@
 import { mediaBatch } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
+  agentStock,
   lotAgentUse,
   lotLocationGroups,
   mediaKindsOf,
@@ -9,6 +10,7 @@ import {
   stockSources,
 } from '@invimport/contracts'
 import { lotAgentOutcomes, type PartAgentUse } from '#/processing/field-questions.service.ts'
+import type { SessionBlocks } from '#/processing/flags/session-blocks.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
@@ -89,7 +91,11 @@ async function lotStageInputs(
   snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
   options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<{ inputs: Map<string, LotStageInputs>; parts: Map<string, PartAgentUse> }> {
+): Promise<{
+  inputs: Map<string, LotStageInputs>
+  parts: Map<string, PartAgentUse>
+  blocks: Map<string, SessionBlocks>
+}> {
   const batchId = snapshot.id
   const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
@@ -99,7 +105,7 @@ async function lotStageInputs(
     snapshot.lots.map((lot) => lot.id),
   )
   const fills = allFills.filter((fill) => selected.has(fill.lot_id))
-  const { outcomes, parts } = await lotAgentOutcomes(
+  const { outcomes, parts, blocks } = await lotAgentOutcomes(
     client,
     config,
     snapshot,
@@ -131,16 +137,18 @@ async function lotStageInputs(
       )
     const agent = lotAgentUse(outcomes.get(lotId) ?? [])
     const sources = stockSources(outcomes.get(lotId) ?? [])
+    const stock = agentStock(outcomes.get(lotId) ?? [])
     if (images.length || lotFills.length || agent) {
       inputs.set(lotId, {
         images,
         fills: lotFills,
         ...(agent ? { agent } : {}),
         ...(sources.length ? { sources } : {}),
+        ...(stock ? { stock } : {}),
       })
     }
   }
-  return { inputs, parts }
+  return { inputs, parts, blocks }
 }
 
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
@@ -166,6 +174,7 @@ export async function materializeWithMedia(
       null,
       stage.inputs,
       stage.parts,
+      stage.blocks,
     )
     if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
@@ -224,6 +233,7 @@ export async function materializeWithMedia(
     lotLocationGroups(media.evidence),
     stage.inputs,
     stage.parts,
+    stage.blocks,
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

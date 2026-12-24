@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 import { object } from './capture-primitives.ts'
+import { ManualStockDetails } from './manual.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -35,6 +36,8 @@ export const PreparationNode = object({
   lot_id: Type.Union([Id, Type.Null()]),
   /** The batch Part a node belongs to, for its link to the record in Review. */
   part_subject_id: Type.Union([Id, Type.Null()]),
+  /** What a new stock item is added with besides its Part, quantity and location. */
+  stock_details: Type.Optional(ManualStockDetails),
   /** What an update changes on an existing record, field by field; null is no value. */
   changes: Type.Optional(
     Type.Array(

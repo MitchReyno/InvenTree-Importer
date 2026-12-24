@@ -636,7 +636,6 @@ function processingWork(): HeaderWorkDto {
           { stage: 'examine', state: 'ready' },
           { stage: 'research', state: 'running' },
           { stage: 'images', state: 'failed' },
-          { stage: 'inventory', state: 'queued' },
         ],
         steps_complete: true,
       },
@@ -825,7 +824,6 @@ test('inside its batch the activity label names what failed or waits, from the b
     'Examine: done',
     'Research: working',
     'Images: failed',
-    'Inventory: not started',
   ])
 })
 
@@ -1788,7 +1786,7 @@ test('at phone width a failed job still draws a word, never an empty pill', asyn
 })
 
 /** The server's shape: one retained job per step, each with that one step. */
-function job(stage: 'examine' | 'research' | 'images' | 'inventory', state: string, n: number) {
+function job(stage: 'examine' | 'research' | 'images', state: string, n: number) {
   const jobId = `9000000${n}-0000-4000-8000-000000000000`
   return {
     kind: 'processing' as const,
@@ -1818,7 +1816,7 @@ test('the planned steps come from all of the batch’s jobs, one step each', asy
       within(trigger)
         .getAllByRole('listitem', { hidden: true })
         .map((step) => step.textContent),
-    ).toEqual(['Examine: done', 'Research: working', 'Images: queued', 'Inventory: not started']),
+    ).toEqual(['Examine: done', 'Research: working', 'Images: queued']),
   )
 })
 
@@ -2213,7 +2211,7 @@ describe('at phone width', () => {
     expect(status.querySelector('[data-ai-mark]')).not.toBeNull()
     await waitFor(() =>
       expect(status).toHaveAccessibleDescription(
-        /Examine: done, Research: working, Images: failed, Inventory: queued/,
+        /Examine: done, Research: working, Images: failed/,
       ),
     )
     expect(status.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

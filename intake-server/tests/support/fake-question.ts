@@ -6,6 +6,7 @@ import { sealed } from '#/processing/model.ts'
 import { answerQuestion } from '#/processing/questions/answers.service.ts'
 import { RUN, STOCK_PLAN } from './fake-executor.ts'
 import { inboxRoutes, noticeRow } from './fake-inbox.ts'
+import { lotInput } from './fake-lot-work.ts'
 import { fakeManualBatch } from './fake-manual-batch.ts'
 import { BATCH, STREAM } from './fake-manual-run.ts'
 import type { Row } from './fake-tables.ts'
@@ -16,7 +17,7 @@ export const QUESTION = testId('5', 1)
 export const [ASKER, RELYING] = [testId('2', 1), testId('2', 2)]
 export const ATTEMPT = testId('a', 1)
 const [COMMAND, INPUT, MESSAGE] = [testId('4', 1), testId('3', 1), testId('6', 1)]
-const RELIED_ON = testId('7', 9)
+export const RELIED_ON = testId('7', 9)
 const AT = '2026-01-01 00:00:00+00'
 const AGENT = {
   provider: 'claude',
@@ -58,7 +59,9 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     /** The session whose work that is. */
     owner: RELYING,
   }
-  const manifest = sealed(stageLeadInputFixture(AGENT))
+  const manifest = asker
+    ? lotInput(asker)
+    : sealed(stageLeadInputFixture(AGENT, 'shared-vm-agent/4', BATCH))
   const input_sha256 = manifest.digest.toString('hex')
   const ask: SessionAskArgsV2Dto = {
     schema_version: 'bench-intake-question/2',
@@ -86,6 +89,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
   }
   /** Each subject whose fields the answer was said to change, in order. */
   const superseded: { subject: unknown; fields: unknown; countsFacts: boolean }[] = []
+  /** The proposals the answer made stale. */
+  const staled: string[] = []
   const fake = fakeManualBatch({
     tables: {
       processing_job: [
@@ -120,7 +125,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           batch_id: BATCH,
           manifest_bytes: manifest.bytes,
           manifest_digest: manifest.digest,
-          capture_revision: '1',
+          // The fixtures' own
+          capture_revision: '12',
         },
       ],
       processing_message: [
@@ -143,6 +149,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           input_id: INPUT,
           revision: '1',
           state: 'open',
+          blocks_approval: false,
           spec_bytes: spec.bytes,
           spec_digest: spec.digest,
           asked_at: AT,
@@ -179,7 +186,13 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           return subject === state.relied ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
       },
-      { match: 'INSERT INTO public.processing_proposal_stale', reply: () => [] },
+      {
+        match: 'INSERT INTO public.processing_proposal_stale',
+        reply: ([ids]) => {
+          staled.push(...(ids as string[]))
+          return []
+        },
+      },
       { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
       { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
       {
@@ -226,5 +239,5 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     fake.tables
       .agent_session_inbox!.filter((row) => row.session_lineage_id === lineage)
       .map(({ payload }) => (typeof payload === 'string' ? JSON.parse(payload) : payload) as Row)
-  return { ...fake, answer, revision, state, superseded, told }
+  return { ...fake, answer, revision, staled, state, superseded, told }
 }

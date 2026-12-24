@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 is implemented in PR-A. Nothing is delivered yet.
+Task 1 is delivered in PR-A. Task 2 is in progress.
 
 ## Changes to the plan
 
@@ -14,6 +14,16 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T02:24+11:00, PR-A review round 3:** The page has the same rule as the server. The design now gives an open page three states and a table of what moves it between them, because a tab covered by a sign-out could have been uncovered by the next refusal.
 
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** `cookie` replaces `@fastify/cookie`. The plugin parses cookies in a hook that runs after the server's own access check, and its helpers don't work until it has loaded.
+
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** The access-result columns move to task 3's migration, beside the code that uses them.
+
+- **2026-12-24T04:30+11:00, task 2 (PR-B):** The gate already refuses every workspace route by default, with `access_unverified` for a signed-in owner. Task 3 replaces that last answer with the permission check.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** Signing in now ends with a permission check, so the callback's limit for InvenTree's answers dropped from nine seconds to six. Together they stay under the server's ten-second connection limit.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
@@ -22,11 +32,74 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T01:58+11:00, task 1:** Scopes were tried by hand with tokens for `openid`, `openid g:read`, the view scopes and the write scopes, on both accounts. Every inventory list the app reads answered 200 whatever the scope. The check keeps one of these as a note, which should change on 1.7.0 or later.
 
+- **2026-12-24T04:30+11:00, task 2:** InvenTree's discovery document leaves out the revocation endpoint. The test issuer had included it, so the tests passed while the real server was refused. Running the server's own client against the local InvenTree found it, and the test issuer now matches.
+
+- **2026-12-24T05:05+11:00, task 2, before review round 1:** Trying to break the change found two faults, both fixed with tests. A request that read the session during a refresh could be given the token about to end. A browser signing in with an old session cookie had that session's tokens revoked without checking they came from this InvenTree.
+
+- **2026-12-24T06:40+11:00, PR-B review round 1 (`16f779410`):** No blocking finding, and seven lesser ones, all fixed. The main one: any web page could open the callback and make the server redact ordinary text from its own logs, because the code was registered as a secret before the attempt was checked.
+  - The callback now has one 9-second limit and revokes tokens afterwards. Before, a slow InvenTree could outlast the 10-second connection limit and leave a session nobody held.
+  - Startup forgets sign-ins in progress. Tokens read back from the database are registered for redaction.
+  - Refresh outcomes are stricter: only `invalid_grant` ends a session, a refused client leaves the token unspent, and an unreachable network counts as unsent only while connecting.
+  - The test issuer lacked the challenge header the real server adds to `invalid_client`, which hid a wrong answer.
+
+- **2026-12-24T06:40+11:00, impact check of the round 1 fixes:** Every reader of `RefreshOutcome` (`settle` only), every caller of `completeSignIn`, `exchange` and `userId` (the callback only), and every awaited `revokeTokens` (only a refresh that finishes after sign-out, where no browser waits) was read. Startup clears sign-ins before the server listens, so none can start in between.
+
+- **2026-12-24T07:20+11:00, PR-B review round 2 (`0a525b8a7`):** One finding met the bar. After a refresh, `openid-client` fetched the signing keys, and a failure to connect then looked like a refresh never sent, so the spent token was sent again.
+  - Round 1 also had findings about proving a refresh was never sent, so the design changed instead of the case: a refresh now makes one request, and a test holds it to that. The sequence test fails every request for the keys.
+  - Also fixed: a run of unsent refreshes is logged once with its reason, a failure storing the session revokes its tokens, and a failure ending the replaced session no longer refuses the sign-in.
+  - Left: when an ID token fails its checks, the library doesn't return the tokens that came with it, so they can't be revoked. Nobody holds them.
+  - The redactor's growth from sign-in attempts was added to #830.
+
+- **2026-12-24T07:20+11:00, impact check of the round 2 fixes:** `client()` has four users. Only `exchange` reads an ID token, and it still checks the signature. `settle` is the only reader of the new reason.
+
+- **2026-12-24T08:00+11:00, PR-B review round 3 (`95c7e0c96`):** No blocking finding. A refreshed pair that can't be stored is now revoked, as a new session's pair already was. Two rare limits are accepted, and neither gives anyone access:
+  - If ending the replaced session fails at sign-in, that session lasts until its 12-hour limit.
+  - If two tabs finish signing in at the same moment, the session whose cookie lost also lasts until that limit.
+
+- **2026-12-24T08:00+11:00, impact check of the round 3 fix:** `storeRefreshed` and `createSession` are the only writers of sealed tokens, and both now revoke a pair they couldn't store.
+
+- **2026-12-24T10:40+11:00, task 3 (PR-C):** The first version of the sequence test passed with the order rule removed, because a later check rarely overtook an earlier one with a different answer. The generator now does that often, and removing any of the three rules makes it fail within CI's 60 seeds.
+
+- **2026-12-24T11:30+11:00, PR-C review round 1 (`f42a4ee59`):** No blocking finding. Fixed: an error page too large to read, or an answer cut off, counted as an outage and kept a grant for up to 15 minutes. The status alone now decides, except for a 200.
+  - Also fixed: a clock set back no longer extends a grant or hides a later denial, a live connection checks access again when it subscribes, and forgetting the fresh check for approvals no longer compiles.
+  - The deep sequence run and the reviewer found the same fault in the test's own model. It applied a denial that a later check had already overtaken.
+  - Left to task 4: the needed permissions are fixed at startup, but an approval reads the deployment each time.
+
+- **2026-12-24T11:30+11:00, impact check of the round 1 fixes:** `roles()` has one caller. `readRoles` is unchanged for designation. Development-key mode's live connections now wait for one resolved promise before the first pass. `registerManual` has two callers, `main.ts` and the test fixture.
+
+- **2026-12-24T12:00+11:00, PR-C review round 2 (`73a882528`):** No blocking finding. The first clock fix allowed any stored check more than 60 seconds ahead to be replaced, so a computer sleeping during a check could have brought back a grant from before a denial. The order rule now compares with the latest check this process started. The pause after an outage uses the monotonic clock.
+
+- **2026-12-24T12:00+11:00, impact check of the round 2 fixes:** `lastStart` is set only when a check starts, and one server process runs at a time. `quietUntil` is read only by ordinary checks.
+
+- **2026-12-24, PR-D impact check before review:** `createServer`, `registerReadiness` and `startWeb` keep their old behaviour when the new argument is absent. The gateway now sends its address header in both modes, and only the sign-in gate reads it. The header reaches no other service.
+  - Tried: a forged header through the gateway, sign-in with the mock inventory, an unknown mode, sign-in values without the mode, a missing client secret and owner ID, and a user without the write permissions.
+
+- **2026-12-24, PR-D review round 1 (`2f2cca21a`):** No blocking finding. Fixed:
+  - A server without a deployment checks only the read permissions, but accepted Start and Recover for a run approved earlier. A writable server would have carried it out later. Both are now refused there.
+  - Vite logged a sign-in's code when InvenTree returned the browser while the API was restarting.
+  - The dev server's guard now knows the two sign-in secret files.
+  - A plain HTTP InvenTree is refused by name before setup.
+
+- **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
+
 ## Decisions made during implementation
+
+- **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
+
+- **2026-12-24, task 4 (PR-D):** `pnpm dev` refuses sign-in mode with the mock inventory (`sign_in_requires_inventree`), because the mock has no sign-in pages and sign-in must use the server the app reads. It also refuses `INTAKE_PUBLIC_ORIGINS`, which it works out itself.
+
+- **2026-12-24, task 4 (PR-D):** `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The two must share an origin anyway.
+
+- **2026-12-24, task 4 (PR-D):** `startWeb` takes `allowSignIn`, which only `tests/fixtures/sign-in-web.ts` sets. Task 5 removes it with the refusal.
+
+- **2026-12-24T08:50+11:00, task 3 (PR-C):** PR-B merged as #1350. A permission check must be able to stop waiting for a token refresh without cancelling it, because the refresh may take 30 seconds and the check gives up after three.
+
+- **2026-12-24T09:20+11:00, task 3 (PR-C):** The stored check also keeps the names of the missing roles, which the design's field table did not list, so bootstrap can name them without asking InvenTree again.
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.
 
+- **2026-12-24T03:20+11:00, PR-B:** Mitch accepted PM-5 (continue) and PM-6 (a second button press when signed out of InvenTree).
+
 ## Open items
 
-- PM-5 and PM-6 await Mitch before task 2.
 - Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.

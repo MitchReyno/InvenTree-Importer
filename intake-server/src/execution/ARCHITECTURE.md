@@ -102,8 +102,8 @@ The executor exposes no browser API.
 A target is writable through one of two profiles. An **owned-disposable** target is a loopback fake this project runs; its origin check groups the loopback spellings of one listener.
 A **designated-inventree** target is a real InvenTree server an operator has designated; the transport compares its origin exactly (`requireWritableTarget`) and refuses one that is also a protected origin.
 Which kinds of send each capability admits, and which profile may hold it, is the gate table in `effects/effects-capability.ts` (`CAPABILITY_GATES`), kept beside the effects manifests because their digests are sealed in retained approvals.
-`inventree-effects/1` is held only by a designated profile and admits the same kinds as `owned-fake-effects/4`; the legacy stock and media sends stay owned-only.
-Only `bench-effects-plan/4` runs on a designated deployment: reservation refuses an earlier plan version there with `unsupported_capability` before any other deployment check.
+`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`; the legacy stock and media sends stay owned-only.
+Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: reservation refuses an earlier plan version there with `unsupported_capability` before any other deployment check.
 
 Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
 It reads identity only: `GET /api/` first and alone (the supported `apiVersion` set is in the gate table), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
@@ -136,7 +136,7 @@ A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is s
 
 An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
 Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
-A check may always run. A barcode link's `resend_link` or `settle_without_link` may run while `linkRecovery` still offers it. Anything else may not run while a result is unknown or once the run is complete.
+A check may always run. A barcode link's `resend_link` or `settle_without_link`, or a tags step's `resend_tags`, may run while `stepRecovery` still offers it. Anything else may not run while a result is unknown or once the run is complete.
 Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
 
 The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim. One that lands after the claim authorises no further request, and apply still ends normally and releases a settled source.
@@ -154,9 +154,15 @@ Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
 `pnpm dev` provisions its mock the same way in a new namespace, with no earlier deployment, so no cutover is involved; a mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 
+### Effects plan 5
+
+Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
+Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
+[Execution effects](effects.md#effects-plan-5-stock-details-and-tags) describes what the version adds.
+
 ## Qualification on a real server
 
-A recorded run against a real server is the only evidence for a real-server claim. The `/4` fake proves only the behaviour it models.
+A recorded run against a real server is the only evidence for a real-server claim. The fake proves only the behaviour it models. Nothing in `/5` is qualified yet.
 
 **Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
 

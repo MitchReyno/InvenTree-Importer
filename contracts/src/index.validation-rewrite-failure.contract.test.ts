@@ -16,6 +16,7 @@ test('a rewrite that fails leaves every contract on its original schema', () => 
 
   assert.throws(() => validate('Trap' as keyof typeof schemas, 'x'), /trap_keys/)
   validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
-  assert.throws(() => validate('ProcessingInputV7', {}), /invalid_contract/)
+  // A contract that otherwise compiles from its shared form.
+  assert.throws(() => validate('SealedMatch', {}), /invalid_contract/)
   assert.ok(validationIssues('Health', {}).length > 0)
 })

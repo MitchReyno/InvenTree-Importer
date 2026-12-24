@@ -1,0 +1,137 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, describe, expect, test } from 'vitest'
+import { canonical } from '@invimport/contracts/json'
+import { stockCreateWire } from '#/execution/effects/stock-line-details.ts'
+import { inventoryTransport, type TargetProfile } from './transport.ts'
+
+useSystemClock()
+
+const binding = { targetId: 'target', contextId: 'context' }
+const PROFILES = {
+  'owned-fake-effects/5': { kind: 'owned-disposable', origin: 'http://127.0.0.1:4399' },
+  'inventree-effects/2': {
+    kind: 'designated-inventree',
+    origin: 'https://inventory.example',
+    designatedOrigin: 'https://inventory.example',
+  },
+  'owned-fake-effects/4': { kind: 'owned-disposable', origin: 'http://127.0.0.1:4399' },
+  'inventree-effects/1': {
+    kind: 'designated-inventree',
+    origin: 'https://inventory.example',
+    designatedOrigin: 'https://inventory.example',
+  },
+} as const
+type Capability = keyof typeof PROFILES
+
+/** The capability's transport, recording every request instead of sending it. */
+function recording(effectsCapability: Capability) {
+  const calls: string[] = []
+  const send: typeof fetch = async (url, init) => {
+    const { pathname, search } = new URL(String(url))
+    const body = typeof init?.body === 'string' ? ` ${init.body}` : ''
+    calls.push(`${init?.method} ${pathname}${search}${body}`)
+    return new Response('{}', { status: 200 })
+  }
+  const profile = {
+    ...binding,
+    ...PROFILES[effectsCapability],
+    protectedOrigins: ['https://protected.invalid'],
+    credential: 'synthetic-writer',
+    effectsCapability,
+  } as TargetProfile
+  return { calls, transport: inventoryTransport(profile, send) }
+}
+
+const PLAIN = { part: '1', quantity: '2.5', location: '3' }
+const DETAILS = {
+  batch: '9402',
+  packaging: 'Tube, sealed',
+  status: '50',
+  notes: 'Bent lead',
+  purchase_price: '0.35',
+  purchase_price_currency: 'AUD',
+}
+
+describe('transport-fifth', () => {
+  test('an item is read with its tags, and an update replaces them and nothing else', async () => {
+    for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
+      const { calls, transport } = recording(capability)
+      await transport.readTaggedStock(binding, '812')
+      await transport.sendStockTags(binding, '812', ['NOS', 'nsn:5961-00-123-4567'])
+      assert.deepEqual(calls, [
+        'GET /api/stock/812/?tags=true',
+        'PATCH /api/stock/812/?tags=true {"tags":["NOS","nsn:5961-00-123-4567"]}',
+      ])
+    }
+  })
+
+  test('a tags request before the fifth version is refused unsent', async () => {
+    for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
+      const { calls, transport } = recording(capability)
+      await expect(transport.readTaggedStock(binding, '812')).rejects.toThrow(/refused/)
+      await expect(transport.sendStockTags(binding, '812', ['NOS'])).rejects.toThrow(
+        /effects_capability_refused/,
+      )
+      assert.deepEqual(calls, [])
+    }
+  })
+
+  test('no tags, too many, one named twice or a PK InvenTree cannot hold are refused unsent', async () => {
+    const { calls, transport } = recording('owned-fake-effects/5')
+    const many = Array.from({ length: 33 }, (_, index) => `tag ${index}`)
+    for (const tags of [[], many, ['NOS', 'nos'], ['a\nb'], ['']]) {
+      await expect(transport.sendStockTags(binding, '812', tags)).rejects.toThrow(
+        /stock_tags_send_refused/,
+      )
+    }
+    for (const pk of ['0', '-1', '1/../2', '']) {
+      await expect(transport.sendStockTags(binding, pk, ['NOS'])).rejects.toThrow(/refused/)
+      await expect(transport.readTaggedStock(binding, pk)).rejects.toThrow(/refused/)
+    }
+    assert.deepEqual(calls, [])
+  })
+
+  test('a stock create carries its details, its status as a number', async () => {
+    const { calls, transport } = recording('owned-fake-effects/5')
+    await transport.sendSupported(
+      binding,
+      'create_stock',
+      stockCreateWire({ ...PLAIN, ...DETAILS }),
+    )
+    const sent = JSON.parse(calls[0]!.replace('POST /api/stock/ ', '')) as unknown
+    assert.deepEqual(sent, { ...PLAIN, ...DETAILS, status: 50 })
+  })
+
+  test('a detail before the fifth version, and tags or another field in any, are refused unsent', async () => {
+    const earlier = recording('owned-fake-effects/4')
+    for (const [field, value] of Object.entries(DETAILS)) {
+      const body = canonical({ ...PLAIN, [field]: value })
+      await expect(
+        earlier.transport.sendSupported(binding, 'create_stock', body),
+        field,
+      ).rejects.toThrow(/stock_create_fields_refused/)
+    }
+    const fifth = recording('owned-fake-effects/5')
+    for (const field of ['tags', 'serial_numbers', 'status_custom_key', 'delete_on_deplete']) {
+      const body = canonical({ ...PLAIN, [field]: 'x' })
+      await expect(
+        fifth.transport.sendSupported(binding, 'create_stock', body),
+        field,
+      ).rejects.toThrow(/stock_create_fields_refused/)
+    }
+    assert.deepEqual([...earlier.calls, ...fifth.calls], [])
+    await earlier.transport.sendSupported(binding, 'create_stock', canonical(PLAIN))
+    assert.strictEqual(earlier.calls.length, 1)
+  })
+
+  test('verification’s transport can read an item’s tags and not set them', async () => {
+    const { readOnlyTransport } = await import('#/execution/verification-entry.service.ts')
+    const { calls, transport } = recording('owned-fake-effects/5')
+    const reader = readOnlyTransport(transport)
+    await expect(reader.sendStockTags(binding, '812', ['NOS'])).rejects.toThrow(
+      /verification_is_read_only/,
+    )
+    await reader.readTaggedStock(binding, '812')
+    assert.deepEqual(calls, ['GET /api/stock/812/?tags=true'])
+  })
+})

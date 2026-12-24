@@ -50,7 +50,7 @@ A value of more than 1,000 nodes is listed by an original validator that stops a
 When that field is missing or unknown, the one issue names it and the values it takes. Shapes with no such field are answered by the one with the fewest faults, so no reply mixes the demands of two shapes.
 One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
 `conforms` answers with the shared validator alone, so a caller inside a database transaction can refuse a value there and list its issues once the transaction has ended.
-`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
+`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. It also compiles every contract's listing validator.
 The exported `schemas` are unchanged, so Fastify route schemas and issue paths still use the original objects, and the OpenAPI references resolve to them.
 Keep the walker's keyword lists current if a contract starts using another schema keyword.
 

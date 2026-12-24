@@ -115,8 +115,14 @@ export const SessionStageAskArgs = object({
   conflict: Type.Optional(
     Type.String({ minLength: 1, maxLength: 512, pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]' }),
   ),
+  /** The lot isn't approved while the question is open; `false` is the same as leaving it out. */
+  blocks_approval: Type.Optional(Type.Boolean()),
 })
 export const FLAG_TEXT_MAX_CHARACTERS = 500
+/** The most flags one lineage raises, whatever became of them. */
+const MAX_JOB_FLAGS = 100
+/** The most suggestions, and the most problems, open on one lot. */
+export const MAX_OPEN_LOT_FLAGS = 8
 const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])
 const flagText = Type.String({
   minLength: 1,
@@ -145,6 +151,33 @@ export const SessionFlag = object({
   state: Type.Union([Type.Literal('open'), Type.Literal('withdrawn'), Type.Literal('resolved')]),
   created: Type.Boolean(),
 })
+/** One of the calling lineage's own open flags, as its brief's read shows it. */
+export const SessionOpenFlag = object({
+  id: Id,
+  kind: flagKind,
+  lot_id: Id,
+  fields: ProcessingFields,
+  text: flagText,
+})
+/** An open flag on a lot, as Review shows it, with the stage whose session raised it. */
+export const LotFlag = object({
+  id: Id,
+  lot_id: Id,
+  kind: flagKind,
+  fields: ProcessingFields,
+  text: flagText,
+  stage: ProcessingStageV2,
+  raised_at: IsoTime,
+})
+/** A batch's open flags on its live lots, oldest first. */
+export const LotFlags = object({
+  batch_id: Id,
+  // At most 100 live lots, each with its suggestions and its problems.
+  flags: Type.Array(LotFlag, { maxItems: 100 * 2 * MAX_OPEN_LOT_FLAGS }),
+})
+/** Resolves a problem, which needs a reason, or dismisses a suggestion. */
+export const FlagResolution = object({ reason: Type.Optional(flagText) })
+export const FlagResolutionReceipt = object({ flag_id: Id, state: Type.Literal('resolved') })
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
 export const InboxReadToken = Type.String({
@@ -820,6 +853,11 @@ export const SessionToolResult = Type.Union([
         { maxItems: LOGO_MATCH_MAX_CANDIDATES },
       ),
     ),
+    /**
+     * read_lot and a `/7` read_batch, on a brief's first page: the flags this session, or an earlier
+     * one of its stage, still has open, oldest first.
+     */
+    open_flags: Type.Optional(Type.Array(SessionOpenFlag, { maxItems: MAX_JOB_FLAGS })),
     /** flag: the flag raised, returned or withdrawn. */
     flag: Type.Optional(SessionFlag),
     /** read_vocabulary: one page of the batch's catalogue vocabulary. */
@@ -849,8 +887,9 @@ export const SessionInboxSubmission = object({
   text: message,
   /**
    * The session the message is for. Given, the lot must feed that session now: its job's current
-   * attempt, its membership active and not held by Match; otherwise `session_not_reading`. Absent,
-   * the message waits on the lot for whichever session holds it next.
+   * attempt, its membership active and not held by Match; otherwise `session_not_reading`. Only
+   * that session, or the one Start fresh replaces it with, is then given the message. Absent, the
+   * message waits on the lot for whichever session holds it next.
    */
   attempt_id: Type.Optional(Id),
 })
@@ -1116,6 +1155,17 @@ export const SessionHistoryEntry = Type.Union([
     who: Type.Union([Type.Literal('operator'), Type.Literal('app')]),
     /** False while the item is above the session's acknowledgement cursor. */
     read: Type.Boolean(),
+    /**
+     * A message to one session that ended before confirming it: `not_delivered` was never given to
+     * it, and `unconfirmed` was, so the session may have acted on it. From read level 9, as below.
+     */
+    undelivered: Type.Optional(
+      Type.Union([Type.Literal('not_delivered'), Type.Literal('unconfirmed')]),
+    ),
+    /** The session Start fresh moved the message from, unread. */
+    moved_from: Type.Optional(Id),
+    /** The replacement Start fresh moved it to; null until a session takes the restarted lot. */
+    moved_to: Type.Optional(Type.Union([Id, Type.Null()])),
     details: SessionHistoryDetails,
   }),
 ])
@@ -1161,7 +1211,10 @@ export const SessionHistoryAttempt = object({
       source: Type.Union([Type.Literal('transition'), Type.Literal('last_activity')]),
     }),
   ),
-  /** Only where the retained data shows it; otherwise the header says just "Attempt N". */
+  /**
+   * Only where the retained data shows it; otherwise the header says just "Attempt N". In a session
+   * of several lots read whole, only what holds for every lot.
+   */
   started_because: Type.Union([Type.Literal('first'), Type.Literal('after_failure'), Type.Null()]),
   profile_id: Type.String({ minLength: 1, maxLength: 64 }),
   runs_on: Type.Union([Type.Literal('agent_vm'), Type.Literal('host'), Type.Literal('fixture')]),
@@ -1201,7 +1254,8 @@ export const SessionHistoryQuery = object({
   /**
    * One session of the job's: its own rows and its lots' items while each was in it, read as the
    * history's current attempt. A lot's own item belongs to the session holding it when it arrived,
-   * or, while none held it, to the next one.
+   * or, while none held it, to the next one; a message that names its session belongs to that one,
+   * and shows in each session Start fresh moved it to.
    */
   attempt_id: Type.Optional(Id),
 })
@@ -1215,8 +1269,21 @@ export const SessionHistoryBriefRef = object({
   /** The attempt's queue time, as its header gives it. */
   at: IsoTime,
   stage: BriefStage,
-  /** As sealed: entries since removed with their evidence still count. */
+  /**
+   * As sealed: entries since removed with their evidence still count. For a session of several lots
+   * read whole, each section's sum over its lots.
+   */
   sections: BriefSections,
+  /**
+   * Each lot's own brief in a session of several read whole, in the order of its header's lots; one
+   * is read through its lot's job. From read level 9.
+   */
+  lot_briefs: Type.Optional(
+    Type.Array(object({ job_id: Id, lot_id: Id, sections: BriefSections }), {
+      minItems: 2,
+      maxItems: MAX_SESSION_LOTS,
+    }),
+  ),
 })
 /** The brief a `/7` attempt's input sealed, every page of it, without evidence removed since. */
 export const SessionHistoryBrief = object({
@@ -1304,6 +1371,9 @@ export const sessionSchemas = {
   SessionToolImage,
   SessionStageAskArgs,
   SessionFlagArgs,
+  LotFlags,
+  FlagResolution,
+  FlagResolutionReceipt,
   SessionRevisionV2,
   RevisionChange,
   SessionToolError,
@@ -1336,6 +1406,10 @@ export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
 export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
 export type SessionFlagDto = Static<typeof SessionFlag>
+export type LotFlagDto = Static<typeof LotFlag>
+export type LotFlagsDto = Static<typeof LotFlags>
+export type FlagResolutionDto = Static<typeof FlagResolution>
+export type FlagResolutionReceiptDto = Static<typeof FlagResolutionReceipt>
 export type OverrideChangeDto = Static<typeof OverrideChange>
 export type ValueChangeDto = Static<typeof ValueChange>
 export type SessionInspectRegionArgsDto = Static<typeof SessionInspectRegionArgs>

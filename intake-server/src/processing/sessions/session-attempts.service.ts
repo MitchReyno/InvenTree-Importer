@@ -15,6 +15,7 @@ import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { fail, sealed, type Stage } from '#/processing/model.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { claimLotWork } from '#/processing/lot-work.service.ts'
+import { claimHandedChat } from '#/agents/tools/handover.service.ts'
 import { withdrawRetiredInstructions } from '#/agents/instructions.service.ts'
 import {
   briefPages,
@@ -390,6 +391,7 @@ export async function createLotGroupAttempt(
   await createQueuedSession(client, attemptId, lineageId)
   await insertOutbox(client, { commandId })
   await claimLotWork(client, attemptId, entries)
+  await claimHandedChat(client, attemptId, entries)
   // Each lot's new conversation isn't given what an earlier one left pending for a retired group.
   for (const member of members) {
     await withdrawRetiredInstructions(client, member.job.id)

@@ -75,6 +75,7 @@ describe('event-kinds', () => {
     'agent_session_outbox',
     'agent_session_inbox',
     'agent_session_inbox_release',
+    'agent_session_inbox_handover',
     'agent_session_inbox_withdrawal',
     'agent_session_cursor',
     'agent_session_ack',

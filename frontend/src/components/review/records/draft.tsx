@@ -2,6 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
 import type { Replan } from '#/capture/types'
+import {
+  editFieldDraft,
+  keepFieldDraft,
+  savedUnseen,
+  settleDraft,
+  type FieldDraft,
+} from '#/records/field-draft'
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
@@ -22,21 +29,37 @@ export type Save = (
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
- * follows the saved value, so a save elsewhere neither discards it nor leaves it stale. `base` is
- * the saved value the draft was started from, which an edit sends so a newer save is refused
- * rather than overwritten; `rebase` keeps the draft over the value saved now.
+ * follows the saved value, so a save elsewhere neither discards it nor leaves it stale. A field
+ * whose draft is saved over its value uses `useFieldDraft`. `landed` says a draft that never
+ * equals `saved`, such as a choice, is already what the batch holds, so it is dropped.
  */
-export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
+export function useDraft<T>(
+  saved: T,
+  report: (dirty: boolean) => void,
+  landed?: (value: T) => boolean,
+) {
+  const { value, setValue, dirty, reset } = useFieldDraft(saved, report, { landed })
+  return [value, setValue, dirty, reset] as const
+}
+
+/**
+ * A draft of one saved field. It is saved over the value the operator saw: once someone else saves
+ * another, `changed` holds until they keep theirs (`keep`) or take the new one (`reset`). `save`
+ * sends the normalised draft with the saved value it replaces, which the server checks again.
+ */
+export function useFieldDraft<T>(
+  saved: T,
+  report: (dirty: boolean) => void,
+  { normalize, landed }: { normalize?: (value: T) => T; landed?: (value: T) => boolean } = {},
+) {
   // Null while the draft follows `saved`; a dirty draft is never replaced by a newer save.
-  const [draft, setDraft] = useState<{ value: T; base: T } | null>(null)
-  const savedText = JSON.stringify(saved)
-  // Once the saved value catches up with the draft, the draft follows `saved` again.
-  if (draft && JSON.stringify(draft.value) === savedText) {
-    setDraft(null)
+  const [held, setDraft] = useState<FieldDraft<T> | null>(null)
+  const draft = held && landed?.(held.value) ? null : settleDraft(held, saved, normalize)
+  if (draft !== held) {
+    setDraft(draft)
   }
   const value = draft ? draft.value : saved
-  const base = draft ? draft.base : saved
-  const dirty = draft !== null && JSON.stringify(draft.value) !== savedText
+  const dirty = draft !== null && !draft.acceptedOver
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
     report(dirty)
@@ -44,9 +67,9 @@ export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
   useReportDirty(dirty, report)
 
   function setValue(next: T) {
-    const differs = JSON.stringify(next) !== savedText
-    setDraft(differs ? { value: next, base: draft ? draft.base : saved } : null)
-    report(differs)
+    const edited = editFieldDraft(draft, next, saved)
+    setDraft(edited)
+    report(edited !== null)
   }
 
   function reset() {
@@ -54,14 +77,20 @@ export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
     report(false)
   }
 
-  /** Keeps the draft, or `next` in its place, over the value saved now. */
-  function rebase(next?: T) {
-    if (draft) {
-      setDraft({ value: next ?? draft.value, base: saved })
+  const keep = () => setDraft(keepFieldDraft(draft, saved))
+
+  async function save<R>(send: (value: T, base: T) => Promise<R>): Promise<R> {
+    const sent = normalize ? normalize(value) : value
+    setDraft((now) => now && { ...now, sent })
+    const accepted = await send(sent, saved)
+    if (accepted) {
+      // Keep what the server stored until it is read back, so the accepted value reads as saved.
+      setDraft((now) => now && { ...now, value: sent, acceptedOver: { saved } })
     }
+    return accepted
   }
 
-  return [value, setValue, dirty, reset, base, rebase] as const
+  return { value, setValue, dirty, changed: savedUnseen(draft, saved), reset, keep, save }
 }
 
 /**

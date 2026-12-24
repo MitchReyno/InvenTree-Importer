@@ -99,7 +99,6 @@ export const SNAPSHOT_KINDS: { [K in SnapshotKind]: SnapshotProjection<K> } = {
         jobs: read.jobs.map((job) => displayJob(job, standIn)),
         cursor: read.cursor,
         ...(read.paused ? { paused: read.paused } : {}),
-        ...(read.pipeline ? { pipeline: read.pipeline } : {}),
       }
     },
   },

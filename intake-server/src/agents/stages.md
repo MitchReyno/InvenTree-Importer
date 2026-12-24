@@ -58,6 +58,8 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
 - **Questions asked once** (`tools/question-dedupe.service.ts`): a publishing `/7` ask returns the newest open or answered question of the batch about the same subject with an overlapping field, with its answer, and stores nothing, unless it names evidence (`new_evidence`) or a conflict that question didn't.
   An ask naming the open question it `replaces`, which must be open on the asking attempt, is stored without the check. A preview skips the check.
   What an ask named is kept in `processing_question_basis`, beside its sealed question, for the next ask to compare.
+  With `blocks_approval`, the lot isn't approved while the question is open. A repeat with it marks the open question it matched.
+- **Flags** (`tools/flag-tool.service.ts`, every `/7` session): a suggestion or a problem about a lot the session works on. `read_lot` and the lead's `read_batch` list the lineage's open ones in `open_flags`, on the first page, so a later session can withdraw them. Each pack's "Telling the operator" says when to flag, ask or withdraw. See [what a session can hold approval on](../processing/ARCHITECTURE.md#what-a-session-can-hold-approval-on).
 - **Revisions** (`processing/currentness.service.ts`): every revision a `/7` session gets is `bench-intake-revision/2`: its fields and reason, each change with its value before and after (a field, a reading, an observation joining or leaving a lot, removed evidence, a proposal published or gone stale, a Match outcome; a revision too long for the inbox's bound names what changed without the values, `values_in_brief`, with the answer it came from, which later briefs still hold; one with more changes than an item holds arrives in ordered `part`s), who made it (the operator, a session or Match) and the brief revision it shows at.
   Sessions of earlier inputs keep the earlier shape, and the history shows both by their fields and reason. An operator's reading correction stales the `/7` proposals relying on the observation and what was built on them, and tells the batch's `/7` lead, which it wakes, the lot's sessions, the sessions pinned to them and those proposals' sessions, each in one revision. A corrected count or same-item mark leaves Examine's identity and Research's amendments current, stales the other proposals relying on the observation (a `research/1` with a match note included), and tells only the lead and the sessions whose work it staled.
 
@@ -102,14 +104,14 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 - **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
-- **Texts** (migrations `0086` and `0090`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+- **Texts** (migrations `0086`, `0090` and `0096`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)
 
 During an active turn a group may acknowledge a hold or departure notice while earlier drawer chat stays unread. Both delivery paths record controls through `processing_group_control_cursor`. A parked group still needs a runnable member to wake.
 
-A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30).
+A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30), except chat that names a session, which [stays with that session](tools/README.md).
 The group's lineage carries only group items: `lot_left`, `match_hold` and chat sent to the session. Batch instructions reach the conversation once per lot.
 
 - **Capability** (`tools/capability.service.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
@@ -154,7 +156,7 @@ The item is a system relay with no actor, because the runner and writer roles th
 The session supervisor also relays any live session's missing latest instructions on every pass (`deliverMissingInstructions`), so an instruction saved while delivery failed still arrives; it share-locks the batches in id order before reading their latest instructions, so a save in progress is waited for and Pause all, which locks in the same order, cannot deadlock with it.
 A running session reads it as it works and a queued one when it starts; a waiting, finished or interrupted one has an unread item, so the wake sweep resumes it to apply it.
 
-A `/7` session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions for `/7` lineages, and ungrouping withdraws any such item not yet given to a `/7` session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release` and stays).
+A `/7` session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions for `/7` lineages, and ungrouping withdraws any such item not yet given to a `/7` session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release`, as chat that names a session is, and stays).
 A withdrawn item stays in the inbox, recorded in `agent_session_inbox_withdrawal` (migration `0039`), and every reader of pending items skips it, so it is never delivered and wakes nothing.
 Sessions of earlier inputs keep every group's latest instruction.
 

@@ -7,7 +7,7 @@ import { selectSelectedAttachmentRecoveries } from '#/execution/attachments/atta
 import { releaseEffectsGuard } from '#/execution/guards.repository.ts'
 import { selectSupportedRecoveries } from './supported-recoveries.repository.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
-import { supportedCreateBody } from './effects-body.service.ts'
+import { supportedCreateBody, type SupportedCreateBody } from './effects-body.service.ts'
 import { sentCreateBody } from './effects-sent-body.service.ts'
 import { reusedRecordsUsable } from './effects-index.service.ts'
 import { companyMultipart } from '#/execution/company-wire.ts'
@@ -20,8 +20,11 @@ import {
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
-import { isFourthEffectKind } from './fourth-effects-scope.ts'
+import { catalogueEffects, type EffectsPlan } from './effects-plan.ts'
+import { isRealServerVersion } from './effects-version.ts'
+import { isStockStepKind, type StockStepKind } from './stock-steps.ts'
+import { applyStockTags } from './stock-tags.service.ts'
+import { stockCreateWire } from './stock-line-details.ts'
 import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'
 import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
@@ -31,6 +34,12 @@ import { applyPartAttachmentEffect } from '#/execution/attachments/part-attachme
 import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
+
+const STOCK_STEPS = {
+  link_stock_barcode: applyStockLink,
+  stock_tags: applyStockTags,
+  stock_attachment: applyStockAttachmentEffect,
+} satisfies Record<StockStepKind, typeof applyStockLink>
 
 export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
 
@@ -75,9 +84,16 @@ export async function applySupportedEffects(
       }
       continue
     }
-    if ('kind' in step && isFourthEffectKind(step.kind)) {
-      const apply = step.kind === 'link_stock_barcode' ? applyStockLink : applyStockAttachmentEffect
-      const next = await apply(deps, context, transport, step, recovery, current, states)
+    if ('kind' in step && isStockStepKind(step.kind)) {
+      const next = await STOCK_STEPS[step.kind](
+        deps,
+        context,
+        transport,
+        step,
+        recovery,
+        current,
+        states,
+      )
       if (next === 'stop') {
         break
       }
@@ -166,7 +182,7 @@ export async function applySupportedEffects(
       )
       continue
     }
-    if (plan.version === FOURTH_EFFECTS_VERSION && !('kind' in step)) {
+    if (isRealServerVersion(plan.version) && !('kind' in step)) {
       const scanned = await scanBeforeCreate(deps, context, transport, step, recovery)
       if (scanned === 'stop') {
         break
@@ -181,7 +197,7 @@ export async function applySupportedEffects(
       step,
       'create',
       { kind, body },
-      () => transport.sendSupported(plan, kind, canonical(body)),
+      () => transport.sendSupported(plan, kind, wireBody(kind, body)),
       recovery,
     )
   }
@@ -203,12 +219,16 @@ export async function applySupportedEffects(
   })
 }
 
+function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
+  return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
+}
+
 /**
- * `/1`–`/3` run their effects, then their stock. `/4` runs the catalogue effects, then each stock
- * line followed by its own link and attachments, so a line is attributed before the next starts.
+ * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
+ * stock line followed by its own link, tags and attachments, so a line is attributed before the next starts.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
-  if (plan.version !== FOURTH_EFFECTS_VERSION) {
+  if (!isRealServerVersion(plan.version)) {
     return [...plan.effects, ...plan.operations]
   }
   return [
@@ -216,8 +236,7 @@ function orderedSteps(plan: EffectsPlan): EffectStep[] {
     ...plan.operations.flatMap((operation) => [
       operation,
       ...plan.effects.filter(
-        (effect) =>
-          isFourthEffectKind(effect.kind) && effect.partSubjectId === operation.operationKey,
+        (effect) => isStockStepKind(effect.kind) && effect.partSubjectId === operation.operationKey,
       ),
     ]),
   ]

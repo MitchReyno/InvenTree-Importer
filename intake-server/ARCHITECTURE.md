@@ -11,6 +11,25 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+## Signing in with InvenTree
+
+`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. Startup still refuses sign-in mode, because the pages for it aren't built yet.
+
+`access/gate.ts` decides every request in sign-in mode, inside the same hook as the Host and Origin checks. A new API route is refused until a rule there lets it through. Only status, bootstrap and the sign-in callback are open to a signed-out browser.
+
+- **Sessions.** The browser holds a random ID in a cookie, and the database holds its hash. Every use compares the session's owner, issuer, client, target, context and key with the current configuration. A session that doesn't match is deleted before its tokens are opened.
+- **InvenTree tokens** are encrypted with keys made from `session-key` in the secrets directory. They are sent only to the issuer's own origin, and only to read who the user is. Inventory reads keep their configured token.
+- **Refresh.** A refresh token works once. The session is marked in the database before a refresh is sent, and while the mark stands that token is never sent again.
+- **Permissions.** `access/manifest.ts` lists the InvenTree roles the running release needs, and designation holds the writer to the same list. `access/access-rule.ts` decides how long a stored check may be used. Only a granting answer widens access. A denial or an unusable answer takes effect at once, and an unreachable InvenTree leaves a grant usable for 15 minutes.
+- **Setup.** `access/start.ts` builds the mode from the settings and secret files. While anything is missing, nobody can sign in and readiness fails. The server never falls back to the development key.
+- **Write permissions** are needed whenever the server was started with a deployment, because a new approval can write only then. A server without one refuses to start or recover a run in sign-in mode (`run_writes_unavailable`), since another server could still carry it out. That holds even before the deployment is designated.
+- **Public addresses.** The gateway names its address in `x-intake-public-origin`, replacing whatever the request carried. The server only uses it to choose from its configured list.
+- **Fresh checks.** A new approval, and starting or recovering a run, ask InvenTree themselves before their transaction opens. Repeating an accepted approval or start doesn't, because it only returns the first result.
+- **Live connections** ask at each heartbeat whether their session still has access, and close when it doesn't.
+- **Database use.** No transaction or pooled connection is held while InvenTree is asked.
+
+Archives leave out session and sign-in rows, and a restore deletes any it finds.
+
 ## Manual capture boundary
 
 Capture owns batches, physical lots, shared Part proposals, selections and immutable human notes. Preserve omission, inheritance, explicit clear and unknown as distinct states. Bind edits to the accepted revision. Keep read observations separate from human decisions.
@@ -157,7 +176,7 @@ Status is an observation. Scope, observation age, work coverage and command auth
 ## Explicit native conversation replacement
 
 `processing/sessions/session-replacement.service.ts` owns the revision-checked replacement command for terminal or non-resumable session attempts, including the Examine lead.
-It locks current capture/media and the processing lane/job/attempt, verifies the session state and absence of a held agent slot, then creates a fresh scoped attempt while retaining lineage history and pending input.
+It locks current capture/media and the processing lane/job/attempt, verifies the session state and absence of a held agent slot, then creates a fresh scoped attempt while retaining lineage history and pending input. Chat sent to the old session through that lot, and never given to it, moves to the replacement in the same transaction.
 `processing/start-fresh-eligibility.service.ts` runs every refusal the command makes before its first write as a read: the profile, an archived batch, a retired lot, unready or oversized media, a session that isn't stopped, a slot still held by any attempt of the job, Inventory's predecessors, a stale pinned identity and, through `prepareSessionAttempt` shared with the command, a retired profile or stage, missing agent settings, an oversized input and an unconfigured runner channel.
 It reads capture, media and settings once per read and takes no locks; the command still checks everything in its transaction, and agent settings aren't on a batch's event stream.
 Adapter policy and private conversation provenance are owned by [agents](src/agents/ARCHITECTURE.md). Replacement never grants inventory effects or live qualification.

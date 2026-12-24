@@ -139,10 +139,15 @@ describe('stale-slots', () => {
 
   /**
    * The probe names the turn's command in the same bytes the turn sent, as the guest digests both
-   * (`commandDigest` over `JSON.stringify`), and asks for the removal proof.
+   * (`commandDigest` over `JSON.stringify`), and asks for the removal proof. `offered` is what
+   * the probe adds for a guest that offered it.
    */
-  function assertSameCommand(probe: Record<string, unknown>, command: Record<string, unknown>) {
-    assert.deepEqual(Object.keys(probe), ['inspectTerminal', 'requireReap'])
+  function assertSameCommand(
+    probe: Record<string, unknown>,
+    command: Record<string, unknown>,
+    offered: string[] = [],
+  ) {
+    assert.deepEqual(Object.keys(probe), ['inspectTerminal', 'requireReap', ...offered])
     assert.strictEqual(probe.requireReap, true)
     assert.strictEqual(JSON.stringify(probe.inspectTerminal), JSON.stringify(command))
   }
@@ -355,7 +360,8 @@ describe('stale-slots', () => {
       })
       const packet = await reads.mock.results[0].value
       assert.ok(packet)
-      assertSameCommand(packet, command)
+      // The real guest offers to say why it refuses.
+      assertSameCommand(packet, command, ['turn_faults'])
       assert.strictEqual(providerStarts, 0)
       await until(
         async () => next.output(),

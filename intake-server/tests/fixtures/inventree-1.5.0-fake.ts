@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { sequenceNamed } from '../support/inventree-recordings.ts'
+import { pickerRead } from './inventree-1.5.0-pickers.ts'
 import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   answer,
@@ -134,6 +135,11 @@ const RECORDED_ROUTES: Route[] = [
   { method: 'GET', path: PART_IMAGE_FILE },
 ]
 
+/** What Capture's pickers read, recorded too. `/5` answers these from its own table. */
+const PICKER_ROUTES: Route[] = [
+  { method: 'GET', path: /^\/api\/(stock\/location|company)\/([1-9][0-9]*\/)?$/ },
+]
+
 /**
  * The routes `/4` needs beyond those, carried over from the `/3` scope. Each keeps the owned
  * fake's answer (Match, effects and record fakes) and is unrecorded unless its note says so.
@@ -144,10 +150,10 @@ const OWNED_FAKE_ROUTES: Route[] = [
     method: 'GET',
     path: /^\/api\/(part|company\/part\/manufacturer|company\/part|stock|parameter|attachment|part\/category\/parameters)\/$/,
   },
-  // Part, location and catalogue record reads: owned-fake shapes, a subset of InvenTree's fields.
+  // Part and catalogue record reads: owned-fake shapes, a subset of InvenTree's fields.
   {
     method: 'GET',
-    path: /^\/api\/(part|part\/category|parameter\/template|part\/category\/parameters|company|stock\/location|parameter|company\/part\/manufacturer|company\/part)\/[1-9][0-9]*\/$/,
+    path: /^\/api\/(part|part\/category|parameter\/template|part\/category\/parameters|parameter|company\/part\/manufacturer|company\/part)\/[1-9][0-9]*\/$/,
   },
   // Part create stores tags as `sequence_part_tag_writes.json` records; the reply is a subset.
   { method: 'POST', path: /^\/api\/part\/$/ },
@@ -317,12 +323,7 @@ async function deleteAttachments(
 
 /** A record a run can make other than a Part or stock item, which `deletePart` and `deleteItem` take. */
 export type OwnRecordModel =
-  | 'attachment'
-  | 'parameter'
-  | 'manufacturer'
-  | 'supplier'
-  | 'location'
-  | 'company'
+  'attachment' | 'parameter' | 'manufacturer' | 'supplier' | 'location' | 'company'
 
 /**
  * Someone deletes one record in InvenTree, leaving the Part or stock item it is on. Read from the
@@ -337,22 +338,25 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     return
   }
   if (model === 'location' || model === 'company') {
-    const deleted = await pool.query<{ parent: string | null }>(
-      "DELETE FROM fake_record WHERE pk = $1 AND family = $2 RETURNING body->>'parent' AS parent",
+    const deleted = await pool.query<{ parent: string | number | null }>(
+      "DELETE FROM fake_record WHERE pk = $1 AND family = $2 RETURNING body->'parent' AS parent",
       [pk, model],
     )
+    const parent = deleted.rows[0]?.parent ?? null
     if (model === 'location') {
-      await pool.query('INSERT INTO fake_deleted_location (pk) VALUES ($1) ON CONFLICT DO NOTHING', [
-        pk,
-      ])
+      await pool.query(
+        'INSERT INTO fake_deleted_location (pk) VALUES ($1) ON CONFLICT DO NOTHING',
+        [pk],
+      )
       await pool.query('UPDATE fake_stock SET location = $2 WHERE location = $1', [
         pk,
-        deleted.rows[0]?.parent ?? null,
+        parent === null ? null : String(parent),
       ])
+      // `/5` keeps a parent's PK as a number, and earlier behaviours as the text that was sent.
       await pool.query(
-        `UPDATE fake_record SET body = jsonb_set(body, '{parent}', coalesce(to_jsonb($2::text), 'null'))
+        `UPDATE fake_record SET body = jsonb_set(body, '{parent}', $2::jsonb)
          WHERE family = 'location' AND body->>'parent' = $1`,
-        [pk, deleted.rows[0]?.parent ?? null],
+        [pk, JSON.stringify(parent)],
       )
     }
     return
@@ -537,8 +541,8 @@ export async function inventreeFakeRequest(
   const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
   const path = url.pathname
   const recordedRoute = routed(RECORDED_ROUTES, request.method, path)
-  // TODO(#1140): the location and supplier list searches Capture's pickers send are unrecorded, so they get 501 here.
-  if (!fifth && !recordedRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
+  const fourthRoute = routed([...PICKER_ROUTES, ...OWNED_FAKE_ROUTES], request.method, path)
+  if (!fifth && !recordedRoute && !fourthRoute) {
     unmodelled(response, 'route')
     return true
   }
@@ -589,6 +593,13 @@ export async function inventreeFakeRequest(
     // `barcode_scan_miss_reader.json` records the reader scanning; its other writes are not.
     unmodelled(response, 'reader_write')
     return true
+  }
+  if (request.method === 'GET' && !fifth) {
+    const picked = await pickerRead(path, { client: pool, request, query: url.searchParams, fault })
+    if (picked) {
+      answer(response, picked)
+      return true
+    }
   }
   if (request.method === 'POST' && path === '/api/stock/') {
     await stockCreate(pool, response, url, bytes, fault, requestId, fifth)

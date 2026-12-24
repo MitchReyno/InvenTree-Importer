@@ -3,11 +3,11 @@ import { assert, describe, test } from 'vitest'
 import { createdPartWrite, everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { fakeJournal, RUN, type SelectedRecovery } from '#test/support/fake-supported-journal.ts'
 import { supportedStates } from './effects-state.service.ts'
-import { selectedLinks, supportedVerificationOnly } from './effects-recovery.service.ts'
+import { selectedChoices, supportedVerificationOnly } from './effects-recovery.service.ts'
 import { resumable } from './state-rules.ts'
 
 // The fake journal holds no link; `runner.service.integration.test.ts` selects a link's own
-// recoveries on a real one, and `link-recovery.test.ts` has the rule.
+// recoveries on a real one, and `step-recovery.test.ts` has the rule.
 describe('effects-recovery', () => {
   const run = everyEffectPlan()
   const { plan, keys } = run
@@ -45,11 +45,11 @@ describe('effects-recovery', () => {
     assert.ok(resumable(stateOf(RESUME.operationKey)))
   })
 
-  test('a start and a resume are not link choices, and no state is read to tell', async () => {
+  test('a start and a resume are not step choices, and no state is read to tell', async () => {
     const { client, queries, unknown } = await partCreated()
-    assert.strictEqual(await selectedLinks(client, RUN, plan, []), 'other')
+    assert.strictEqual(await selectedChoices(client, RUN, plan, []), 'other')
     assert.strictEqual(queries.length, 0)
-    assert.strictEqual(await selectedLinks(client, RUN, plan, [RESUME.id]), 'other')
+    assert.strictEqual(await selectedChoices(client, RUN, plan, [RESUME.id]), 'other')
     assert.strictEqual(queries.length, 1)
     assert.match(queries[0].text, /from "executor_supported_recovery"/)
     assert.deepEqual(unknown, [])

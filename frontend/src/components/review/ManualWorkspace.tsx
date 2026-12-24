@@ -120,11 +120,7 @@ export function ManualWorkspace({
     restored: restoredProcessing,
     current: (read) => read.capture_revision === batch.revision,
   })
-  const fieldQuestions = useFieldQuestions(
-    processing,
-    batch.id,
-    stage === 'review' && processingFresh.data?.pipeline === 'match',
-  )
+  const fieldQuestions = useFieldQuestions(processing, batch.id, stage === 'review')
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
   const mountSignal = useMountSignal()
@@ -469,8 +465,8 @@ export function ManualWorkspace({
       )}
       {workspace?.preparations_truncated && (
         <Banner tone="warn">
-          Only the 20 most recent unapproved preparations are considered here. Older exact plans
-          remain retained; prepare current scope again if needed.
+          Changes lists only the most recent unapproved preparations. To approve an older one,
+          prepare its lots again.
         </Banner>
       )}
       {busy && (

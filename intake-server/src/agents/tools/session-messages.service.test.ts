@@ -26,9 +26,10 @@ describe('session messages', () => {
     const principal = sessionPrincipal()
 
     /** What the job and batch retain; a statement's own table says which limit it counts for. */
-    function retained({ proposals = 0, questions = 0, bytes = 0 }) {
+    function retained({ proposals = 0, questions = 0, flags = 0, bytes = 0 }) {
       return client([
         { match: 'FROM public.processing_question_figure', reply: () => [{ bytes: `${bytes}` }] },
+        { match: 'FROM public.processing_lot_flag', reply: () => [{ count: flags }] },
         { match: 'from "processing_proposal"', reply: () => [[proposals]] },
         { match: 'from "processing_question"', reply: () => [[questions]] },
       ])
@@ -52,6 +53,17 @@ describe('session messages', () => {
       })
     })
 
+    test('a lineage raises at most 100 flags, counted apart from its questions', async () => {
+      const { client: last } = await retained({ flags: 99, questions: 100 })
+      const { client: full } = await retained({ flags: 100 })
+      await requireRoom(last, principal, 'flags', 1)
+      assert.deepEqual(await refusal(requireRoom(full, principal, 'flags', 1)), {
+        code: 'capacity_reached',
+        message: 'This session has published its limit of 100 flags.',
+        issues: undefined,
+      })
+    })
+
     test('proposals count per attempt, questions per job and bytes per batch', async () => {
       const { client: db, queries } = await retained({})
       await requireRoom(db, principal, 'proposals', 1)
@@ -66,6 +78,7 @@ describe('session messages', () => {
     // 1,024 more for its answer's summary, and each figure 384.
     for (const { label, figures, retainedBytes } of [
       { label: 'proposals', figures: 0, retainedBytes: 392_604 },
+      { label: 'flags', figures: 0, retainedBytes: 392_604 },
       { label: 'questions', figures: 0, retainedBytes: 391_580 },
       { label: 'questions', figures: 2, retainedBytes: 390_812 },
     ] as const) {

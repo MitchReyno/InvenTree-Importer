@@ -22,7 +22,7 @@ describe('deleted-records', () => {
     })
   }
 
-  for (const kind of ['get_stock', 'create_stock']) {
+  for (const kind of ['get_stock', 'get_tagged_stock', 'create_stock']) {
     test(`a ${kind} read answered as deleted proves that stock item deleted`, () => {
       const deleted = deletedRecords([reply({ kind, step: 'effect_parent', pk: '7101' }, NO_ITEM)])
       assert.ok(deleted.has({ model: 'StockItem', pk: '7101' }))

@@ -26,6 +26,39 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/session/sign-in",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInStarted",
+      "requestSchema": "SignInStart"
+    }
+  ],
+  [
+    "POST /api/v1/session/activity",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInActivity"
+    }
+  ],
+  [
+    "POST /api/v1/session/check",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInChecked"
+    }
+  ],
+  [
+    "POST /api/v1/session/sign-out",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignedOut"
+    }
+  ],
+  [
     "GET /api/v1/inbox",
     {
       "timeoutMs": 45000,
@@ -383,6 +416,23 @@ export const clientOperations = new Map<string, ClientOperation>([
       "timeoutMs": 10000,
       "errorMode": "typed",
       "responseSchema": "FieldQuestions"
+    }
+  ],
+  [
+    "GET /api/v1/batches/{id}/flags",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "LotFlags"
+    }
+  ],
+  [
+    "POST /api/v1/batches/{id}/flags/{flagId}/resolution",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "FlagResolutionReceipt",
+      "requestSchema": "FlagResolution"
     }
   ],
   [

@@ -215,9 +215,14 @@ export function selectHistoryRows(
          SELECT ${INBOX_STREAM}, NULL, i.session_lineage_id, i.session_lineage_id, NULL, i.seq,
                 i.kind, i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
            FROM public.agent_session_inbox i
-          -- One session's: each of its lots' own items that belong to it. Otherwise the job's own
-          -- items, and another lot's while both lots were in one of its sessions.
-          WHERE (CASE WHEN $7::uuid IS NOT NULL THEN EXISTS (
+          -- One session's: the messages sent to it or moved to it, and each of its lots' own items
+          -- naming no session that belong to it. Otherwise the job's own items, and another lot's
+          -- while both lots were in one of its sessions.
+          WHERE (CASE WHEN $7::uuid IS NOT NULL AND i.expected_attempt_id IS NOT NULL THEN
+                   i.expected_attempt_id=$7::uuid OR EXISTS (
+                     SELECT 1 FROM public.agent_session_inbox_handover v
+                      WHERE v.item_id=i.id AND v.to_attempt_id=$7::uuid)
+                 WHEN $7::uuid IS NOT NULL THEN EXISTS (
                    SELECT 1 FROM public.processing_attempt_lot p
                     WHERE p.attempt_id=$7::uuid AND p.job_id=i.session_lineage_id
                       AND ${ownItemInSession('spans', 'p.job_id', '$7::uuid', 'i.created_at')})
@@ -256,6 +261,42 @@ export function selectSessionBrief(client: PoolClient, attemptId: string, jobId:
          JOIN public.processing_input i ON i.id=m.input_id
         WHERE m.attempt_id=$1 AND m.job_id=$2`,
     [attemptId, jobId],
+  )
+}
+
+/**
+ * Every lot of one session with the input it opened from, and how the session that held the lot
+ * before ended: `previous_id` is null when this is the lot's first.
+ */
+export function selectSessionOpenings(client: PoolClient, attemptId: string) {
+  return client.query<{
+    job_id: string
+    lot_id: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+    previous_id: string | null
+    previous_state: ProcessingStateDto | null
+  }>(
+    `SELECT m.job_id, j.subject_id AS lot_id, i.manifest_bytes, i.manifest_digest,
+            prior.attempt_id AS previous_id,
+            (SELECT t.state FROM public.processing_transition t
+              WHERE t.attempt_id=prior.attempt_id AND t.state<>'superseded'
+              ORDER BY t.sequence DESC LIMIT 1) AS previous_state
+       FROM public.processing_attempt_lot m
+       JOIN public.processing_attempt a ON a.id=m.attempt_id
+       JOIN public.processing_job j ON j.id=m.job_id
+       JOIN public.processing_input i ON i.id=m.input_id
+       -- The order of the lot's own history (selectHistoryAttempts).
+       LEFT JOIN LATERAL (
+         SELECT p.attempt_id FROM public.processing_attempt_lot p
+           JOIN public.processing_attempt pa ON pa.id=p.attempt_id
+           JOIN public.agent_session ps ON ps.attempt_id=p.attempt_id
+          WHERE p.job_id=m.job_id AND ps.session_state IS NOT NULL
+            AND (p.joined_at, pa.number, pa.id) < (m.joined_at, a.number, a.id)
+          ORDER BY p.joined_at DESC, pa.number DESC, pa.id DESC LIMIT 1
+       ) prior ON true
+      WHERE m.attempt_id=$1`,
+    [attemptId],
   )
 }
 

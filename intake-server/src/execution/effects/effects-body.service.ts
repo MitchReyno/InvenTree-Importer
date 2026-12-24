@@ -1,5 +1,11 @@
 import type { Pool } from 'pg'
-import { logicalEffectKey, type EffectsPlan, type EffectOperation } from './effects-plan.ts'
+import {
+  logicalEffectKey,
+  type EffectOperation,
+  type EffectsPlan,
+  type EffectsStockOperation,
+} from './effects-plan.ts'
+import { isRealServerVersion } from './effects-version.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { provenDeleted, supportedStates } from './effects-state.service.ts'
 import { recordUsable } from './state-rules.ts'
@@ -9,10 +15,10 @@ export type SupportedCreateBody = Record<string, string | string[] | null | bool
 
 /**
  * The model type a parameter create names: `/3` sends the dotted label, which InvenTree 1.5.0
- * refuses; `/4` sends `part`, as `parameter_create.json` recorded, and reads back `part.part`.
+ * refuses; later ones send `part`, as `parameter_create.json` recorded, and reads back `part.part`.
  */
 export function parameterModelType(plan: Pick<EffectsPlan, 'version'>) {
-  return plan.version === 'bench-effects-plan/4' ? 'part' : 'part.part'
+  return isRealServerVersion(plan.version) ? 'part' : 'part.part'
 }
 
 /** The Part a subject's later effects may be written to, or null while none is known or usable. */
@@ -108,7 +114,7 @@ async function stockCreateBody(
   plan: EffectsPlan,
   part: string | null,
   partOperationKey: string | null,
-  step: { quantity: string; location: string | null; barcode: string },
+  step: Pick<EffectsStockOperation, 'quantity' | 'location' | 'barcode' | 'details'>,
 ): Promise<SupportedCreateBody | null> {
   let resolved = part
   if (resolved === null) {
@@ -122,9 +128,9 @@ async function stockCreateBody(
   if (!resolved) {
     return null
   }
-  // `/4` links the key in its own step after the create (design D4), so the create sends none.
-  return plan.version === 'bench-effects-plan/4'
-    ? { part: resolved, quantity: step.quantity, location: step.location }
+  // The key is linked in its own step after the create, so a real server's create sends none.
+  return isRealServerVersion(plan.version)
+    ? { part: resolved, quantity: step.quantity, location: step.location, ...step.details }
     : { part: resolved, quantity: step.quantity, location: step.location, barcode: step.barcode }
 }
 

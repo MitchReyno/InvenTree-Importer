@@ -11,6 +11,7 @@ import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
+import { isRealServerVersion } from './effects-version.ts'
 
 /**
  * The body of the create a verified record came from, as journalled before it was sent: its digest
@@ -102,13 +103,14 @@ async function matchesPlan(
     const location = step.locationOperationKey
       ? attributed(step.locationOperationKey)
       : step.location
-    const sent =
-      plan.version === 'bench-effects-plan/4'
-        ? { quantity: step.quantity }
-        : { quantity: step.quantity, barcode: step.barcode }
+    const real = isRealServerVersion(plan.version)
+    const sent = real
+      ? { quantity: step.quantity, ...step.details }
+      : { quantity: step.quantity, barcode: step.barcode }
+    // Exactly these fields: an extra one would be compared with the record as if approved.
     return (
       has(sent) &&
-      (plan.version !== 'bench-effects-plan/4' || !('barcode' in body)) &&
+      (!real || Object.keys(body).length === Object.keys(sent).length + 2) &&
       body.part !== null &&
       body.part === (step.part ?? attributed(step.partOperationKey)) &&
       'location' in body &&

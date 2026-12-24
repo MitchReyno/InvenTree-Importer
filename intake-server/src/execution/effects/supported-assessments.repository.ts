@@ -108,7 +108,7 @@ export function selectSupportedAssessments(client: Pool | PoolClient, runId: str
   )
 }
 
-export function selectLinkReceipts(client: Pool | PoolClient, runId: string) {
+export function selectRunReceipts(client: Pool | PoolClient, runId: string) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db

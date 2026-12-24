@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { batchCommands } from '#/test/batch-commands'
+import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { BatchCommandsProvider, type BatchCommands } from '#/context'
 import type { FieldAnswerCommand } from '#/capture/types'
 import { RecordDetail } from './RecordDetail'
@@ -260,5 +261,26 @@ describe('starting the Part an agent-made lot proposes', () => {
       'disabled',
       true,
     )
+  })
+})
+
+describe('what agents flagged on the lot', () => {
+  it('shows on the lot’s own record, and on no other', async () => {
+    const { processing } = flagsClient(batch.id, [problemFlag(lotId)])
+
+    const detail = (record: BatchRecordDto) => (
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={async () => true}
+        disabled={false}
+        reportFor={() => () => undefined}
+      />
+    )
+
+    const view = render(detail(lot({})), { clients: { processing } })
+    expect(await screen.findByRole('button', { name: 'Resolve' })).toBeVisible()
+    view.rerender(detail(lot({ key: 'tag:smd', type: 'tag' })))
+    expect(screen.queryByRole('region', { name: 'Flagged by agents' })).toBeNull()
   })
 })

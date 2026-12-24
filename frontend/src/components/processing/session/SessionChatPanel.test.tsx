@@ -36,7 +36,7 @@ test('the composer queues a message for a finished session', async () => {
   fireEvent.change(field, { target: { value: 'Is the date code readable?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await screen.findByText(/Queued/)
-  expect(send).toHaveBeenCalledWith('Is the date code readable?', expect.any(String))
+  expect(send).toHaveBeenCalledWith('Is the date code readable?', expect.any(String), 'job')
   await waitFor(() => expect(field).toHaveValue(''))
 })
 
@@ -224,12 +224,32 @@ test('offers explicit replacement for an incompatible conversation without losin
     screen.getByRole('textbox', { name: 'Message this session' }),
     'Keep my draft',
   )
-  expect(screen.getByText(/History and queued messages will be kept/)).toBeVisible()
+  expect(
+    screen.getByText(/kept, and messages that this session wasn’t given move to the new one/),
+  ).toBeVisible()
   expect(startFresh).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Start a fresh session' }))
   expect(startFresh).toHaveBeenCalledOnce()
   expect(send).not.toHaveBeenCalled()
   expect(screen.getByRole('textbox', { name: 'Message this session' })).toHaveValue('Keep my draft')
+})
+
+test('Start fresh on one lot of a group says only that lot’s messages move', () => {
+  render(
+    <SessionChat
+      storeKey="batch:grouped"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="resume_unavailable"
+      continuation={{ action: 'fresh', needs: [], stopped: 'resume_unavailable' }}
+      grouped
+      send={vi.fn()}
+      startFresh={vi.fn()}
+    />,
+  )
+
+  expect(screen.getByText(/messages sent through this lot that this session wasn’t/)).toBeVisible()
 })
 
 test('a cancelled session takes no messages', () => {
@@ -414,7 +434,7 @@ test('a typed chat draft survives switching to cancelled and remains in pending-
   expect(box).toHaveValue('Keep across cancellation')
   expect(hasPendingMessages()).toBe(true)
   expect(hasUnsavedDrafts()).toBe(true)
-  expect(pendingMessage('draft:batch:cancel-draft').text).toBe('Keep across cancellation')
+  expect(pendingMessage('draft:batch:cancel-draft|job').text).toBe('Keep across cancellation')
 
   fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
   expect(box).toHaveValue('')
@@ -512,7 +532,7 @@ test('restores the draft to pending-messages without marking unconfirmed on a pr
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   expect(screen.queryByText(/was not confirmed/)).not.toBeInTheDocument()
   expect(box).toHaveValue('Draft kept on refusal')
-  expect(pendingMessage('draft:batch:pre-dispatch-race').text).toBe('Draft kept on refusal')
+  expect(pendingMessage('draft:batch:pre-dispatch-race|job').text).toBe('Draft kept on refusal')
 })
 
 test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keeps the unconfirmed send and draft intact', async () => {
@@ -561,7 +581,9 @@ test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keep
   expect(screen.getByText(/was not confirmed/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Retry this message' })).toBeDisabled()
   expect(box).toHaveValue('Separate draft stays in box')
-  expect(pendingMessage('draft:batch:retry-blocked-race').text).toBe('Separate draft stays in box')
+  expect(
+    pendingMessage('draft:batch:retry-blocked-race|30000000-0000-4000-8000-000000000003').text,
+  ).toBe('Separate draft stays in box')
 })
 
 test('keeps the draft when submit runs after the gate latches but before composer props disable', () => {
@@ -590,7 +612,7 @@ test('keeps the draft when submit runs after the gate latches but before compose
 
   expect(send).not.toHaveBeenCalled()
   expect(box).toHaveValue('Kept if gate latches before re-render')
-  expect(pendingMessage('draft:batch:early-guard-race').text).toBe(
+  expect(pendingMessage('draft:batch:early-guard-race|job').text).toBe(
     'Kept if gate latches before re-render',
   )
 })
@@ -622,7 +644,7 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
   })
 
   expect(box).toHaveValue('Message B in progress')
-  expect(pendingMessage('draft:batch:delayed-refusal-preserves-next').text).toBe(
+  expect(pendingMessage('draft:batch:delayed-refusal-preserves-next|job').text).toBe(
     'Message B in progress',
   )
   expect(await screen.findByText(/Sending “Message A” was not confirmed/)).toBeVisible()
@@ -687,7 +709,7 @@ test('does not resurrect a discarded send when delayed request preparation hits 
   expect(transport).not.toHaveBeenCalled()
   expect(refresh).not.toHaveBeenCalled()
   expect(box).toHaveValue('')
-  expect(pendingMessage('draft:batch:discard-before-refusal').text).toBe('')
+  expect(pendingMessage('draft:batch:discard-before-refusal|job').text).toBe('')
   expect(hasAnyPendingSend()).toBe(false)
 })
 

@@ -87,6 +87,21 @@ function agentChildEnvironment({
   }
 }
 
+/** Sign-in settings for the API child. The addresses are the launcher's own, never the operator's. */
+function signInEnvironment(access, inventoryOrigin, tailnet) {
+  if (access.mode === 'development-key') {
+    return {}
+  }
+  return {
+    INTAKE_ACCESS_MODE: access.mode,
+    // Sign-in must use the server the app reads, so its usual address is the default.
+    INTAKE_SIGN_IN_ISSUER: access.issuer ?? `${inventoryOrigin}/o`,
+    ...(access.clientId ? { INTAKE_SIGN_IN_CLIENT_ID: access.clientId } : {}),
+    ...(access.ownerUserId ? { INTAKE_OWNER_USER_ID: access.ownerUserId } : {}),
+    ...(tailnet ? { INTAKE_PUBLIC_ORIGINS: tailnet.origin } : {}),
+  }
+}
+
 /** The API child's settings, as `pnpm dev` starts it. */
 function apiChildEnvironment({
   resolved,
@@ -96,6 +111,7 @@ function apiChildEnvironment({
   targetEnv,
   targetKind,
   secretsDir,
+  tailnet,
 }) {
   return {
     INTAKE_ORIGIN: publicOrigin,
@@ -107,6 +123,7 @@ function apiChildEnvironment({
     // Lets the connection status name the owned test target.
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,
+    ...signInEnvironment(resolved.access, targetEnv.INTAKE_READ_ORIGIN, tailnet),
     ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
   }
 }

@@ -1,3 +1,4 @@
+import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
@@ -5,7 +6,7 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.service.ts'
-import { stageEffectsDeployed } from '#/review/authority.service.ts'
+import { stageEffectsDeployed, stockDetailsDeployed } from '#/review/authority.service.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -20,6 +21,8 @@ import {
   STAGE_EFFECTS_CAPABILITY,
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
+  FIFTH_EFFECTS_BUILD,
+  OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
@@ -44,6 +47,7 @@ import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -64,14 +68,18 @@ import type { Own } from '@invimport/test-kit/owned'
 
 /**
  * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
- * includes every `/1` effect, `/3` both, and `/4` all three.
+ * includes every `/1` effect, `/3` both, `/4` all three and `/5` everything `/4` has.
  */
 function effectsDeployment(options: {
   effects?: boolean
   records?: boolean
   stage?: boolean
   fourth?: boolean
+  fifth?: boolean
 }) {
+  if (options.fifth) {
+    return { capability: OWNED_FIFTH_EFFECTS_CAPABILITY, build: FIFTH_EFFECTS_BUILD } as const
+  }
   if (options.fourth) {
     return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
   }
@@ -87,8 +95,8 @@ function effectsDeployment(options: {
   return undefined
 }
 
-function manualFakeBehaviour(options: { fourth?: boolean; fifthFake?: boolean }): FakeBehaviour {
-  if (options.fifthFake) {
+function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): FakeBehaviour {
+  if (options.fifth) {
     return 'inventree-1.5.0-fifth'
   }
   return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
@@ -120,15 +128,17 @@ export async function manualFixture(
      */
     fourth?: boolean
     /**
-     * With `fourth`: the fake also answers what `/5` sends, for tests that send it themselves. The
-     * deployment stays `/4`, since the database admits no `owned-fake-effects/5` deployment.
+     * The same for `/5`: an `owned-fake-effects/5` deployment on build `bench-effects/5`, with the
+     * fake also answering what only `/5` sends.
      */
-    fifthFake?: boolean
+    fifth?: boolean
     /**
      * Also serves synthetic Processing on the same disposable database, for connected journeys:
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
      */
     processing?: boolean
+    /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
+    signIn?: boolean
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
      * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
@@ -155,8 +165,8 @@ export async function manualFixture(
    */
   own?: Own,
 ) {
-  if (options.fifthFake && !options.fourth) {
-    throw new Error('fifth_fake_needs_fourth')
+  if (options.fifth && options.fourth) {
+    throw new Error('one_effects_version')
   }
   if (options.sessions) {
     options = { ...options, match: true }
@@ -197,8 +207,9 @@ export async function manualFixture(
   }
   const fakeBehaviour = manualFakeBehaviour(options)
   // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
-  const writerToken = options.fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token'
-  const readerToken = options.fourth ? FAKE_READER_TOKEN : 'owned-fake-token'
+  const realServer = Boolean(options.fourth || options.fifth)
+  const writerToken = realServer ? FAKE_WRITER_TOKEN : 'owned-fake-token'
+  const readerToken = realServer ? FAKE_READER_TOKEN : 'owned-fake-token'
   let fake = await inventoryFake(
     db.pool,
     0,
@@ -258,6 +269,7 @@ export async function manualFixture(
     own?.(() => dropRole(name))
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
+      await grantAccess(db.pool, name)
       await grantCapture(db.pool, name)
       // What the web's reads take without Processing served: a batch's jobs and questions, and
       // its lead's sealed input, which says whether the Match gate applies.
@@ -342,13 +354,23 @@ export async function manualFixture(
     read: (operation) => transport.read(targetBinding, operation),
     targetContextId: identity.context,
   })
+  const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
+  own?.(async () => signIn?.issuer.close())
+  /** Every route the app registered, for tests that walk them. */
+  const routes: { method: string; url: string }[] = []
   let app: ReturnType<typeof createServer> | undefined
   let token = ''
   let historyId = ''
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    const served = signIn?.serve()
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, served?.gate)
+    routes.length = 0
+    app.addHook('onRoute', ({ method, url }) => {
+      routes.push(...[method].flat().map((name) => ({ method: name, url })))
+    })
+    served?.register(app)
     registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,
@@ -377,6 +399,7 @@ export async function manualFixture(
       },
       options.match ? (config as never) : { ...config, channelSecret: '' },
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+      served?.gate.requireFreshAccess,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
@@ -386,7 +409,7 @@ export async function manualFixture(
       config,
       options.processing ? (config as never) : undefined,
       Boolean(store),
-      { stageEffects: stageEffectsDeployed(config) },
+      { stageEffects: stageEffectsDeployed(config), stockDetails: stockDetailsDeployed(config) },
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({
@@ -407,7 +430,10 @@ export async function manualFixture(
     await authenticate()
   }
   async function authenticate() {
-    token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()).csrf_token
+    await signIn?.signIn()
+    const headers = signIn?.headers() ?? {}
+    token = (await (await fetch(`${config.origin}/api/v1/bootstrap`, { headers })).json())
+      .csrf_token
   }
   async function stop() {
     await app?.close()
@@ -424,6 +450,7 @@ export async function manualFixture(
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
+        ...signIn?.headers(),
         ...Object.fromEntries(
           Object.entries(levels).filter((entry): entry is [string, string] => !!entry[1]),
         ),
@@ -457,6 +484,10 @@ export async function manualFixture(
     /** Match's reads over the fake, as the API's sweep uses them. */
     matchReader: matchReads,
     http,
+    routes,
+    /** Present with `signIn`. */
+    signIn,
+    csrfToken: () => token,
     start,
     stop,
     authenticate,
@@ -552,6 +583,7 @@ export async function manualFixture(
         throw new Error('manual_fixture_released_by_owner')
       }
       await stop()
+      await signIn?.issuer.close()
       await fake.close()
       for (const connection of connections) {
         await connection.close()

@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { fenceTarget, STAGE_DEPLOYMENT } from '#test/support/fake-executor.ts'
-import { fakeManualBatch } from '#test/support/fake-manual-batch.ts'
+import { fakeManualBatch, LOTS, selection } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import type { ManualConfig } from './authority.service.ts'
 import type { ManualMaterial } from './model.ts'
@@ -76,6 +76,24 @@ describe('selection.service', () => {
       fenceTarget(switched.tables, { switched: true })
       switched.config.deploymentId = STAGE_DEPLOYMENT
       assert.deepEqual(await codes(switched), [])
+    })
+
+    test('is blocked by a stock detail its deployment cannot apply, naming the lot', async () => {
+      const batch = fakeManualBatch()
+      batch.tables.capture_selection!.push(
+        selection(9, LOTS[1]!, 'stock_batch', { mode: 'set', value: '9402' }),
+      )
+      const { issues, material } = await check(batch)
+
+      assert.deepEqual(
+        issues.map(({ code, lot_id }) => [code, lot_id]),
+        [['stock_details_unavailable', LOTS[1]]],
+      )
+      assert.deepEqual(material.stockDetails.get(LOTS[1]!)!.details, { batch: '9402' })
+
+      // Without a deployment the refusal is that alone: which details it applies isn't known.
+      batch.config.deploymentId = undefined
+      assert.deepEqual(await codes(batch), ['unsupported_capability'])
     })
 
     test('must be of the batch as the operator saw it', async () => {

@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
-import { selectLinkReceipts } from './supported-assessments.repository.ts'
-import { selectLinkIntents } from './supported-journal.repository.ts'
+import { selectRunReceipts } from './supported-assessments.repository.ts'
+import { selectRunIntents } from './supported-journal.repository.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import type { LinkFacts } from './link-recovery.ts'
 import { itemBarcodeHash, itemReadSpecification, keyHash } from './stock-scan.ts'
@@ -15,8 +15,8 @@ export async function linkFactsFor(client: Pool | PoolClient, runId: string, pla
   if (!links.length) {
     return facts
   }
-  const intents = await selectLinkIntents(client, runId)
-  const receipts = await selectLinkReceipts(client, runId)
+  const intents = await selectRunIntents(client, runId)
+  const receipts = await selectRunReceipts(client, runId)
   for (const link of links) {
     const own = intents.filter((row) => row.operationKey === link.operationKey)
     const sent = own.filter((row) => row.kind === 'create' && row.certainty !== 'none')

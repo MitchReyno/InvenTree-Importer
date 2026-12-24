@@ -22,6 +22,9 @@ import type {
   SessionHistoryDto,
   SessionReplacementDto,
   BatchMatchDto,
+  FlagResolutionDto,
+  FlagResolutionReceiptDto,
+  LotFlagsDto,
   MatchAnswerDto,
   MatchAnswerReceiptDto,
   MatchBatchAnswerDto,
@@ -38,8 +41,17 @@ export interface ProcessingClient {
   /** One turn's redacted raw output. */
   rawOutputTurn?(attemptId: string, turn: string, signal?: AbortSignal): Promise<RawOutputTurnDto>
   read(batchId: string): Promise<ProcessingSnapshotDto>
-  /** Each asked field's question in a `/7` batch. */
+  /** Each asked field's question. */
   fieldQuestions?(batchId: string): Promise<FieldQuestionsDto>
+  /** The open problems and suggestions agents flagged on the batch's live lots. */
+  flags?(batchId: string): Promise<LotFlagsDto>
+  /** Resolves a problem, with a reason, or dismisses a suggestion. */
+  resolveFlag?(
+    batchId: string,
+    flagId: string,
+    input: FlagResolutionDto,
+    key: string,
+  ): Promise<FlagResolutionReceiptDto>
   start(
     batchId: string,
     input: ProcessingStartDto,
@@ -75,7 +87,7 @@ export interface ProcessingClient {
     before?: string,
     attemptId?: string,
   ): Promise<SessionHistoryDto>
-  /** Session profiles only: the brief a `/7` attempt of a session started from. */
+  /** Session profiles only: the brief an attempt of a session started from. */
   brief?(batchId: string, jobId: string, attemptId: string): Promise<SessionHistoryBriefDto>
   /** The Images step's review: each lot's Images proposals and its confirmed images. */
   images?(batchId: string): Promise<ProcessingImagesReviewDto>
@@ -85,7 +97,7 @@ export interface ProcessingClient {
     input: SessionInboxSubmissionDto,
     key: string,
   ): Promise<SessionInboxReceiptDto>
-  /** `/7` batches only: the Match step's lots, outcomes and questions. */
+  /** The Match step's lots, outcomes and questions. */
   match?(batchId: string): Promise<BatchMatchDto>
   answerMatch?(
     batchId: string,
@@ -102,7 +114,7 @@ export interface ProcessingClient {
   reopenMatch?(batchId: string, lotId: string, key: string): Promise<MatchCheckReceiptDto>
 }
 /** The Processing steps, with the overview and the app's Match step. */
-export type ProcessingView = 'overview' | 'examine' | 'research' | 'images' | 'inventory' | 'match'
+export type ProcessingView = 'overview' | 'examine' | 'research' | 'images' | 'match'
 
 /** The agent-session read Processing shares with the Agents page, for start times and the slot limit. */
 export type AgentsRead = {

@@ -9,6 +9,7 @@ import { insertOutbox } from '#/db/outbox.repository.ts'
 import { sha256 } from '#/digest.ts'
 import { RECOVERY_KIND, DISPATCH_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import { isStepChoice } from '#/execution/effects/step-recovery.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
@@ -18,7 +19,7 @@ import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
-import { cancelRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
+import { cancelRun, loadRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
 import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
 
@@ -35,6 +36,8 @@ export async function runCommand(
     assessment_keys?: string[]
   },
   action: 'start' | 'cancel' | 'recover',
+  /** Refuses unless the operator's access was just checked. It asks InvenTree, so it runs first. */
+  requireFreshAccess?: () => Promise<void>,
 ) {
   const payload = {
     ...input,
@@ -42,6 +45,14 @@ export async function runCommand(
     ...(input.assessment_keys ? { assessment_keys: [...input.assessment_keys].sort() } : {}),
     ...(input.operation_keys ? { operation_keys: [...input.operation_keys].sort() } : {}),
     ...(input.attachment_keys ? { attachment_keys: [...input.attachment_keys].sort() } : {}),
+  }
+  const needsCheck = requireFreshAccess && action !== 'cancel'
+  if (needsCheck && !(action === 'start' && (await startAccepted(pool, config, runId)))) {
+    // This server checks only read permissions, but another could still run what is queued here.
+    if (!config.deploymentId) {
+      fail('run_writes_unavailable', 409)
+    }
+    await requireFreshAccess()
   }
   return transaction(pool, (client) =>
     idempotent(
@@ -186,6 +197,15 @@ export async function runCommand(
   )
 }
 
+/** Whether this run was started already, so starting it again only returns the first result. */
+function startAccepted(pool: Pool, config: ManualConfig, runId: string) {
+  return transaction(pool, async (client) => {
+    await runIdentity(client, config, runId)
+    const dispatches = await selectCommandDispatch(client, await loadRun(client, runId))
+    return dispatches.length > 0
+  })
+}
+
 /** The action a validated `effect_keys` entry selects; the check above already refused others. */
 function requireResumableAction(current: ManualRunDto, key: string) {
   const action = resumableAction(current, key)
@@ -199,7 +219,5 @@ function resumableAction(current: ManualRunDto, key: string) {
   const action = current.supported_effects?.find(
     (effect) => effect.operation_key === key,
   )?.recovery_action
-  const selectable =
-    action === 'resume_effect' || action === 'resend_link' || action === 'settle_without_link'
-  return selectable ? action : null
+  return action === 'resume_effect' || isStepChoice(action) ? action : null
 }

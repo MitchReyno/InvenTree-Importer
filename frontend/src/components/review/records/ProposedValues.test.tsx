@@ -323,7 +323,11 @@ describe('ProposedValues', () => {
       confirm: {
         kind: 'record',
         target: { kind: 'part', part_subject_id: id(11) },
-        operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
+        operation: {
+          op: 'set_name',
+          value: 'Fast switching diode SOD-123',
+          base: 'Switching diode',
+        },
       },
     }
     const record = {
@@ -570,7 +574,7 @@ describe('LocationProposal', () => {
     },
   } as unknown as BatchRecordDto
 
-  it('shows no Inventory ask box on a /7 batch, and reads the location before setting it', async () => {
+  it('offers no message to an agent, and reads the location before setting it', async () => {
     const save = vi.fn(async () => true)
     const observed = {
       id: id(950),
@@ -591,11 +595,10 @@ describe('LocationProposal', () => {
         disabled={false}
         reportFor={reportFor}
         ask={ask}
-        pipeline="match"
       />,
       { commands: { observe } },
     )
-    expect(screen.queryByRole('textbox', { name: /Message Inventory|Ask Inventory/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /^Message |^Ask / })).toBeNull()
     expect(screen.getByText(/proposed from RES-0144’s existing stock/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Confirm for Crystal tray' }))
     expect(observe).toHaveBeenCalledWith('location', '44', context)
@@ -622,7 +625,6 @@ describe('LocationProposal', () => {
         save={save}
         disabled={false}
         reportFor={reportFor}
-        pipeline="match"
       />,
       { commands: { observe: async () => null } },
     )

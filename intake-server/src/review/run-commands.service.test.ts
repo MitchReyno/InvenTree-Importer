@@ -187,4 +187,54 @@ describe('run-commands.service', () => {
     ).rejects.toMatchObject({ code: 'not_found' })
     assert.lengthOf(tables.executor_cancel!, 0)
   })
+
+  describe('in sign-in mode', () => {
+    /** Each command makes its own check, which `refuse` fails. */
+    function signedIn(world?: World, { deployment = true, refuse = false } = {}) {
+      const run = start(world)
+      const config = { ...run.config, deploymentId: deployment ? testId('d', 1) : undefined }
+      let checks = 0
+      const check = async () => {
+        checks += 1
+        if (refuse) {
+          throw new Error('refused')
+        }
+      }
+      const command = (action: 'start' | 'cancel' | 'recover', input: Partial<Input> = {}) =>
+        runCommand(
+          run.pool,
+          config,
+          RUN.runId,
+          action,
+          { expected_run_revision: '1', ...input },
+          action,
+          check,
+        )
+      return { ...run, command, checks: () => checks }
+    }
+
+    test('a start checks access first, and a refusal queues nothing', async () => {
+      const allowed = signedIn()
+      assert.deepEqual(await allowed.command('start'), ACCEPTED)
+      assert.deepEqual(await allowed.command('start'), ACCEPTED, 'repeating it needs no check')
+      assert.strictEqual(allowed.checks(), 1)
+
+      const refused = signedIn(undefined, { refuse: true })
+      await expect(refused.command('start')).rejects.toThrow('refused')
+      assert.lengthOf(refused.dispatches(), 0)
+    })
+
+    test('a server that can’t write starts and recovers nothing, but can cancel', async () => {
+      const { command, checks, dispatches } = signedIn(undefined, { deployment: false })
+      const unavailable = { code: 'run_writes_unavailable' }
+
+      await expect(command('start')).rejects.toMatchObject(unavailable)
+      await expect(command('recover', { operation_keys: [SECOND] })).rejects.toMatchObject(
+        unavailable,
+      )
+      assert.lengthOf(dispatches(), 0)
+      assert.deepEqual(await command('cancel'), ACCEPTED)
+      assert.strictEqual(checks(), 0)
+    })
+  })
 })

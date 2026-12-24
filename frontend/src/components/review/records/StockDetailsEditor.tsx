@@ -29,7 +29,8 @@ import {
   type StockEdits,
 } from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
-import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
+import { STOCK_DETAILS_UNAPPLIED } from '#/capture/stock-details-note'
+import { FieldChanged } from '#/components/capture/FieldChanged'
 import { SaveRow, useRecordSave, type Save } from './draft'
 import { StockFieldUndecided } from './StockFieldUndecided'
 
@@ -134,7 +135,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
     const mode = modes[field]
     if (conflict) {
       return (
-        <StockFieldChanged
+        <FieldChanged
           label={label}
           now={conflict.now}
           disabled={off}
@@ -159,12 +160,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
   return (
     <Fieldset disabled={disabled}>
       <Legend>Stock details</Legend>
-      {unapplied && (
-        <Small>
-          Not applied by this deployment yet: stock is added to InvenTree without these details.
-          They are kept with the batch.
-        </Small>
-      )}
+      {unapplied && <Small>{STOCK_DETAILS_UNAPPLIED}</Small>}
       <Grid>
         <TextField
           label="Stock batch"

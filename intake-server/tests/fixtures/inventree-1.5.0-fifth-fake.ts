@@ -4,6 +4,7 @@ import { transaction } from '#/db/database.ts'
 import {
   catalogueDetail,
   categoryList,
+  companiesKnown,
   companyList,
   createCategory,
   createCompany,
@@ -32,13 +33,19 @@ import {
 } from './inventree-1.5.0-front-door.ts'
 import { createParameter, parameterDetail, patchParameter } from './inventree-1.5.0-parameters.ts'
 import {
+  LOCATIONS,
+  locationDetail,
+  locationList,
+  SUPPLIERS,
+  supplierList,
+} from './inventree-1.5.0-pickers.ts'
+import {
   choiceRefusal,
   companyPartDetail,
   createCompanyPart,
   createLocation,
   createPart,
   FIFTH_TABLES,
-  locationDetail,
   partDetail,
   patchPartImage,
 } from './inventree-1.5.0-records.ts'
@@ -91,6 +98,13 @@ async function partList(turn: Turn): Promise<Answer> {
   }
   const results = [{ pk: 29, name: 'Existing Part 29' }]
   return { status: 200, body: { count: 1, next: null, previous: null, results } }
+}
+
+/** The supplier picker's list, or the companies of one name. */
+async function companies(turn: Turn): Promise<Answer> {
+  return turn.query.has('is_supplier')
+    ? supplierList(turn, await companiesKnown(turn.client))
+    : companyList(turn)
 }
 
 /**
@@ -169,7 +183,6 @@ const NEWEST_LAST = { ordering: is('upload_date') }
  * decision (D3 to D5) it was read from. A row without a handler is answered as `/4`'s behaviour
  * answers it.
  */
-// TODO(#1140): the location and supplier lists Capture's pickers send are unrecorded, so no row has them.
 export const FRONT_DOOR: FrontDoorRow[] = [
   { method: 'GET', path: /^\/api\/$/, from: 'api_root.json' },
   { method: 'GET', path: /^\/api\/user\/me\/(roles\/)?$/, from: 'user_me_*.json' },
@@ -217,9 +230,9 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'company',
-    [paged(NAMED, { is_manufacturer: is('true') })],
-    'company_list_*.json, D4',
-    companyList,
+    [paged(NAMED, { is_manufacturer: is('true') }), SUPPLIERS],
+    `company_list_*.json, D4, supplier_list*.json, ${TRANSPORT}`,
+    companies,
   ),
   reads('company', TRANSPORT, catalogueDetail('company')),
   creates('company', `manufacturer_create*.json, D4, ${WIRE}`, createCompany, {
@@ -241,7 +254,8 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   reads('company/part', TRANSPORT, companyPartDetail('supplier')),
   creates('company/part', EFFECTS, createCompanyPart('supplier')),
 
-  reads('stock/location', TRANSPORT, locationDetail),
+  lists('stock/location', [LOCATIONS], `location_list*.json, ${TRANSPORT}`, locationList),
+  reads('stock/location', `location_read*.json, ${TRANSPORT}`, locationDetail),
   creates('stock/location', EFFECTS, createLocation),
 
   lists('stock', [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text })], TRANSPORT),
@@ -301,6 +315,8 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
     reply: ({ pk }) => [{ pk }, { pk: '7777' }, { pk: 'invalid' }],
   },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
+  manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
+  supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },
   record_malformed: { stored: 'record_create', reply: pkAlone },
   record_multiple: { stored: 'record_create', reply: ({ pk }) => [{ pk }, { pk: '7777' }] },
   record_without_image: {

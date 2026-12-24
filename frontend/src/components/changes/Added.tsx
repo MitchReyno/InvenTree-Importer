@@ -102,8 +102,13 @@ export function Added({
 
   const activity = roundsActivity(runs)
 
+  // A shortened list can leave out the preparation that holds the lot.
+  const readyReason = workspace.preparations_truncated
+    ? 'Ready, not in a preparation listed here'
+    : 'Ready, not prepared yet'
+
   const notIncludedReason = (lotId: string) =>
-    ready.includes(lotId) ? 'Ready, not prepared yet' : 'Not prepared'
+    ready.includes(lotId) ? readyReason : 'Not prepared'
 
   return (
     <Layout>

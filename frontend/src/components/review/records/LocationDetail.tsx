@@ -19,7 +19,6 @@ import {
   stockQuantityText,
 } from '#/records/locations'
 import { color, space, typeVar } from '#/theme/generated/tokens'
-import { AskControl } from './AskControl'
 
 const TYPE_NOT_READ =
   'Location types aren’t read from InvenTree yet, so this location’s type and its description aren’t shown.'
@@ -31,13 +30,10 @@ type Props = {
   records: readonly BatchRecordDto[]
   /** The target's current values, read while a mapped location is open. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
-  /** Sends a message to an Inventory session working on one of the location's lots. */
-  ask?: (text: string, key: string) => Promise<void>
-  report?: (dirty: boolean) => void
 }
 
 /** A stock location's path, why the batch uses it, its type, and the stock going there. */
-export function LocationDetail({ batch, record, records, existing, ask, report }: Props) {
+export function LocationDetail({ batch, record, records, existing }: Props) {
   const typeId = useId()
   const use = locationUse(batch, record)
   const path = locationPath(batch, record, existingRead(existing))
@@ -84,16 +80,6 @@ export function LocationDetail({ batch, record, records, existing, ask, report }
           })}
         </Stock>
       </Section>
-      {ask && (
-        <AskControl
-          step="Inventory"
-          value={record.label}
-          prefill={`Please check the location ${record.label}.`}
-          send={ask}
-          storeKey={`${batch.id}:ask:${record.key}:location`}
-          report={report}
-        />
-      )}
     </>
   )
 }

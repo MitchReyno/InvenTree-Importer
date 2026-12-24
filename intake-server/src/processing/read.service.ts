@@ -101,6 +101,7 @@ type RetainedQuestionRow = {
   specBytes: Buffer
   specDigest: Buffer
   askedAt: Date | null
+  blocksApproval: boolean
   commandId: string
   manifestDigest: Buffer
   envelopeBytes: Buffer
@@ -167,6 +168,7 @@ async function questionsByJob(
         specBytes: row.spec_bytes,
         specDigest: row.spec_digest,
         askedAt: row.asked_at,
+        blocksApproval: row.blocks_approval,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
         envelopeBytes: row.envelope_bytes,
@@ -220,6 +222,7 @@ function projectQuestionsForJob(
   }
   return questions.map((question) => {
     const stale = staleOpenQuestion(question, { state: currentState, attemptId: job.attemptId })
+    const blocks = question.blocksApproval && question.state === 'open' && !stale
     return {
       id: question.id,
       job_id: question.jobId,
@@ -229,6 +232,7 @@ function projectQuestionsForJob(
       state: stale ? 'superseded' : question.state,
       ...questionContent(question, job.subjectId, batchSubjects, figureStates),
       ...(question.askedAt ? { asked_at: question.askedAt.toISOString() } : {}),
+      ...(blocks ? { blocks_approval: true as const } : {}),
     }
   })
 }
