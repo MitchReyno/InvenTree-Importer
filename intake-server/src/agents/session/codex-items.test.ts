@@ -64,7 +64,7 @@ describe('codex-items', () => {
     assert.isUndefined(refusedItem(listing('list_mcp_resources', failed)))
   })
 
-  test('a listing is allowed only while its arguments name no server', () => {
+  test('a listing on the codex server is allowed only while its arguments name no server', () => {
     for (const named of [null, {}, { server: null }, { server: '' }, { server: ' ' }]) {
       const item = listing('list_mcp_resources', { arguments: named })
       assert.isUndefined(refusedItem(item), JSON.stringify(named))
@@ -83,7 +83,70 @@ describe('codex-items', () => {
     }
   })
 
-  test('the listing names are refused on any other server, and by any other item type', () => {
+  test("a listing that names the app's own server is allowed as it starts and fails", () => {
+    const named = { server: 'intake', arguments: { server: 'intake' } }
+    // The app's server has no resources, so Codex reports the call as failed.
+    const failed = { status: 'failed', error: { message: 'resources/list failed' }, durationMs: 7 }
+    for (const policy of [host, guest]) {
+      for (const [tool] of LISTINGS) {
+        assert.isUndefined(refusedItem(listing(tool, named), policy), tool)
+        assert.isUndefined(refusedItem(listing(tool, { ...named, ...failed }), policy), tool)
+      }
+    }
+    // The name is the session's own server's, not a fixed one.
+    const renamed = { ...host, server: 'bench' }
+    const bench = { server: 'bench', arguments: { server: 'bench' } }
+    assert.isUndefined(refusedItem(listing('list_mcp_resources', bench), renamed))
+    assert.ok(refusedItem(listing('list_mcp_resources', named), renamed))
+  })
+
+  test("only the app server's exact name, alone, makes a listing on it allowed", () => {
+    for (const [tool] of LISTINGS) {
+      for (const policy of [host, guest]) {
+        for (const named of [
+          undefined,
+          null,
+          'intake',
+          ['intake'],
+          {},
+          { server: undefined },
+          { server: null },
+          { server: '' },
+          { server: ' ' },
+          { server: ' intake ' },
+          { server: 'Intake' },
+          { server: 'codex' },
+          { server: 'other' },
+          { server: ['intake'] },
+          { server: { name: 'intake' } },
+          { server: 7 },
+          { server: true },
+          { server: 'intake', cursor: 'x' },
+          { server: 'intake', extra: null },
+          { Server: 'intake' },
+        ]) {
+          const item = listing(tool, { server: 'intake', arguments: named })
+          assert.ok(refusedItem(item, policy), JSON.stringify(named))
+        }
+        for (const server of ['Intake', ' intake', 'intake ', '', null, undefined, ['intake'], 7]) {
+          const item = listing(tool, { server, arguments: { server: 'intake' } })
+          assert.ok(refusedItem(item, policy), `${tool} on ${JSON.stringify(server)}`)
+        }
+      }
+    }
+  })
+
+  test("every other call to the app's server that names it is refused", () => {
+    for (const tool of ['read_mcp_resource', 'list_mcp_resource', 'List_mcp_resources', 'shell']) {
+      for (const args of [{ server: 'intake' }, { server: 'intake', uri: 'x://y' }]) {
+        const item = listing(tool, { server: 'intake', arguments: args })
+        assert.ok(refusedItem(item), tool)
+        assert.ok(refusedItem(item, guest), tool)
+      }
+    }
+  })
+
+  test('a listing that names no server is refused on any other, and by any other item type', () => {
     for (const [tool] of LISTINGS) {
       for (const server of ['intake', 'other', 'Codex', 'codex ', '', null, undefined, ['codex']]) {
         for (const policy of [host, guest]) {

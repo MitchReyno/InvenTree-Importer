@@ -1174,7 +1174,7 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 - **2026-12-23, planning:** Mitch cancelled `bi-080-split-session-turn-and-worker-start` and folded what remained into this change as optional task 9 (PR-G). No delivered or in-progress task changed.
 
-- Task 7 still names a retired-profile claim branch that the current runner no longer has. PR-E re-traces it; task 9 must not restore that branch.
+- Task 7 named a retired-profile claim branch that the current runner no longer has; the [plan refresh](#plan-refresh-against-main) removed it. Task 9 must not restore that branch.
 
 - Carried over from PR #1143's review round 2 as task 9's known traps: the shared runner helpers, the wait's early `'queued'` return, the fence's `SupervisorLockLostError` and `devConfig`'s earlier refusals.
 
@@ -1233,3 +1233,46 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 - **2026-12-23T00:57+11:00, planning:** Codex round 5 on PR #1143 at `5a56af4f` found PR-G's delivery gate still naming the worker suite's old path (N1). Valid; the gate now names the path after BI-077's bridge retirement PR. Rejected: none. The round 4 entry's timestamp is corrected to when it was written.
   - Pre-review impact check: searched this change for `session-worker.functional`; task 9's acceptance and PR-G's gate are the only matches, and both now agree.
+
+## Plan refresh against `main`
+
+- **2026-12-24T13:50+11:00, planning, on `4a27d15f`:** the plan was last checked against the code on 2026-12-07 for tasks 5 to 7. Each remaining task was read again against `main`. The spec delta still holds; the changes are:
+  - Task 5: BI-032 PR-B already added the `refusedWrite` fact and the row that maps an expired wait, so `turn-error.ts` doesn't change. Claude's success is provisional since #1132, so a write refused after it now leaves the drain running; the design says what each later ending gives.
+  - Task 5: when stdin's `error` event is the first notification, the child has to know what was being written. The design now says so; it had said only that the second notification is a no-op.
+  - Tasks 6 and 7: the retired-profile path went with #1063, leaving six paths and three retention sites. #629 moved raw-output storage after settlement, so `retainTurn` writes only the diagnostic and the table decides whether the capture reaches the writer. The bounded wait before settlement no longer exists.
+  - Task 9: both BI-077 PRs it waited for have merged (#1164, #1289). Only PR-E is left.
+  - File names, test commands and test paths follow the source and test moves since. Full PG and functional tiers run in CI, as `AGENTS.md` now requires.
+  - PR-A's delivery box was unticked although #375 merged on 2026-12-08.
+- `pnpm openspec:overlap` reports that BI-032 also changes "Memory exhaustion is its own failure". Known: BI-032's design already says whichever change syncs second merges the two blocks.
+
+### Plan refresh review round 1
+
+- **2026-12-24T13:55+11:00, Codex GPT-6.2 Sol, on `31fddd68e`:** five blocking and two non-blocking findings, all valid, all fixed in the plan.
+  - The stdin `error` rule took an error with no write in flight as an opted-in refusal. It now needs an `'awaitExit'` write in flight.
+  - The login row named only the subscription route; API-key turns give it too.
+  - The plan said a failed poll always fails the delivery; after a success it is only noted.
+  - The raw-output column is the writer's eligibility, not the capture. The observer is separate and is now pinned on its own.
+  - `openingManifest` is exported, not private.
+  - The finished-slice prerequisite on BI-029 is dropped from `.openspec.yaml`, and the design names the core flows.
+  - Impact check: searched the plan for every other statement about in-flight writes, login, failed polls, `stores` and the shared helpers; the design, tasks and spec delta agree.
+
+### Plan refresh review round 2
+
+- **2026-12-24T14:08+11:00, Codex GPT-6.2 Sol, on `0ea006d65`:** three blocking and two non-blocking findings, all valid, all fixed.
+  - The outcome table had no host API-key login row. Task 5 tests it.
+  - The raw-output observer is given the state settlement returned, which a stale turn didn't write.
+  - PR-E's gate put recording after settlement; only finalizing and storing are.
+  - Stale names for the delivery failure flag, and the design's "private" helpers.
+  - Impact check: read every raw-output and login statement in the design, tasks and proposal again.
+
+### Plan refresh review round 3
+
+- **2026-12-24T14:13+11:00, Codex GPT-6.2 Sol, on `46e1f3c66`:** two blocking findings and one non-blocking, all valid, all fixed.
+  - The outcome table now says its rows start with the refusal. An authentication error the adapter read first already wins today.
+  - Finalizing after settlement is the runner's rule. The VM hops finalize once their terminal frame is sent.
+  - Task 5.4 named the wrong document.
+  - Impact check: read the settlement section, PR-E's gate and tasks 6 and 7 together for any other statement about when a capture is finalized.
+
+### Plan refresh review round 4
+
+- **2026-12-24T14:25+11:00, Claude Opus 5.6, on `569e11c9e`:** no blocking finding, seven non-blocking, all valid, all fixed: what a startup timeout and an unstarted turn carry into settlement, a missing case in task 6's list, the wait after a success, the count of shared claim helpers (six), who finalizes a capture, two pieces of evidence task 5 didn't list, and a mis-nested line. These fixes are wording only and were not reviewed again.

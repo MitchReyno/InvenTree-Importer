@@ -1,9 +1,10 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
+import { templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
 import { recordReply } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
+  missingPk,
   modelId,
   notFoundAnswer,
   plainName,
@@ -86,6 +87,10 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
   const fields = hasFields(body, ['template', 'data', 'model_type', 'model_id'])
   if (!fields || !template || !model || body.model_type !== 'part') {
     return unmodelledAnswer('parameter_create_fields')
+  }
+  // `template` is a related field of `ParameterSerializer` (common/serializers.py).
+  if (await templateMissing(client, template)) {
+    return { status: 400, body: { template: [missingPk(template)] } }
   }
   const twin = await client.query(
     `SELECT 1 FROM fake_listed_parameter

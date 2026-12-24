@@ -1,5 +1,5 @@
 {
-  "note": "Query parameter names the pinned InvenTree 1.5.0 (API 530) OpenAPI schema declares for the GET of each Match list path, extracted from /api/schema/. /api/part/category/parameters/ declares only limit and offset: it takes `category` through InvenTree's own view code, not the declared schema, so that name is listed under `undeclared`.",
+  "note": "Query parameter names the pinned InvenTree 1.5.0 (API 530) OpenAPI schema declares for the GET of each Match list path, extracted from /api/schema/. /api/part/category/parameters/ declares only limit and offset: it takes `category` through InvenTree's own view code, not the declared schema, so that name is listed under `undeclared`. The category, parameter template and company paths come from the same version's `docs/InvenTree API.yaml`.",
   "inventree": "1.5.0",
   "api_version": 530,
   "paths": {
@@ -201,6 +201,52 @@
       "search",
       "tags",
       "upload_user"
+    ],
+    "/api/part/category/": [
+      "cascade",
+      "depth",
+      "exclude_tree",
+      "limit",
+      "name",
+      "offset",
+      "ordering",
+      "parent",
+      "path_detail",
+      "search",
+      "starred",
+      "structural",
+      "top_level"
+    ],
+    "/api/parameter/template/": [
+      "checkbox",
+      "enabled",
+      "exists_for_model",
+      "exists_for_model_id",
+      "exists_for_related_model",
+      "exists_for_related_model_id",
+      "for_model",
+      "has_choices",
+      "has_units",
+      "limit",
+      "model_type",
+      "name",
+      "offset",
+      "ordering",
+      "search",
+      "unique",
+      "units"
+    ],
+    "/api/company/": [
+      "active",
+      "is_customer",
+      "is_manufacturer",
+      "is_supplier",
+      "limit",
+      "name",
+      "offset",
+      "ordering",
+      "search",
+      "tags"
     ],
     "/api/part/category/parameters/": ["limit", "offset"]
   },

@@ -2,6 +2,7 @@ import { assert, describe, expect, test } from 'vitest'
 import {
   inventoryBody,
   recordGone,
+  refusedFields,
   responseObject,
   responsePk,
   stockMatches,
@@ -107,6 +108,20 @@ describe('response', () => {
       assert.throws(() => responseObject(Buffer.from(text)))
     }
     assert.throws(() => responseObject(Buffer.from([0x7b, 0xff, 0x7d])))
+  })
+
+  test('a refusal names the fields it is about', () => {
+    const refused = (name: string) => refusedFields(bytes(caseNamed(name).response.body))
+    assert.deepEqual(refused('template_create_units_invalid'), ['units'])
+    assert.deepEqual(refused('template_create_duplicate_name'), ['name'])
+    // A rule over several fields names none of them.
+    assert.deepEqual(refused('category_create_duplicate_under_parent'), [])
+    const many = Object.fromEntries([...'abcdefghij'].map((name) => [name, ['Invalid']]))
+    assert.lengthOf(refusedFields(bytes(many)), 8)
+    assert.deepEqual(refusedFields(bytes({ 'not a field': ['x'], units: ['x'] })), ['units'])
+    for (const unreadable of [null, Buffer.from('<html>'), bytes(['units'])]) {
+      assert.deepEqual(refusedFields(unreadable), [])
+    }
   })
 
   test('a PK is a positive whole number, as a number or its own text', () => {

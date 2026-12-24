@@ -18,9 +18,12 @@ InvenTree's uniqueness key, a manufacturer draft with a supplier company draft's
 to unknown drafts. A create may carry a `then` record
 edit, applied in the same revision, so Review drafts and chooses in one save. A Part's capture spec
 names drafts by `{draft_id, kind}`; `validatePartSpec` checks them, the review model blocks such a
-Part with `catalogue_draft_unplanned` until `/5` plans creates, and the records read lists each
+Part with `catalogue_draft_unplanned` unless the deployment plans creates (`/5`), and the records read lists each
 draft as a new record, offering "create as draft" only while `catalogueDraftsDeployed` (the
-`catalogue_create` capability, admitted by no deployment yet) holds. For local runs against the
+`catalogue_create` capability, which only `/5` admits) holds. `review/catalogue-material.ts` checks the drafts a selected lot's Part needs against what InvenTree would refuse
+(`catalogue_draft_refused`). Preparation then checks a new Part's values against its drafts' choices
+(`catalogue_value_refused`) and looks for a record that is already there (`catalogue_record_exists`; [catalogue creates](src/execution/effects.md#effects-plan-5-catalogue-creates)).
+For local runs against the
 owned test fake, `INTAKE_TEST_CATALOGUE_CREATION=owned_test` admits it; `config.ts`
 `catalogueCreationSwitch` refuses to start with the switch set for any other target.
 
@@ -79,13 +82,13 @@ The capture observation command takes the proposal's `target_context_id` and ref
 
 `review/preparation/preparation-tree.ts` serves `GET /api/v1/preparations/:id/tree` (`PreparationTree`): each record a retained preparation creates or uses (categories, companies, Parts, manufacturer and supplier parts, parameters, locations, stock items and attachments), once each, with a parent (its category, Part or stock item) and, for a stock item, its location, so the By type and Tree views read one list.
 It is computed when read from the stored plan and preview, for every plan version (`bench-stock-plan/1`, `bench-media-plan/1`, `bench-effects-plan/1`, `/2` and `/3`; another version gives `nodes: null`), and writes nothing, so the replayed preparation bytes are untouched.
-Catalogue names come from the batch's retained observations, since the plan keeps only keys; a missing one reads as its primary key.
+Catalogue names come from the batch's retained observations, since the plan keeps only keys; a missing one reads as its primary key. A `/5` plan's new categories, templates, category links and manufacturers are nodes too (`preparation/catalogue-tree.ts`), and one an earlier run made reads as existing.
 A location or company made by an earlier run is listed once, by its pk. A plan never rewrites an existing record's own fields; an existing Part that gains a file reads as `update` with a `changes` list (field, before and after).
 A `/3` plan's Part image and datasheet fill are attachment nodes naming their evidence, and a parameter fill is a parameter node with its template and value (`update` when it fills an existing empty row), each under the Part it writes to, which they mark as updated.
 `complete` says whether the nodes show every write the plan makes (each effect, stock line and stock attachment, by `accountsForPlan`); Changes approves only a preparation whose tree is complete.
 Lots of the batch the preparation does not hold, and not yet approved, follow as `not_ticked` stock nodes under their Part where the tree has it, each with the operator review's reason (excluded with its reason, the first blocking issue, changed since review, needs review, else not ticked).
 
-A run's supported effect carries `rejected: true` when its latest create got a validation error (400) and no record is attributed to it (`execution/effects/effects-state.service.ts`); other client errors, such as 401, 403 or 429, say nothing about the value and are not marked.
+A run's supported effect carries `rejected: true` when its latest create got a validation error (400) and no record is attributed to it (`execution/effects/effects-state.service.ts`); other client errors, such as 401, 403 or 429, say nothing about the value and are not marked. A refused `/5` catalogue create also names the fields InvenTree objected to (`refused_fields`).
 Certainty is unchanged (still unknown), so recovery and the run's state are as before: the round stays `recovery_required` and holds its source, and the flag only lets Added say what InvenTree refused.
 Settling a refused create so a corrected value can be sent is future executor work.
 

@@ -7,7 +7,7 @@ import {
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
-import { Quantity, validate, type InventoryPartSpecDto } from '@invimport/contracts'
+import { Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { id, pk, contributionBarcode, type StockPlan } from '#/execution/plan.ts'
@@ -16,7 +16,22 @@ import {
   type MediaPlanEvidence,
   type AttachmentOperation,
 } from '#/execution/media-plan.ts'
-import { logicalEffectKey, planRecord as record } from './effects-keys.ts'
+import {
+  logicalEffectKey,
+  planRecord as record,
+  recordPrior,
+  type RecordPrior,
+} from './effects-keys.ts'
+import {
+  catalogueCreates,
+  catalogueTarget,
+  partCatalogueKeys,
+  plannedReference,
+  referenceInput,
+  type CatalogueBinding,
+  type CatalogueCreateKind,
+} from './catalogue-plan.ts'
+import { checkCatalogueUse, decodeCatalogue } from './catalogue-decode.ts'
 import {
   FIFTH_EFFECTS_VERSION,
   FOURTH_EFFECTS_VERSION,
@@ -33,7 +48,7 @@ import {
   type StageEffectKind,
 } from './stage-effects-scope.ts'
 
-export { logicalEffectKey, FIFTH_EFFECTS_VERSION }
+export { logicalEffectKey, FIFTH_EFFECTS_VERSION, type RecordPrior }
 
 export const EFFECTS_BUILD = 'bench-effects/1'
 export const EFFECTS_CAPABILITY = 'owned-fake-effects/1'
@@ -80,6 +95,7 @@ export type EffectKind =
   | 'part_attachment'
   | 'create_location'
   | 'create_company'
+  | CatalogueCreateKind
   | StageEffectKind
   | StockStepKind
 
@@ -157,11 +173,6 @@ export function isEffectsPlan<T extends { version: string }>(
   return isEffectsVersion(plan.version)
 }
 
-export interface RecordPrior {
-  runId: string
-  intentId: string
-  pk: string
-}
 /** A new location's parent is an existing observed location, never another draft. */
 export interface LocationSpec {
   name: string
@@ -189,9 +200,10 @@ export interface CompanyBinding {
 }
 export interface PartBinding {
   subjectId: string
-  spec: InventoryPartSpecDto
+  /** Only a `/5` spec may name catalogue drafts; `catalogue` holds each. */
+  spec: CapturePartSpecDto
   specDigest: string
-  prior: null | { runId: string; intentId: string; pk: string }
+  prior: RecordPrior | null
 }
 export interface EffectOperation {
   operationKey: string
@@ -239,9 +251,11 @@ export interface EffectsPlan extends Omit<
   partImages?: PartImageBinding[]
   /** `/3` only. */
   gapsFills?: GapsFill[]
+  /** `/5` only: the catalogue drafts its Parts use, each after the ones it names. */
+  catalogue?: CatalogueBinding[]
 }
 
-export function partSpecDigest(spec: InventoryPartSpecDto) {
+export function partSpecDigest(spec: CapturePartSpecDto) {
   return sha256(canonical(spec)).toString('hex')
 }
 
@@ -294,10 +308,17 @@ export function recordEffects(
   ]
 }
 
-export function partEffects(binding: PartBinding): EffectOperation[] {
+export function partEffects(
+  binding: PartBinding,
+  catalogue: readonly CatalogueBinding[] = [],
+): EffectOperation[] {
   if (binding.prior) {
     return []
   }
+
+  const named = (field: string, reference: Parameters<typeof plannedReference>[0]) =>
+    referenceInput(field, catalogueTarget(catalogue, plannedReference(reference)!))
+
   const subject = binding.subjectId
   const createKey = logicalEffectKey(subject, 'create_part')
   const effects: EffectOperation[] = [
@@ -305,25 +326,30 @@ export function partEffects(binding: PartBinding): EffectOperation[] {
       operationKey: createKey,
       partSubjectId: subject,
       kind: 'create_part',
-      dependencies: [],
+      dependencies: partCatalogueKeys(binding, catalogue),
       input: {
         name: binding.spec.name,
         // Absent when unset, so plans frozen before descriptions keep their bytes.
         ...(binding.spec.description === undefined
           ? {}
           : { description: binding.spec.description }),
-        category: binding.spec.category.pk,
+        ...named('category', binding.spec.category),
         tags: canonical(binding.spec.tags),
       },
     },
   ]
   for (const parameter of binding.spec.parameters) {
+    const { template } = parameter
     effects.push({
-      operationKey: logicalEffectKey(subject, 'parameter', parameter.template.pk),
+      operationKey: logicalEffectKey(
+        subject,
+        'parameter',
+        'draft_id' in template ? template.draft_id : template.pk,
+      ),
       partSubjectId: subject,
       kind: 'parameter',
       dependencies: [createKey],
-      input: { template: parameter.template.pk, data: parameter.value },
+      input: { ...named('template', template), data: parameter.value },
     })
   }
   if (binding.spec.manufacturer) {
@@ -333,7 +359,7 @@ export function partEffects(binding: PartBinding): EffectOperation[] {
       kind: 'manufacturer',
       dependencies: [createKey],
       input: {
-        manufacturer: binding.spec.manufacturer.company.pk,
+        ...named('manufacturer', binding.spec.manufacturer.company),
         MPN: binding.spec.manufacturer.mpn,
       },
     })
@@ -391,6 +417,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
+    ...(detailed ? ['catalogue'] : []),
     'version',
     'deploymentId',
     'targetId',
@@ -451,12 +478,16 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const subjects = new Set<string>()
   const locations = records ? decodeLocations(value.locations, subjects) : []
   const companies = records ? decodeCompanies(value.companies, subjects) : []
-  const expectedEffects: EffectOperation[] = recordEffects(locations, companies)
+  const catalogue = detailed ? decodeCatalogue(value.catalogue, subjects) : []
+  const expectedEffects: EffectOperation[] = [
+    ...recordEffects(locations, companies),
+    ...catalogueCreates(catalogue),
+  ]
   for (const item of value.parts) {
     const part = record(item, ['subjectId', 'spec', 'specDigest', 'prior'])
     id(part.subjectId)
-    validate('InventoryPartSpec', part.spec)
-    const spec = part.spec as InventoryPartSpecDto
+    validate(detailed ? 'CapturePartSpec' : 'InventoryPartSpec', part.spec)
+    const spec = part.spec as CapturePartSpecDto
     if (
       part.specDigest !== partSpecDigest(spec) ||
       !approvedTagNamesValid(spec.tags) ||
@@ -465,13 +496,11 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       throw new Error('unsupported_part_spec')
     }
     subjects.add(part.subjectId)
-    if (part.prior !== null) {
-      const prior = record(part.prior, ['runId', 'intentId', 'pk'])
-      id(prior.runId)
-      id(prior.intentId)
-      pk(prior.pk)
-    }
-    expectedEffects.push(...partEffects(part as unknown as PartBinding))
+    recordPrior(part.prior)
+    expectedEffects.push(...partEffects(part as unknown as PartBinding, catalogue))
+  }
+  if (detailed) {
+    checkCatalogueUse(value.parts as PartBinding[], catalogue, companies)
   }
 
   const operationKeys = new Set<string>()
@@ -768,17 +797,6 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
 export const MAX_PLAN_RECORDS = 4
 const RECORD_NAME = 100
 const RECORD_DESCRIPTION = 250
-
-function recordPrior(value: unknown): RecordPrior | null {
-  if (value === null) {
-    return null
-  }
-  const prior = record(value, ['runId', 'intentId', 'pk'])
-  id(prior.runId)
-  id(prior.intentId)
-  pk(prior.pk)
-  return prior as unknown as RecordPrior
-}
 
 function recordText(value: unknown, max: number, required: boolean) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) {

@@ -19,6 +19,10 @@ export const FIRST = {
   create_location: 12001,
   create_company: 12501,
   create_stock: 7101,
+  create_category: 14001,
+  create_template: 14101,
+  create_category_link: 14201,
+  create_manufacturer: 14301,
   attachment: 13001,
   other: 9101,
 } as const
@@ -39,11 +43,33 @@ export function deletedReply(kind: string): Reply {
   const model = {
     create_location: 'StockLocation',
     create_company: 'Company',
+    create_category: 'PartCategory',
+    create_template: 'ParameterTemplate',
+    create_category_link: 'PartCategoryParameterTemplate',
+    create_manufacturer: 'Company',
     parameter: 'Parameter',
     manufacturer: 'ManufacturerPart',
     supplier: 'SupplierPart',
   }[kind]
   return { status: 404, body: { detail: `No ${model} matches the given query.` } }
+}
+
+/** The creates that make each record a detail read finds, where the names differ. */
+const CREATED_AS: Record<string, readonly (keyof typeof FIRST)[]> = {
+  get_parameter_template: ['create_template'],
+  get_category_parameter: ['create_category_link'],
+  get_company: ['create_company', 'create_manufacturer'],
+}
+
+/**
+ * What InvenTree 1.5.0 adds to the fields a catalogue create sent (`category_create_child.json`,
+ * `template_create_choices.json`, `category_parameter_create.json`, `manufacturer_create.json`).
+ */
+const CREATED_FIELDS: Record<string, Fields> = {
+  create_category: { structural: false, parent: null },
+  create_template: { units: '', choices: '', checkbox: false, model_type: null, enabled: true },
+  create_category_link: { default_value: '' },
+  create_manufacturer: { email: '', image: null },
 }
 
 /** The catalogue the plans' Parts name, as `effectsFakeRequest` answers for it. */
@@ -110,8 +136,9 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         const row = partRow(pk)
         return row ? found(kind === 'get_tagged_part' ? { tags: [], ...row } : row) : gone('part')
       }
-      const made = records.get(`create_${kind.slice('get_'.length)}:${pk}`)
-      return found(made ?? CATALOGUE[kind]!(pk))
+      const creates = CREATED_AS[kind] ?? [`create_${kind.slice('get_'.length)}`]
+      const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
+      return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
     // Only the fills of a Part already in InvenTree list its rows; their test gives the page.
     matchList: () => ({ status: 503, body: {} }),
@@ -132,7 +159,10 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         }
       }
       const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
-      return { status: 201, body: store(family(kind), { ...body, ...model }) }
+      return {
+        status: 201,
+        body: store(family(kind), { ...CREATED_FIELDS[kind], ...body, ...model }),
+      }
     },
     sendCompanyWithImage: (body: Buffer) => {
       const field = (name: string) =>
