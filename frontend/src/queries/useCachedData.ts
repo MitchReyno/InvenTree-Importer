@@ -17,6 +17,7 @@ export function useCachedData<T>(queryKey: QueryKey | undefined): T | undefined 
   )
   const read = useCallback(() => {
     const state = hash ? cache.get(hash)?.state : undefined
+    // TODO(#395): Settings' back link loses the batch's name once a live refresh invalidates it.
     const current =
       state?.status === 'success' &&
       state.fetchStatus !== 'paused' &&

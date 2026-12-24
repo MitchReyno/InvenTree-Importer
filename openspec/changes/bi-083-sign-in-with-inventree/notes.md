@@ -127,3 +127,5 @@ Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 - Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.
 
 - **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.
+
+- **Pre-existing:** [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395). Settings' back link loses the batch's name after a live refresh. Reproduced on `main` while checking PR-E's CI, and reopened with its cause.
