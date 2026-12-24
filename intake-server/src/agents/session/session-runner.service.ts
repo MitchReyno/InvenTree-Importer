@@ -854,10 +854,11 @@ async function openingBriefForInput(client: PoolClient, manifest: ProcessingInpu
 async function turnPending(
   client: PoolClient,
   turn: { group: LotGroup | undefined; jobId: string },
+  attemptId: string,
 ) {
   return turn.group
     ? groupPendingInbox(client, turn.group, true)
-    : pendingSessionInbox(client, turn.jobId)
+    : pendingSessionInbox(client, turn.jobId, attemptId)
 }
 
 /** A claim that put its session back without a turn, with the state it settled in. */
@@ -1050,7 +1051,7 @@ export async function runSessionTurn(
           : await owedModes(client, attemptId),
         lots,
         openingLots,
-        pending: await turnPending(client, { group, jobId: row.jobId }),
+        pending: await turnPending(client, { group, jobId: row.jobId }, attemptId),
       }
     })
 
@@ -1139,7 +1140,12 @@ export async function runSessionTurn(
       // Given under the batch's share lock, so an ungroup either withdraws it first or keeps it.
       const next = await transaction(pool, async (client) => {
         await lockInboxBatch(client, current.jobId)
-        const rows = await selectDeliverableAfter(client, current.jobId, after.toString())
+        const rows = await selectDeliverableAfter(
+          client,
+          current.jobId,
+          attemptId,
+          after.toString(),
+        )
         await releaseInboxItems(
           client,
           rows.map((row) => row.id),
@@ -1251,7 +1257,7 @@ export async function runSessionTurn(
     // claim builds it from what is current.
     const openingChanged = async (client: PoolClient) => {
       // The count of new inbox items the first prompt gives, fresh or resumed.
-      const pending = await turnPending(client, current)
+      const pending = await turnPending(client, current, attemptId)
       if (pending !== current.pending) {
         return true
       }
@@ -1352,7 +1358,10 @@ export async function runSessionTurn(
       rawOutput?.discard()
       turnControl.abort()
       await watching
-      const pendingFailure = captureFailure(new NativeSessionError('agent_reap_pending'), 'reap')
+      const pendingFailure = captureFailure(
+        new NativeSessionError('agent_reap_pending', { cause: error.interruption }),
+        'reap',
+      )
       log.warn({
         event: 'session_reap_pending',
         attempt_id: attemptId,
@@ -1471,23 +1480,17 @@ export async function runSessionTurn(
       await deleteResume(client, attemptId)
       if (next === 'finished' && live) {
         if (current.group) {
-          // Only the group's own lineage and lots it still holds: a lot that left took its
-          // pending items to its next session, which acknowledges them itself.
+          // Only the group's own lineage and lots it still holds: a lot that left took its pending
+          // items, except chat naming this session, to its next one, which acknowledges them itself.
           const held = new Set([
             current.group.lineageId,
             ...(await memberWork(client, attemptId)).map((member) => member.jobId),
           ])
           for (const [lineageId, upTo] of groupDelivery.acknowledged()) {
-            await acknowledgeGroupLane(
-              client,
-              current.group.lineageId,
-              lineageId,
-              upTo,
-              held.has(lineageId),
-            )
+            await acknowledgeGroupLane(client, current.group, lineageId, upTo, held.has(lineageId))
           }
         } else if (accepted > 0n) {
-          await acknowledgeSessionInbox(client, current.jobId, accepted)
+          await acknowledgeSessionInbox(client, current.jobId, attemptId, accepted)
         }
       }
       // The turn ran in the modes it started owing, so those continuations are spent.
@@ -1497,7 +1500,7 @@ export async function runSessionTurn(
       if (next === 'finished') {
         const pending = current.group
           ? await groupPendingInbox(client, current.group)
-          : await pendingSessionInbox(client, current.jobId)
+          : await pendingSessionInbox(client, current.jobId, attemptId)
         if (pending > 0) {
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {

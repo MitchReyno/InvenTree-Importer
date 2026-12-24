@@ -29,6 +29,7 @@ export const STRING_CANDIDATES = [
   'image/png',
   'https://example.com/datasheet',
   '/batches',
+  'stock.change',
   // A National Stock Number.
   '5962-01-123-4567',
   // An in-app attention route under a batch.

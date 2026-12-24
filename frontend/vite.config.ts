@@ -8,8 +8,9 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 
-/** The saved InvenTree read token and its temporary file while being replaced. */
-const CREDENTIAL_FILE = /^(?:inventory-read-token|\.inventory-read-token\..+)$/
+/** The server's secret files, and the temporary file each is written through. */
+const CREDENTIAL_FILE =
+  /^(?:inventory-read-token|sign-in-client-secret|session-key|\.(?:inventory-read-token|sign-in-client-secret|session-key)\..+)$/
 
 /** The file a dev-server request names: `/@fs/` paths are absolute, others are under the root. */
 function requestedFile(url: string | undefined) {
@@ -32,7 +33,7 @@ function staticCandidates(file: string) {
   return ['', '.html', '.htm'].flatMap((extension) => [file + extension, index + extension])
 }
 
-/** Whether a path, after following links, is the saved token; a missing path is not. */
+/** Whether a path, after following links, is a secret file; a missing path is not. */
 function isCredential(path: string) {
   try {
     return CREDENTIAL_FILE.test(basename(realpathSync(path)))

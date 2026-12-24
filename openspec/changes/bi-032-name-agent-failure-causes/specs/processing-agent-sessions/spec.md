@@ -219,7 +219,13 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: An inbox read fails during a VM turn
 
-- **GIVEN** a running VM turn whose host inbox read fails
+- **GIVEN** a running VM turn whose guest takes a failed inbox read as a reply, and whose host inbox read fails before the provider's output or the CLI process has decided the turn
+- **WHEN** the turn ends
+- **THEN** its failure is `agent_delivery_failed` and the session is `interrupted`, as on a host, without a probe of the guest
+
+#### Scenario: An inbox read fails during a turn on an older guest
+
+- **GIVEN** a running VM turn whose guest doesn't offer to take a failed inbox read as a reply, and whose host inbox read fails
 - **WHEN** the turn ends
 - **THEN** the turn's connection closes and it settles through the journal probe, as before
 
@@ -300,6 +306,30 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 - **GIVEN** a running session that is cancelled while its delivery fails
 - **WHEN** the turn settles
 - **THEN** it settles as a cancelled turn, as before
+
+### Requirement: An interrupted VM turn keeps what cut it short
+
+When a dispatched VM turn is cut short by a frame over its limit, a frame that can't be read, a lost connection or a guest's refusal, and its worker isn't confirmed gone, the turn's `agent_reap_pending` failure SHALL name what cut it short as a cause. When the worker is confirmed gone, its `agent_process_failed` failure SHALL name it too, unless it is only the lost connection. A cancelled turn, or an error with no failure code, SHALL add no cause.
+A cause SHALL NOT change when a turn settles, whether it is retried or when its slot is released: each still needs the turn's journal or the proof that its worker is gone.
+A guest SHALL send a refusal only to a coordinator that asked for one, as one code from a fixed list. No error's message, payload, provider text or path SHALL be stored or sent.
+
+#### Scenario: A reply over the frame limit
+
+- **GIVEN** a running VM turn whose tool reply is over the frame limit, and a guest that can't be confirmed gone
+- **WHEN** the turn is interrupted
+- **THEN** its failure is `agent_reap_pending` with the cause `agent_frame_capacity`, its slot stays held, and the log record names the attempt, the limit and the size
+
+#### Scenario: The guest refuses the turn
+
+- **GIVEN** a guest that can't read the turn's sealed input, and a coordinator that asked for refusals
+- **WHEN** the guest refuses the turn and its worker is confirmed gone
+- **THEN** the failure is `agent_process_failed` with the cause `agent_input_invalid`
+
+#### Scenario: A guest or coordinator of another version
+
+- **GIVEN** a guest that doesn't offer refusals, or a coordinator that doesn't ask for them
+- **WHEN** the guest refuses a turn or a probe
+- **THEN** the guest only closes the connection, and the turn settles as before
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 

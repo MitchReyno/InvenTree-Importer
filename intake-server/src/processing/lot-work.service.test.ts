@@ -76,6 +76,20 @@ describe('lot-work.service', () => {
       ])
     })
 
+    test('queued again while it waits takes the messages waiting with it, and only then', async () => {
+      const { client, requeue, tables } = await world()
+      await requeue(SECOND)
+      const row = { session_lineage_id: SECOND.job, queue_generation: '2', to_attempt_id: null }
+      tables.agent_session_inbox_handover!.push(row)
+
+      await requeue(SECOND)
+      assert.strictEqual(row.queue_generation, '3')
+
+      await endUnclaimedLot(client, SECOND.job, 'cancelled')
+      await requeue(SECOND)
+      assert.strictEqual(row.queue_generation, '3')
+    })
+
     test('has no instructions with none saved, or under a profile that seals none', async () => {
       const { config, job, requeue } = await world()
 

@@ -375,7 +375,7 @@ describe('ReadyToAdd', () => {
 
   it('a preparation that is no longer current cannot be approved', () => {
     setup({ current: [] })
-    expect(screen.getByText(/This preparation is no longer current/)).toBeVisible()
+    expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
     expect(screen.getByRole('button', { name: /Approve 3 lots/ })).toBeDisabled()
   })
 

@@ -817,7 +817,7 @@ describe('stage-briefs', () => {
     // Withdrawn: not given, and it wakes nothing.
     assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
     const pending = await transaction(fixture.runner.pool, (client) =>
-      pendingSessionInbox(client, row.job_id),
+      pendingSessionInbox(client, row.job_id, row.attempt_id),
     )
     assert.strictEqual(pending, 1)
     // The relay sweep doesn't give it back, and the history doesn't show it.
@@ -945,7 +945,7 @@ describe('stage-briefs', () => {
     // `read_inbox` returns both; the session acknowledges them only on its next read.
     const given = await transaction(fixture.runner.pool, async (client) => {
       await lockInboxBatch(client, row.job_id)
-      return (await readSessionInbox(client, row.job_id, 0n)).items
+      return (await readSessionInbox(client, row.job_id, row.attempt_id, 0n)).items
     })
     assert.deepEqual(
       given

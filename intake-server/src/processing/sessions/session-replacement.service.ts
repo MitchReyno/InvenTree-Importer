@@ -26,6 +26,7 @@ import {
   subjectRetired,
 } from '#/processing/start-fresh-eligibility.service.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
+import { followRestart, handOverChat } from '#/agents/tools/handover.service.ts'
 import { insertLotRestart } from '#/processing/lot-groups.repository.ts'
 import {
   lockJobQueueState,
@@ -42,9 +43,19 @@ async function restartLot(
   batchId: string,
   streamId: string,
   job: { id: string; subject_id: string; stage: MatchStage },
+  /** The session Start fresh replaces; null for an entry that ended before a session took it. */
+  priorAttemptId: string | null,
   match?: SealedMatchDto,
 ) {
-  await queueLotWork(client, config, batchId, job, { requeue: true, retryMatch: match })
+  const queued = await queueLotWork(client, config, batchId, job, {
+    requeue: true,
+    retryMatch: match,
+  })
+  if (priorAttemptId === null) {
+    await followRestart(client, job.id, queued)
+  } else {
+    await handOverChat(client, job.id, priorAttemptId, { queueGeneration: queued })
+  }
   await insertLotRestart(client, job.id)
   await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
   return {
@@ -144,6 +155,7 @@ export async function replaceSession(
               subject_id: job.subject_id,
               stage: job.stage,
             },
+            null,
             row.retry_match ?? undefined,
           )
         }
@@ -225,6 +237,7 @@ export async function replaceSession(
               subject_id: job.subject_id!,
               stage: job.stage as MatchStage,
             },
+            prior.current_attempt_id,
             match,
           )
         }
@@ -241,6 +254,9 @@ export async function replaceSession(
           { pinnedProposalIds: pinned, prepared, inputVersion, match },
         )
         await updateJobQueuedAttempt(client, jobId, attempt.attemptId, 'queued')
+        await handOverChat(client, jobId, prior.current_attempt_id, {
+          attemptId: attempt.attemptId,
+        })
         // The replacement starts a new conversation, so it needs the instructions again.
         await instructNewSession(client, config, batchId, jobId, attempt.attemptId)
         await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })

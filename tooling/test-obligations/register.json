@@ -106,9 +106,29 @@
       "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/tools/handover.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/handover.service.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/tools/history.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/history.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/tools/image-delivery.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/tools/session-photo-views.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/tools/inbox.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/handover.service.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/tools/inbox.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/handover.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/agents/tools/session-envelope.service.ts",
@@ -126,9 +146,29 @@
       "test": "intake-server/src/live/live.integration.test.ts"
     },
     {
+      "file": "intake-server/src/processing/attempts/attempt-lots.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/handover.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/processing/sessions/session-replacement.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/processing/session-replacement.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/approve-preparation.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/access.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/run-commands.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/access.integration.test.ts"
     }
   ],
   "flows": [
@@ -138,6 +178,7 @@
       "specs": ["access-identity"],
       "process": false,
       "server": [
+        "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/api/server.integration.test.ts",
         "intake-server/tests/capture/capture-process.functional.test.ts"
       ],
@@ -224,6 +265,7 @@
       "specs": ["apply-execution"],
       "process": true,
       "server": [
+        "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
         "intake-server/src/review/manual.functional.test.ts"
       ],
@@ -236,6 +278,7 @@
       "process": true,
       "server": [
         "e2e/journeys/review-apply.spec.ts",
+        "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
         "intake-server/src/review/manual.functional.test.ts"
       ],
@@ -247,6 +290,7 @@
       "specs": ["approval-preparation", "processing-match"],
       "process": false,
       "server": [
+        "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual.functional.test.ts",
         "intake-server/src/review/manual.integration.test.ts",
         "intake-server/src/review/routes.preparation-tree.integration.test.ts",
@@ -374,7 +418,10 @@
       "name": "A committed change reaches an open page, and a gap resets the page to a fresh read",
       "specs": ["live-updates"],
       "process": false,
-      "server": ["intake-server/src/live/live.integration.test.ts"],
+      "server": [
+        "intake-server/src/access/access.integration.test.ts",
+        "intake-server/src/live/live.integration.test.ts"
+      ],
       "ui": []
     },
     {

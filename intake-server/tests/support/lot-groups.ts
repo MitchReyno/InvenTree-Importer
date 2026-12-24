@@ -11,6 +11,7 @@ import type {
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
+import { stageJobs, groupBatch } from './lot-jobs.ts'
 
 import { call, withClients, type StageToolResult } from './stage-sessions.ts'
 import { childImageOperations } from './decoder-child.ts'
@@ -24,7 +25,7 @@ import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 
-import { finishedIn, queueLotWork } from '#/processing/lot-work.service.ts'
+import { finishedIn } from '#/processing/lot-work.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -33,8 +34,6 @@ import { replaceSession } from '#/processing/sessions/session-replacement.servic
 export type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 export type Result = Omit<StageToolResult, 'images'>
-
-export const THREE_LOTS = '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel'
 
 export function tools(batch: Batch) {
   return sessionTools({
@@ -51,34 +50,6 @@ export function tools(batch: Batch) {
 
 export async function result(output: Promise<SessionToolOutput>) {
   return (await output).result as Result
-}
-
-/** The lot jobs of a stage with the attempt holding each, and its group's lineage. */
-export async function stageJobs(fixture: Fixture, batchId: string, stage: 'research' | 'images') {
-  const rows = await fixture.db.pool.query<{
-    job_id: string
-    lot_id: string
-    state: string
-    attempt_id: string | null
-    lineage_id: string | null
-    membership: string | null
-  }>(
-    `SELECT j.id AS job_id, j.subject_id AS lot_id, j.state, j.current_attempt_id AS attempt_id,
-     g.lineage_id, m.state AS membership
-   FROM processing_job j
-   LEFT JOIN processing_lot_group g ON g.attempt_id=j.current_attempt_id
-   LEFT JOIN processing_attempt_lot m ON m.attempt_id=j.current_attempt_id AND m.job_id=j.id
-   WHERE j.batch_id=$1 AND j.stage=$2 ORDER BY j.unclaimed_since NULLS LAST, j.id`,
-    [batchId, stage],
-  )
-  return rows.rows
-}
-
-export async function groupBatch(
-  t: Parameters<typeof formedBatch>[0],
-  lotsPerSession: { research: number; images: number },
-) {
-  return formedBatch(t, { stageInputs: true, note: THREE_LOTS, lotsPerSession })
 }
 
 export async function groupItems(fixture: Fixture, lineageId: string) {
@@ -373,16 +344,4 @@ export async function lotLeavingDuringSharedPreview(t: TestHooks, releaseOnPrevi
   } finally {
     await server.close()
   }
-}
-
-/** Requeues a lot stage as a release does, through the production path. */
-export async function requeueLot(fixture: Fixture, batchId: string, jobId: string) {
-  await transaction(fixture.writer.pool, async (client) => {
-    const job = await client.query<{
-      id: string
-      subject_id: string
-      stage: 'research' | 'images'
-    }>('SELECT id, subject_id, stage FROM processing_job WHERE id=$1 FOR UPDATE', [jobId])
-    await queueLotWork(client, fixture.config, batchId, job.rows[0], { requeue: true })
-  })
 }

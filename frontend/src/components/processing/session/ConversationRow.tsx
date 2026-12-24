@@ -6,8 +6,10 @@ import type { ConversationItem } from '#/processing/session-history'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { AttemptDivider, type FreshAction } from './AttemptDivider'
 import { AnswerBubble } from './AnswerBubble'
-import { BriefCard, type BriefLoader } from '#/components/processing/brief/BriefCard'
+import type { BriefLoader } from '#/components/processing/brief/BriefCard'
+import { SessionBriefs } from '#/components/processing/brief/SessionBriefs'
 import { ChatBubble } from './ChatBubble'
+import { ChatDelivery } from './ChatDelivery'
 import { HistoryEntry } from '#/components/processing/history/HistoryEntry'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
 import { HistoryRow } from '#/components/processing/history/HistoryRow'
@@ -27,6 +29,8 @@ export type ConversationRowProps = {
   startFresh?: FreshAction
   /** Reads an attempt's brief, on the session page; the drawer shows none. */
   loadBrief?: BriefLoader
+  /** Names a lot, for the briefs of a session of several. */
+  lotLabel?: (lotId: string) => string
 }
 
 /**
@@ -41,6 +45,7 @@ export function ConversationRow({
   rawOutput,
   startFresh,
   loadBrief,
+  lotLabel,
 }: ConversationRowProps) {
   if (item.kind === 'attempt') {
     return (
@@ -54,7 +59,9 @@ export function ConversationRow({
     )
   }
   if (item.kind === 'brief') {
-    return loadBrief ? <BriefCard reference={item.ref} context={context} load={loadBrief} /> : null
+    return loadBrief ? (
+      <SessionBriefs reference={item.ref} context={context} load={loadBrief} lotLabel={lotLabel} />
+    ) : null
   }
   if (item.kind !== 'entry') {
     return <HistoryRow item={item} context={context} />
@@ -70,7 +77,7 @@ export function ConversationRow({
         author={mine ? 'You' : (STEP_LABEL[context.step] ?? 'Agent')}
         text={details.text}
         at={entry.at}
-        unread={mine && !entry.read}
+        delivery={entry.who !== 'agent' && <ChatDelivery entry={entry} context={context} />}
       />
     )
   }

@@ -1,5 +1,3 @@
-import type { PoolClient } from 'pg'
-
 /**
  * The parts lots had in sessions (`processing_attempt_lot`), each with the time it ended. A part
  * left unended, as a failed session Start fresh replaced leaves it, ends when the lot's next part
@@ -14,9 +12,10 @@ export function sessionSpans(jobs: string) {
 }
 
 /**
- * Holds when a lot's own inbox item, created at `created`, belongs to session `attempt`: it came
- * before that session's part ended and after every earlier part of the lot ended, so an item sent
- * while the lot waited belongs to the next session. `spans` names a relation of `sessionSpans`.
+ * Holds when a lot's own inbox item naming no session, created at `created`, belongs to session
+ * `attempt`: it came before that session's part ended and after every earlier part of the lot
+ * ended, so an item sent while the lot waited belongs to the next session. `spans` names a relation
+ * of `sessionSpans`.
  */
 export function ownItemInSession(spans: string, job: string, attempt: string, created: string) {
   return `EXISTS (
@@ -25,17 +24,4 @@ export function ownItemInSession(spans: string, job: string, attempt: string, cr
        AND NOT EXISTS (
          SELECT 1 FROM ${spans} o
           WHERE o.job_id=${job} AND o.joined_at < w.joined_at AND ${created} < o.until))`
-}
-
-export function selectItemInSession(
-  client: PoolClient,
-  jobId: string,
-  attemptId: string,
-  createdAt: Date,
-) {
-  return client.query<{ held: boolean }>(
-    `WITH spans AS (${sessionSpans('$1::uuid')})
-     SELECT ${ownItemInSession('spans', '$1::uuid', '$2::uuid', '$3::timestamptz')} AS held`,
-    [jobId, attemptId, createdAt],
-  )
 }

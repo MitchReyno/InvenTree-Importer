@@ -36,8 +36,6 @@ import {
   Result,
   tools,
   result,
-  stageJobs,
-  groupBatch,
   groupItems,
   settleClear,
   anchorOf,
@@ -47,9 +45,9 @@ import {
   laterSession,
   claimedResearchAtCapacity,
   refusingClaims,
-  requeueLot,
   lotLeavingDuringSharedPreview,
 } from '#test/support/lot-groups.ts'
+import { stageJobs, groupBatch, requeueLot } from '#test/support/lot-jobs.ts'
 
 useSystemClock()
 

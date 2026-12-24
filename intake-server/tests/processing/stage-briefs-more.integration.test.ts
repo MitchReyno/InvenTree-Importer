@@ -818,7 +818,7 @@ describe('stage-briefs', () => {
     const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
     await transaction(fixture.runner.pool, async (client) => {
       await lockInboxBatch(client, row.job_id)
-      await readSessionInbox(client, row.job_id, 0n)
+      await readSessionInbox(client, row.job_id, row.attempt_id, 0n)
     })
     await ungroup()
     await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [

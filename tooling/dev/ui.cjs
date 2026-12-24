@@ -4,6 +4,16 @@ const { pathToFileURL } = require('node:url')
 const repository = resolve(__dirname, '../..')
 const frontend = join(repository, 'frontend')
 const frontendRequire = createRequire(join(frontend, 'package.json'))
+/** Vite logs the whole address of a request it can't pass on, and a sign-in's holds its code. */
+function withoutApiQueries(logger) {
+  const strip = (text) => text.replace(/(\/api\/[^\s?]*)\?[^\s\p{Cc}]*/gu, '$1')
+  const wrapped = ['info', 'warn', 'warnOnce', 'error'].map((level) => [
+    level,
+    (text, options) => logger[level](strip(text), options),
+  ])
+  return { ...logger, ...Object.fromEntries(wrapped) }
+}
+
 async function main() {
   const port = Number(process.env.INTAKE_DEV_PUBLIC_PORT)
   const apiPort = Number(process.env.INTAKE_DEV_API_PORT)
@@ -12,12 +22,15 @@ async function main() {
       throw new Error('invalid_development_port')
     }
   }
-  const { createServer } = await import(pathToFileURL(frontendRequire.resolve('vite')).href)
+  const { createLogger, createServer } = await import(
+    pathToFileURL(frontendRequire.resolve('vite')).href
+  )
   const vite = await createServer({
     root: frontend,
     configFile: join(frontend, 'vite.config.ts'),
     envDir: false,
     mode: 'development',
+    customLogger: withoutApiQueries(createLogger()),
 
     server: {
       host: '127.0.0.1',

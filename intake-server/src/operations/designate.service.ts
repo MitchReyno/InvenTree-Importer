@@ -25,7 +25,6 @@ import {
   readCurrentUser,
   readRoles,
   type InventoryUser,
-  type RoleMap,
 } from '#/execution/server-identity.ts'
 import {
   inventoryTransport,
@@ -39,23 +38,12 @@ import {
   readDesignationTarget,
   type DesignatableTarget,
 } from './designations.repository.ts'
+import { missingRoles, WRITE_ROLES } from '#/access/manifest.ts'
 import { updateTargetProfile } from '#/db/targets.repository.ts'
 
 /** The profile a designated target carries. */
 const DESIGNATED_PROFILE = 'designated-inventree'
 
-/** The writer's InvenTree rulesets (D2): parts and parameters, stock, locations, companies. */
-const REQUIRED_ROLES: readonly (readonly [string, string])[] = [
-  ['part', 'add'],
-  ['part', 'change'],
-  ['stock', 'add'],
-  ['stock', 'change'],
-  ['stock_location', 'add'],
-  ['stock_location', 'change'],
-  ['purchase_order', 'add'],
-  ['purchase_order', 'change'],
-  ['part_category', 'view'],
-]
 const MAX_LABEL_CHARACTERS = 100
 
 export type DesignationRefusalCode =
@@ -238,7 +226,7 @@ async function checkServer(input: DesignationInput, send?: typeof fetch): Promis
     throw new DesignationRefusal('designation_writer_not_separate')
   }
   const roles = await unlessUnreadable(() => readRoles(writerReads, binding))
-  const missing = missingRoles(roles)
+  const missing = missingRoles(roles, WRITE_ROLES)
   if (missing.length) {
     throw new DesignationRefusal('designation_permission_missing', missing)
   }
@@ -255,12 +243,6 @@ async function unlessUnreadable<T>(read: () => Promise<T>): Promise<T> {
     // The cause may name the server's reply; only the fixed code leaves this module.
     throw new DesignationRefusal('designation_server_unreadable')
   }
-}
-
-function missingRoles(roles: RoleMap) {
-  return REQUIRED_ROLES.filter(([ruleset, permission]) => !roles.get(ruleset)?.has(permission)).map(
-    ([ruleset, permission]) => `${ruleset}.${permission}`,
-  )
 }
 
 /**

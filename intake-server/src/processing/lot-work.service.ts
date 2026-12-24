@@ -4,6 +4,7 @@ import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.service.ts'
+import { followRestart, waitingToRestart } from '#/agents/tools/handover.service.ts'
 import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { fail, type Stage } from './model.ts'
@@ -99,6 +100,7 @@ export async function queueLotWork(
   const stepInstructions = await queuedStepInstructions(client, config, job.stage, step)
   let generation: string
   if (requeue) {
+    const waiting = await waitingToRestart(client, job.id)
     await supersedeJobAttempts(client, job.id, why)
     const rows = await updateJobUnclaimed(
       client,
@@ -108,6 +110,9 @@ export async function queueLotWork(
       'unclaimed',
     )
     generation = rows.rows[0].generation
+    if (waiting) {
+      await followRestart(client, job.id, generation)
+    }
   } else {
     await insertUnclaimedJob(
       client,

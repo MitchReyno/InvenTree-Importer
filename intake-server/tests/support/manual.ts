@@ -1,3 +1,4 @@
+import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
@@ -136,6 +137,8 @@ export async function manualFixture(
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
      */
     processing?: boolean
+    /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
+    signIn?: boolean
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
      * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
@@ -351,13 +354,23 @@ export async function manualFixture(
     read: (operation) => transport.read(targetBinding, operation),
     targetContextId: identity.context,
   })
+  const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
+  own?.(async () => signIn?.issuer.close())
+  /** Every route the app registered, for tests that walk them. */
+  const routes: { method: string; url: string }[] = []
   let app: ReturnType<typeof createServer> | undefined
   let token = ''
   let historyId = ''
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    const served = signIn?.serve()
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, served?.gate)
+    routes.length = 0
+    app.addHook('onRoute', ({ method, url }) => {
+      routes.push(...[method].flat().map((name) => ({ method: name, url })))
+    })
+    served?.register(app)
     registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,
@@ -386,6 +399,7 @@ export async function manualFixture(
       },
       options.match ? (config as never) : { ...config, channelSecret: '' },
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+      served?.gate.requireFreshAccess,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
@@ -416,7 +430,10 @@ export async function manualFixture(
     await authenticate()
   }
   async function authenticate() {
-    token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()).csrf_token
+    await signIn?.signIn()
+    const headers = signIn?.headers() ?? {}
+    token = (await (await fetch(`${config.origin}/api/v1/bootstrap`, { headers })).json())
+      .csrf_token
   }
   async function stop() {
     await app?.close()
@@ -433,6 +450,7 @@ export async function manualFixture(
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
+        ...signIn?.headers(),
         ...Object.fromEntries(
           Object.entries(levels).filter((entry): entry is [string, string] => !!entry[1]),
         ),
@@ -466,6 +484,10 @@ export async function manualFixture(
     /** Match's reads over the fake, as the API's sweep uses them. */
     matchReader: matchReads,
     http,
+    routes,
+    /** Present with `signIn`. */
+    signIn,
+    csrfToken: () => token,
     start,
     stop,
     authenticate,
@@ -561,6 +583,7 @@ export async function manualFixture(
         throw new Error('manual_fixture_released_by_owner')
       }
       await stop()
+      await signIn?.issuer.close()
       await fake.close()
       for (const connection of connections) {
         await connection.close()
