@@ -36,7 +36,15 @@ import { fail } from '#/capture/model.ts'
 import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
-import type { InventoryMappingDto } from '@invimport/contracts'
+import type { CaptureObservationDto, InventoryMappingDto } from '@invimport/contracts'
+import { partCategoryPk } from './catalogue-bindings.service.ts'
+import {
+  catalogueDetailReads,
+  madeCatalogueReads,
+  madeReceipt,
+  requireCatalogueReads,
+} from './catalogue-reads.service.ts'
+import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
@@ -58,6 +66,28 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
     new RegExp(Id.pattern!).test(record.reviewId) &&
     typeof record.subjectId === 'string' &&
     new RegExp(Id.pattern!).test(record.subjectId)
+  )
+}
+
+/**
+ * The observation a read of a draft's named record matched. The plan holds only the record's PK,
+ * and the batch may since have observed it again under another name.
+ */
+function readObservation(
+  observations: readonly CaptureObservationDto[],
+  reads: Awaited<ReturnType<typeof selectPreparationReads>>,
+  model: string,
+  pk: string,
+) {
+  const receipt = reads
+    .find((read) => read.model === model && read.pk === pk)
+    ?.receipt_bytes?.toString('utf8')
+  const observed = observations.filter((item) => item.model === model && item.pk === pk)
+  return (
+    observed.find(
+      ({ label, mapping }) =>
+        canonical({ model, pk, outcome: 'found', label, mapping }) === receipt,
+    ) ?? observed[0]
   )
 }
 
@@ -267,8 +297,13 @@ export async function retainedPreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
+      made?: CatalogueBinding
     }
   >()
+  const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
+  for (const read of madeCatalogueReads(catalogue)) {
+    expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found', label: '' })
+  }
   for (const effect of checked.effects) {
     if (effect.part_id !== null) {
       expectedReads.set(`part:${effect.part_id}`, {
@@ -292,6 +327,7 @@ export async function retainedPreparation(
       })
     }
   }
+  const reads = await selectPreparationReads(client, row)
   if (isEffectsPlan(plan)) {
     const capture = await captureInTransaction(client, config, row.batch_id)
     for (const location of plan.locations ?? []) {
@@ -307,6 +343,11 @@ export async function retainedPreparation(
           label: observation?.label ?? location.spec.name,
         })
       }
+    }
+    for (const read of catalogueDetailReads(catalogue, (model, pk) =>
+      readObservation(capture.snapshot.observations, reads, model, pk),
+    )) {
+      expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found' })
     }
     for (const part of plan.parts) {
       for (const reference of partSpecReferences(part.spec)) {
@@ -334,12 +375,14 @@ export async function retainedPreparation(
           pk: part.prior.pk,
           outcome: 'found',
           label: part.spec.name,
-          partIdentity: { category_id: part.spec.category.pk, tags: part.spec.tags },
+          partIdentity: {
+            category_id: partCategoryPk(part, catalogue),
+            tags: part.spec.tags,
+          },
         })
       }
     }
   }
-  const reads = await selectPreparationReads(client, row)
   if (reads.length !== expectedReads.size) {
     fail('retained_preparation_corrupt', 409)
   }
@@ -355,7 +398,9 @@ export async function retainedPreparation(
     }
     verifyBytes(receipt.receipt_bytes, receipt.receipt_digest)
     let expectedReceipt: unknown = expected
-    if (expected.partIdentity) {
+    if (expected.made) {
+      expectedReceipt = madeReceipt(catalogue, expected.made, receipt.receipt_bytes)
+    } else if (expected.partIdentity) {
       const value: unknown = strictJson(receipt.receipt_bytes.toString('utf8'))
       if (
         !value ||
@@ -374,6 +419,11 @@ export async function retainedPreparation(
   }
   if (isEffectsPlan(plan)) {
     await requirePartTransferReads(client, row.batch_id, row.prepare_command_id, plan)
+    await requireCatalogueReads(
+      client,
+      { batchId: row.batch_id, commandId: row.prepare_command_id },
+      catalogue,
+    )
   }
   if (
     row.match_validation_digest &&
@@ -548,6 +598,7 @@ export async function manualRunSnapshot(
       remote_pks: item.remotePks,
       verification: item.verification,
       ...(item.rejected ? { rejected: true as const } : {}),
+      ...(item.refusedFields.length ? { refused_fields: item.refusedFields } : {}),
       ...lineItem(item, effect?.dependencies[0]),
       ...supportedEffectResultState(
         item,

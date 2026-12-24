@@ -34,6 +34,19 @@ export interface CreatedPart {
   details?: StockLineDetails
 }
 
+/** Has the batch observe a record InvenTree holds, and names it as a Part would. */
+export async function observeRecord<M extends CatalogueModel>(
+  f: Pick<PartEffects, 'fixture' | 'capture'>,
+  model: M,
+  pk: string,
+) {
+  const path = `/batches/${f.capture.batch.id}/observations`
+  const observed = await f.fixture.http(path, { model, pk })
+  assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+  const target = observed.value.target_context_id as string
+  return { observation_id: observed.value.id as string, target_context_id: target, model, pk }
+}
+
 /** A plan that creates a Part with one parameter, then its files and one stock line on it. */
 export async function createdPartPlan(
   f: PartEffects,
@@ -47,14 +60,7 @@ export async function createdPartPlan(
     details,
   }: CreatedPart,
 ) {
-  async function observe<M extends CatalogueModel>(model: M, pk: string) {
-    const path = `/batches/${f.capture.batch.id}/observations`
-    const observed = await f.fixture.http(path, { model, pk })
-    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-    const target = observed.value.target_context_id as string
-    return { observation_id: observed.value.id as string, target_context_id: target, model, pk }
-  }
-
+  const observe = <M extends CatalogueModel>(model: M, pk: string) => observeRecord(f, model, pk)
   const spec = {
     name,
     category: await observe('category', '81'),

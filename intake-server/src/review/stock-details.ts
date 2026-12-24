@@ -14,11 +14,8 @@ import {
   type ManualStockDetailsDto,
 } from '@invimport/contracts'
 import { stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
-import {
-  readsAsHtml,
-  storedStockText,
-  type StockLineDetails,
-} from '#/execution/effects/stock-line-details.ts'
+import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
+import { readsAsHtml, storedText } from '#/inventory/stored-text.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { issue } from './issue.ts'
 
@@ -33,7 +30,7 @@ export interface LotStockDetails {
 }
 
 function notesText(notes: string | null, approximate: boolean) {
-  const own = notes === null ? '' : storedStockText(notes, true)
+  const own = notes === null ? '' : storedText(notes, true)
   return [...(approximate ? [APPROXIMATE_NOTE] : []), ...(own ? [own] : [])].join('\n\n')
 }
 
@@ -48,9 +45,9 @@ export function lotStockDetails(
 ): LotStockDetails {
   const own = lotStockSelections(stock, lotId)
   const effective = effectiveLotStock(stock, lotId)
-  const batch = storedStockText(effective.batch ?? agent?.batch ?? '')
+  const batch = storedText(effective.batch ?? agent?.batch ?? '')
   const packaging = effective.packaging ?? agent?.packaging ?? null
-  const packed = packaging ? storedStockText(packagingText(packaging)) : ''
+  const packed = packaging ? storedText(packagingText(packaging)) : ''
   const condition = effective.condition ?? agent?.condition
   const notes = notesText(effective.notes, effective.approximate)
   const { price, tags } = effective

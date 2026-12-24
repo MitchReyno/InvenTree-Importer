@@ -1,7 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
+import { refusedFields } from '#/execution/response.ts'
 import type { EffectsPlan } from './effects-plan.ts'
+import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import { deletedRecords } from './deleted-records.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
@@ -36,6 +38,8 @@ export interface SupportedState {
   verification: 'matches' | 'missing_or_changed' | 'unavailable' | null
   /** The latest create got a validation error (400) and no record is attributed to it. */
   rejected: boolean
+  /** The fields that refusal names when a `/5` catalogue create got it, else empty. */
+  refusedFields: string[]
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
@@ -182,6 +186,10 @@ export async function supportedStates(
     const scan = scans.get(operation.operationKey)
     return {
       rejected,
+      refusedFields:
+        rejected && isCatalogueCreateKind(operation.kind)
+          ? refusedFields(latest.responseBytes)
+          : [],
       conflict: conflict?.reason ?? null,
       keyOwner:
         conflict?.responseBytes && conflict.reason.startsWith('attribution_')

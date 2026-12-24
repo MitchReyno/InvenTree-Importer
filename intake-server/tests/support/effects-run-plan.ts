@@ -303,6 +303,7 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     createIntentId: null,
     verification: null,
     rejected: false,
+    refusedFields: [],
     conflict: null,
     keyOwner: null,
     attributionUnreadable: false,

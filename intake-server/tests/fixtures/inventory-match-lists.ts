@@ -19,6 +19,8 @@ export interface MatchTables {
   stockOrder: string
   /** Categories below this PK exist though no test seeded them. */
   unseededCategories: number
+  /** Where a behaviour keeps the catalogue records a test deleted, if it does. */
+  deletedCatalogue?: string
 }
 
 const SEEDED_TABLES: MatchTables = {
@@ -183,12 +185,16 @@ function modelScoped(table: 'parameter' | 'attachment', order: string) {
 
 /** An unknown category skips the filter; a known one includes its ancestors' mappings. */
 function categoryParameters(query: URLSearchParams, tables: MatchTables): MatchPage {
+  const deleted = tables.deletedCatalogue
+    ? `EXISTS (SELECT 1 FROM ${tables.deletedCatalogue} gone
+               WHERE gone.model = 'category' AND gone.pk = asked.pk)`
+    : 'false'
   return {
     sql: `
       WITH RECURSIVE lineage AS (
         SELECT asked.pk, held.parent
         FROM (SELECT $1::bigint AS pk) asked LEFT JOIN fake_match_category held USING (pk)
-        WHERE held.pk IS NOT NULL OR asked.pk < $2::bigint
+        WHERE held.pk IS NOT NULL OR (asked.pk < $2::bigint AND NOT ${deleted})
         UNION
         SELECT category.pk, category.parent
         FROM fake_match_category category JOIN lineage ON category.pk = lineage.parent
