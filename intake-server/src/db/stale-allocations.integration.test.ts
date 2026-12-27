@@ -17,7 +17,7 @@ import {
   withAdvisoryLock,
 } from '#test/support/stale-allocations.ts'
 
-describe('migrate', () => {
+describe('stale-allocations', () => {
   async function migrationFiles() {
     const names = await readdir(new URL('../../migrations/', import.meta.url))
     return names.filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name)).sort()

@@ -363,7 +363,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 Every PR runs the common gates in [tasks](tasks.md). Each removal is checked by:
 
 - the identifier `git grep` and the derivation record (above), in the PR body and `notes.md`;
-- for a migration, a `tests/db/` test that it applies on a migrated database, drops and narrows what it names, and refuses each case D6's table lists;
+- for a migration, an integration test, in the area that owns its tables, that it applies on a migrated database, drops and narrows what it names, and refuses each case D6's table lists;
 - for each dropped table, column or grant, restricted-role tests of the paths that read, write or lock it;
 - the refusal tests a spec requires, kept or rewritten onto a version that is not a removed literal;
 - a RED test that fails before the change. A test that already passes is a characterisation test and is named as one.
