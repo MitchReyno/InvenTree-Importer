@@ -300,6 +300,9 @@ describe('stage-plan.service on a datasheet Research found', () => {
     }
   })
 
+  /** The block's words as the record gives them, where the button is on the page. */
+  const onRecord = (text: string) => text.replace('on the Part’s record', 'on this record')
+
   test('the block, the fill and the record name the same one, with only what the app offers', async () => {
     const seen = new Set<string>()
     for (const item of everyCase(['fill', 'new'])) {
@@ -326,7 +329,7 @@ describe('stage-plan.service on a datasheet Research found', () => {
       seen.add(text)
       assert.isAtMost(text.length, 256, name)
       if (fill) {
-        assert.strictEqual(fill.detail, text, name)
+        assert.strictEqual(fill.detail, onRecord(text), name)
         assert.strictEqual(fill.state === 'needs_confirmation', what.endsWith('file'), name)
       }
 
@@ -334,8 +337,8 @@ describe('stage-plan.service on a datasheet Research found', () => {
       const lot = what.startsWith('address') ? Number(what.at(-1)) : undefined
       assert.strictEqual(offer?.url, lot === undefined ? undefined : urlOf(lot), name)
       if (offer) {
-        const shown = datasheetAdvice({ kind: 'address', fetch: offer }, true)
-        assert.strictEqual(`${shown} ${WITHOUT_DATASHEET}`, text, name)
+        const shown = datasheetAdvice({ kind: 'address', fetch: offer }, { readOn: 'record' })
+        assert.strictEqual(`${shown} ${WITHOUT_DATASHEET}`, onRecord(text), name)
       }
 
       const copy = lot === undefined ? undefined : item.copies[lot]
@@ -364,7 +367,9 @@ describe('stage-plan.service on a datasheet Research found', () => {
         const name = `${JSON.stringify(item)} lot ${lot}`
         const what = named({ ...item, given: [item.given[lot]!, 'nothing'] })
         assert.strictEqual(offer?.url, what === 'address 0' ? urlOf(lot) : undefined, name)
-        const text = offer && datasheetAdvice({ kind: 'address', fetch: offer }, false)
+        const text =
+          offer &&
+          datasheetAdvice({ kind: 'address', fetch: offer }, { hasPart: false, readOn: 'record' })
         assert.match(text ?? 'confirm the Part', /confirm the Part/i, name)
       }
     }

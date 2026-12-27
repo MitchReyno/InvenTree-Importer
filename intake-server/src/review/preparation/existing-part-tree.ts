@@ -25,16 +25,17 @@ export const datasheetNodeKey = (operationKey: string) => `manufacturer_datashee
 
 /**
  * Each datasheet under its manufacturer part, which has its own row unless InvenTree has it
- * already. `partKey` names the row of the Part one of those is of.
+ * already. `partKey` names the row of the Part one of those is of, and `gains` is what a file
+ * adds to its manufacturer part.
  */
 export function manufacturerDatasheetNodes(
   datasheets: readonly ManufacturerDatasheet[],
   {
-    evidence,
+    fileName,
     partKey,
     versions,
   }: {
-    evidence: (id: string) => string
+    fileName: (version: MediaPlanEvidence) => string
     partKey: (part: string) => string
     versions: readonly MediaPlanEvidence[]
   },
@@ -43,13 +44,15 @@ export function manufacturerDatasheetNodes(
     const { manufacturerPart, part, version } = item
     const key = datasheetNodeKey(manufacturerDatasheetKey(item))
     const role = datasheetComment(item.document)
+    const name = fileName(version)
     const file = {
       key,
       kind: 'attachment' as const,
-      label: `${role} · ${evidence(version.evidenceId)}`,
+      label: `${role} · ${name}`,
       state: 'new' as const,
       detail: wholeLeftOut(version, versions),
       part_subject_id: item.partSubjectId,
+      gains: { field: role, after: name },
     }
     if ('operationKey' in manufacturerPart) {
       const parent = part
@@ -64,6 +67,7 @@ export function manufacturerDatasheetNodes(
       state: 'exists' as const,
       part_subject_id: item.partSubjectId,
       parent_key: partKey(part!),
+      gains: null,
     }
     return [held, { ...file, parent_key: held.key }]
   })

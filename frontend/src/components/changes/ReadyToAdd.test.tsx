@@ -454,7 +454,7 @@ describe('ReadyToAdd', () => {
           kind: 'part',
           label: 'CAP 100nF',
           state: 'update',
-          changes: [{ field: 'Image', before: null, after: 'Image for CAP 100nF' }],
+          changes: [{ field: 'Image', before: null, after: 'CAP photo.jpg' }],
         }),
         node({
           key: `unticked:${left}`,
@@ -469,7 +469,7 @@ describe('ReadyToAdd', () => {
     })
     // By type lists the change on the update and leaves the unticked lot out.
     const updates = await screen.findByRole('region', { name: 'Changes to existing records, 2' })
-    expect(updates).toHaveTextContent('Adds Image: Image for CAP 100nF')
+    expect(updates).toHaveTextContent('Adds Image: CAP photo.jpg')
     expect(screen.getByRole('region', { name: 'Stock items, 1' })).not.toHaveTextContent('Packet B')
 
     await user.click(screen.getByRole('button', { name: 'Tree' }))
@@ -483,7 +483,7 @@ describe('ReadyToAdd', () => {
       `#${batch.id}/review/lots/${left}`,
     )
     expect(within(tree).getByRole('treeitem', { name: /CAP 100nF/ })).toHaveTextContent(
-      'Adds Image: Image for CAP 100nF',
+      'Adds Image: CAP photo.jpg',
     )
     // Leaving a lot out changes nothing in InvenTree.
     await user.click(screen.getByRole('checkbox', { name: 'Only changes' }))

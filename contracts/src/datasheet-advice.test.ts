@@ -72,7 +72,7 @@ const address = (copy?: Pick<FetchedCopy, 'state' | 'too_large'>): FoundDatashee
 })
 
 describe('datasheetAdvice', () => {
-  const PLACE = 'as the Part’s attachment in Lots.'
+  const PLACE = 'as the attachment under “Edit shared Part” in Lots.'
   const CUT = 'Cut out the pages you need in Capture, then'
   const cases: readonly (readonly [string, FoundDatasheet, string, string])[] = [
     [
@@ -90,8 +90,8 @@ describe('datasheetAdvice', () => {
     [
       'an address',
       address(),
-      `Use Fetch PDF on the Part’s record or add the PDF in Capture, then choose it ${PLACE}`,
-      `Use Fetch PDF on the Part’s record or add the PDF in Capture, then confirm the Part and choose it ${PLACE}`,
+      `Use Fetch PDF on this record or add the PDF in Capture, then choose it ${PLACE}`,
+      `Use Fetch PDF on this record or add the PDF in Capture, then confirm the Part and choose it ${PLACE}`,
     ],
     [
       'a datasheet with neither',
@@ -127,10 +127,16 @@ describe('datasheetAdvice', () => {
 
   test('ends in the Part’s attachment, with the Part confirmed first and a large file cut', () => {
     for (const [name, found, withPart, without] of cases) {
-      assert.isTrue(datasheetAdvice(found, true).endsWith(withPart), name)
-      assert.isTrue(datasheetAdvice(found, false).endsWith(without), `${name}, no Part`)
+      const onRecord = datasheetAdvice(found, { readOn: 'record' })
+      assert.isTrue(onRecord.endsWith(withPart), name)
+      const noPart = datasheetAdvice(found, { hasPart: false, readOn: 'record' })
+      assert.isTrue(noPart.endsWith(without), `${name}, no Part`)
+      // Read away from the record, only the button's place is worded otherwise.
+      const elsewhere = datasheetAdvice(found, { readOn: 'elsewhere' })
+      const place = elsewhere.replace('on the Part’s record', 'on this record')
+      assert.deepEqual([place, elsewhere !== onRecord], [onRecord, name === 'an address'], name)
       // An issue's message holds 256 characters.
-      assert.isAtMost(`${datasheetAdvice(found, true)} ${WITHOUT_DATASHEET}`.length, 256, name)
+      assert.isAtMost(`${elsewhere} ${WITHOUT_DATASHEET}`.length, 256, name)
     }
   })
 

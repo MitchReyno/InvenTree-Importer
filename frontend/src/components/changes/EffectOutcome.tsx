@@ -254,7 +254,7 @@ interface Props {
   followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
-  /** The existing Part a change is on, linked when its place in InvenTree is known. */
+  /** The record a change or a file is on, linked when its place in InvenTree is known. */
   part?: { name: string; href?: string }
   /** What a supplier part, or a manufacturer part's file, needs from this round. */
   neededPart?: NeededPart

@@ -1,30 +1,27 @@
 import type { ManualPartAttachmentDto } from '@invimport/contracts'
+import type { FileNames } from '#/changes/file-effects'
 import { DebugDetails, Paragraph, Small } from '#/components/ui'
 import { Field } from '#/forms'
 
-export function PartAttachments({ attachments }: { attachments: ManualPartAttachmentDto[] }) {
-  if (!attachments.length) {
+type Props = { attachments: ManualPartAttachmentDto[]; files: FileNames }
+
+/** The chosen files an earlier round had already sent; each file this one sends has its own row. */
+export function PartAttachments({ attachments, files }: Props) {
+  const reused = attachments.filter((attachment) => attachment.prior_remote_pk !== null)
+  if (!reused.length) {
     return null
   }
   return (
     <>
       <Paragraph>
-        <strong>Selected Part file attachments · {attachments.length}</strong>
+        <strong>Files already on their Part · {reused.length}</strong>
       </Paragraph>
-      {attachments.map((attachment) => (
+      {reused.map((attachment) => (
         <Field key={attachment.artifact_key}>
-          <strong>{attachment.part_label}</strong>
+          <strong>{files.get(attachment.version_id) ?? 'Selected file'}</strong>
           <Small>
-            {attachment.part_id === null ? 'New shared Part output' : `Part #${attachment.part_id}`}{' '}
-            ·{' '}
-            {attachment.kind === 'original'
-              ? 'Original retained evidence'
-              : 'Selected retained derivative'}
-          </Small>
-          <Small>
-            {attachment.prior_remote_pk
-              ? `Reuse original attachment #${attachment.prior_remote_pk}; no upload is authorized`
-              : 'Create a generic file attachment; keep the primary image unchanged'}
+            On Part {attachment.part_label} as attachment #{attachment.prior_remote_pk}. It isn’t
+            sent again.
           </Small>
           <DebugDetails
             label="Exact selected file and destination"

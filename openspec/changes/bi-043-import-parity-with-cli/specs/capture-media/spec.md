@@ -22,6 +22,18 @@ A retained PDF with a confirmed page range SHALL get a derived extract holding e
 - **WHEN** the operator links it to a lot, cuts pages from it or chooses it whole as a datasheet
 - **THEN** each is accepted without page previews, and the lot isn't held up as waiting for the file.
 
+#### Scenario: What a page says of a long data book
+
+- **GIVEN** the same PDF
+- **WHEN** its Capture tile, its dialog or an evidence picker shows it
+- **THEN** each says it is too long or too large to preview, and none says a preview couldn't be made or that the file failed.
+
+#### Scenario: The page numbers of an extract
+
+- **GIVEN** an extract of pages `140-142`
+- **WHEN** its previews are shown
+- **THEN** they are labelled page 140, 141 and 142, while evidence that cites one still names page 1, 2 or 3 of the extract.
+
 #### Scenario: A page with a hidden layer
 
 - **GIVEN** a retained PDF with a layer that is off by default
@@ -36,7 +48,8 @@ The operator SHALL be able to fetch a Research datasheet URL as a retained PDF, 
 
 - **GIVEN** a Research datasheet URL that serves a PDF
 - **WHEN** the operator chooses Fetch PDF
-- **THEN** the PDF is retained with its URL and fetch time, and offered as the lot's datasheet for confirmation.
+- **THEN** the PDF is retained with its URL and fetch time, and offered as the lot's datasheet for confirmation
+- **AND** its dialog in Capture says where it was fetched from, with a link, and when.
 
 #### Scenario: PDF served as another type
 
@@ -84,8 +97,14 @@ Text telling the operator to choose, attach, cut or fetch a datasheet SHALL fit 
 - **WHEN** its record is shown
 - **THEN** it offers Fetch PDF, and says to confirm the Part and then choose the PDF as the Part's attachment.
 
+#### Scenario: A confirmed Part before anything is fetched
+
+- **GIVEN** a confirmed Part whose Research found only a datasheet address
+- **WHEN** its record is shown
+- **THEN** it says to use Fetch PDF on this record, then choose the PDF as the attachment under "Edit shared Part" in Lots, or choose none there.
+
 #### Scenario: A cut that failed and was tried again
 
-- **GIVEN** cutting pages `3-5` failed
-- **WHEN** the operator asks for the same pages again and they are cut
-- **THEN** the earlier failure is no longer shown.
+- **GIVEN** cutting pages `300-302` of a file failed
+- **WHEN** the operator asks for any other cut of that file, such as `140-142`
+- **THEN** the earlier failure is no longer shown, whatever becomes of the new cut.

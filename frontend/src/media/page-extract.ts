@@ -1,6 +1,8 @@
 import {
+  extractedPages,
   isUsableVersion,
   overInvenTreeLimit,
+  pageRangeText,
   PDF_EXTRACT_MAX_PAGES,
   PDF_SOURCE_MAX_PAGES,
   pdfExtractRangeRefusal,
@@ -42,36 +44,40 @@ export function documentSizeText(version: MediaVersionDto) {
   if (!canCutPages(version)) {
     return null
   }
-  const unseen = version.state === 'ready' ? '' : 'Too long or too large to preview. '
   if (large) {
-    return `${unseen}The whole file is ${TOO_LARGE_FOR_INVENTREE}. Cut out the pages you need below.`
+    return `The whole file is ${TOO_LARGE_FOR_INVENTREE}. Cut out the pages you need below.`
   }
-  return unseen ? `${unseen}It can still be attached whole, or cut below.` : null
+  return isUnpreviewed(version) ? 'It can still be attached whole, or cut below.' : null
 }
 
-export function pageRangeText({ first_page: first, last_page: last }: PageRange) {
-  return first === last ? `page ${first}` : `pages ${first}–${last}`
+const UNPREVIEWED = 'too long or too large to preview'
+
+/** A version's state as the operator reads it; a usable file with no previews isn't at fault. */
+export function versionStateText(version: Pick<MediaVersionDto, 'kind' | 'media_type' | 'state'>) {
+  return isUnpreviewed(version) ? UNPREVIEWED : wordedState(version.state)
 }
 
-/** The pages an extract holds, or null for any other version. */
-export function extractedPages(version: Pick<MediaVersionDto, 'recipe'>) {
-  return version.recipe?.version === 'pdf-page-extract/1' ? pageRangeText(version.recipe) : null
-}
+/** Whether a file is usable whole though the decoder made no previews of it. */
+export const isUnpreviewed = (version: Pick<MediaVersionDto, 'kind' | 'media_type' | 'state'>) =>
+  version.state !== 'ready' && isUsableVersion(version)
+
+const wordedState = (state: MediaVersionDto['state']) => state.replaceAll('_', ' ')
 
 /**
- * The crops and extracts of a list, oldest first, that aren't made: each still being made, and the
- * newest failure of a recipe that no later try is making or has made.
+ * The crops and extracts of a list, oldest first, that aren't made: each still being made, and a
+ * failure until the same crop, or any pages of the same file, are asked for again.
  */
 export function unfinishedDerivations(derivations: readonly Derivation[]) {
-  const newest = new Map(derivations.map((item) => [recipeKey(item), item]))
+  const newest = new Map(derivations.map((item) => [tryKey(item), item]))
   return derivations.filter(
     (item) =>
-      item.state === 'queued' || (item.state !== 'ready' && newest.get(recipeKey(item)) === item),
+      item.state === 'queued' || (item.state !== 'ready' && newest.get(tryKey(item)) === item),
   )
 }
 
-/** The same for each try of one crop or cut: the server sends a recipe from its canonical bytes. */
-const recipeKey = ({ recipe }: Derivation) => JSON.stringify(recipe)
+/** What a later try replaces: any cut of the file, or the same crop, sent from canonical bytes. */
+const tryKey = ({ recipe, evidence_id: file }: Derivation) =>
+  recipe.version === 'pdf-page-extract/1' ? file : JSON.stringify(recipe)
 
 /** What a version of a file is, beside the file's own name. */
 export function versionKindText(version: Pick<MediaVersionDto, 'kind' | 'recipe'>) {
@@ -85,7 +91,7 @@ export function versionKindText(version: Pick<MediaVersionDto, 'kind' | 'recipe'
 /** What a crop or extract still being made, or refused, says on Capture. */
 export function derivationText({ recipe, state, extract_failure: failure }: Derivation) {
   if (recipe.version !== 'pdf-page-extract/1') {
-    return `Crop preparation: ${state.replaceAll('_', ' ')}`
+    return `Crop preparation: ${wordedState(state)}`
   }
   const pages = pageRangeText(recipe)
   if (failure) {

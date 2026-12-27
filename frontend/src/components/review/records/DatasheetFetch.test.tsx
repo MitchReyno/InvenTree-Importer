@@ -151,11 +151,19 @@ test.each([
   expect(screen.queryByRole('button', { name: 'Fetch PDF' }) !== null).toBe(again)
 })
 
+test('before anything is fetched, a confirmed Part’s record says a file must still be chosen', () => {
+  show()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Use Fetch PDF on this record or add the PDF in Capture, then choose it as the attachment under “Edit shared Part” in Lots.',
+  )
+  expect(screen.queryByRole('link', { name: 'Open the copy' })).toBeNull()
+})
+
 test('with no Part yet it can still be fetched, and says to confirm the Part first', () => {
   show(offer, {}, { hasPart: false })
   expect(button('Fetch PDF')).toBeEnabled()
   expect(screen.getByRole('region', { name: 'Datasheet file' })).toHaveTextContent(
-    'then confirm the Part and choose it as the Part’s attachment in Lots.',
+    'then confirm the Part and choose it as the attachment under “Edit shared Part” in Lots.',
   )
 })
 

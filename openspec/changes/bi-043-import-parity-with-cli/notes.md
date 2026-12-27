@@ -2315,7 +2315,7 @@ On `e7da4bca8`. All `Introduced`, all fixed here. The rule behind 1, 2 and 4: ad
 
 **Tests.** `stage-preparation.integration.test.ts` gives a new Part each of file, file with address, and address, at 2 KiB and 12 MiB, not chosen, chosen whole, chosen as pages and declined, and checks the block's advice against what preparing then does. A Part that isn't confirmed can't be prepared, so that half is in `datasheet-advice.test.ts` and `DatasheetFetch.test.tsx`. `examine-trigger.integration.test.ts` checks that the two forms of the lead's rule agree.
 
-**Limits.** Preparation checks the 10 MiB only for a `/4` or `/5` plan, so on a `/3` fake target the advice is stricter than preparation. A failed cut is forgotten by its pages, so a different range that works doesn't clear it.
+**Limits.** Preparation checks the 10 MiB only for a `/4` or `/5` plan, so on a `/3` fake target the advice is stricter than preparation. A failed cut shows until any newer cut of the same file is asked for.
 
 **Adversarial pass over the fixes.**
 
@@ -2471,3 +2471,67 @@ Round 3 read `958a0d5e2` with `main` merged, and found two nitpicks.
 | A check or Start fresh between the rule's read and the notice         | Neither can land: the edit, the check and Start fresh each lock the batch first                                                                            |
 
 **Guards proved by removing each.** The lead's own files, what it has, the notice of deletion, the names, the restore's filter, and telling the lead only when a file qualifies. Each failed a test. Asking the restore only what is the lead's own, as before, failed the regression and seed 3.
+
+### Problems filming found on the pages, and their fixes (2026-12-27)
+
+The coordinator filmed `9f5ff1c41` on the real app and listed nine problems. All are Introduced by this PR or made common by it.
+
+| Problem                                                                                     | Fix                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A data book too long to preview read "The preview couldn't be made" and "limit exceeded" | `versionStateText` and `isUnpreviewed` word it once for every surface                                                                                                                               |
+| 2. A refused cut stayed after a cut of other pages worked                                   | `tryKey`: a cut is forgotten once any newer cut of its file is asked for. A crop still goes by its recipe                                                                                           |
+| 3. The record said nothing of the choice still to make                                      | The advice always shows. The lot's readiness is **not** changed, see below                                                                                                                          |
+| 4. "The Part's record", read on that record                                                 | `readOn` in `datasheetAdvice`                                                                                                                                                                       |
+| 5. "The Part's attachment in Lots" was hard to find                                         | The advice names "Edit shared Part". No route opens that form, so there is nothing to link to                                                                                                       |
+| 6. The Part's two files swapped between runs                                                | `part-attachments.service.ts` sorted every transfer by `partTransferKey`. It now sorts selections and keeps each one's files together, pages first. `stage-plan.service.ts` sorts stock photos only |
+| 7. Changes didn't tell the files apart                                                      | Role, name, pages and record on each row. Added's box now lists only files an earlier round had sent, which have no row of their own                                                                |
+| 8. A fetched copy didn't say so                                                             | "Fetched from", with its link and time                                                                                                                                                              |
+| 9. Previews of cut pages were numbered from 1                                               | `documentPage` gives the source's number in labels only                                                                                                                                             |
+
+**Not kept: the document's page count.** The decoder throws only the reason when a range is past the end, and the table stores only a reason from a fixed list. So the refusal can't say how many pages there are.
+
+**What counting the lot as needing the operator would take.** Readiness is worked out in `review/model.ts` from what Review holds, with no Match facts. Everything `stageScope` finds is found on preparing only: a required stock or Part image does the same. Counting this one needs a new decision code in the Records contract, a `choose` state for a Part that is otherwise new or existing, and the same rule in `materialize`. That needs each lot's Match decision, the target's datasheet, the current Research, the attachment choice and whether `/5` is on, read for the workspace, the operator's review and marking reviewed. It is about ten files and a decision on whether marking reviewed is then refused. Left for the coordinator.
+
+**Impact check: a file's state.** Searched `.state`, `state !== 'ready'`, `limit_exceeded`, `isUsableVersion` and "preview couldn" in the frontend.
+
+| Match                                                                                            | Result                                             |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `EvidenceTile`, `EvidenceFileTile`, `MediaEvidenceCard`, `EvidenceViewer`, `ProcessingImageCard` | **Changed** to the shared words                    |
+| `RegionStage`, `BriefObservations`, `BriefStageLists`, `PhotoViewDetails`, `images-review.ts`    | Photos and crops, or no version at hand. Unchanged |
+| `RemovalDialog`, `DeletedFiles`, `SubjectAttachmentChoice`, `MediaCropDialog`                    | Show no state                                      |
+
+**Impact check: page labels.** Searched `page.page`, `Page ${` and "Document page". `MediaEvidenceCard` and `EvidenceViewer` changed their words. The picker's values, evidence references and `extractedPages`' other readers keep the extract's own numbers or already gave the source's.
+
+**Impact check: the order.** Searched `partTransferKey`, `partAttachments` and `part_attachments`.
+
+| Match                                                                                             | Result                                                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `effects-plan.ts` decoder, `partTransferEffects`, `partAttachmentsPreview`, `preparation-tree.ts` | Follow the plan's order and check none                                                            |
+| `manufacturerDatasheetEffects`                                                                    | Already pages first                                                                               |
+| `/1` to `/4` plans                                                                                | One file for each selection, so the order and bytes are the same. The golden plans pass unchanged |
+| `lost-records.ts`                                                                                 | Finds a file by its key                                                                           |
+
+**Impact check: Added.** `partTransferEffects` gives a step to every file but one already sent, so every file is in the box or has a row, never both, under any plan. Added now reads the batch's media, without polling. `ReadyToAdd` still doesn't.
+
+**Pre-existing, filed and not fixed here:** #1482 (a running import says it failed while a write waits, `TODO` at `reportedRunState`), #1483 (files lose their names in InvenTree) and #1484 (small texts).
+
+**Adversarial pass.**
+
+| Tried                                                    | Result                                                                       |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Cut A asked, cut B asked before A finishes, then A fails | A's failure never shows, by the rule as decided. **Limit**                   |
+| A crop of a photo beside a failed crop with other bounds | Both still show: only cuts go by file                                        |
+| A file that failed for good, with the "too long" words   | They need a usable file, so a malformed PDF still says it failed             |
+| Advice with the button named, at its longest             | It passed 256 characters at first. Shortened, and the test checks every case |
+| Two Parts with two files each, over eight seeded batches | Pages first each time, though a whole document's key sorts first in some     |
+| The batch's files not read, or refused, on Added         | Rows keep the words they had, and the box says "Selected file"               |
+| A sent file since deleted from the batch                 | Still named, from the deleted files' versions                                |
+| A manufacturer part known only by its number             | "manufacturer part #88", not "manufacturer part Manufacturer part #88"       |
+| A new Part's image step, whose Part is empty             | Named by the Part's own create                                               |
+| A fetched address the browser shouldn't open             | Shown as text                                                                |
+
+**Between calls.** File names and pages are read in the transaction that reads the plan, and no write follows them. Added's media and run reads are separate, so a name can appear a moment after its row.
+
+**Stock photos** in Added also gain their file's name, since the batch's files are read there anyway.
+
+**Guards proved by removing each.** A cut going by its file, the "too long" words and the tile's, the source's page number in the helper, the card and the picker, "Fetched from", `readOn`, the advice shown before a fetch, the order, pages in the server's names, By type's record, the title's file and the record in Added, the box's filter, and Added reading the batch's files and passing them on. Each failed a test. The last two failed none at first, so the workflow test gained a case.

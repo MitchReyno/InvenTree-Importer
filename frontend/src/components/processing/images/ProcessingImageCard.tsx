@@ -6,7 +6,8 @@ import { Dialog, Heading, Link, Panel, PhotoStage, Small } from '#/components/ui
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
 import { mediaResource } from '#/media/types'
 import { previewImage, shownVersion } from '#/media/images'
-import { extractedPages, versionKindText } from '#/media/page-extract'
+import { extractedPages } from '@invimport/contracts/media'
+import { isUnpreviewed, versionKindText, versionStateText } from '#/media/page-extract'
 import type { MediaIdentityLabels } from '#/media/identity-labels'
 
 /** The card's picture box; every card shares it, so the gallery stays even. */
@@ -28,7 +29,7 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
   const shown = shownVersion(source)
   const page = shown?.state === 'ready' ? shown.pages[0] : undefined
   const image = page ? previewImage(batchId, page, 'card') : undefined
-  const state = shown ? shown.state : 'No versions'
+  const state = shown ? versionStateText(shown) : 'No versions'
   return (
     <Panel>
       <Heading>{name}</Heading>
@@ -67,7 +68,8 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
           <div key={version.id}>
             <strong>{versionKindText(version)}</strong>
             <Small>
-              {version.state} · {count(version.pages.length, 'page')}
+              {versionStateText(version)}
+              {!isUnpreviewed(version) && ` · ${count(version.pages.length, 'page')}`}
             </Small>
             {version.state === 'ready' && version.pages[0] && (
               <Link

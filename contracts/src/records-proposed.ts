@@ -16,6 +16,7 @@ import type {
 import { assessCatalogue } from './catalogue-assessment.ts'
 import {
   datasheetAdvice,
+  PART_ATTACHMENT_PLACE,
   smallerFileAdvice,
   TOO_LARGE_FOR_INVENTREE,
   WITHOUT_DATASHEET,
@@ -1224,12 +1225,12 @@ export function existingPartFills(
     if (confirmed.attachment !== undefined || !confirmed.found) {
       return {
         state: 'needs_confirmation',
-        detail: 'Choose the datasheet PDF as the Part’s attachment in Lots to confirm it.',
+        detail: `Choose the datasheet PDF ${PART_ATTACHMENT_PLACE}, to confirm it.`,
       }
     }
     return {
       state: FOUND_FILL_STATE[confirmed.found.kind],
-      detail: `${datasheetAdvice(confirmed.found, true)} ${WITHOUT_DATASHEET}`,
+      detail: `${datasheetAdvice(confirmed.found, { readOn: 'record' })} ${WITHOUT_DATASHEET}`,
     }
   }
 

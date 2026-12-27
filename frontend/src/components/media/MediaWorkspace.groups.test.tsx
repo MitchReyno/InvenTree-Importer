@@ -1418,7 +1418,7 @@ test('cutting pages asks for that range of the opened PDF, and a refusal is said
   expect(viewer.getByRole('textbox', { name: 'First page' })).toHaveValue('140')
 })
 
-test('a crop or cut that failed names its file, until the same one is tried again', async () => {
+test('a crop or cut that failed names its file, until its file is cut again', async () => {
   const recipe = {
     version: 'pdf-page-extract/1' as const,
     source_version_id: '90000000-0000-4000-8000-000000000009',

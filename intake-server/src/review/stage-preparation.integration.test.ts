@@ -8,6 +8,7 @@ import type {
   ManualIssueDto,
   ManualPreviewDto,
   PreparationIssuePageDto,
+  PreparationTreeDto,
 } from '@invimport/contracts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
@@ -756,7 +757,7 @@ describe('stage-preparation', () => {
       ['Datasheet', pages.version],
       ['Datasheet (full document)', book.version],
     ]
-    assert.sameDeepMembers(
+    assert.deepEqual(
       partAttachments.map(({ comment, version }) => [comment, version.versionId]),
       comments,
     )
@@ -766,6 +767,13 @@ describe('stage-preparation', () => {
     )
     const tree = await stage.http(`/preparations/${preview.id}/tree`)
     assert.isTrue(tree.value.complete)
+    const { nodes } = tree.value as PreparationTreeDto
+    const labels = nodes!.map(({ label }) => label).filter((label) => /^Datasheet\b/.test(label))
+    // Both files of the Part, then the same two on its manufacturer part.
+    assert.lengthOf(labels, 4)
+    assert.deepEqual(labels.slice(2), labels.slice(0, 2))
+    assert.match(labels[0]!, /^Datasheet · Photo \d+ · pages 3–4$/)
+    assert.match(labels[1]!, /^Datasheet \(full document\) · Photo \d+$/)
     const run = await approveAndApply(stage, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const { rows } = await stage.db.pool.query(
@@ -821,7 +829,7 @@ describe('stage-preparation', () => {
       const [[code, advice] = [], ...others] = await asked()
       assert.deepEqual([code, others], ['datasheet_file_required', []], name)
       assert.strictEqual(advice!.includes('Fetch PDF'), found === 'address' && !file, name)
-      assert.include(advice, 'as the Part’s attachment in Lots.', name)
+      assert.include(advice, 'as the attachment under “Edit shared Part” in Lots.', name)
       const takesWhole = advice!.includes('hoose it, or pages')
       assert.strictEqual(takesWhole, size === 'small', name)
       if (file) {

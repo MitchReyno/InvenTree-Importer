@@ -1,5 +1,5 @@
 import type { MediaEvidenceDto, MediaRemovedEvidenceDto } from '@invimport/contracts'
-import { extractedPages } from './page-extract'
+import { extractedPages } from '@invimport/contracts/media'
 
 export interface MediaIdentityLabels {
   evidence: ReadonlyMap<string, string>

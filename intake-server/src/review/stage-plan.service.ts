@@ -723,7 +723,7 @@ function datasheetNamer(
 function datasheetFileRequired(lotId: string, found: FoundDatasheet) {
   return issue(
     'datasheet_file_required',
-    `${datasheetAdvice(found, true)} ${WITHOUT_DATASHEET}`,
+    `${datasheetAdvice(found, { readOn: 'elsewhere' })} ${WITHOUT_DATASHEET}`,
     lotId,
   )
 }

@@ -72,6 +72,18 @@ test('pages cut from a document are named by their numbers', () => {
   expect(screen.getByRole('link', { name: 'Open exact pages 3–5 preview' })).toBeVisible()
 })
 
+test('a long PDF is called too long to preview, never failed, and counts no pages', () => {
+  const long = photoVersion(0x102, 2, {
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  })
+  show(photoEvidence(2, 'a.pdf', { versions: [long] }))
+  const state = 'too long or too large to preview'
+  expect(screen.getByRole('button', { name: `Open a.pdf · ${state}` })).toHaveTextContent(state)
+  expect(versions('a.pdf')).toHaveTextContent(new RegExp(`^Original${state}$`))
+})
+
 test.each([
   ['still being prepared', [photoVersion(0x102, 2, { state: 'queued', pages: [] })], 'queued'],
   ['with no versions', [], 'No versions'],

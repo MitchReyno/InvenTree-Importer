@@ -19,7 +19,8 @@ import {
   withEvidence,
   type EvidenceSelection,
 } from '#/operator/evidence-location'
-import { versionKindText } from '#/media/page-extract'
+import { documentPage } from '@invimport/contracts/media'
+import { versionKindText, versionStateText } from '#/media/page-extract'
 import { fullPreview, needsFullResolution, previewImage } from '#/media/images'
 import {
   mediaDisplayLabels,
@@ -395,7 +396,7 @@ export function EvidenceViewer({
                               'viewer',
                               fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
                             ))}
-                      alt={`${labels.versions.get(version.id) ?? source.label} · page ${page.page}`}
+                      alt={`${labels.versions.get(version.id) ?? source.label} · page ${documentPage(version, page.page)}`}
                       onLoad={handleLoad}
                       onError={handleError}
                     />
@@ -444,7 +445,7 @@ export function EvidenceViewer({
           choices={evidence.flatMap((item) =>
             item.versions.map((value) => ({
               value: value.id,
-              label: `${labels.versions.get(value.id) ?? ''}${value.state !== 'ready' ? ` · ${value.state}` : ''}`,
+              label: `${labels.versions.get(value.id) ?? ''}${value.state !== 'ready' ? ` · ${versionStateText(value)}` : ''}`,
               disabled: value.state !== 'ready' || value.pages.length === 0,
             })),
           )}
@@ -462,7 +463,7 @@ export function EvidenceViewer({
                 {!page && <option value="">Selected page unavailable</option>}
                 {version.pages.map((value) => (
                   <option key={value.page} value={value.page}>
-                    Page {value.page}
+                    Page {documentPage(version, value.page)}
                   </option>
                 ))}
               </Select>

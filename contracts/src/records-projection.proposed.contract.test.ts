@@ -996,7 +996,7 @@ test('a datasheet that is only an address needs a file until the Part’s attach
   assert.deepEqual(fills({}), [
     [
       'needs_file',
-      'Research found only a web address for the datasheet. Use Fetch PDF on the Part’s record or add the PDF in Capture, then choose it as the Part’s attachment in Lots. To go without one, choose “No attachment for this Part” there.',
+      'Research found only a web address for the datasheet. Use Fetch PDF on this record or add the PDF in Capture, then choose it as the attachment under “Edit shared Part” in Lots. Or choose “No attachment for this Part” there.',
     ],
   ])
   const chosen = [{ subjectId: fillPart, versionId: id(999) }]
@@ -1020,7 +1020,7 @@ test('a datasheet that is only an address needs a file until the Part’s attach
   assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'selected']]) }), [
     [
       'needs_confirmation',
-      'Choose the datasheet PDF as the Part’s attachment in Lots to confirm it.',
+      'Choose the datasheet PDF as the attachment under “Edit shared Part” in Lots, to confirm it.',
     ],
   ])
   assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'declined']]) }), [])

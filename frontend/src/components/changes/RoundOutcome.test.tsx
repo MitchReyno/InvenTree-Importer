@@ -8,6 +8,7 @@ import {
   type PartOutputDto,
   type SupportedEffectResultDto,
 } from '@invimport/contracts'
+import type { FileNames } from '#/changes/file-effects'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import { render } from '#/test/render'
@@ -112,7 +113,12 @@ const checking = { state: 'recovery_required' } as const
 
 function show(
   run: ManualRunDto,
-  { busy = false, writesTo, targetUrl = 'https://inventory.example.test/' }: Shown = {},
+  {
+    busy = false,
+    writesTo,
+    targetUrl = 'https://inventory.example.test/',
+    files = new Map(),
+  }: Shown = {},
 ) {
   const command = vi.fn()
   render(
@@ -120,6 +126,7 @@ function show(
       batch={batch}
       run={run}
       runs={[run]}
+      files={files}
       busy={busy}
       command={command}
       targetUrl={targetUrl}
@@ -130,7 +137,12 @@ function show(
   return command
 }
 
-type Shown = { busy?: boolean; writesTo?: ApprovalTarget; targetUrl?: string | null }
+type Shown = {
+  busy?: boolean
+  writesTo?: ApprovalTarget
+  targetUrl?: string | null
+  files?: FileNames
+}
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 
@@ -550,4 +562,59 @@ test('nothing can be pressed while a command is being sent', () => {
   show(round({ ...queued, dispatch_state: 'not_requested' }), { busy: true })
   expect(screen.getByRole('button', { name: 'Queue supervised apply' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeDisabled()
+})
+
+test('each file of a Part says its name, its role and the record it is on, once', () => {
+  const [pages, book] = [id(801), id(802)]
+  const maker = { manufacturer_part: '88' }
+  const existing = { destination_key: 'existing:144' }
+
+  const file = (
+    n: number,
+    kind: 'part_attachment' | 'manufacturer_datasheet',
+    inputs: SupportedEffectResultDto['inputs'],
+  ) =>
+    effect({
+      operation_key: id(n),
+      kind,
+      label: `Attach “${inputs.comment}” to the ${kind === 'part_attachment' ? 'Part' : 'manufacturer part'}`,
+      inputs,
+    })
+
+  const cut = { comment: 'Datasheet', version_id: pages }
+  const whole = { comment: 'Datasheet (full document)', version_id: book }
+  show(
+    round({
+      ...queued,
+      supported_effects: [
+        file(31, 'part_attachment', { ...existing, ...cut }),
+        file(32, 'part_attachment', { ...existing, ...whole }),
+        file(33, 'manufacturer_datasheet', { ...maker, ...cut }),
+        file(34, 'manufacturer_datasheet', { ...maker, ...whole }),
+      ],
+    }),
+    {
+      files: new Map([
+        [pages, 'timers.pdf · pages 140–142'],
+        [book, 'timers.pdf'],
+      ]),
+    },
+  )
+  const rows = screen.getAllByText(/^Attach/).map((title) => title.parentElement!)
+  expect(rows.map((row) => row.firstElementChild!.textContent)).toEqual([
+    'Attach “Datasheet” to the Part: timers.pdf · pages 140–142',
+    'Attach “Datasheet (full document)” to the Part: timers.pdf',
+    'Attach “Datasheet” to the manufacturer part: timers.pdf · pages 140–142',
+    'Attach “Datasheet (full document)” to the manufacturer part: timers.pdf',
+  ])
+  expect(rows.map((row) => within(row).getByText(/^On/).textContent)).toEqual([
+    'On Part #144',
+    'On Part #144',
+    'On manufacturer part #88',
+    'On manufacturer part #88',
+  ])
+  expect(within(rows[0]).getByRole('link', { name: 'Part #144' })).toHaveAttribute(
+    'href',
+    'https://inventory.example.test/web/part/144/',
+  )
 })

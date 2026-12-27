@@ -273,6 +273,22 @@ export function assertPdfExtractRecipe(value: unknown): asserts value is PdfExtr
   }
 }
 
+export function pageRangeText(range: { first_page: number; last_page: number }) {
+  const { first_page: first, last_page: last } = range
+  return first === last ? `page ${first}` : `pages ${first}–${last}`
+}
+
+/** The source pages cut pages hold, or null for any other version. */
+export function extractedPages(version: { recipe: MediaDerivedRecipeDto | null }) {
+  return version.recipe?.version === 'pdf-page-extract/1' ? pageRangeText(version.recipe) : null
+}
+
+/** A page's number in the document the operator has: cut pages are numbered from one of their own. */
+export function documentPage(version: { recipe: MediaDerivedRecipeDto | null }, page: number) {
+  const { recipe } = version
+  return recipe?.version === 'pdf-page-extract/1' ? recipe.first_page + page - 1 : page
+}
+
 /** Why a page range can't be cut from any document, or null; the source's length isn't known here. */
 export function pdfExtractRangeRefusal(range: { first_page: number; last_page: number }) {
   const pages = range.last_page - range.first_page + 1

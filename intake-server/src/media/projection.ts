@@ -2,6 +2,7 @@ import {
   assertMediaLitViewRecipe,
   assertMediaRecipe,
   assertPdfExtractRecipe,
+  extractedPages,
 } from '@invimport/contracts/media'
 import type {
   MediaDerivedRecipeDto,
@@ -92,6 +93,22 @@ function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
     throw new Error('recipe_authority_missing')
   }
   return retainedDerivedRecipe(bytes, digest)
+}
+
+/** Which pages of its file each of the `wanted` versions is, for those that are cut pages. */
+export function cutPages(
+  versions: readonly Pick<VersionRow, 'id' | 'recipe_bytes' | 'recipe_digest'>[],
+  wanted: readonly string[],
+) {
+  const pages = new Map<string, string>()
+  for (const version of versions.filter(({ id }) => wanted.includes(id))) {
+    const recipe = decodeMediaRecipe(version.recipe_bytes, version.recipe_digest)
+    const range = extractedPages({ recipe })
+    if (range) {
+      pages.set(version.id, range)
+    }
+  }
+  return pages
 }
 
 function projectVersion(version: VersionRow, pages: PreviewRow[]): MediaVersionDto {

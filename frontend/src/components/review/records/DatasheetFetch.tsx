@@ -86,16 +86,14 @@ export function DatasheetFetch({ batchId, offer, hasPart, disabled, report }: Pr
           url
         )}
       </Address>
-      {(copy || !hasPart) && (
-        <Small role="status">
-          {datasheetAdvice({ kind: 'address', fetch: offer }, hasPart)}{' '}
-          {copy && (
-            <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
-              Open the copy
-            </Link>
-          )}
-        </Small>
-      )}
+      <Small role="status">
+        {datasheetAdvice({ kind: 'address', fetch: offer }, { hasPart, readOn: 'record' })}{' '}
+        {copy && (
+          <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
+            Open the copy
+          </Link>
+        )}
+      </Small>
       {(fetchable || command.pending) && (
         <Actions>
           <Button

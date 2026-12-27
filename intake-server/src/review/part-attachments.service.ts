@@ -54,7 +54,7 @@ export async function selectedPartTransfers(
   placesDatasheets = false,
 ) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
-  const transfers: PartTransfer[] = []
+  const selections: PartTransfer[][] = []
   for (const [subjectId, inputs] of material.mediaInputs ?? []) {
     const selection = inputs.attachments.find(
       (selection) =>
@@ -84,6 +84,8 @@ export async function selectedPartTransfers(
     const files = placesDatasheets
       ? placedFiles(selection.id, version, evidence, binding !== undefined)
       : [{ artifactKey: selection.id, version }]
+    const transfers: PartTransfer[] = []
+    selections.push(transfers)
     for (const file of files) {
       const transfer: PartTransfer = { ...destination, ...file }
       try {
@@ -92,7 +94,7 @@ export async function selectedPartTransfers(
         if (!(error instanceof TransferRefusal)) {
           throw error
         }
-        return { transfers, issue: issue(error.code, error.message) }
+        return { transfers: selections.flat(), issue: issue(error.code, error.message) }
       }
       // Earlier runners verify the original subject, destination, version and digest via this key.
       if (
@@ -101,7 +103,7 @@ export async function selectedPartTransfers(
         transfer.prior.operationKey !== partTransferKey(transfer)
       ) {
         return {
-          transfers,
+          transfers: selections.flat(),
           issue: issue(
             'part_transfer_upgrade_required',
             'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
@@ -112,9 +114,10 @@ export async function selectedPartTransfers(
     }
   }
   return {
-    transfers: transfers.sort((left, right) =>
-      partTransferKey(left).localeCompare(partTransferKey(right)),
-    ),
+    // Pages stay before the whole document they were cut from, whichever key sorts first.
+    transfers: selections
+      .sort(([left], [right]) => partTransferKey(left!).localeCompare(partTransferKey(right!)))
+      .flat(),
     issue: null,
   }
 }

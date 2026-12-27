@@ -30,7 +30,10 @@ export type FoundDatasheet =
 
 export const TOO_LARGE_FOR_INVENTREE = `over ${INVENTREE_UPLOAD_LIMIT}, the most InvenTree takes`
 
-export const WITHOUT_DATASHEET = 'To go without one, choose “No attachment for this Part” there.'
+/** Where a Part's attachment is chosen: Lots shows none until its form is open. */
+export const PART_ATTACHMENT_PLACE = 'as the attachment under “Edit shared Part” in Lots'
+
+export const WITHOUT_DATASHEET = 'Or choose “No attachment for this Part” there.'
 
 function copyState(version: MediaVersionDto): FetchedCopy['state'] {
   if (version.state === 'queued') {
@@ -123,10 +126,15 @@ export function smallerFileAdvice({
 /**
  * What was found for a Part's datasheet and the next step, which ends in the Part's own attachment.
  * A lot's attachment is for its stock item, and there is no Part's until the Part is confirmed.
+ * `readOn` says whether it is read on the Part's record, which has the Fetch PDF button.
  */
-export function datasheetAdvice(found: FoundDatasheet, hasPart: boolean): string {
+export function datasheetAdvice(
+  found: FoundDatasheet,
+  { hasPart = true, readOn }: { hasPart?: boolean; readOn: 'record' | 'elsewhere' },
+): string {
   const pick = hasPart ? 'choose' : 'confirm the Part and choose'
-  const place = 'as the Part’s attachment in Lots.'
+  const place = `${PART_ATTACHMENT_PLACE}.`
+  const record = readOn === 'record' ? 'this record' : 'the Part’s record'
   const cut = `Cut out the pages you need in Capture, then ${pick} them ${place}`
   const choose = `${hasPart ? 'Choose' : 'Confirm the Part, then choose'} it, or pages cut from it in Capture, ${place}`
   switch (found.kind) {
@@ -141,7 +149,7 @@ export function datasheetAdvice(found: FoundDatasheet, hasPart: boolean): string
   }
   const { copy } = found.fetch
   if (!copy) {
-    return `Research found only a web address for the datasheet. Use Fetch PDF on the Part’s record or add the PDF in Capture, then ${pick} it ${place}`
+    return `Research found only a web address for the datasheet. Use Fetch PDF on ${record} or add the PDF in Capture, then ${pick} it ${place}`
   }
   if (copy.state === 'usable') {
     return copy.too_large
