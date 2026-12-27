@@ -2417,3 +2417,20 @@ What 7.6 changed from the plan, and what trying to break it found. All of it is 
 **7.1's baseline** was run for preparation, approval and fifth effects. The attachment, stock-journal and sequence files were first run after the code.
 
 **Docs.** `execution/record-files.md` is new. The intake-server README has nothing about effects, so its architecture guide links to it instead.
+
+### Coordinator's pass before the first review of provenance files (2026-12-27)
+
+On `2f8a3c094`, reading the pass, the child, the documents, the basis, the commands, the migration and the health check:
+
+| Tried                                                                  | Result                                                                                                    |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The run is cancelled while its files are sent                          | The cancel asks the open request to stop, so the child ends after the request it has out                  |
+| **Stop**, then **Try again** before the child has ended                | The stop is taken back. The child still ends, and the request goes back to `queued` and is taken up again |
+| A dispatch of the same round ends between taking a request and its end | The request keeps the older dispatch's number, so the round is due again                                  |
+| A round whose basis or run can't be read                               | It ends as `unavailable` or `interrupted`, so later rounds aren't held up                                 |
+| The same round always gives way                                        | Only to a waiting dispatch, which then runs, so it makes progress between dispatches                      |
+| The runner is told to stop                                             | The pass is tracked, so the runner waits for the child and the claim is released                          |
+| Two witnesses for one intent, or one missing, in a batch of 200        | Fewer rows than intents, or a repeated one, is refused as before                                          |
+| A download address on another host in a listed attachment              | Not requested, and it counts as not the file                                                              |
+| A credential in a web address's path rather than its query             | Kept. **Limit:** only the user, the query and the fragment are cleaned                                    |
+| Hidden or reordering characters, and markup, in a batch name           | Removed from the file and its comment                                                                     |
