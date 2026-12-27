@@ -4118,7 +4118,7 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 | Files cut short, 8 lots    | None                       | None   | None   | None           | Last                              |
 
 - **Pairs.** Only the template batch is left open with keys, and only the new Part's lot has keys after it. That was the one clash, on the SKU alone. A lot whose Part exists gives Match no key (`operatorKeys`), so the batches sharing the Part never compete, whatever numbers they add to it.
-- **InvenTree's side.** Match also looks for `Q-x` and `S-x` in InvenTree, where only `QS-x` and `SS-x` exist by then. The server's MPN and SKU were the same text, which no check compares, and are now two.
+- **InvenTree's side.** Match also looks for `Q-x` and `S-x` in InvenTree, and compares Part names too. No seed record, and nothing the checks made, has either number or is named by one, and the checks' own company parts are deleted by then. Their MPN and SKU were the same text, which no check compares, and are now two.
 - **Pictures.** Each upload has its own bytes, from the code and a count over the whole run. The test's are the fixtures' own.
 - **An earlier run's** open template batch has another code in both numbers.
 
@@ -4143,10 +4143,13 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 - 5: an error before any credential is read has none to hide. The secrets are added before the first request to InvenTree.
 - 6: a crop that isn't made stops the round by name. A step with no chosen version fails rather than passing.
 - 7: an upload either side of midnight keeps the same order.
+- 9: a proxy that can't start is still an error, after its `docker start` line was printed.
 
 **Coordinator's pass before the second review.** Read every fix against the finding. The round test took 50 to 90 seconds with two rounds that the mock can't pass, so it now runs the three that it can, in 24. Tried on paper: a run whose stand-in never opens, whose account has no answer, whose crop fails and whose secret is in the last error. `main`'s category search came in, and its requests are answered under the mock's role.
 
-- 9: a proxy that can't start is still an error, after its `docker start` line was printed.
+### Second review of PR-H (2026-12-28)
+
+On `75123d767`: nothing blocks, and all eleven findings are closed. Two Nitpicks in these notes, both Introduced and fixed: a line under the wrong heading, and the sentence above on what InvenTree holds when Match looks. The reviewer put 1,712 values the mock takes through 1.7.8's own conversion code, and each was accepted.
 
 ### What `/5` turns on, in a browser (2026-12-28)
 
