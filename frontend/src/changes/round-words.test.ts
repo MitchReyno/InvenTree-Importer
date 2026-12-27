@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest'
+import type { LotRoundDto } from '@invimport/contracts'
+import { schemas } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import {
+  KINDS,
+  REASONS,
+  alreadyAdded,
+  beforeAgain,
+  canGoInByHand,
+  lotRoundText,
+  sentenceCase,
+  whyNotMade,
+  type KindTable,
+  type ReasonTable,
+  type StepReason,
+} from './round-words'
+
+const kinds = schemas.SupportedEffectKind.anyOf.map((item) => item.const)
+const conflicts = schemas.SupportedEffectConflict.anyOf.map((item) => item.const)
+
+describe('the word tables', () => {
+  it('have a row for each kind and reason of the contract, without which they don’t compile', () => {
+    expect(Object.keys(KINDS).sort()).toEqual([...kinds].sort())
+    expect(Object.keys(REASONS).sort()).toEqual([...conflicts].sort())
+
+    const { manufacturer_datasheet: _kind, ...fewerKinds } = KINDS
+    const { datasheet_present: _reason, ...fewerReasons } = REASONS
+    // @ts-expect-error a kind has no row
+    const kindTable: KindTable = fewerKinds
+    // @ts-expect-error a reason has no row
+    const reasonTable: ReasonTable = fewerReasons
+    expect([kindTable, reasonTable]).toHaveLength(2)
+  })
+
+  it('give every kind a reason that reads as a clause, whatever stopped it', () => {
+    for (const kind of kinds) {
+      for (const conflict of conflicts) {
+        const why = whyNotMade({ kind, conflict })
+        expect(why, `${kind} ${conflict}`).not.toMatch(/undefined|null|\.$/)
+        expect(beforeAgain({ kind, conflict })?.text ?? 'x', conflict).not.toMatch(/undefined/)
+      }
+    }
+  })
+})
+
+describe('why a step made nothing', () => {
+  it.each<[StepReason & { kind?: keyof typeof KINDS }, string]>([
+    [
+      { rejected: true, refused_fields: ['purchase_price_currency'] },
+      'InvenTree refused its currency',
+    ],
+    [
+      { rejected: true, refused_fields: ['name', 'parent'] },
+      'InvenTree refused its name and parent category',
+    ],
+    [{ rejected: true }, 'InvenTree refused it'],
+    [{ conflict: 'create_not_made' }, 'you said nothing was made'],
+    [
+      { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
+      'stock item #60 may be this lot’s already',
+    ],
+    [
+      { conflict: 'attribution_key_taken', key_owner: '60' },
+      'stock item #60 already has its intake barcode',
+    ],
+    [{ conflict: 'attribution_key_taken' }, 'another stock item already has its intake barcode'],
+    [{ kind: 'datasheet_fill', conflict: 'datasheet_present' }, 'the Part already had a datasheet'],
+    [
+      { kind: 'manufacturer_datasheet', conflict: 'datasheet_present' },
+      'the manufacturer part already had a datasheet',
+    ],
+    [
+      { conflict: 'supplier_part_present', existing_record: { pk: '8', value: 'TPS5430DDA' } },
+      'the Part already had TPS5430DDA from this company',
+    ],
+    [
+      { conflict: 'manufacturer_part_present', existing_record: { pk: '8', value: null } },
+      'the Part already had one from this company',
+    ],
+    [
+      { conflict: 'existing_value_changed', existing_record: { pk: '9', value: '10%' } },
+      'InvenTree had 10% by then',
+    ],
+    [
+      { conflict: 'existing_value_changed', existing_record: { pk: '9', value: '' } },
+      'InvenTree had no value by then',
+    ],
+    [{ conflict: 'existing_value_changed' }, 'the value had changed by then'],
+    [
+      { kind: 'add_supplier_part', conflict: 'company_role_missing' },
+      'the company was no longer a supplier',
+    ],
+    [
+      { kind: 'add_manufacturer_part', conflict: 'company_role_missing' },
+      'the company was no longer a manufacturer',
+    ],
+    [{ target_deleted: true }, 'a record it needs was deleted in InvenTree'],
+    [
+      { ruled_out_by: { kind: 'create_part', rejected: true, refused_fields: ['name'] } },
+      'its Part wasn’t made: InvenTree refused its name',
+    ],
+    [
+      { ruled_out_by: { kind: 'create_category', conflict: 'record_kept_as_found' } },
+      'its category wasn’t made: you kept what InvenTree had',
+    ],
+    // The Part was itself never sent, for something the round doesn't name.
+    [{ ruled_out_by: { kind: 'create_part' } }, 'its Part wasn’t made'],
+    [{}, 'it wasn’t sent'],
+  ])('%o', ({ kind = 'create_stock', ...reason }, words) => {
+    expect(whyNotMade({ ...reason, kind })).toBe(words)
+  })
+})
+
+describe('what to do before preparing again', () => {
+  it.each<[StepReason & { kind: keyof typeof KINDS }, string | null, string?]>([
+    [
+      { kind: 'create_stock', rejected: true },
+      'Correct it in Review, then prepare again.',
+      'Review',
+    ],
+    [
+      { kind: 'create_company', rejected: true },
+      'Correct it in Capture, then prepare again.',
+      'Capture',
+    ],
+    [
+      { kind: 'create_stock', target_deleted: true },
+      'Choose another in Review, then prepare again.',
+      'Review',
+    ],
+    [
+      { kind: 'create_location', target_deleted: true },
+      'Choose another in Capture, then prepare again.',
+      'Capture',
+    ],
+    [
+      { kind: 'manufacturer_datasheet', conflict: 'datasheet_present' },
+      'Preparing again sends this only once the other datasheet is gone from InvenTree.',
+    ],
+    [
+      { kind: 'datasheet_fill', conflict: 'datasheet_present' },
+      'Check it in Review, then prepare again.',
+      'Review',
+    ],
+    [
+      { kind: 'parameter_change', conflict: 'existing_value_changed' },
+      'Confirm it again or clear it in Review, then prepare again.',
+      'Review',
+    ],
+    // Records can't confirm a change over a parameter that is gone.
+    [
+      { kind: 'parameter_change', conflict: 'parameter_missing' },
+      'Clear it in Review, then prepare again.',
+      'Review',
+    ],
+    [
+      { kind: 'parameter_fill', conflict: 'parameter_missing' },
+      'Check it in Review, then prepare again.',
+      'Review',
+    ],
+    [
+      { kind: 'parameter_change', conflict: 'part_locked' },
+      'Unlock the Part in InvenTree, then prepare again.',
+    ],
+    [
+      { kind: 'create_part', conflict: 'create_not_made' },
+      'Prepare the lot again to send it in a new round.',
+    ],
+    [{ kind: 'stock_tags', conflict: 'link_item_missing' }, null],
+    [{ kind: 'create_stock' }, null],
+  ])('%o', (step, text, place) => {
+    const advice = beforeAgain(step)
+    expect(advice?.text ?? null).toBe(text)
+    expect(advice?.place).toBe(place)
+  })
+
+  it('InvenTree can take by hand what it doesn’t have already', () => {
+    expect(canGoInByHand({ rejected: true })).toBe(true)
+    expect(canGoInByHand({ conflict: 'create_not_made' })).toBe(true)
+    expect(canGoInByHand({ conflict: 'image_present' })).toBe(false)
+    expect(canGoInByHand({ conflict: 'own_record_missing' })).toBe(false)
+  })
+})
+
+describe('what became of a lot in its last round', () => {
+  const round = (facts: Partial<LotRoundDto>): LotRoundDto => ({
+    round_number: '2',
+    run_id: testId('e', 2),
+    outcome: 'not_made',
+    live: false,
+    ...facts,
+  })
+
+  const live = { live: true }
+
+  it.each<[Partial<LotRoundDto>, string]>([
+    [
+      { ...live, outcome: 'made', stock_item: '60' },
+      'Round 2 added this lot to InvenTree as stock item #60.',
+    ],
+    // A round from before effects plans names no item here.
+    [{ ...live, outcome: 'made' }, 'Round 2 added this lot to InvenTree.'],
+    [
+      { ...live, outcome: 'gone', stock_item: '60' },
+      'Round 2 added this lot, and its stock item was deleted in InvenTree. It’s never added again.',
+    ],
+    [
+      { ...live, outcome: 'kept', stock_item: '60' },
+      'You kept stock item #60 for this lot in round 2.',
+    ],
+    [
+      { ...live, outcome: 'unknown' },
+      'It isn’t known yet whether round 2 added this lot. That round shows what can settle it.',
+    ],
+    [{ ...live, outcome: 'waiting' }, 'Round 2 has this lot and can still add it.'],
+    [
+      { ...live, rejected: true },
+      'Round 2 didn’t add this lot, but isn’t finished. Once it is, the lot can be prepared again.',
+    ],
+    [
+      { rejected: true, refused_fields: ['purchase_price_currency'] },
+      'Round 2 didn’t add this lot: InvenTree refused its currency. Correct it if you need to, then prepare it again.',
+    ],
+    [
+      { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
+      'Round 2 didn’t add this lot: stock item #60 may be this lot’s already. If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one.',
+    ],
+  ])('%o', (facts, text) => {
+    expect(lotRoundText(round(facts))).toBe(text)
+  })
+
+  it('is added only when InvenTree has, or had, its item', () => {
+    const outcomes = ['made', 'gone', 'kept', 'unknown', 'waiting', 'not_made'] as const
+    expect(outcomes.filter((outcome) => alreadyAdded(round({ outcome })))).toEqual([
+      'made',
+      'gone',
+      'kept',
+    ])
+  })
+})
+
+it('a clause starts a sentence with a capital', () => {
+  expect(sentenceCase('you said nothing was made')).toBe('You said nothing was made')
+})

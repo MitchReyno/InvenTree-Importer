@@ -225,11 +225,18 @@ function stepName(step: WorkItem['steps'][number]) {
   return 'stage' in step ? step.stage : step.name
 }
 
-/** An import run's own steps, in the shared state words. */
+/**
+ * An import run's own steps, in the shared state words. While the runner works on an unfinished
+ * run, its inventory step is working too: what isn't known yet may still be answered.
+ */
 export function segmentSteps(item: WorkItem): ProgressStep[] {
+  const dispatched = item.steps.some(
+    (step) => stepName(step) === 'dispatch' && step.state === 'running',
+  )
+  const working = dispatched && item.state !== 'settled_complete'
   return item.steps.map((step) => ({
     label: capitalised(stepName(step)),
-    state: workState(step.state),
+    state: working && stepName(step) === 'inventory' ? 'working' : workState(step.state),
   }))
 }
 

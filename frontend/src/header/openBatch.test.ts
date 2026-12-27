@@ -4,7 +4,7 @@ import type { WorkState } from '#/components/ui'
 import { importRun } from '#/test/header-work'
 import { chipView } from './chip'
 import { openBatchView, type OpenBatchInput } from './openBatch'
-import { mostPressing, workState, type BatchCounts } from './workSegments'
+import { mostPressing, segmentSteps, workState, type BatchCounts } from './workSegments'
 
 type Work = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -382,7 +382,7 @@ function expectOneChoice(
   expect(chip.subject?.run, where).toBe(run)
   expect(run !== undefined, where).toBe(/^Import/.test(summary.headline))
   if (run) {
-    expect(bars, where).toEqual(run.steps.map((step) => workState(step.state)))
+    expect(bars, where).toEqual(segmentSteps(run).map((step) => step.state))
   } else if (summary.subject === 'processing') {
     expect(chip.subject?.batchId, where).toBe(summary.batchId)
   } else if (summary.idle) {

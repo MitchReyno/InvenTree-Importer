@@ -152,6 +152,12 @@ const refusedRound: Partial<ManualRunDto> = {
   effect_certainty: 'none',
   supported_effects: [effect({ rejected: true })],
 }
+/** A round, or a check of one, whose write InvenTree hasn’t answered while the runner works. */
+const sending: Partial<ManualRunDto> = {
+  state: 'running',
+  dispatch_state: 'running',
+  supported_effects: [effect({ certainty: 'unknown' })],
+}
 /** A round whose operator kept the one record that differed. */
 const keptRound: Partial<ManualRunDto> = {
   state: 'settled_incomplete',
@@ -172,12 +178,11 @@ test.each<[string, Partial<ManualRunDto>]>([
     'Queued, waiting for the writer check',
     { ...queued, dispatch_state: 'queued', dispatch_waiting: 'writer_identity_changed' },
   ],
-  ['Adding to InvenTree', { state: 'running', dispatch_state: 'running' }],
+  ['Working in InvenTree', { state: 'running', dispatch_state: 'running' }],
   ['Cancelling; nothing more is sent', { state: 'stopping', dispatch_state: 'queued' }],
   ['Stopping', { state: 'stopping', dispatch_state: 'running' }],
   ['Needs checking', { ...checking, dispatch_state: 'interrupted' }],
   ['Request queued for the supervised runner', { ...checking, dispatch_state: 'queued' }],
-  ['The runner is working on this round', { ...checking, dispatch_state: 'running' }],
   ['Added', {}],
   ['Some changes weren’t made', refusedRound],
   ['Stopped before every record was added', cancelledRound],
@@ -190,6 +195,7 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['waiting to be queued', { ...queued, dispatch_state: 'not_requested' }],
   ['queued for the supervised runner', { ...queued, dispatch_state: 'queued' }],
   ['needs checking', checking],
+  ['working in InvenTree', { ...sending, effect_certainty: 'unknown' }],
   ['1 stock item added', { confirmed_stock_ids: ['7'] }],
   ['2 stock items added', { confirmed_stock_ids: ['7', '8'] }],
   [
@@ -239,6 +245,12 @@ test.each<[string, Partial<ManualRunDto>, boolean]>([
     },
     true,
   ],
+  ['a step whose answer the runner waits for', sending, false],
+  [
+    'the same after its dispatch broke off',
+    { ...sending, state: 'recovery_required', dispatch_state: 'interrupted' },
+    true,
+  ],
 ])('%s needs attention: %s', (_case, state, needs) => {
   expect(needsAttention(round(state))).toBe(needs)
 })
@@ -258,6 +270,15 @@ test('a queued round can be cancelled, once', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('Waiting for the supervised runner.')
   await press('Request cancellation')
   expect(command.mock.calls).toEqual([[run, 'cancel']])
+})
+
+test('a round waiting for an answer says so on its line alone, with nothing to cancel', () => {
+  const lost = line({ certainty: 'unknown' })
+  show(round({ ...sending, operations: [lost], effect_certainty: 'unknown' }))
+  expect(screen.getByRole('heading')).toHaveTextContent('Working in InvenTree')
+  expect(screen.getByText(/may be being added to InvenTree now/)).toBeVisible()
+  expect(screen.queryByText(/hasn’t confirmed/)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
 })
 
 test('a stopping round says cancellation was asked for, and can’t be asked again', () => {

@@ -28,7 +28,6 @@ import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
 import {
-  activeRequest,
   activeRun,
   uncertain,
   needsAttention,
@@ -60,13 +59,10 @@ interface Props {
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
-/** What the batch's rounds are doing now, if one is in flight: only a running round is adding. */
+/** What the batch's rounds are doing now, if one is in flight. */
 function roundsActivity(runs: ManualRunDto[]) {
   const active = runs.filter(activeRun)
   if (active.some((run) => run.state === 'running')) {
-    return 'Adding now'
-  }
-  if (active.some((run) => activeRequest(run) && run.dispatch_state === 'running')) {
     return 'Working in InvenTree'
   }
   if (active.some((run) => run.state === 'stopping')) {

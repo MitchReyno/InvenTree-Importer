@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ManualRunDto, SupportedEffectResultDto } from '@invimport/contracts'
+import type { ManualRunDto } from '@invimport/contracts'
 import {
   BARCODE_KEY,
   DRAFTS,
@@ -144,7 +144,7 @@ describe('what an unknown catalogue create holds back', () => {
 
 describe('a refused create', () => {
   const textFor = (key: string, ...fields: string[]) =>
-    refusalText(resultOf(key, { [key]: refusal(...fields) }).effect)
+    refusalText(resultOf(key, { [key]: refusal(...fields) }).effect, ' It isn’t sent again.')
 
   it('names the fields InvenTree refused in plain words', () => {
     expect(textFor(KEYS.accessTime, 'units')).toBe(
@@ -157,26 +157,6 @@ describe('a refused create', () => {
       /^InvenTree refused this template link’s parameter template, so/,
     )
     expect(textFor(KEYS.maker, 'is_manufacturer')).toMatch(/’s is manufacturer, so/)
-  })
-
-  it('says how else to add what it refused, by what it was for', () => {
-    expect(textFor(PARAMETER_KEY)).toBe(
-      'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
-    )
-  })
-
-  it('says to correct it once a lot that needs it can go again, or which round took it up', () => {
-    const wayOn = (key: string, later: Partial<SupportedEffectResultDto>) =>
-      refusalText({ ...resultOf(key, { [key]: refusal() }).effect, ...later })
-
-    const again = { may_prepare_again: true } as const
-    const prepared = { prepared_again: { round_number: '3', run_id: null } }
-
-    expect(wayOn(LOT, {})).toMatch(/It isn’t sent again\.$/)
-    expect(wayOn(LOT, again)).toMatch(/again\. Correct it in Review, then prepare again\.$/)
-    expect(wayOn(LOT, { ...again, kind: 'create_location' })).toMatch(/Correct it in Capture, then/)
-    expect(wayOn(PARAMETER_KEY, again)).not.toMatch(/instead/)
-    expect(wayOn(PARAMETER_KEY, prepared)).toMatch(/again\. Prepared again in round 3\.$/)
   })
 
   it('says InvenTree may have the record when it names no field', () => {

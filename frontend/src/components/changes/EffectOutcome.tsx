@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
@@ -17,6 +18,8 @@ import {
   isPartChange,
 } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
+import type { Place } from '#/changes/round-words'
+import { NEVER_AGAIN, neverSentLead, sentAgain } from '#/changes/way-on'
 import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
 
@@ -170,16 +173,16 @@ const isAnswer = (conflict: Conflict): conflict is OperatorAnswer =>
   conflict === 'create_not_made' || conflict === 'record_kept_as_found'
 
 /** What the operator's own answer settled. */
-function answeredStatus(effect: SupportedEffectResultDto, answer: OperatorAnswer) {
+function answeredStatus(effect: SupportedEffectResultDto, answer: OperatorAnswer, ending: string) {
   return answer === 'create_not_made'
-    ? 'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.'
+    ? `You said nothing was made.${ending} If InvenTree still finishes it later, this round won’t know of it.`
     : `You kept #${effect.remote_pks[0]} as it is. This round writes nothing more to it.`
 }
 
 /** What the operator is told about a conflict, and what to check for a link left unlinked. */
-function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
+function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, ending: string) {
   if (isAnswer(conflict)) {
-    return answeredStatus(effect, conflict)
+    return answeredStatus(effect, conflict, ending)
   }
   if (conflict === 'link_not_attributed') {
     return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
@@ -202,13 +205,14 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
   }
   if (conflict === 'earlier_stock_found') {
     const item = effect.existing_record ? ` It is stock item #${effect.existing_record.pk}.` : ''
-    return `Not added: ${CONFLICTS[conflict]}.${item} If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one.`
+    return `Not added: ${CONFLICTS[conflict]}.${item}`
   }
   // The item is attributed only once an update was sent, and one that was lost may still land.
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
     return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. They aren’t sent again, but a lost update may still replace the item’s tags later, so check them in InvenTree.`
   }
-  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
+  const after = ending === NEVER_AGAIN ? ', and it isn’t sent again.' : `.${ending}`
+  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed${after}`
 }
 
 /** What an effect whose result isn't known says, naming nothing to look for while it may be sent. */
@@ -277,7 +281,11 @@ interface Props {
   locationName?: (pk: string) => string | undefined
   targetUrl?: string | null
   /** Where a refused value is set, and that place's name. */
-  fix?: { place: 'Review' | 'Capture'; href: string }
+  fix?: { place: Place; href: string }
+  /** What can be done about a step this round never made. */
+  way?: ReactNode
+  /** This round sends nothing more, and holds no lot for what it isn't sure of. */
+  roundOver?: boolean
 }
 
 export function EffectOutcome({
@@ -300,6 +308,8 @@ export function EffectOutcome({
   locationName,
   targetUrl = null,
   fix,
+  way,
+  roundOver = true,
 }: Props) {
   const planned =
     unstarted &&
@@ -308,6 +318,8 @@ export function EffectOutcome({
     effect.verification === null &&
     effect.recovery_action !== 'verify_effect'
   const record = createdRecord(effect)
+  const ending = sentAgain(effect, roundOver)
+  const notSent = neverSentLead(effect, roundOver)
   let status = 'No effect confirmed'
   if (planned) {
     status = 'Planned effect · not queued'
@@ -316,13 +328,13 @@ export function EffectOutcome({
   } else if (effect.certainty === 'confirmed') {
     status = confirmedStatus(effect, record)
   } else if (effect.conflict) {
-    status = conflictStatus(effect, effect.conflict)
+    status = conflictStatus(effect, effect.conflict, ending)
   } else if (effect.target_deleted) {
-    status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
+    status = `${notSent}: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
   } else if (stockNeverAdded) {
-    status = 'Not sent, and never will be: its stock item can’t be added.'
+    status = `${notSent}: its stock item can’t be added.`
   } else if (effect.not_sent_because) {
-    status = `Not sent, and never will be: ${neverSentBecause(effect, neededPart)}`
+    status = `${notSent}: ${neverSentBecause(effect, neededPart)}`
   } else if (waitingFor.length > 0) {
     status = waitingText(waitingFor, 'Not sent')
   } else if (awaited) {
@@ -331,7 +343,7 @@ export function EffectOutcome({
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'
   } else if (effect.rejected) {
-    status = refusalText(effect)
+    status = refusalText(effect, ending)
   } else if (effect.certainty === 'unknown') {
     status = unknownStatus(effect, { lost, sending })
   }
@@ -341,7 +353,10 @@ export function EffectOutcome({
   return (
     <EffectRow>
       <strong>{title}</strong>
-      <Paragraph>{status}</Paragraph>
+      <Paragraph>
+        {status}
+        {way}
+      </Paragraph>
       {part && (
         <Small>On {part.href ? <Link href={part.href}>{part.name}</Link> : part.name}</Small>
       )}

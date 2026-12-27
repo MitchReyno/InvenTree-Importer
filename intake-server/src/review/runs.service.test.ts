@@ -227,6 +227,33 @@ describe('runs.service', () => {
       assert.deepInclude(await at(run), { state: 'stopping', cancellation_requested: true })
     })
 
+    test('is running while its dispatch waits for a write’s answer, until a cancellation', async () => {
+      const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'running' })] })
+      journalCreate(run.tables, FIRST, { id: testId('9', 1), certainty: 'unknown' })
+      const sending = await at(run)
+      assert.deepInclude(sending, { state: 'running', effect_certainty: 'mixed' })
+      // What is offered still follows the journal.
+      assert.deepEqual(
+        sending.operations.map((line) => line.recovery_allowed),
+        [false, false],
+      )
+
+      await cancelRun(run.client, RUN.runId, RUN.actorId)
+      assert.deepInclude(await at(run), { state: 'stopping' })
+
+      run.dispatches()[0].state = 'finished'
+      assert.deepInclude(await at(run), { state: 'recovery_required' })
+    })
+
+    test('a request chosen after an old cancellation is running, not stopping', async () => {
+      const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'interrupted' })] })
+      await cancelRun(run.client, RUN.runId, RUN.actorId)
+      const recoveryIds = [await selectRecovery(run.client, RUN.runId, SECOND, RUN.actorId)]
+      run.dispatches().push(dispatchRow({ sequence: 2, state: 'running', recoveryIds }))
+
+      assert.deepInclude(await at(run), { state: 'running', cancellation_requested: true })
+    })
+
     test('of another operator does not exist', async () => {
       const run = fakeManualRun()
       const config = { ...run.config, actorId: testId('a', 9) }

@@ -333,6 +333,38 @@ describe('projection', () => {
     }
   })
 
+  test('a run whose dispatch is running needs nobody yet, whatever it hasn’t heard back', () => {
+    const read = (dispatch_state: string, state: string) => {
+      const run = {
+        run_id: id(6),
+        state,
+        effect_certainty: 'mixed',
+        operations: [],
+        dispatch_state,
+      }
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs: [run] } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const { failed, uncertain, runs } = attention.changes
+      const listed = attention.items.filter((item) => item.group === 'result').length
+      return { listed, failed, uncertain, runs }
+    }
+
+    const nobody = { listed: 0, failed: 0, uncertain: 0, runs: 1 }
+    assert.deepEqual(read('running', 'running'), nobody)
+    assert.deepEqual(read('running', 'stopping'), nobody)
+    assert.deepEqual(read('interrupted', 'recovery_required'), {
+      listed: 1,
+      failed: 1,
+      uncertain: 0,
+      runs: 1,
+    })
+  })
+
   test('orders items by tab and keeps counts exact when items are truncated', () => {
     const many = {
       ...processing,

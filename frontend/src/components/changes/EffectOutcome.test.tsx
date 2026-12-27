@@ -68,19 +68,19 @@ test('a refused update says what it left as it was, and offers nothing', () => {
   for (const [effect, text] of [
     [
       fill({ remote_pks: ['5501'], refused_fields: ['data'] }),
-      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again.',
     ],
     [
       fill({ kind: 'part_image', remote_pks: ['144'], refused_fields: ['image'] }),
-      'InvenTree refused the new image, so the Part’s image wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+      'InvenTree refused the new image, so the Part’s image wasn’t changed. It isn’t sent again.',
     ],
     [
       fill({ ...step, kind: 'link_stock_barcode', verification: 'missing_or_changed' }),
-      'InvenTree refused this change, so the stock item’s barcode wasn’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+      'InvenTree refused this change, so the stock item’s barcode wasn’t changed. It isn’t sent again.',
     ],
     [
       fill({ ...step, kind: 'stock_tags' }),
-      'InvenTree refused this change, so the stock item’s tags weren’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+      'InvenTree refused this change, so the stock item’s tags weren’t changed. It isn’t sent again.',
     ],
   ] as const) {
     const { unmount } = render(
@@ -108,17 +108,46 @@ test('a photo ruled out by a refused barcode link blames the link, not a missing
   ).toBeVisible()
 })
 
-test('stock that may be an earlier round’s names the item, and the way on for either answer', () => {
+test('stock that may be an earlier round’s names the item, before its way on', () => {
   const stock = fill({
     kind: 'create_stock',
     inputs: {},
     conflict: 'earlier_stock_found',
     existing_record: { pk: '60', value: null },
   })
-  render(<EffectOutcome effect={stock} busy={false} recover={() => {}} />)
+  render(<EffectOutcome effect={stock} busy={false} recover={() => {}} way=" The way on." />)
   const status = screen.getByText(/^Not added: InvenTree has a stock item that may be/)
-  expect(status).toHaveTextContent('It is stock item #60. If it is this lot’s, exclude the lot.')
-  expect(status).toHaveTextContent('If it isn’t, add the lot again as a new one.')
+  expect(status).toHaveTextContent('It is stock item #60. The way on.')
+})
+
+test('a stopped step says it is over only once its round is, and not where a later one has it', () => {
+  const steps = [
+    fill({ rejected: true }),
+    fill({ conflict: 'parameter_filled' }),
+    fill({ conflict: 'create_not_made' }),
+    fill({ not_sent_because: 'not_made' }),
+    fill({ target_deleted: true }),
+  ]
+
+  const words = (step: SupportedEffectResultDto, roundOver: boolean) => {
+    const { container, unmount } = render(
+      <EffectOutcome effect={step} busy={false} recover={() => {}} roundOver={roundOver} />,
+    )
+    const text = container.querySelector('p')!.textContent
+    unmount()
+    return text
+  }
+
+  for (const step of steps) {
+    expect(words(step, true)).toMatch(/it isn’t sent again|never will be/i)
+    expect(words(step, false)).toMatch(/this round doesn’t send it again|Not sent by this round/i)
+    for (const later of [
+      { may_prepare_again: true as const },
+      { prepared_again: { round_number: '3', run_id: null } },
+    ]) {
+      expect(words({ ...step, ...later }, true)).not.toMatch(/again|never will be/)
+    }
+  }
 })
 
 test('a manufacturer part ruled out blames its manufacturer', () => {

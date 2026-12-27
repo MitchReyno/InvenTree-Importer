@@ -451,13 +451,16 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
-/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+/**
+ * Whether a newer cancellation revoked the latest dispatch: queued, the runner settles it and sends
+ * nothing; running, each request it still wants is refused (`authorizeSupportedRequest`).
+ */
 async function revokedDispatch(
   client: PoolClient,
   runId: string,
   latest: { state: string; recoveryBytes: Buffer } | undefined,
 ) {
-  if (latest?.state !== 'queued') {
+  if (latest?.state !== 'queued' && latest?.state !== 'running') {
     return false
   }
   const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
@@ -482,7 +485,7 @@ export async function manualRunSnapshot(
     revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
   const waiting = dispatchWaiting(dispatch)
-  const state = reportedRunState(journal, dispatch)
+  const state = reportedRunState(journal.state, dispatch)
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null

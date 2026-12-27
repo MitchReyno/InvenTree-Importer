@@ -231,19 +231,23 @@ function runTitle(run: ManualWorkspaceDto['runs'][number]) {
   return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
 }
 
+/** A running dispatch may still answer what isn't known, so its run waits for nobody yet. */
+function needsSomebody(run: ManualWorkspaceDto['runs'][number]) {
+  return (
+    run.dispatch_state !== 'running' &&
+    (FAILED_RUN_STATES.has(run.state) || UNCERTAIN_CERTAINTY.has(run.effect_certainty))
+  )
+}
+
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
-  return manual.runs
-    .filter(
-      (run) => FAILED_RUN_STATES.has(run.state) || UNCERTAIN_CERTAINTY.has(run.effect_certainty),
-    )
-    .map((run) => ({
-      key: `result:${run.run_id}`,
-      group: 'result' as const,
-      tab: 'changes' as const,
-      title: runTitle(run),
-      detail: null,
-      route: `${batchId}/changes/added/${run.run_id}`,
-    }))
+  return manual.runs.filter(needsSomebody).map((run) => ({
+    key: `result:${run.run_id}`,
+    group: 'result' as const,
+    tab: 'changes' as const,
+    title: runTitle(run),
+    detail: null,
+    route: `${batchId}/changes/added/${run.run_id}`,
+  }))
 }
 
 /** Each step's work over the jobs of the batch's lead and active subjects. */
