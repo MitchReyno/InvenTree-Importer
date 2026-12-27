@@ -8,9 +8,7 @@ import { markFetched } from '#test/support/fetched-media.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { isLeadEvidence } from '#/media/lead-evidence.ts'
 import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
-import { leadEvidenceSql } from '#/processing/inputs.repository.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { bothProviders } from '#test/support/agent-settings-batch.ts'
@@ -158,22 +156,8 @@ describe('examine-trigger', () => {
         await markFetched(pool, file.evidence, `https://maker.example/${label}.pdf`)
         return file
       }
-      /** The two forms of the rule agree on every file of the batch. */
-      const agrees = async () => {
-        const { rows } = await pool.query<{ evidence_id: string; ours: boolean }>(
-          `SELECT v.evidence_id, ${leadEvidenceSql('v')} AS ours FROM media_version v WHERE v.batch_id=$1`,
-          [batch.id],
-        )
-        const ours = new Map(rows.map((row) => [row.evidence_id, row.ours]))
-        const { evidence } = await media.snapshot()
-        assert.deepEqual(
-          evidence.map((file) => [file.label, isLeadEvidence(file)]),
-          evidence.map((file) => [file.label, ours.get(file.id)]),
-        )
-      }
       const linked = await fetched('linked')
       const grouped = await fetched('grouped')
-      await agrees()
 
       // Alone they start no lead, and Match isn't told to wait for one.
       assert.deepEqual((await sweep()).created, [])
@@ -203,12 +187,7 @@ describe('examine-trigger', () => {
       await media.applied({ ...link, linked: true })
       const bench = (await media.applied({ kind: 'group', label: 'Bench' })).groups[0]!
       await media.applied({ kind: 'move', evidence_id: grouped.evidence, group_id: bench.id })
-      await agrees()
       assert.sameMembers((await sweep()).notified, [linked.version, grouped.version])
-
-      await media.applied({ ...link, linked: false })
-      await media.applied({ kind: 'move', evidence_id: grouped.evidence, group_id: null })
-      await agrees()
     } finally {
       await fixture.dispose()
     }

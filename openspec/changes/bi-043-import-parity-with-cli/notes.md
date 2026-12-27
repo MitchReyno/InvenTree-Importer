@@ -2568,3 +2568,10 @@ Round 4 read `aebd5dfd9`, `e643aee70` and `e311ef745`. Round 3's two nitpicks ar
 **Coordinator's pass on the fix.** The new test failed on the old limit with a general error. It prepares ten new Parts with cut pages, approves them and reads the round, since a limit raised only on the preview would have failed there. Retained previews hold ten or fewer, so they stay valid, and no plan bytes change.
 
 Round 4's follow-up on `f525c81c7` found nothing blocking. A later round that uses 20 files again re-reads them within the same 30 seconds, so on a slow link it can stop before sending anything, and fewer lots gets past it.
+
+### After the datasheets PR's first full CI run (2026-12-27)
+
+- **Table ownership.** The policy check failed: `leadEvidenceSql` read only media's tables from Processing's repository, and the map lacked the round 2 to 4 reads. The fragment moved to `media/lead-evidence.repository.ts`, and its comparison with `isLeadEvidence` moved beside it as a test. The statements' text is the same. The map gains one entry, for `selectEvidenceLeadKnows`, and drops one, as `selectUncoveredVersions` now names only Processing's table itself.
+- **Missed locally** because `pnpm test:policy` wasn't among the checks run before each push. It is now.
+- **By type.** The second film showed a long "on manufacturer part …" wrapping to the left edge, under the pill, as if it were another row. A row's label and detail now wrap together beside the pill.
+- **Left:** "Inspect known original effect: …" buttons wrap when a title is long. Longer titles already did.
