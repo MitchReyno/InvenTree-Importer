@@ -49,9 +49,26 @@ export const FILE_PROMISES = {
   other_gone: 'a manufacturer part’s datasheet is sent once the other one is gone',
 } as const
 
-export const ROUND_PROMISES = { ...LOT_PROMISES, ...CHANGE_PROMISES, ...FILE_PROMISES }
+/** About a round’s provenance files, and what else waits for the runner’s check. */
+export const PROVENANCE_PROMISES = {
+  check_passed: 'what waits for the runner’s check is sent once it passes',
+  check_restarted: 'what waits for the right token is sent once the runner has it',
+  provenance_sent: 'provenance files are sent once their round has finished, and never change it',
+  provenance_again: 'Try again looks for a file that may be attached, and sends each that isn’t',
+  provenance_stopped: 'stopped files wait for Try again, or for more work on their round',
+  provenance_cancelled: 'a cancelled round’s files are sent only when they are asked for',
+  provenance_deleted: 'a deleted record gets no file',
+} as const
+
+export const ROUND_PROMISES = {
+  ...LOT_PROMISES,
+  ...CHANGE_PROMISES,
+  ...FILE_PROMISES,
+  ...PROVENANCE_PROMISES,
+}
 
 export type LotPromise = keyof typeof LOT_PROMISES
 export type ChangePromise = keyof typeof CHANGE_PROMISES
 export type FilePromise = keyof typeof FILE_PROMISES
+export type ProvenancePromise = keyof typeof PROVENANCE_PROMISES
 export type RoundPromise = keyof typeof ROUND_PROMISES

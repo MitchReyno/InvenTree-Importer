@@ -3801,3 +3801,46 @@ On `f46451a38`. The merges were compared with what git makes of them alone, so o
 - **Files in `needsSomebody`.** A file isn't an operation, effect or attachment of the run, so its state is never counted there.
 
 Nothing was found to change.
+
+### Building the provenance files' pages (2026-12-28)
+
+Task 17, on `7a0865277`. The frontend guide is updated (17.3); the demo is recorded separately.
+
+**Where it is.** `provenance-files.ts` works out the line, what can be asked and the list. `ProvenanceFiles.tsx` shows them in a round, and `PlannedProvenanceFiles.tsx` in Ready to add. The reasons for a wait moved from `RoundOutcome.tsx` to `runner-waits.ts`, so files and rounds share one table.
+
+**Promises.** Seven keys in a new list, `PROVENANCE_PROMISES`, each with a PostgreSQL case in `record-files-pass.service.promised.integration.test.ts`. Two are about the runner's check, which a round's words now use as well. The policy test looks for sentences like them.
+
+**Choices.**
+
+| State                                                            | What the page does, and why                                                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| No file is due (`total` is 0), or the plan has none              | No line. A round cancelled before it wrote anything is one of these                                                            |
+| The round is queued, running or needs checking, and has files    | "… attached so far.", with no promise: whether more go depends on how it ends                                                  |
+| Queued behind another round                                      | "queued for the supervised runner", as a round says. The page can't tell which round is ahead, since it may be another batch's |
+| Stopping                                                         | No button. The server takes a stop back, but doesn't offer it (`can_attach`)                                                   |
+| A file not sent, while more are                                  | Left out of the list, since the count says it                                                                                  |
+| A deleted record                                                 | Counted as not attached and listed, with nothing to press when it is the only one                                              |
+| An archived batch                                                | As any other. The server takes both commands, and a round's other buttons stay too                                             |
+| Someone whose access InvenTree doesn't confirm, or no deployment | The refusal in the page's own words, as for other commands. No button is hidden, since the read doesn't say who may write      |
+
+**Stop while files are sent.** Each attached file moves the run's revision, so a Stop pressed just then is refused with 412. The page reads the round and asks once more. Stopping means the same however many are attached, so nothing the operator saw is overridden.
+
+**What the read doesn't say.** Neither is added here:
+
+- The records of the attached files. D7 had the list link to them. The round's own rows link its Parts and stock items, and D7 is changed.
+- Why an attempt ended when a file was never sent. With InvenTree down, every file reads "Not sent before the last attempt ended", and only the server's log has the cause.
+
+**Own pass.** Each state was rendered as a whole round and read as text. Tried, and what came of it:
+
+- **"each record it writes to"** isn't true beside a new category or location. The line now says "that can have one".
+- **Unavailable with Try again** said that the app's setup doesn't let files be sent, beside a button to send them. It is in the past tense when the button is there.
+- **"The rest"** with none attached. The line says "them".
+- **"Who gave each value: you or an agent."** The app gives some, such as a barcode, and some aren't recorded. Both are said.
+- **"lot notes aren't in it"** could be read as stock notes, which are. The text says so.
+- **A cancelled round still queued** says that its files are queued, and makes no promise. The runner ends the request at its next look.
+- **A stopped round** sends its files after any later work on it, such as a check. The list says so, except for a cancelled round.
+- **In a browser,** at 1440 and 390 pixels, light and dark, with the lists shut and open. The fixture page `changes-existing-part` now has a round with its files attached, refused, stopped, being sent and held by the runner's check.
+- **The strip, state, filter and activity** are compared with and without files in four states. `needsSomebody` was already tested against them on PostgreSQL.
+- **Every reader of `ManualClient` and of the moved words** was found by search: five fakes gained the two commands, and `Added.tsx` takes `waitingFor` from the new module.
+
+**Impact check.** No server code, contract schema or read level changes: `contracts` gains words for tests only. `pressFiles` moved to the test support, and `setArchived` takes any fixture with `http`.

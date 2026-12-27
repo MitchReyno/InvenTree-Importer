@@ -465,6 +465,12 @@ const manualClient = {
   recover: async () => {
     throw new Error('fixture recovery is disabled')
   },
+  attachRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
+  stopRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
 }
 
 const captureClient = {

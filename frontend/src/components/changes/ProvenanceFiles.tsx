@@ -1,0 +1,116 @@
+import styled from 'styled-components'
+import type { CaptureSnapshotDto, ManualRunDto } from '@invimport/contracts'
+import {
+  filesLine,
+  filesOffered,
+  filesUnattached,
+  recordShown,
+  type RecordFiles,
+} from '#/changes/provenance-files'
+import { waitReason } from '#/changes/runner-waits'
+import { Button, Link, Small, Summary } from '#/components/ui'
+import type { ApprovalTarget } from '#/header/approval-target'
+import type { RunAction } from '#/manual/types'
+import { color, space } from '#/theme/generated/tokens'
+
+interface Props {
+  files: RecordFiles
+  run: ManualRunDto
+  batch: CaptureSnapshotDto
+  busy: boolean
+  command: (action: Extract<RunAction, 'attachRecordFiles' | 'stopRecordFiles'>) => void
+  targetUrl: string | null
+  writesTo?: ApprovalTarget
+}
+
+/** A round's provenance files: how many are attached, and why any isn't. They change nothing of it. */
+export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, writesTo }: Props) {
+  const line = filesLine(files)
+  if (!line) {
+    return null
+  }
+  const offered = filesOffered(files)
+  const unattached = filesUnattached(files, run.cancellation_requested)
+  const whose = `round ${run.round_number}’s provenance files`
+
+  return (
+    <Block>
+      <Line>
+        <span>{line}</span>
+        {offered === 'attach' && (
+          <Button
+            aria-label={`Try again to attach ${whose}`}
+            disabled={busy}
+            onClick={() => command('attachRecordFiles')}
+          >
+            Try again
+          </Button>
+        )}
+        {offered === 'stop' && (
+          <Button
+            aria-label={`Stop attaching ${whose}`}
+            disabled={busy}
+            onClick={() => command('stopRecordFiles')}
+          >
+            Stop
+          </Button>
+        )}
+      </Line>
+      {files.waiting_on && (
+        <Small>
+          {waitReason(files.waiting_on, {
+            waits: 'files',
+            writesTo,
+            capability: run.capability,
+          })}
+        </Small>
+      )}
+      {unattached && (
+        <details>
+          <Summary>{unattached.summary}</Summary>
+          {unattached.groups.map(({ reason, why, files: of }) => (
+            <Group key={reason}>
+              <Small>{why}</Small>
+              <Records aria-label={why}>
+                {of.map((file) => {
+                  const { name, path } = recordShown(file, run, batch)
+                  return (
+                    <li key={`${file.model}:${file.pk}`}>
+                      {targetUrl ? <Link href={`${targetUrl}${path}`}>{name}</Link> : name}
+                    </li>
+                  )
+                })}
+              </Records>
+            </Group>
+          ))}
+          {unattached.notes.map((note) => (
+            <Small key={note}>{note}</Small>
+          ))}
+        </details>
+      )}
+    </Block>
+  )
+}
+
+const Block = styled.div`
+  padding: ${space[6]} 0;
+  border-top: 1px solid ${color.line};
+`
+const Line = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[4]};
+`
+const Group = styled.div`
+  margin-bottom: ${space[4]};
+`
+const Records = styled.ul`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space[2]} ${space[6]};
+  margin: ${space[2]} 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+`

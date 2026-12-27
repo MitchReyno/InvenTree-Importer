@@ -10,7 +10,7 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { neverStarted, onlyKept, recoverable, supportedInventreeText } from '@invimport/contracts'
+import { neverStarted, onlyKept, recoverable } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualRunDto,
@@ -31,16 +31,18 @@ import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
 import { PROMISES } from '#/changes/promises'
+import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
 import { lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
-import type { RunRecoverySelection } from '#/manual/types'
+import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { FixLink } from './FixLink'
 import { PartAttachments } from './PartAttachments'
+import { ProvenanceFiles } from './ProvenanceFiles'
 import { WayOnText } from './WayOnText'
 import { fileRecord, sentFile, type FileNames } from '#/changes/file-effects'
 
@@ -54,11 +56,7 @@ interface Props {
   /** The batch's files by version, which name what the round sent. */
   files: FileNames
   busy: boolean
-  command: (
-    run: ManualRunDto,
-    action: 'start' | 'cancel' | 'recover',
-    selection?: RunRecoverySelection,
-  ) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   targetUrl: string | null
   /** Names where to look after a lost create; the round's own plan decides what is said. */
   writesTo?: ApprovalTarget
@@ -122,47 +120,6 @@ function placedText(pk: string, locationName: (pk: string) => string | undefined
 /** Why a round needs checking. */
 const RECOVERY_NOTE =
   'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. This round creates nothing again.'
-
-type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
-
-/** What a queued dispatch starts: the round, or a request on a round that needs checking. */
-type Starts = 'round' | 'request'
-
-interface Waiting {
-  starts: Starts
-  writesTo?: ApprovalTarget
-  capability: ManualRunDto['capability']
-}
-
-const WAITING: Record<WaitReason, (waiting: Waiting) => string> = {
-  server_version_unsupported: ({ starts, writesTo, capability }) => {
-    const destination = approvalDestination(writesTo)
-    const supported = supportedInventreeText(capability ?? '')
-    return `${destination} runs a version this ${starts} can’t be sent to, so nothing is sent. ${supported ? `It needs ${supported}. ` : ''}The runner keeps checking and starts the ${starts} once ${destination} runs a supported version.`
-  },
-  server_version_unreadable: ({ starts, writesTo }) => {
-    const destination = approvalDestination(writesTo)
-    return `The runner couldn’t confirm which version ${destination} runs, so nothing is sent. Possible causes: ${destination} isn’t answering, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes.`
-  },
-  writer_identity_changed: ({ starts, writesTo }) => {
-    const writer = writesTo?.writer ?? 'the designated writer'
-    return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The ${starts} starts once the runner is restarted with ${writer}’s token.`
-  },
-  writer_identity_unreadable: ({ starts, writesTo }) => {
-    const destination = approvalDestination(writesTo)
-    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes; a new token takes effect when the runner restarts.`
-  },
-}
-
-const CHECKS: Record<WaitReason, string> = {
-  server_version_unsupported: 'server version check',
-  server_version_unreadable: 'server version check',
-  writer_identity_changed: 'writer check',
-  writer_identity_unreadable: 'writer check',
-}
-
-/** The check a wait is on, for the round's status line and the strip. */
-export const waitingFor = (reason: WaitReason) => CHECKS[reason]
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
@@ -507,8 +464,8 @@ export function RoundOutcome({
       )}
       {run.dispatch_waiting && (
         <Banner tone="warn">
-          {WAITING[run.dispatch_waiting]({
-            starts: activeRequest(run) ? 'request' : 'round',
+          {waitReason(run.dispatch_waiting, {
+            waits: activeRequest(run) ? 'request' : 'round',
             writesTo,
             capability: run.capability,
           })}
@@ -614,6 +571,17 @@ export function RoundOutcome({
           }
         />
       ))}
+      {run.record_files && (
+        <ProvenanceFiles
+          files={run.record_files}
+          run={run}
+          batch={batch}
+          busy={busy}
+          command={(action) => command(run, action)}
+          targetUrl={targetUrl}
+          writesTo={writesTo}
+        />
+      )}
       {cancellable && (
         <Field>
           <Small>Cancelling stops further requests; it cannot undo one already sent.</Small>

@@ -425,8 +425,8 @@ Each value lists at most eight sources and says how many it left out. A file tha
 **Pages.** One line each, never rows among a lot's steps:
 
 - **Review:** nothing.
-- **Ready to add:** "Also attaches a provenance file to each record it writes to, up to 40." Opened, it says what a file holds and doesn't, and counts the records by kind.
-- **Added,** one line for each round: "40 provenance files attached.", or "38 of 40 provenance files attached.", with **Try again**. Opened, it lists the files that aren't attached with the reason, then links to the rest. While they are being sent: "Attaching provenance files: 12 of 40." While the runner's check doesn't pass, the line gives the reason in the words a waiting round uses, with **Stop** (`record_files.waiting_on`).
+- **Ready to add:** "Also attaches up to 40 provenance files, one to each record that can have one." InvenTree takes none on a new category, template or location, which the same page lists. Opened, it says what a file holds and doesn't, when the files are sent, and counts the records by kind.
+- **Added,** one line for each round: "40 provenance files attached.", or "38 of 40 provenance files attached.", with **Try again**. Opened, it lists the files that aren't attached under each reason, with a link to each record, and says what **Try again** does. It doesn't list the attached ones: the read says how many there are and not on which records. While they are being sent: "Attaching provenance files: 12 of 40." While the runner's check doesn't pass, the line gives the reason in the words a waiting round uses, with **Stop** (`record_files.waiting_on`).
 - The strip's counts, the round's state and the needs-you list leave files out.
 
 **Rejected.**
