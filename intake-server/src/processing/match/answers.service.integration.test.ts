@@ -1,23 +1,18 @@
-import { ownedResources } from '@invimport/test-kit/owned'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { matchGate } from '#/processing/match/gate.service.ts'
-import { transaction } from '#/db/database.ts'
-import { recordsReader } from '#/records/reader.service.ts'
+import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { approveContribution } from '#test/support/contribution-approval.ts'
-import { settleMatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, researchOutput } from '#test/support/stage-outputs.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
 import {
   MPN,
   RES_0144,
   matchFixture,
-  observe,
   operatorLots,
   readMatch,
   stageJobs,
@@ -237,227 +232,61 @@ describe('answering a Match question', () => {
     assert.strictEqual(snapshot.lots.find((lot) => lot.id === a.id)!.excluded, undefined)
   })
 
-  test('a host session filling only parameters is told a datasheet address is unavailable', async (t) => {
-    const own = ownedResources(t)
-    const { fixture, reader } = await matchFixture(
-      { after: own },
-      {
-        ...RES_0144,
-        attachments: [{ pk: 4001, model_type: 'part', model_id: 144, comment: 'Datasheet' }],
-      },
-      'native-agent/3',
-    )
-    const settings = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (settings.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        session_concurrency: 8,
-        lots_per_session: { research: 1, images: 1 },
-      }),
-    )
-    const { capture, a } = await operatorLots(fixture, MPN)
-    await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    const answered = await fixture.http(
-      `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
-      answer(question, 'fill_gaps_1'),
-    )
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    const research = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
-    assert.deepEqual(research.match!.mode, {
-      stage: 'research',
-      mode: 'gaps',
-      fields: ['parameters'],
+  test('a question asked of an Examine identity since made stale waits for the next identity', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const fake = await inventoryFake(fixture.db.pool)
+    testCleanup(t).after(() => fake.close())
+    await fake.seedMatch(RES_0144)
+    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
+    const transport = inventoryTransport({
+      kind: 'protected-read-only',
+      origin: fake.origin,
+      ...binding,
+      protectedOrigins: [fake.origin],
+      credential: 'fake-only',
     })
-    const server = await startSessionToolServer({
-      pool: fixture.runner.pool,
-      writerPool: fixture.writer.pool,
-      config: fixture.config,
-      statusIntervalMs: 0,
-      evidenceDelivery: 'inline',
+    const reader = matchReader({
+      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
+      read: (operation) => transport.read(binding, operation),
+      targetContextId: fixture.config.targetContextId,
     })
-    own(() => server.close())
-    const { manifest } = await inputOf(fixture, research.attemptId)
-    const { note } = citations(manifest)
-    const token = await running(fixture, research.attemptId)
-    await withClients(async (open) => {
-      const reply = await call(await open(server.url, token), 'propose', {
-        proposal: researchOutput(a.id, manifest, {
-          datasheet: { url: 'https://maker.example/r.pdf', pages: [1], sources: [note] },
-        }),
-      })
-      assert.strictEqual(reply.error, 'web_source_unavailable', JSON.stringify(reply))
-    })
-  })
-
-  test('a decision doesn’t carry to a new operator identity: it is decided afresh, and old work waits', async (t) => {
-    const { fixture, reader } = await matchFixture(t)
-    const { capture, part, a } = await operatorLots(fixture, null)
-    await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    await fixture.http(
-      `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
-      answer(question, 'new_part'),
+    const crystal = await batch.lot('16 mhz crystal')
+    const [identity] = await batch.identities(crystal.id)
+    const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
     )
-    const [, research] = await stageJobs(fixture, a.id)
-    const decided = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (l) => l.lot_id === a.id,
-    )!
-    // The operator confirms an MPN and manufacturer that find nothing.
-    const refs = await observe(fixture, capture.batch.id)
-    const spec = capture.batch.parts.find((item) => item.id === part.id)!.choice
-    if (spec.mode === 'create') {
-      await capture.edit({
-        kind: 'part',
-        id: part.id,
-        choice: {
-          mode: 'create',
-          spec: { ...spec.spec, manufacturer: { company: refs.company, mpn: 'ZZ-404' } },
-        },
-      })
+    // Examine names the MPN and maker, which InvenTree holds as RES-0144.
+    const [read] = value.rows[0].value.candidates as { sources: unknown[] }[]
+    const withMpn = {
+      ...value.rows[0].value,
+      candidates: [{ mpn: MPN, manufacturer: 'Yageo', confidence: 'high', sources: read.sources }],
     }
+    await withClients(async (open) => {
+      const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
+      const published = await call(lead, 'propose', { proposal: withMpn })
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    })
     await settleMatch(fixture, reader)
-    // The New Part decision was for the earlier identifiers; the new ones are decided afresh.
-    const renewed = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (l) => l.lot_id === a.id,
-    )!
-    assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
-    assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
-    assert.notStrictEqual(renewed.outcome?.revision, decided.outcome?.revision)
-    const gate = await transaction(fixture.runner.pool, (client) =>
-      matchGate(client, a.id, 'research', research.match),
+    const question = openQuestion(await readMatch(fixture, batchId), crystal.id)!
+    assert.strictEqual(question.kind, 'candidates')
+    // Capture moves on under the identity (as a regroup does): it is stale before any republish.
+    const [current] = (await batch.identities(crystal.id)).filter((row) => row.stale === null)
+    await fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'lot_regrouped')",
+      [current.id],
     )
-    assert.strictEqual(gate.allowed, false)
-    const [, requeued] = await stageJobs(fixture, a.id)
-    assert.notStrictEqual(requeued.attemptId, research.attemptId)
-    assert.strictEqual(requeued.match?.outcome?.revision, renewed.outcome?.revision)
-  })
-
-  test('a lot relinked in Capture away from its decided Part is asked about again before work runs', async (t) => {
-    const { fixture, reader } = await matchFixture(t, RES_0144)
-    const { capture, part, a } = await operatorLots(fixture, MPN)
-    await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    const answered = await fixture.http(
-      `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
+    const refused = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    const [images] = await stageJobs(fixture, a.id)
-    // The operator moves the lot back to the shared draft: the decision no longer binds it.
-    const current = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
-    const moved = await fixture.http(`/batches/${capture.batch.id}/edits`, {
-      expected_revision: current.revision,
-      change: { kind: 'lot', id: a.id, part_subject_id: part.id },
-    })
-    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
-    const lot = async () =>
-      (await readMatch(fixture, capture.batch.id)).lots.find((item) => item.lot_id === a.id)!
-    const gate = () =>
-      transaction(fixture.runner.pool, (client) => matchGate(client, a.id, 'images', images.match))
-    assert.strictEqual((await gate()).allowed, false)
-    assert.deepEqual(await settleMatch(fixture, reader), ['question'])
-    assert.strictEqual((await lot()).state, 'question')
-    assert.strictEqual((await gate()).allowed, false)
-  })
-
-  test('a lot relinked before its drift search settles offers no old target or location, and confirming it is refused', async (t) => {
-    const { fixture, reader } = await matchFixture(t, {
-      ...RES_0144,
-      stock: [{ pk: 7201, part: 144, quantity: '20', location: 44 }],
-    })
-    const { capture, part, a, b } = await operatorLots(fixture, MPN)
-    const batchId = capture.batch.id
-    await settleMatch(fixture, reader)
-    for (const lot of [a, b]) {
-      const question = openQuestion(await readMatch(fixture, batchId), lot.id)!
-      const answered = await fixture.http(
-        `/batches/${batchId}/match/questions/${question.id}/answers`,
-        answer(question, 'add_stock_1'),
-      )
-      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    }
-    const context = fixture.config.targetContextId
-    const drawer = randomUUID()
-    await fixture.db.pool.query(
-      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label)
-     VALUES($1,$2,$3,$4,'location','44','Drawer 4')`,
-      [drawer, batchId, fixture.config.targetId, context],
-    )
-    const records = recordsReader(
-      fixture.api.pool,
-      {
-        actorId: fixture.config.actorId,
-        targetId: fixture.config.targetId,
-        targetContextId: context,
-      },
-      fixture.config,
+    assert.strictEqual((refused.value as { code: string }).code, 'match_waiting')
+    const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    assert.strictEqual(
+      snapshot.parts.some((part) => part.choice.mode === 'set'),
       false,
     )
-    const proposedFor = async () =>
-      (await records(batchId)).records
-        .find((record) => record.key === 'location:proposed:44')
-        ?.location_proposal?.reasons.map((reason) => [reason.lot_id, reason.part_pk])
-        .sort((x, y) => String(x[0]).localeCompare(String(y[0])))
-    assert.deepEqual(
-      await proposedFor(),
-      [
-        [a.id, '144'],
-        [b.id, '144'],
-      ].sort((x, y) => x[0].localeCompare(y[0])),
-    )
-
-    // The operator moves A back to the shared draft before the drift search settles.
-    const edit = async (change: unknown) => {
-      const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-      return fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: current.revision,
-        change,
-      })
-    }
-    const moved = await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
-    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
-    const drifted = (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
-    assert.strictEqual(drifted.state, 'searching')
-    assert.strictEqual(drifted.target, undefined)
-    assert.strictEqual(drifted.outcome, undefined)
-    assert.deepEqual(drifted.candidates, [])
-    assert.deepEqual(await proposedFor(), [[b.id, '144']])
-
-    // An already open panel's confirmation of the overtaken proposal is refused; B's still saves.
-    const confirm = (lotId: string) =>
-      edit({
-        kind: 'confirm_location',
-        lot_id: lotId,
-        part_pk: '144',
-        location: {
-          observation_id: drawer,
-          target_context_id: context,
-          model: 'location',
-          pk: '44',
-        },
-      })
-    const stale = await confirm(a.id)
-    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
-    assert.strictEqual((stale.value as { code: string }).code, 'location_proposal_stale')
-    const saved = await confirm(b.id)
-    assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
-    const lotB = (saved.value as CaptureSnapshotDto).lots.find((lot) => lot.id === b.id)!
-    assert.deepEqual(lotB.location, {
-      mode: 'set',
-      value: { observation_id: drawer, target_context_id: context, model: 'location', pk: '44' },
-    })
-    // A location nothing proposes for the lot is refused too.
-    const elsewhere = await edit({
-      kind: 'confirm_location',
-      lot_id: b.id,
-      part_pk: '144',
-      location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '45' },
-    })
-    assert.strictEqual(elsewhere.status, 409, JSON.stringify(elsewhere.value))
   })
 
   test('New Part gives a lot moved off every Part a draft of its own', async (t) => {

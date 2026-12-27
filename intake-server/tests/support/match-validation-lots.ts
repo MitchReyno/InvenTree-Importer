@@ -3,7 +3,7 @@ import { testCleanup } from '@invimport/test-kit'
 import type { CaptureObservationDto } from '@invimport/contracts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from './manual.ts'
 
 export type Fixture = Awaited<ReturnType<typeof manualFixture>>

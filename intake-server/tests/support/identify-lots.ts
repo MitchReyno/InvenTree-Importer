@@ -15,7 +15,7 @@ import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
 
 /** A reel the label names only by the distributor's house number, which the note resolves. */

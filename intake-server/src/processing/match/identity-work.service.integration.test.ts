@@ -4,11 +4,11 @@ import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { inputOf, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { applyPendingIdentityWork } from './identity-work.service.ts'
 import type { TestHooks } from '@invimport/test-kit'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
-import { matchGate } from '#/processing/match/gate.service.ts'
+import { matchGate } from './gate.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   MPN,

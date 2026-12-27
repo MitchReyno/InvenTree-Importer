@@ -1,26 +1,23 @@
-import { testCleanup } from '@invimport/test-kit'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe } from 'vitest'
 import type { CaptureSnapshotDto, MatchQuestionDto } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from '#/processing/match/search.service.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
+import { matchSearch } from './search.service.ts'
 import {
   settleInTransaction,
   settlePendingSearches,
   MatchDeferFailed,
   type MatchOutcome,
   type MatchSearch,
-} from '#/processing/match/settle.service.ts'
-import { matchSweepRuns } from '#/processing/match/sweep.service.ts'
+} from './settle.service.ts'
+import { matchSweepRuns } from './sweep.service.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { decodeRequest } from '#/processing/match/state.service.ts'
+import { decodeRequest } from './state.service.ts'
 import { transaction } from '#/db/database.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
-import { call, running, withClients } from '#test/support/stage-sessions.ts'
+import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+import { settleMatch } from '#test/support/lot-pipeline.ts'
 import {
   MPN,
   RES_0144,
@@ -308,28 +305,6 @@ describe('settling a search', () => {
     assert.strictEqual(JSON.parse(row.rows[0].result_bytes.toString()).searched, 'remote')
   })
 
-  test('a lot Review retired leaves the Match read, its question superseded', async (t) => {
-    const { fixture, reader } = await matchFixture(t, RES_0144)
-    const { capture, a, b } = await operatorLots(fixture, MPN)
-    await settleMatch(fixture, reader)
-    await fixture.db.pool.query(
-      'INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id) VALUES ($1,$2,$3,$4)',
-      [capture.batch.id, a.id, capture.batch.revision, fixture.config.actorId],
-    )
-    const match = await readMatch(fixture, capture.batch.id)
-    assert.deepEqual(
-      match.lots.map((lot) => lot.lot_id),
-      [b.id],
-    )
-    const retired = match.questions.find((question) => question.lot_id === a.id)!
-    assert.strictEqual(retired.state, 'superseded')
-    const refused = await fixture.http(
-      `/batches/${capture.batch.id}/match/questions/${retired.id}/answers`,
-      answer(retired, 'new_part'),
-    )
-    assert.strictEqual((refused.value as { code: string }).code, 'stale_question')
-  })
-
   test('a repeat search that can’t read InvenTree leaves the open question unanswerable until one can', async (t) => {
     const { fixture, fake, reader } = await matchFixture(t, RES_0144)
     // The part number as the operator typed it, with a space: Match asks InvenTree for its spellings.
@@ -363,63 +338,6 @@ describe('settling a search', () => {
     assert.strictEqual(
       (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'clear',
-    )
-  })
-
-  test('a question asked of an Examine identity since made stale waits for the next identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const fake = await inventoryFake(fixture.db.pool)
-    testCleanup(t).after(() => fake.close())
-    await fake.seedMatch(RES_0144)
-    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-    const transport = inventoryTransport({
-      kind: 'protected-read-only',
-      origin: fake.origin,
-      ...binding,
-      protectedOrigins: [fake.origin],
-      credential: 'fake-only',
-    })
-    const reader = matchReader({
-      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-      read: (operation) => transport.read(binding, operation),
-      targetContextId: fixture.config.targetContextId,
-    })
-    const crystal = await batch.lot('16 mhz crystal')
-    const [identity] = await batch.identities(crystal.id)
-    const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
-      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
-      [identity.id],
-    )
-    // Examine names the MPN and maker, which InvenTree holds as RES-0144.
-    const [read] = value.rows[0].value.candidates as { sources: unknown[] }[]
-    const withMpn = {
-      ...value.rows[0].value,
-      candidates: [{ mpn: MPN, manufacturer: 'Yageo', confidence: 'high', sources: read.sources }],
-    }
-    await withClients(async (open) => {
-      const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
-      const published = await call(lead, 'propose', { proposal: withMpn })
-      assert.strictEqual(published.ok, true, JSON.stringify(published))
-    })
-    await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, batchId), crystal.id)!
-    assert.strictEqual(question.kind, 'candidates')
-    // Capture moves on under the identity (as a regroup does): it is stale before any republish.
-    const [current] = (await batch.identities(crystal.id)).filter((row) => row.stale === null)
-    await fixture.db.pool.query(
-      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'lot_regrouped')",
-      [current.id],
-    )
-    const refused = await fixture.http(
-      `/batches/${batchId}/match/questions/${question.id}/answers`,
-      answer(question, 'add_stock_1'),
-    )
-    assert.strictEqual((refused.value as { code: string }).code, 'match_waiting')
-    const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    assert.strictEqual(
-      snapshot.parts.some((part) => part.choice.mode === 'set'),
-      false,
     )
   })
 

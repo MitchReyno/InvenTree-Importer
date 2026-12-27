@@ -1,19 +1,21 @@
 import { assert, test, describe } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { matchGate } from '#/processing/match/gate.service.ts'
-import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
+import { matchGate } from './gate.service.ts'
+import { currentBinding, decodeRequest } from './state.service.ts'
 import { transaction } from '#/db/database.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { requeueLot } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   MPN,
+  RES_0144,
   matchFixture,
   observe,
   operatorLots,
   readMatch,
   stageJobs,
+  answer,
   openQuestion,
   existingPart,
 } from '#test/support/match-lots.ts'
@@ -84,6 +86,77 @@ describe('what Match holds back', () => {
       matchGate(client, a.id, 'research', research.match),
     )
     assert.strictEqual(gate.allowed, false)
+  })
+
+  test('a decision doesn’t carry to a new operator identity: it is decided afresh, and old work waits', async (t) => {
+    const { fixture, reader } = await matchFixture(t)
+    const { capture, part, a } = await operatorLots(fixture, null)
+    await settleMatch(fixture, reader)
+    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    await fixture.http(
+      `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
+      answer(question, 'new_part'),
+    )
+    const [, research] = await stageJobs(fixture, a.id)
+    const decided = (await readMatch(fixture, capture.batch.id)).lots.find(
+      (l) => l.lot_id === a.id,
+    )!
+    // The operator confirms an MPN and manufacturer that find nothing.
+    const refs = await observe(fixture, capture.batch.id)
+    const spec = capture.batch.parts.find((item) => item.id === part.id)!.choice
+    if (spec.mode === 'create') {
+      await capture.edit({
+        kind: 'part',
+        id: part.id,
+        choice: {
+          mode: 'create',
+          spec: { ...spec.spec, manufacturer: { company: refs.company, mpn: 'ZZ-404' } },
+        },
+      })
+    }
+    await settleMatch(fixture, reader)
+    // The New Part decision was for the earlier identifiers; the new ones are decided afresh.
+    const renewed = (await readMatch(fixture, capture.batch.id)).lots.find(
+      (l) => l.lot_id === a.id,
+    )!
+    assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
+    assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
+    assert.notStrictEqual(renewed.outcome?.revision, decided.outcome?.revision)
+    const gate = await transaction(fixture.runner.pool, (client) =>
+      matchGate(client, a.id, 'research', research.match),
+    )
+    assert.strictEqual(gate.allowed, false)
+    const [, requeued] = await stageJobs(fixture, a.id)
+    assert.notStrictEqual(requeued.attemptId, research.attemptId)
+    assert.strictEqual(requeued.match?.outcome?.revision, renewed.outcome?.revision)
+  })
+
+  test('a lot relinked in Capture away from its decided Part is asked about again before work runs', async (t) => {
+    const { fixture, reader } = await matchFixture(t, RES_0144)
+    const { capture, part, a } = await operatorLots(fixture, MPN)
+    await settleMatch(fixture, reader)
+    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const answered = await fixture.http(
+      `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
+      answer(question, 'add_stock_1'),
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const [images] = await stageJobs(fixture, a.id)
+    // The operator moves the lot back to the shared draft: the decision no longer binds it.
+    const current = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
+    const moved = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+      expected_revision: current.revision,
+      change: { kind: 'lot', id: a.id, part_subject_id: part.id },
+    })
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    const lot = async () =>
+      (await readMatch(fixture, capture.batch.id)).lots.find((item) => item.lot_id === a.id)!
+    const gate = () =>
+      transaction(fixture.runner.pool, (client) => matchGate(client, a.id, 'images', images.match))
+    assert.strictEqual((await gate()).allowed, false)
+    assert.deepEqual(await settleMatch(fixture, reader), ['question'])
+    assert.strictEqual((await lot()).state, 'question')
+    assert.strictEqual((await gate()).allowed, false)
   })
 
   test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {

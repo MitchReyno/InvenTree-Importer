@@ -461,7 +461,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Acceptance: "No outcome carries across identities" (modified) and "An operator's identifiers stay their own" in the `processing-match` delta.
 
-- TDD approach: RED through the answer route in `intake-server/src/processing/match/identity-work.service.stale-outputs.integration.test.ts` and `match/settle.service.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
+- TDD approach: RED through the answer route in `intake-server/src/processing/match/identity-work.service.stale-outputs.integration.test.ts` and `match/identity-work.service.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
 
 - Verification: those files and the files that read the gate or Match's identity work, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework`.
 

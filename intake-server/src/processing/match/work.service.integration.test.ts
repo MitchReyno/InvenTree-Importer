@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { matchOwningStage, researchOwnedLots } from '#/processing/match/work.service.ts'
+import { matchOwningStage, researchOwnedLots } from './work.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'

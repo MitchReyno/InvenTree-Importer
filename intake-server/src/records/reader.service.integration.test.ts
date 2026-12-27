@@ -6,7 +6,7 @@ import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
+import { recordsReader } from './reader.service.ts'
 import { randomUUID } from 'node:crypto'
 import { MPN, matchFixture, operatorLots, existingPart } from '#test/support/match-lots.ts'
 

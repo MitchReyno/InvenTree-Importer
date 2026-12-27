@@ -14,7 +14,7 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import type { Pool } from 'pg'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from './processing.ts'
 import type { Fixture } from './lot-pipeline.ts'
 

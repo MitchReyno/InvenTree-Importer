@@ -5,11 +5,7 @@ import { lotSession } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
-import {
-  claimSessionSlot,
-  releaseSessionSlot,
-  sessionSlotsToSpare,
-} from '#/agents/session/slots.service.ts'
+import { claimSessionSlot, releaseSessionSlot, sessionSlotsToSpare } from './slots.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'

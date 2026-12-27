@@ -3,17 +3,17 @@ import { deferred } from '@invimport/test-kit'
 import { captureLogs, failOnWarnings } from '#test/support/logs.ts'
 import { assert, test, describe } from 'vitest'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from '#/processing/match/search.service.ts'
-import type { MatchSearch } from '#/processing/match/settle.service.ts'
+import { matchSearch } from './search.service.ts'
+import type { MatchSearch } from './settle.service.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
   matchSweepRuns,
   startMatchSweep,
   type SweepOptions,
-} from '#/processing/match/sweep.service.ts'
-import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
-import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
+} from './sweep.service.ts'
+import { UI_EVENT_CHANNEL } from './ui-events-channel.ts'
+import { MATCH_SWEEP_GAP_MS } from './sweep-schedule.ts'
 import { systemClock } from '#/time/clock.ts'
 import { fastClock, useSystemClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'

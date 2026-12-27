@@ -17,7 +17,7 @@ import { driftMemory } from '#/processing/match/drift-memory.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { validationSearch } from '#/processing/match/validation.service.ts'
-import { journalledReader } from '#/review/match/match-gate.service.ts'
+import { journalledReader } from './match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { approveContribution } from '#test/support/contribution-approval.ts'
 import {

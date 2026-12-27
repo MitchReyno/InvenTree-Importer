@@ -2,12 +2,12 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { clock } from '#/time/clock.ts'
 import { assert, test, describe } from 'vitest'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from '#/processing/match/search.service.ts'
+import { matchSearch } from './search.service.ts'
 import {
   validationFindings,
   validationSearch,
   type ValidationStanding,
-} from '#/processing/match/validation.service.ts'
+} from './validation.service.ts'
 import {
   MPN,
   MAKER,
