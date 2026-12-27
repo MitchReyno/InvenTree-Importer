@@ -178,7 +178,7 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 For importer testing, `vars="$(pnpm --silent inventree:dev env)" && eval "$vars"` points `invimport` at the instance with the writer token. If it fails, stop: `invimport` would use the root `.env`'s server.
-That user can't create parameter templates, which need a staff user. For `invimport parameters`, export `INVENTREE_URL`, `INVENTREE_USER=admin`, `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials`, and an empty `INVENTREE_TOKEN=`. If it is only unset, a token in the root `.env` wins.
+That user can't create parameter templates, which need a staff user. For `invimport parameters`, export `INVENTREE_URL`, `INVENTREE_USER=admin`, `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials`, and an empty `INVENTREE_TOKEN=`. If only unset, the root `.env`'s token wins.
 
 ### Signing in with the local development InvenTree
 
