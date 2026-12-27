@@ -109,6 +109,9 @@ Run `pnpm lint:tests`. Static checks enforce placement and runtime guards check 
 
 Check the job summary and [current budgets](tooling/test-budgets/budgets.json) for case, file and elapsed gates. Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost.
 
+The frontend's and the intake server's enforced limits allow for a slow runner by comparing the run's own files with a reference.
+**They cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That passes until a run reaches its gate's fixed ceiling, so check the run speed factor in the job summary after changing shared test setup.
+
 ## Run profiles and the test kit
 
 Use [shared helpers](test-kit/README.md) for owned resources, cleanup and seeded tests. Run `TEST_PROFILE=deep` on the selected suite to extend local cases. Preserve seeds and replay failures using the printed command. See [profiles](docs/test-runners.md#run-profiles-and-the-test-kit).
