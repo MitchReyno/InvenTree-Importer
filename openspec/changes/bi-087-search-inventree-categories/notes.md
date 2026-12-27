@@ -70,6 +70,8 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Code review, round 7**, at `f74c1eda0`, for that test fix: nothing blocks.
 
+**CI at `f74c1eda0`** passed except Test speed, which is not required. Four unit files this change doesn't touch went over the 2.6 s budget in its runs, and two of them did in main's. They are listed in `allow.json` under #1101.
+
 ## Task 2
 
 **2.1, call sites.** `readVocabulary` has one caller, the tool; `catalogueVocabulary` three, the brief, the tool and its lookup. `addProposal` has one caller, `propose`. A pack change needs a migration for both profiles and the digests in `stage-policy.service.ts`. The host text parity test passed without an edit, because no changed line is one the host text rewrites.
