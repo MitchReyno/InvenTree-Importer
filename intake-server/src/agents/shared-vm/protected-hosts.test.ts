@@ -82,7 +82,7 @@ describe('protected-hosts', () => {
     assert.strictEqual(protectedHosts(origins.join(',')).length, MAX_PROTECTED_HOSTS)
   })
 
-  test('the VM tool worker requires its protected origins; other profiles ignore them', () => {
+  test('the VM profile requires its protected origins; other profiles ignore them', () => {
     assert.throws(
       () => bridgeProtectedHosts({}, 'shared-vm-agent/4'),
       /session_agent_configuration_required/,

@@ -64,13 +64,14 @@ const rules = (result) =>
 
 // ----- the inventory -----
 
-test('the inventory is the source under src, without tests, declarations, test support and generated code', (t) => {
+test('the inventory is the source under src, without tests, declarations, test support, fixtures and generated code', (t) => {
   const directory = repository(t, {
     'frontend/src/app.tsx': LOGIC,
     'frontend/src/app.test.tsx': '',
     'frontend/src/vite-env.d.ts': '',
     'frontend/src/test/server.ts': LOGIC,
     'frontend/src/test-setup.ts': LOGIC,
+    'frontend/src/media/fixtures/EvidenceDragProof.tsx': LOGIC,
     'frontend/src/theme/generated/tokens.ts': 'export const tokens = {}\n',
     'frontend/scripts/build.mjs': '',
     'contracts/src/capture.ts': LOGIC,
@@ -230,8 +231,77 @@ test('a file whose functions only pass their own parameters on is forwarding', (
   }
 })
 
+test('a file that makes a React context and only reads it is forwarding', () => {
+  const imports = "import { createContext, useContext, useMemo } from 'react'\n"
+  const made = 'export const Shown = createContext<string | undefined>(undefined)\n'
+  const read = 'export function useShown() {\n  return useContext(Shown)\n}\n'
+  for (const text of [
+    `${made}${read}`,
+    'export const Shown = createContext({ on: false, set: () => {} })\nexport const useShown = () => useContext(Shown)\n',
+    `${made}const Other = createContext(1)\n${read}export function useOther() {\n  return useContext(Other)\n}\n`,
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'forwarding', text)
+  }
+  for (const text of [
+    // Refusing a missing provider, or working anything out, is logic.
+    `${made}export function useShown() {\n  const shown = useContext(Shown)\n  if (!shown) {\n    throw new Error('x')\n  }\n  return shown\n}\n`,
+    `${made}export function useShown() {\n  return useContext(Shown) ?? ''\n}\n`,
+    // Only a context is read this way, only by useContext, and only one the file makes here.
+    `${made}export function useShown() {\n  return useMemo(Shown)\n}\n`,
+    `const Shown = other()\n${read}`,
+    `let Shown = createContext(1)\n${read}`,
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)
+  }
+  // The names must be React's, or at least imported.
+  assert.equal(classOf(`function createContext() {}\n${made}${read}`, 'x.ts'), 'logic')
+})
+
+test('a file whose components always return the same markup owes no unit test', () => {
+  const imports =
+    "import styled from 'styled-components'\nimport { space } from './tokens'\nimport { Block, save } from './ui'\n"
+  const styles = "const ROWS = ['a', 'b']\nconst Row = styled.div`\n  gap: ${space[4]};\n`\n"
+  const component = (jsx) => `${imports}${styles}export function Shown() {\n  return ${jsx}\n}\n`
+  for (const text of [
+    component('<Row />'),
+    component('<Row aria-hidden="true">Loading {/* why */}<Block width={space[2]} /></Row>'),
+    component('<>{ROWS.map((row) => (<Block key={row} />))}</>'),
+    `${component('<Row />')}const Card = styled(Block)\`color: red;\`\nexport type Of = string\n`,
+  ]) {
+    assert.equal(classOf(text, 'Shown.tsx'), 'markup', text)
+  }
+  for (const text of [
+    // A choice, a handler, a ref, a computed value or a spread.
+    component('ROWS.length ? <Row /> : null'),
+    component('<Row>{ROWS.length && <Block />}</Row>'),
+    component('<Row onClick={save} />'),
+    component('<Row ref={save} />'),
+    component('<form action={save} />'),
+    component('<button formAction={save} />'),
+    component('<Block>{save()}</Block>'),
+    component('<Block {...space} />'),
+    component('<Block>{ROWS.map(save)}</Block>'),
+    component('<Block>{ROWS.map((row) => <b>{row.trim()}</b>)}</Block>'),
+    component('<Block>{space.map((row) => <b key={row} />)}</Block>'),
+    component('<Block>{unknown}</Block>'),
+    // A prop, a hook, state, or a style that reads props.
+    `${imports}export function Shown({ rows }) {\n  return <Block />\n}\n`,
+    `${imports}export function Shown() {\n  save()\n  return <Block />\n}\n`,
+    `${component('<Row />')}let open = false\n`,
+    `${component('<Row />')}save()\n`,
+    `${component('<Row />')}const Card = styled.div\`gap: ${'${({ gap }) => gap}'};\`\n`,
+    `${component('<Row />')}const Card = save\`gap: 1px;\`\n`,
+    `${component('<Row />')}const Card = styled(save())\`gap: 1px;\`\n`,
+    // An import run for what it does.
+    `import './start'\n${component('<Row />')}`,
+    `${component('<Row />')}export function useShown() {\n  return 'a'\n}\n`,
+  ]) {
+    assert.equal(classOf(text, 'Shown.tsx'), 'logic', text)
+  }
+})
+
 test('a component file is read as TSX, and a file that does not parse is refused by name', () => {
-  assert.equal(classOf('export function A() {\n  return <b>a</b>\n}\n', 'A.tsx'), 'logic')
+  assert.equal(classOf('export function A({ a }) {\n  return <b>{a}</b>\n}\n', 'A.tsx'), 'logic')
   assert.throws(() => classOf('export function (\n', 'broken.ts'), /broken\.ts/)
 })
 
@@ -368,10 +438,11 @@ test('the frontend resolves its alias and extensionless imports', (t) => {
     {
       'frontend/src/lib/money.ts': LOGIC,
       'frontend/src/lib/money.test.ts': TEST_OF('#/lib/money'),
-      'frontend/src/components/Button.tsx': 'export function Button() {\n  return null\n}\n',
+      'frontend/src/components/Button.tsx':
+        'export function Button({ label }) {\n  return label\n}\n',
       'frontend/src/components/Button.test.tsx': TEST_OF('./Button', 'Button'),
       'frontend/src/components/index.ts': "export { Button } from './Button'\n",
-      'frontend/src/components/Card.tsx': 'export function Card() {\n  return null\n}\n',
+      'frontend/src/components/Card.tsx': 'export function Card({ label }) {\n  return label\n}\n',
       'frontend/src/components/Card.feature.test.tsx': TEST_OF('./Card', 'Card'),
     },
     'frontend',
@@ -1973,7 +2044,7 @@ test('under ten written lines, two may be uncovered and three may not', (t) => {
   assert.deepEqual(ruled(directory).rules, [])
 })
 
-test('test files, forwarding, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+test('test files, forwarding, markup, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
   const directory = repository(t, {
     'intake-server/src/a.ts': LOGIC,
     [REGISTER_FILE]: registerOf({
@@ -2004,6 +2075,11 @@ test('test files, forwarding, SQL, route and workflow files and entry points are
     'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}${steps('both', 10)}export const used = spawn\n`,
     'intake-server/src/spawn.ts': `${SPAWN}${steps('more', 10)}`,
     'contracts/src/client-runtime.ts': steps('send', 10),
+    'frontend/src/Loading.tsx': Array.from(
+      { length: 10 },
+      (_, n) => `export function Loading${n}() {\n  return <p>Loading</p>\n}\n`,
+    ).join(''),
+    ...unitReport('frontend', { 'src/Loading.tsx': missed }),
     ...unitReport('intake-server', {
       'src/a.test.ts': missed,
       'src/things.repository.ts': missed,

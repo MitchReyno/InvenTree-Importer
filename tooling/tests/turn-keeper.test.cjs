@@ -90,7 +90,7 @@ switch (args[0]) {
   }
   case 'inspect': {
     const [old, running, recent, unrelated, atBoot, unknown] = args.slice(5)
-    const turn = '/bench-turn-11111111-2222-4333-8444-555555555555'
+    const turn = '/bench-tool-11111111-2222-4333-8444-555555555555'
     const before = '2026-12-04T01:59:59.999999999Z'
     process.stdout.write([
       [old, turn, 'exited', before],
@@ -98,7 +98,7 @@ switch (args[0]) {
       [recent, turn, 'exited', '2026-12-04T02:00:00.000000001Z'],
       [atBoot, turn, 'exited', '2026-12-04T02:00:00Z'],
       [unknown, turn, 'exited', 'unreadable'],
-      [unrelated, '/bench-turn-debug', 'exited', before]
+      [unrelated, '/bench-tool-debug', 'exited', before]
     ].map(row => row.join(' ')).join('\\n'))
     process.exit(0)
   }
@@ -258,8 +258,8 @@ flock($lock,LOCK_EX) or die $!;
     return { code, answer: stdout ? JSON.parse(stdout) : undefined }
   }
 
-  w.launch = (id, { kind = 'plain', route = 'claude', input, selector = 'default' } = {}) =>
-    w.client(['launch', id, route, kind, 'file', guestDir, IMAGE, selector], { input })
+  w.launch = (id, { route = 'claude', input, selector = 'default' } = {}) =>
+    w.client(['launch', id, route, 'tools', 'file', guestDir, IMAGE, selector], { input })
 
   w.containers = async () => readdir(join(root, 'docker/containers')).catch(() => [])
   w.removed = async (id) =>
@@ -289,7 +289,7 @@ async function openWorld(t, options) {
   return w
 }
 
-test('a plain launch is created by the keeper, carries the turn, and is removed with a record', async (t) => {
+test('a launch is created by the keeper, carries the turn, and is removed with a record', async (t) => {
   const w = await openWorld(t)
   const id = runId(1)
   const { code, stdout, stderr } = await w.launch(id, { input: 'hello guest\n' }).done
@@ -299,27 +299,33 @@ test('a plain launch is created by the keeper, carries the turn, and is removed 
     .split('\n')
     .filter((line) => line.startsWith('{"event":"guest_launch"'))
     .map((line) => JSON.parse(line))
+  const calls = await w.calls()
+  const made = calls.filter((args) => args[0] === 'run' || args[0] === 'create')
+  const launched = (role, name, args) => ({
+    event: 'guest_launch',
+    run_id: id,
+    role,
+    name,
+    image: 'sha256:0123abcd',
+    args,
+  })
   assert.deepEqual(records, [
-    {
-      event: 'guest_launch',
-      run_id: id,
-      role: 'supervisor',
-      name: `bench-turn-${id}`,
-      image: IMAGE,
-      args: (await w.calls())[0],
-    },
+    launched('egress', `bench-tool-${id}-egress`, made[0]),
+    launched('worker', `bench-tool-${id}`, made[1]),
+    launched('supervisor', `bench-tool-${id}-peer`, made[2]),
   ])
   assert.deepEqual(await w.containers(), [])
   assert.ok(await w.removed(id))
   assert.deepEqual(await w.journal(), [])
-  const verbs = (await w.calls()).map((args) => args[0])
-  assert.deepEqual(verbs.slice(0, 2), ['create', 'start'])
+  const verbs = calls.map((args) => args[0])
+  assert.deepEqual(verbs.slice(0, 5), ['image', 'run', 'run', 'create', 'start'])
   assert.ok(verbs.includes('rm'))
-  const create = (await w.calls())[0]
   // No default yet: the turn mounts no credential, and reads as waiting for login.
-  assert.ok(!create.join(' ').includes('claude-versions'))
-  assert.ok(!create.join(' ').includes('claude-store'))
-  assert.equal(create.at(-1), 'dist/guest/guest-main.mjs')
+  for (const args of made) {
+    assert.ok(!args.join(' ').includes('claude-versions'))
+    assert.ok(!args.join(' ').includes('claude-store'))
+  }
+  assert.equal(made[2].at(-1), 'dist/guest/guest-main.mjs')
 })
 
 test('a closed keeper refuses every start before Docker is called', async (t) => {
@@ -416,14 +422,14 @@ test('admission opens only for the installed digest, and a malformed installatio
     [`${w.guestDir}/../elsewhere`, 'runner:test'],
   ]) {
     const refused = w.client(
-      ['launch', runId(3), 'claude', 'plain', 'file', guestDir, image, 'default'],
+      ['launch', runId(3), 'claude', 'tools', 'file', guestDir, image, 'default'],
       { input: '' },
     )
     assert.match((await refused.done).stderr, /invalid_request/)
   }
   // A qualification run's own guest directory and image are admitted while the keeper is open.
   const other = w.client(
-    ['launch', runId(3), 'claude', 'plain', 'file', w.root, 'runner:other', 'default'],
+    ['launch', runId(3), 'claude', 'tools', 'file', w.root, 'runner:other', 'default'],
     { input: '' },
   )
   assert.equal((await other.done).code, 0)
@@ -433,13 +439,19 @@ test('admission opens only for the installed digest, and a malformed installatio
 test("a launcher's death stops its run, and an overdue stop from another connection ends the attach", async (t) => {
   const w = await openWorld(t)
   const dying = w.launch(runId(4))
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(4)}`), 'create')
+  await w.until(
+    async () => (await w.containers()).includes(`bench-tool-${runId(4)}-peer`),
+    'create',
+  )
   dying.kill('SIGKILL')
   await w.until(() => w.removed(runId(4)), 'removal after owner death')
   assert.deepEqual(await w.containers(), [])
 
   const attached = w.launch(runId(5))
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(5)}`), 'create')
+  await w.until(
+    async () => (await w.containers()).includes(`bench-tool-${runId(5)}-peer`),
+    'create',
+  )
   assert.deepEqual((await w.request(['stop', runId(5)])).answer, { ok: true, removed: true })
   const { code } = await attached.done
   assert.notEqual(code, 0)
@@ -449,12 +461,15 @@ test("a launcher's death stops its run, and an overdue stop from another connect
 test('another connection starting the same run neither steals it nor stops it on close', async (t) => {
   const w = await openWorld(t)
   const owner = w.launch(runId(6))
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(6)}`), 'create')
+  await w.until(
+    async () => (await w.containers()).includes(`bench-tool-${runId(6)}-peer`),
+    'create',
+  )
   const duplicate = await w.launch(runId(6), { input: '' }).done
   assert.equal(duplicate.code, EXIT_REFUSED)
   assert.match(duplicate.stderr, /duplicate_run/)
   await delay(200)
-  assert.ok((await w.containers()).includes(`bench-turn-${runId(6)}`))
+  assert.ok((await w.containers()).includes(`bench-tool-${runId(6)}-peer`))
   owner.stdin.end()
   assert.equal((await owner.done).code, 0)
 })
@@ -471,7 +486,8 @@ test('a launcher killed between start and Docker answering leaves the run journa
   await w.until(async () => (await w.journal()).length === 0, 'journal cleared')
   assert.deepEqual(await w.containers(), [])
   const verbs = (await w.calls()).map((args) => args[0])
-  assert.ok(verbs.indexOf('create') < verbs.lastIndexOf('rm'))
+  assert.ok(verbs.includes('run'))
+  assert.ok(verbs.indexOf('run') < verbs.lastIndexOf('rm'))
 })
 
 test('a failed removal is retried until Docker lists none of the run', async (t) => {
@@ -499,7 +515,7 @@ async function writeReapClaim(w, id, { matching = true, sessions = 'sessions' } 
 test('a tool launch makes egress, worker and peer, and writes the reap receipt once the worker is gone', async (t) => {
   const w = await openWorld(t)
   const id = runId(9)
-  const launch = w.launch(id, { kind: 'tools' })
+  const launch = w.launch(id)
   await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
   assert.deepEqual((await w.containers()).sort(), [
     `bench-tool-${id}`,
@@ -532,7 +548,7 @@ test('a tool launch makes egress, worker and peer, and writes the reap receipt o
 test("a reap claim that doesn't match its session file gets no receipt", async (t) => {
   const w = await openWorld(t)
   const id = runId(10)
-  const launch = w.launch(id, { kind: 'tools' })
+  const launch = w.launch(id)
   await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
   const receipt = await writeReapClaim(w, id, { matching: false })
   launch.stdin.end()
@@ -545,7 +561,7 @@ test('a keeper restarted with runs journaled restarts Docker and settles them be
   const w = await openWorld(t)
   const id = runId(11)
   w.launch(id)
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${id}`), 'create')
+  await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'create')
   w.keeper.kill('SIGKILL')
   await once(w.keeper, 'close')
   await w.startKeeper()
@@ -584,7 +600,10 @@ test('a keeper restarted with nothing journaled leaves Docker alone', async (t) 
 test('close refuses new starts, and drain waits for runs, stops the rest and answers only when empty', async (t) => {
   const w = await openWorld(t)
   const running = w.launch(runId(13))
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${runId(13)}`), 'create')
+  await w.until(
+    async () => (await w.containers()).includes(`bench-tool-${runId(13)}-peer`),
+    'create',
+  )
   assert.deepEqual((await w.request(['drain', '100'])).answer, {
     ok: false,
     error: 'admission_open',
@@ -637,7 +656,7 @@ test('a create given up on before Docker answered restarts Docker before the run
   assert.equal(code, EXIT_REFUSED)
   assert.match(stderr, /start_failed/)
   // The refused start still names the container it asked for.
-  assert.match(stderr, new RegExp(`"name":"bench-turn-${id}"`))
+  assert.match(stderr, new RegExp(`"name":"bench-tool-${id}-egress"`))
   await w.until(() => w.removed(id), 'removal')
   assert.equal((await readFile(join(w.root, 'docker/restarts.log'), 'utf8')).trim(), 'restart')
   await delay(3500)
@@ -648,7 +667,7 @@ test('a create given up on before Docker answered restarts Docker before the run
 test('a receipt that fails to write is retried, and the run stays journaled until it is written', async (t) => {
   const w = await openWorld(t)
   const id = runId(31)
-  const launch = w.launch(id, { kind: 'tools' })
+  const launch = w.launch(id)
   await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
   const receipt = await writeReapClaim(w, id)
   const sessionDir = join(receipt, '..')
@@ -666,7 +685,7 @@ test('a receipt that fails to write is retried, and the run stays journaled unti
 test('a reap claim journaled across a keeper restart still gets its receipt', async (t) => {
   const w = await openWorld(t)
   const id = runId(32)
-  w.launch(id, { kind: 'tools' })
+  w.launch(id)
   await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
   const receipt = await writeReapClaim(w, id)
   w.keeper.kill('SIGKILL')
@@ -677,7 +696,7 @@ test('a reap claim journaled across a keeper restart still gets its receipt', as
 })
 
 test("a container's launch record reaches the launcher and the keeper's log before Docker answers", async (t) => {
-  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '3000' } })
+  const w = await openWorld(t, { env: { FAKE_DOCKER_CREATE_MS: '1000' } })
   const id = runId(33)
   const launch = w.launch(id, { input: '' })
   const inflight = async () =>
@@ -694,7 +713,7 @@ test("one run's uncertain create restarts Docker at once, ending the other live 
   await writeFile(join(w.root, 'docker/late-creates'), '0')
   const live = runId(40)
   const attached = w.launch(live)
-  await w.until(async () => (await w.containers()).includes(`bench-turn-${live}`), 'live turn')
+  await w.until(async () => (await w.containers()).includes(`bench-tool-${live}-peer`), 'live turn')
   await writeFile(join(w.root, 'docker/late-creates'), '1')
   const uncertain = runId(41)
   assert.match((await w.launch(uncertain, { input: '' }).done).stderr, /start_failed/)
@@ -711,7 +730,7 @@ test("one run's uncertain create restarts Docker at once, ending the other live 
 test("a turn directory that can't be removed at first is retried, and the drain then settles", async (t) => {
   const w = await openWorld(t)
   const id = runId(44)
-  const launch = w.launch(id, { kind: 'tools' })
+  const launch = w.launch(id)
   await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
   await chmod(w.turns, 0o500)
   t.after(() => chmod(w.turns, 0o700).catch(() => {}))
@@ -744,7 +763,7 @@ test('a Docker call a crashed keeper left before it reached Docker is ended befo
   const w = await openWorld(t, { env: { FAKE_DOCKER_PRESUBMIT_MS: '3000' } })
   const id = runId(45)
   w.launch(id, { input: '' })
-  await w.until(async () => (await w.calls()).some((call) => call[0] === 'create'), 'create called')
+  await w.until(async () => (await w.calls()).some((call) => call[0] === 'run'), 'create called')
   w.keeper.kill('SIGKILL')
   await once(w.keeper, 'close')
   await w.startKeeper()
@@ -765,7 +784,7 @@ test("every tool container runs the inspected image ID, and the handshake follow
   ]) {
     const w = await openWorld(t, { env: label === undefined ? {} : { FAKE_LABEL: label } })
     const id = runId(46)
-    const launch = w.launch(id, { kind: 'tools' })
+    const launch = w.launch(id)
     await w.until(async () => (await w.containers()).includes(`bench-tool-${id}-peer`), 'peer')
     const launched = (await w.calls()).filter((a) => a[0] === 'run' || a[0] === 'create')
     assert.equal(launched.length, 3)
@@ -787,7 +806,7 @@ test("every tool container runs the inspected image ID, and the handshake follow
 test("a tool launch whose image can't be inspected starts nothing", async (t) => {
   const w = await openWorld(t, { env: { FAKE_IMAGE_INSPECT_FAILS: '1' } })
   const id = runId(47)
-  const { code, stderr } = await w.launch(id, { kind: 'tools', input: '' }).done
+  const { code, stderr } = await w.launch(id, { input: '' }).done
   assert.equal(code, EXIT_REFUSED)
   assert.match(stderr, /start_failed/)
   assert.equal((await w.calls()).filter((a) => a[0] === 'run' || a[0] === 'create').length, 0)
@@ -841,41 +860,40 @@ async function retireRequest(w, body) {
 const mountOf = (args, destination) =>
   args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
 
-for (const kind of ['plain', 'tools']) {
-  test('a key probe reads local proof without an egress socket on ' + kind, async (t) => {
-    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
-    const id = runId(85)
-    const launch = w.launch(id, { kind, route: 'codex-key', selector: 'probe' })
-    const guest = await guestCreate(w, id)
-    assert.equal(environmentOf(guest).INTAKE_VM_LANE_SELECTOR, 'probe')
-    assert.ok(mountOf(guest, '/run/keeper-runs'))
-    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
-    launch.kill('SIGKILL')
-    await w.until(() => w.removed(id), 'removal')
-  })
-  test('a lost key file is missing before launch on ' + kind, async (t) => {
-    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
-    await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
-    await unlink(join(w.guestDir, 'codex-versions/key', VERSION_B, 'secret'))
-    const id = runId(81)
-    const launch = w.launch(id, { kind, route: 'codex-key', selector: VERSION_B })
-    const entry = await journaled(w, id)
-    assert.equal(entry.credential_missing, true)
-    assert.equal(entry.version_id, null)
-    const guest = await guestCreate(w, id)
-    assert.equal(environmentOf(guest).INTAKE_VM_CREDENTIAL_MISSING, '1')
-    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
-    assert.ok(!(await w.calls()).flat().some((arg) => arg.includes('/run/api-key')))
-    launch.kill('SIGKILL')
-    await w.until(() => w.removed(id), 'removal')
-  })
-}
+test('a key probe reads local proof without an egress socket', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+  const id = runId(85)
+  const launch = w.launch(id, { route: 'codex-key', selector: 'probe' })
+  const guest = await guestCreate(w, id)
+  assert.equal(environmentOf(guest).INTAKE_VM_LANE_SELECTOR, 'probe')
+  assert.ok(mountOf(guest, '/run/keeper-runs'))
+  assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+})
+
+test('a lost key file is missing before launch', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+  await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
+  await unlink(join(w.guestDir, 'codex-versions/key', VERSION_B, 'secret'))
+  const id = runId(81)
+  const launch = w.launch(id, { route: 'codex-key', selector: VERSION_B })
+  const entry = await journaled(w, id)
+  assert.equal(entry.credential_missing, true)
+  assert.equal(entry.version_id, null)
+  const guest = await guestCreate(w, id)
+  assert.equal(environmentOf(guest).INTAKE_VM_CREDENTIAL_MISSING, '1')
+  assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
+  assert.ok(!(await w.calls()).flat().some((arg) => arg.includes('/run/api-key')))
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+})
 
 test('a key tool turn waits for delayed egress before starting the peer', async (t) => {
   const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
   await versionsStore(w, 'claude-key', [VERSION_A], VERSION_A)
   const id = runId(86)
-  const launch = w.launch(id, { kind: 'tools', route: 'claude-key', selector: VERSION_A })
+  const launch = w.launch(id, { route: 'claude-key', selector: VERSION_A })
   const peer = 'bench-tool-' + id + '-peer'
   await w.until(
     async () => (await stat(join(w.turns, id, 'rpc', 'worker.sock')).catch(() => null))?.isSocket(),
@@ -899,33 +917,23 @@ test('a key tool turn waits for delayed egress before starting the peer', async 
   assert.equal(await readFile(receipt, 'utf8'), 'c'.repeat(64) + '\n')
 })
 
-test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {
+test('a key turn owns its sidecar until removal, including after launcher loss', async (t) => {
   const w = await openWorld(t)
   await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
   const id = runId(80)
   const launch = w.launch(id, { route: 'codex-key', selector: VERSION_B })
-  await w.until(async () => (await w.containers()).includes('bench-turn-' + id), 'plain key turn')
+  await guestCreate(w, id)
+  await w.until(async () => (await w.containers()).length === 3, 'every container')
   assert.deepEqual((await w.containers()).sort(), [
-    'bench-turn-' + id,
-    'bench-turn-' + id + '-egress',
+    `bench-tool-${id}`,
+    `bench-tool-${id}-egress`,
+    `bench-tool-${id}-peer`,
   ])
-  const create = (await w.calls()).find((args) => args[0] === 'create')
   assert.equal(
-    mountOf(create, '/run/api-key'),
-    'type=bind,src=' +
-      w.guestDir +
-      '/codex-versions/key/' +
-      VERSION_B +
-      ',dst=/run/api-key,readonly',
+    mountOf(await workerRun(w, id), '/run/api-key'),
+    `type=bind,src=${w.guestDir}/codex-versions/key/${VERSION_B},dst=/run/api-key,readonly`,
   )
   assert.ok((await stat(join(w.guestDir, 'codex-threads/api_key'))).isDirectory())
-  assert.equal(mountOf(create, '/run/policy'), undefined)
-  assert.deepEqual(JSON.parse(await readFile(join(w.turns, id, 'policy', 'policy.json'), 'utf8')), {
-    version: 2,
-    route: 'codex-key',
-    public_pages: false,
-    protected_hosts: [],
-  })
   launch.kill('SIGKILL')
   await w.until(() => w.removed(id), 'removal')
   assert.deepEqual(await w.containers(), [])
@@ -940,11 +948,11 @@ test('a turn mounts its route default, resolved and journaled when the keeper st
   await w.until(async () => (await w.journal()).includes(`${id}.json`), 'journaled')
   const entry = JSON.parse(await readFile(join(w.state, 'journal', `${id}.json`), 'utf8'))
   assert.equal(entry.version_id, VERSION_B)
+  const worker = await workerRun(w, id)
   launch.kill('SIGKILL')
   await w.until(() => w.removed(id), 'removal')
-  const create = (await w.calls()).find((args) => args[0] === 'create')
   assert.equal(
-    mountOf(create, '/run/claude-token'),
+    mountOf(worker, '/run/claude-token'),
     `type=bind,src=${w.guestDir}/claude-versions/token/${VERSION_B},dst=/run/claude-token,readonly`,
   )
 })
@@ -954,10 +962,10 @@ test('a Codex turn gets its sign-in home and the thread store, with their mount 
   await versionsStore(w, 'codex', [VERSION_A], VERSION_A)
   const id = runId(51)
   const launch = w.launch(id, { route: 'codex' })
-  await w.until(async () => (await w.calls()).some((args) => args[0] === 'create'), 'create')
-  const create = (await w.calls()).find((args) => args[0] === 'create')
   assert.ok(
-    mountOf(create, '/run/codex-state/account').includes(`codex-versions/signin/${VERSION_A}`),
+    mountOf(await workerRun(w, id), '/run/codex-state/account').includes(
+      `codex-versions/signin/${VERSION_A}`,
+    ),
   )
   for (const path of ['sessions', 'archived_sessions', 'thread-writer-locks']) {
     await stat(join(w.guestDir, 'codex-versions/signin', VERSION_A, path))
@@ -1008,7 +1016,7 @@ test('retire refuses a version a run holds, and a retired version is never mount
 test('the retire socket answers retire and release only', async (t) => {
   const w = await openWorld(t)
   for (const body of [
-    { op: 'start', run_id: runId(54), route: 'claude', kind: 'plain' },
+    { op: 'start', run_id: runId(54), route: 'claude', kind: 'tools' },
     { op: 'stop', run_id: runId(54) },
     { op: 'close' },
     { op: 'drain', wait_ms: 0 },
@@ -1040,19 +1048,19 @@ function environmentOf(args) {
   return values
 }
 
-/** The create call of the plain turn, or the tool peer's, for one run. */
-async function guestCreate(w, id) {
-  await w.until(
-    async () =>
-      (await w.calls()).some(
-        (args) => args.includes(`bench-turn-${id}`) || args.includes(`bench-tool-${id}-peer`),
-      ),
-    `${id} created`,
-  )
-  return (await w.calls()).find(
-    (args) => args.includes(`bench-turn-${id}`) || args.includes(`bench-tool-${id}-peer`),
-  )
+/** The call that makes one of a run's containers, once it has been made. */
+async function callNaming(w, name) {
+  const making = async () =>
+    (await w.calls()).find((args) => args[0] !== 'rm' && args[args.indexOf('--name') + 1] === name)
+  await w.until(making, `${name} created`)
+  return making()
 }
+
+/** The peer the launcher attaches to. */
+const guestCreate = (w, id) => callNaming(w, `bench-tool-${id}-peer`)
+
+/** The worker, the one container that mounts a credential. */
+const workerRun = (w, id) => callNaming(w, `bench-tool-${id}`)
 
 test('`default` resolves once, when the keeper journals the run, and the guest is told what it got', async (t) => {
   const w = await openWorld(t)
@@ -1067,7 +1075,7 @@ test('`default` resolves once, when the keeper journals the run, and the guest i
   // A save moves the default after the run was journaled: the run keeps what it resolved.
   await versionsStore(w, 'claude', [VERSION_A, VERSION_B], VERSION_B)
   assert.equal((await journaled(w, first)).version_id, VERSION_A)
-  assert.ok(mountOf(create, '/run/claude-token').includes(VERSION_A))
+  assert.ok(mountOf(await workerRun(w, first), '/run/claude-token').includes(VERSION_A))
   assert.deepEqual(
     {
       run: environmentOf(create).INTAKE_VM_RUN_ID,
@@ -1103,7 +1111,7 @@ test('an explicit version is mounted; a missing or retired one, or a default of 
       selector,
     )
     const create = await guestCreate(w, id)
-    assert.equal(Boolean(mountOf(create, '/run/claude-token')), !missing, selector)
+    assert.equal(Boolean(mountOf(await workerRun(w, id), '/run/claude-token')), !missing, selector)
     assert.equal(environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING, missing ? '1' : '0')
     assert.equal(environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION, version ?? 'none')
     launch.kill('SIGKILL')
@@ -1135,37 +1143,34 @@ test('a probe mounts no credential and can read removal records, which hold no m
   const earlier = runId(66)
   await w.launch(earlier, { input: '' }).done
   await w.until(() => w.removed(earlier), 'an earlier run removed')
-  for (const kind of ['plain', 'tools']) {
-    const id = kind === 'plain' ? runId(67) : runId(68)
-    const launch = w.launch(id, { selector: 'probe', kind })
-    const entry = await journaled(w, id)
-    assert.deepEqual(
-      [entry.selector, entry.version_id, entry.credential_missing],
-      ['probe', null, false],
-    )
-    const create = await guestCreate(w, id)
-    assert.equal(mountOf(create, '/run/claude-token'), undefined, kind)
-    assert.equal(
-      mountOf(create, '/run/keeper-runs'),
-      `type=bind,src=${join(w.state, 'runs')},dst=/run/keeper-runs,readonly`,
-      kind,
-    )
-    assert.deepEqual(
-      [
-        environmentOf(create).INTAKE_VM_LANE_SELECTOR,
-        environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION,
-        environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING,
-      ],
-      ['probe', 'none', '0'],
-    )
-    launch.kill('SIGKILL')
-    await w.until(() => w.removed(id), 'removal')
-  }
+  const id = runId(67)
+  const launch = w.launch(id, { selector: 'probe' })
+  const entry = await journaled(w, id)
+  assert.deepEqual(
+    [entry.selector, entry.version_id, entry.credential_missing],
+    ['probe', null, false],
+  )
+  const create = await guestCreate(w, id)
+  assert.equal(mountOf(await workerRun(w, id), '/run/claude-token'), undefined)
+  assert.equal(
+    mountOf(create, '/run/keeper-runs'),
+    `type=bind,src=${join(w.state, 'runs')},dst=/run/keeper-runs,readonly`,
+  )
+  assert.deepEqual(
+    [
+      environmentOf(create).INTAKE_VM_LANE_SELECTOR,
+      environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION,
+      environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING,
+    ],
+    ['probe', 'none', '0'],
+  )
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
   // A turn's own launch never sees the records.
   const turn = runId(69)
-  const launch = w.launch(turn)
+  const later = w.launch(turn)
   assert.equal(mountOf(await guestCreate(w, turn), '/run/keeper-runs'), undefined)
-  launch.kill('SIGKILL')
+  later.kill('SIGKILL')
   await w.until(() => w.removed(turn), 'removal')
   // Openable by name by the guest user, but not listable.
   assert.equal((await stat(join(w.state, 'runs'))).mode & 0o777, 0o711)
@@ -1174,7 +1179,7 @@ test('a probe mounts no credential and can read removal records, which hold no m
   assert.ok(!Number.isNaN(Date.parse(await readFile(record, 'utf8'))))
 })
 
-test('a start with no selector, or one its route cannot take, is refused before Docker is called', async (t) => {
+test('a start with no selector, one its route cannot take, or a kind other than tools is refused before Docker is called', async (t) => {
   const w = await openWorld(t)
   await versionsStore(w, 'claude', [VERSION_A], VERSION_A)
   for (const [route, selector] of [
@@ -1184,10 +1189,15 @@ test('a start with no selector, or one its route cannot take, is refused before 
     ['none', 'default'],
     ['none', VERSION_A],
   ]) {
-    const args = ['launch', runId(70), route, 'plain', 'file', w.guestDir, IMAGE]
+    const args = ['launch', runId(70), route, 'tools', 'file', w.guestDir, IMAGE]
     const refused = w.client(selector === undefined ? args : [...args, selector], { input: '' })
     assert.match((await refused.done).stderr, /invalid_request/, `${route} ${selector}`)
   }
+  const plain = w.client(
+    ['launch', runId(70), 'claude', 'plain', 'file', w.guestDir, IMAGE, 'default'],
+    { input: '' },
+  )
+  assert.match((await plain.done).stderr, /invalid_request/)
   assert.deepEqual(await w.calls(), [])
 })
 

@@ -1,10 +1,16 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { namedCatalogueRecords, neededCatalogueCreates } from './catalogue-records.ts'
 import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
-import { locationCreateKey, logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import {
+  locationCreateKey,
+  logicalEffectKey,
+  type EffectOperation,
+  type EffectsPlan,
+} from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
+import { existingPartChangeKey } from './existing-part-changes.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 /** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
@@ -60,6 +66,7 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
   create_part: 'Part',
   create_stock: 'StockItem',
   manufacturer: 'ManufacturerPart',
+  add_manufacturer_part: 'ManufacturerPart',
   create_location: 'StockLocation',
   create_category: 'PartCategory',
   create_template: 'ParameterTemplate',
@@ -114,6 +121,12 @@ export function writtenTo(
   if (state.kind === 'stock_tags') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
+  }
+  const change = plan.existingPartChanges?.find(
+    (item) => existingPartChangeKey(item) === state.operationKey,
+  )
+  if (change) {
+    return part(change.part, null)
   }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
@@ -234,21 +247,52 @@ export function withDeletedTargets(
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */
 export function resumable(
-  state: Pick<SupportedState, 'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted'>,
+  state: Pick<
+    SupportedState,
+    'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted' | 'dependencyConflict'
+  >,
 ) {
   return (
     state.certainty === 'none' &&
     !state.conflict &&
     !state.dependencyUnconfirmed &&
-    !state.targetDeleted
+    !state.targetDeleted &&
+    !state.dependencyConflict
   )
+}
+
+/** The manufacturer part a new supplier part is of, when this run adds that too. */
+function neededManufacturerPart(effect: EffectOperation, states: readonly SupportedState[]) {
+  return effect.kind === 'add_supplier_part'
+    ? states.find(
+        (item) =>
+          item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operationKey),
+      )
+    : undefined
+}
+
+/**
+ * Marks a supplier part never sent whose manufacturer part settled as a conflict, so was never
+ * made. One that needs a deleted record is already ruled out for that, which says more.
+ */
+export function withDependencyConflicts(plan: EffectsPlan, states: SupportedState[]) {
+  return states.map((state) => {
+    if (!waiting(state) || state.targetDeleted) {
+      return state
+    }
+    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+    return effect && neededManufacturerPart(effect, states)?.conflict
+      ? { ...state, dependencyConflict: true }
+      : state
+  })
 }
 
 /**
  * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names. Until `dependencyMet` holds for each, the step is
- * never sent, so resuming it would do nothing, and nor would resuming what waits for it in a `/5`
- * plan. Before `/5`, a step whose Part isn't made yet is still offered beside the Part.
+ * `/5` effect every catalogue create it names, and a manufacturer part it is of. Until
+ * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
+ * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
+ * still offered beside the Part.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   if (!isRealServerVersion(plan.version)) {
@@ -256,12 +300,17 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   }
   const held = states.filter((state) => {
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    if (!effect) {
+    // A step already ruled out waits for nothing.
+    if (!effect || state.dependencyConflict) {
       return false
     }
+    const manufacturerPart = neededManufacturerPart(effect, states)
     const needs = isStockStepKind(state.kind)
       ? effect.dependencies
-      : neededCatalogueCreates(plan, effect)
+      : [
+          ...neededCatalogueCreates(plan, effect),
+          ...(manufacturerPart ? [manufacturerPart.operationKey] : []),
+        ]
     return needs.some(
       (key) =>
         !dependencyMet(

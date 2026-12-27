@@ -40,6 +40,9 @@ on:
         description: The Functional shards' result
         value: ${{ jobs.functional.result }}
 
+# Time limits here only stop a hang, as in test.yml: 20 minutes for a step that runs tests and 30
+# for its job.
+#
 # One job per kind of test. Checks read "Intake Tests / <kind>"; a kind too slow for one job
 # runs as shards named "<kind> (n/m)" under a rollup named for the kind.
 jobs:
@@ -49,7 +52,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -64,27 +67,31 @@ jobs:
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
+        timeout-minutes: 20
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
         # With its kind switched on, the run also measures coverage into coverage/, which the
         # Coverage job gathers. An empty directory name measures nothing.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/tests', github.workspace) || '' }}
-      - name: Test speed report
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: >-
-          node tooling/test-budgets/report.cjs
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-unit
           --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-intake-unit
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
       # then reports the level as missing.
@@ -105,7 +112,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -120,26 +127,30 @@ jobs:
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake policy tests
+        timeout-minutes: 20
         run: pnpm --filter @invimport/intake-server test:policy
         # With its kind switched on, the run also measures coverage into coverage/, which the
         # Coverage job gathers. An empty directory name measures nothing.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/intake-server/other/tests', github.workspace) || '' }}
-      - name: Test speed report
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: >-
-          node tooling/test-budgets/report.cjs
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-policy
           --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-policy.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-intake-policy
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
       # then reports the level as missing.
@@ -161,7 +172,7 @@ jobs:
     name: Integration (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       # Let every shard finish so the rollup can publish every report.
       fail-fast: false
@@ -240,6 +251,7 @@ jobs:
           PY
       - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         id: tests
+        timeout-minutes: 20
         env:
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
           # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
@@ -298,7 +310,7 @@ jobs:
     name: Functional (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -325,6 +337,7 @@ jobs:
       # Reporting scripts come from the workflow's commit, not the measured one.
       - uses: actions/checkout@v5
         if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
       - uses: actions/download-artifact@v7
         if: ${{ always() }}
         continue-on-error: true
@@ -345,27 +358,32 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           node-version-file: .node-version
-      - name: Test speed report
+      # Best effort, as in the jobs above. Shards are named by index, so one that left no report
+      # is a missing one.
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           args=()
           # A tier baseline may measure a commit whose integration tier wrote JUnit alone.
-          for shard in .temp/ci-shard-reports/*/; do
+          for index in 0 1 2 3; do
+            shard=".temp/ci-shard-reports/intake-shard-pg-$index/"
             if [ -f "${shard}vitest.json" ]; then
               args+=(--vitest "intake-server=${shard}vitest.json")
             else
               args+=(--junit "intake-server=${shard}junit.xml")
             fi
           done
-          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake integration speed" \
-            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-pg "${args[@]}"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-intake-pg
           path: ${{ runner.temp }}/speed.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   # Require "Intake Tests / Functional". Same skip and failure rules as above.
@@ -378,6 +396,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
       - uses: actions/download-artifact@v7
         if: ${{ always() }}
         continue-on-error: true
@@ -398,27 +417,30 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           node-version-file: .node-version
-      - name: Test speed report
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: |
           args=()
           # A shard's Vitest report times its Vitest files. Its JUnit times the files on the
           # built-in runner: the mounted ones, or every file of a commit from before Vitest.
-          for shard in .temp/ci-shard-reports/*/; do
+          for index in 0 1 2 3 4; do
+            shard=".temp/ci-shard-reports/intake-shard-functional-$index/"
             if [ -f "${shard}vitest.json" ]; then
               args+=(--vitest "intake-server=${shard}vitest.json")
             fi
-            if [ -f "${shard}junit.xml" ]; then
+            if [ -f "${shard}junit.xml" ] || [ ! -f "${shard}vitest.json" ]; then
               args+=(--junit "intake-server=${shard}junit.xml")
             fi
           done
-          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake functional speed" \
-            --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-functional "${args[@]}"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-intake-functional
           path: ${{ runner.temp }}/speed.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14

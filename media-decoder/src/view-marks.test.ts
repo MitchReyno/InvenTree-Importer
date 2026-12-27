@@ -122,6 +122,7 @@ describe('view-marks', () => {
       drawn({ kind: 'label', at: { x: share(x), y: share(y) }, label: 'Pin 1' })
     const centre = await label(0.5, 0.5)
     const corner = await label(1, 1)
+    const first = await label(0, 0)
 
     // The pill is about 50 by 22 pixels.
     assert.isTrue(centre.inked(178, 95, 190, 105))
@@ -129,6 +130,7 @@ describe('view-marks', () => {
     assert.isFalse(centre.inked(0, 0, WIDTH, 86))
     assert.isFalse(centre.inked(0, 114, WIDTH, HEIGHT))
     assert.isTrue(corner.inked(354, 180, 372, 187))
+    assert.isTrue(first.inked(28, 13, 46, 20))
   })
 
   test('a label too long for the view is shrunk to fit it whole', async () => {

@@ -46,6 +46,8 @@ import type { ManualMaterial } from './model.ts'
 import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
 import { catalogueCreates, type CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
+import { existingPartEffects } from '#/execution/effects/existing-part-changes.ts'
+import { catalogueFor } from './catalogue-bindings.service.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
 export async function knownPartBindings(
@@ -199,7 +201,10 @@ export function supportedPlan(
     ...(recordPlan ? material.companies : []).flatMap((company) => company.logoVersions ?? []),
     ...(stagePlan ? stage.versions : []),
   ])
-  const catalogue = version === FIFTH_EFFECTS_VERSION ? (records.catalogue ?? []) : []
+  const fifth = version === FIFTH_EFFECTS_VERSION
+  const changes = fifth ? stage.existingPartChanges : []
+  // A draft only a change InvenTree already holds named has no use in the plan.
+  const catalogue = fifth ? catalogueFor(records.catalogue ?? [], parts, changes) : []
   const operations = material.effects.map((effect) => {
     const target = resolvedTarget(effect, parts)
     const draft = records.locations.find(
@@ -217,7 +222,7 @@ export function supportedPlan(
         : {}),
       quantity: effect.quantity,
       barcode: effect.barcode,
-      ...(version === FIFTH_EFFECTS_VERSION ? plannedStockDetails(effect.stock_details) : {}),
+      ...(fifth ? plannedStockDetails(effect.stock_details) : {}),
     }
   })
   const attachments = [
@@ -230,6 +235,7 @@ export function supportedPlan(
     ...parts.flatMap((part) => partEffects(part, catalogue)),
     ...partTransferEffects(partAttachments),
     ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
+    ...existingPartEffects(changes, catalogue),
     ...(isRealServerVersion(version) ? stockSteps(operations, attachments) : []),
   ]
   return {
@@ -250,7 +256,7 @@ export function supportedPlan(
     effects,
     operations,
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
-    ...(version === FIFTH_EFFECTS_VERSION ? { catalogue } : {}),
+    ...(fifth ? { catalogue, existingPartChanges: changes } : {}),
     ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
     attachments,

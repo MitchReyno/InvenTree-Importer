@@ -37,7 +37,7 @@ import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { CaptureObservationDto, InventoryMappingDto } from '@invimport/contracts'
-import { partCategoryPk } from './catalogue-bindings.service.ts'
+import { catalogueFor, partCategoryPk } from './catalogue-bindings.service.ts'
 import {
   catalogueDetailReads,
   madeCatalogueReads,
@@ -301,7 +301,9 @@ export async function retainedPreparation(
     }
   >()
   const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
-  for (const read of madeCatalogueReads(catalogue)) {
+  // The lot's own validation reads a manufacturer only a change names.
+  const partDrafts = isEffectsPlan(plan) ? catalogueFor(catalogue, plan.parts) : []
+  for (const read of madeCatalogueReads(partDrafts)) {
     expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found', label: '' })
   }
   for (const effect of checked.effects) {

@@ -1,0 +1,27 @@
+schema: bench-intake
+created: 2026-12-24
+x-planning:
+  id: BI-083
+  allocation:
+    request: e4da18ac-d623-41bb-97ee-dbc25de5acea
+    runId: "51341433979"
+  type: Feature
+  priority: Unassessed
+  size: L
+  decision: Done
+  prerequisites:
+    - bi-042-write-to-real-inventree
+  conditions: Task 1 proved the experimental OAuth2/OIDC provider of InvenTree
+    1.5.0. Sign-in stays off on a real InvenTree until Bench Intake can write to
+    1.7.0 or later.
+  intent: Bench Intake does not know who is using it, although approvals can now
+    write to a designated InvenTree. The operator signs in with their InvenTree
+    account, and the server checks its permissions before returning workspace
+    data and again before each approval. Takes over T11 from the baseline plan.
+  evidence: Mitch accepted PM-1 to PM-6 on 2026-12-24.
+  delivery:
+    mergedImplementation: "#1394"
+    acceptance: The last feature PR; the earlier ones are named in notes.md. The
+      owner signed in through the local InvenTree 1.5.0, approved runs that wrote
+      to it, and lost and regained access with edits kept. Sign-in has not been
+      tried against a real InvenTree, where it stays off (PM-5).

@@ -8,6 +8,7 @@ import { sha256 } from '#/digest.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { mediaInputs, originalVersion, selected } from '#test/support/media-inputs.ts'
 import type { ManualConfig } from './authority.service.ts'
+import type { LotPartChanges, ParameterState } from './existing-part-choices.ts'
 import { evidenceVersion } from './media/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
 import {
@@ -30,6 +31,11 @@ const photo = originalVersion(3)
 const snapshot = {
   id: testId('b', 1),
   lots: LOTS.map((id, index) => ({ id, part_subject_id: PARTS[index] })),
+  observations: ['Old name', 'Resistance'].map((label) => ({
+    model: 'parameter_template',
+    pk: '5',
+    label,
+  })),
 } as unknown as CaptureSnapshotDto
 
 /** Both lots' media, with the file selected as each one's Part attachment. */
@@ -45,7 +51,10 @@ function material(...files: (MediaInputVersion | undefined)[]) {
         ]
       : []
   }) as [string, ReturnType<typeof mediaInputs>][]
-  return { mediaInputs: new Map(inputs) } as unknown as ManualMaterial
+  return {
+    mediaInputs: new Map(inputs),
+    partChanges: new Map(),
+  } as unknown as ManualMaterial
 }
 
 type Target = NonNullable<StageFacts['target']>
@@ -70,13 +79,23 @@ interface Options {
   files?: (MediaInputVersion | undefined)[]
   confirmed?: Record<string, ConfirmedParameter[]>
   capable?: boolean
+  /** What each lot changes of its Part, by lot. */
+  changes?: Record<string, LotPartChanges>
+  changesExistingParts?: boolean
   proposals?: unknown[]
 }
 
 /** Plans the lots with media off, so every existing Part's lot also lacks its stock photo. */
 async function plan(
   lots: StageFacts[],
-  { files = [], confirmed = {}, capable = true, proposals = [] }: Options = {},
+  {
+    files = [],
+    confirmed = {},
+    capable = true,
+    changes = {},
+    changesExistingParts = false,
+    proposals = [],
+  }: Options = {},
 ) {
   const { pool } = fakePool([
     {
@@ -96,12 +115,19 @@ async function plan(
     pool as unknown as PoolClient,
     { mediaEnabled: false } as ManualConfig,
     snapshot,
-    { ...material(...files), effects } as unknown as ManualMaterial,
+    {
+      ...material(...files),
+      partChanges: new Map(Object.entries(changes)),
+      effects,
+    } as unknown as ManualMaterial,
     [],
     new Map(lots.map((lot, index) => [LOTS[index]!, lot])),
     capable,
-    async (_client, _batch, lotIds) =>
-      new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
+    {
+      confirmedFills: async (_client, _batch, lotIds) =>
+        new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
+      changesExistingParts,
+    },
   )
   const issues = scope.issues
     .filter((issue) => issue.code !== 'stock_image_required')
@@ -261,7 +287,7 @@ describe('stage-plan.service', () => {
       differing.codes,
       LOTS.map((lot) => ['parameter_choice_required', lot]),
     )
-    assert.include(differing.issues.at(-1)!.message, 'parameter 5 and 1 more')
+    assert.include(differing.issues.at(-1)!.message, 'Resistance and 1 more')
   })
 
   test('a value that cannot be written, or is no longer missing, is raised and not planned', async () => {
@@ -289,6 +315,72 @@ describe('stage-plan.service', () => {
       ['gaps_fill_unavailable', null],
     ])
     assert.deepEqual((await plan([facts()], { capable: false })).codes, [])
+  })
+
+  describe('changes to an existing Part', () => {
+    const change = {
+      part_pk: '9',
+      parameters: [{ template_pk: '11', value: '1%', expected: { row_pk: '5501', data: '5%' } }],
+      companies: [],
+    } satisfies LotPartChanges
+    const made = { changes: { [LOTS[0]!]: change }, changesExistingParts: true }
+    const read = (state: ParameterState) =>
+      ({
+        ...facts(),
+        changes: { parameters: [{ template: '11', state }], companies: [] },
+      }) as StageFacts
+
+    test('are planned only once what they expect was read', async () => {
+      const { existingPartChanges, codes } = await plan([read('expected')], made)
+      assert.deepEqual(codes, [])
+      assert.deepEqual(existingPartChanges, [
+        {
+          kind: 'parameter_change',
+          partSubjectId: PARTS[0]!,
+          part: '9',
+          template: '11',
+          value: '1%',
+          expected: { row: '5501', data: '5%' },
+        },
+      ])
+      const blocked = await plan([read('changed')], made)
+      assert.isEmpty(blocked.existingPartChanges)
+      assert.deepEqual(blocked.codes, [['existing_value_changed', LOTS[0]]])
+      // A validation from before the choice has no facts for it.
+      const unread = await plan([facts()], made)
+      assert.isEmpty(unread.existingPartChanges)
+      assert.lengthOf(unread.codes, 1)
+    })
+
+    test('a fill needs what its write needs too, where the deployment reads it', async () => {
+      const confirmed = { [LOTS[0]!]: [{ template: '11', value: '1%' }] }
+      const locked = { ...read('locked'), target: facts(missing('11')).target } as StageFacts
+      const fifth = await plan([locked], { confirmed, changesExistingParts: true })
+      assert.deepEqual(fifth.codes, [['part_locked', LOTS[0]]])
+      assert.isEmpty((await plan([locked], { confirmed })).codes)
+    })
+
+    test('are named, not planned, where the deployment or the batch can’t make them', async () => {
+      const code = 'existing_part_change_unavailable'
+      const earlier = await plan([read('expected')], { ...made, changesExistingParts: false })
+      assert.isEmpty(earlier.existingPartChanges)
+      assert.deepEqual(earlier.codes, [[code, LOTS[0]]])
+
+      const unmatched = await stageScope(
+        fakePool([]).pool as unknown as PoolClient,
+        {} as ManualConfig,
+        snapshot,
+        { ...material(), partChanges: new Map(Object.entries(made.changes)) } as ManualMaterial,
+        [],
+        new Map(),
+        true,
+        { changesExistingParts: true },
+      )
+      assert.deepEqual(
+        unmatched.issues.map((issue) => [issue.code, issue.lot_id]),
+        [[code, LOTS[0]]],
+      )
+    })
   })
 
   test("a scope's own evidence is its images, datasheets and confirmed stock photos", () => {

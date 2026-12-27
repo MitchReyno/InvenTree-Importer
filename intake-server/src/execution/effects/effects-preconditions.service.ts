@@ -15,34 +15,49 @@ import {
   usablePks,
 } from './catalogue-body.ts'
 import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import {
+  companyRoleFinding,
+  partPurchaseableFinding,
+  type CompanyPartRole,
+} from './company-part-target.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedCreateBody } from './effects-body.service.ts'
-import type { SupportedJournalContext, SupportedRecovery } from './effects-journal.service.ts'
+import type {
+  Precondition,
+  SupportedJournalContext,
+  SupportedRecovery,
+} from './effects-journal.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKind } from './effects-step.ts'
+import { isCompanyPartKind, type CompanyPartKind } from './existing-part-changes.ts'
 import { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
-/** A record the create names: from the catalogue, or a manufacturer Part this run made. */
+/** A record the create names: from the catalogue, or a manufacturer part. */
 type PreconditionRead = ReadOperation | { kind: 'manufacturer'; pk: string }
+const UNAVAILABLE: Precondition = { state: 'unavailable' }
 
-export async function cataloguePreconditionsComplete(
+/**
+ * Reads again what a create names. Only a company part added to an existing Part settles as a
+ * conflict here; any other create InvenTree would refuse stops the run, unsent.
+ */
+export async function cataloguePreconditions(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
   transport: Transport,
   step: EffectStep,
   body: SupportedCreateBody,
   recovery: SupportedRecovery | undefined,
-): Promise<boolean> {
+): Promise<Precondition> {
   const kind = effectStepKind(step)
   const part = await plannedPart(context, step, body)
   if (!part) {
-    return false
+    return UNAVAILABLE
   }
   const reads = catalogueReads(part, body, kind)
   const mappings: CaptureObservationDto[] = []
@@ -65,26 +80,49 @@ export async function cataloguePreconditionsComplete(
         result.status !== 200 ||
         responsePk(responseObject(result.bytes).pk) !== read.pk
       ) {
-        return false
+        return UNAVAILABLE
+      }
+      if (isCompanyPartKind(kind) && read.kind !== 'manufacturer') {
+        const finding = companyPartFinding(kind, read, result.bytes)
+        if (finding === 'held') {
+          continue
+        }
+        return finding === 'unknown'
+          ? UNAVAILABLE
+          : { state: 'conflict', reason: finding, intentId: result.intentId }
       }
       if (!mappingAllowsCreate(kind, read, result.bytes, context.plan, part, body, mappings)) {
-        return false
+        return UNAVAILABLE
       }
     } catch {
-      return false
+      return UNAVAILABLE
     }
   }
   if (part.spec) {
     try {
       validatePartSpec(part.spec, context.plan.contextId, mappings)
     } catch {
-      return false
+      return UNAVAILABLE
     }
   }
-  if (kind === 'create_stock') {
-    return knownPartAttachmentsMatch(deps, context, transport, step, body, recovery)
+  if (
+    kind === 'create_stock' &&
+    !(await knownPartAttachmentsMatch(deps, context, transport, step, body, recovery))
+  ) {
+    return UNAVAILABLE
   }
-  return true
+  return { state: 'expected' }
+}
+
+/** Whether InvenTree would take this company part, from its Part's or company's own detail. */
+function companyPartFinding(kind: CompanyPartKind, read: ReadOperation, bytes: Buffer) {
+  if (read.kind === 'get_part') {
+    return partPurchaseableFinding(responseObject(bytes))
+  }
+  const { mapping } = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
+  return mapping?.kind === 'company'
+    ? companyRoleFinding(mapping, COMPANY_PART_ROLES[kind])
+    : 'unknown'
 }
 
 /** What the plan says of the Part an effect makes, or that a stock line goes on. */
@@ -179,6 +217,16 @@ function catalogueReads(
   return reads
 }
 
+/** The role a company needs for each kind of company part of a new Part. */
+const COMPANY_ROLES: Partial<Record<string, CompanyPartRole>> = {
+  manufacturer: 'manufacturer',
+  supplier: 'supplier',
+}
+const COMPANY_PART_ROLES: Record<CompanyPartKind, CompanyPartRole> = {
+  add_manufacturer_part: 'manufacturer',
+  add_supplier_part: 'supplier',
+}
+
 function mappingAllowsCreate(
   kind: ReturnType<typeof effectStepKind>,
   read: PreconditionRead,
@@ -204,13 +252,10 @@ function mappingAllowsCreate(
       (observed.mapping.model_type === null || observed.mapping.model_type === 'part.part')
     )
   }
-  if (kind === 'manufacturer' || kind === 'supplier') {
-    const observed = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
-    return (
-      observed.mapping?.kind === 'company' &&
-      (kind !== 'manufacturer' || observed.mapping.manufacturer) &&
-      (kind !== 'supplier' || observed.mapping.supplier)
-    )
+  const role = COMPANY_ROLES[kind]
+  if (role) {
+    const { mapping } = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
+    return mapping?.kind === 'company' && mapping[role]
   }
   if (kind === 'create_stock' && read.kind === 'get_tagged_part') {
     const { stocked } = part

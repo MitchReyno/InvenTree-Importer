@@ -19,6 +19,7 @@ Before changing settlement, follow the [held-slot and fence rules](../ARCHITECTU
   A success is provisional: it outranks only a later delivery failure, which no longer aborts the turn, so Claude still drains its output and a refusal or child failure after the success still fails it.
   Claude may begin another turn after its result for input queued during the last one; [its turns](claude-turns.ts) require it to repeat the admitted init apart from `cwd` and `uuid` and reach its own successful result.
   A write the CLI refused is a separate fact, recorded at the write even after delivery has stopped, and turns a child's `agent_input_closed` into `agent_delivery_failed`.
+  On Claude a refused operator item doesn't fail the turn: the item stays pending, delivery stops and the CLI's output and exit decide the result, unless it is still running after 1 s (`INPUT_REFUSED_EXIT_WAIT_MS`). A refused opening, and any refused Codex write, still fails the child at once.
   Both adapters call `turnError` once after teardown, which also maps a resumed Claude CLI that ended before its init to an unavailable resume and applies the memory kill (below).
   External cancellation, deadlines and worker stops stay with the runner.
 - **Effort** (`session/session-adapters.ts`): when the sealed selection has an effort, Claude runs every fresh and resumed turn with `--effort <level>` after `--model`, and Codex sends `effort` on every `turn/start`, a resumed thread's included, because Codex otherwise keeps the thread's last override or the user's `model_reasoning_effort`.

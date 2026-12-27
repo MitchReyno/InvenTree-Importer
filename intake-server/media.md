@@ -101,6 +101,7 @@ On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained 
 ### Field-question figures
 
 A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
+NOS signals never ask, so their figures are checked and then neither stored there nor rendered.
 The sweep keeps such a view while a row names it, and queues it again after a removed photo comes back, as it does for a question's. A field question shows each stored figure with its render state and leaves out one whose photo was removed.
 `GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size` serves the `view` or `thumb` WebP under the batch's scope, 404 for an unknown field or figure or a removed photo and 409 while it is preparing or after it failed.
 

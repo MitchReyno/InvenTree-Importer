@@ -1,3 +1,4 @@
+import { useRef, type RefObject } from 'react'
 import styled from 'styled-components'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type {
@@ -6,7 +7,7 @@ import type {
   FieldQuestionDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+import type { ExistingValuesState, RecordsClient } from '#/records/useBatchRecords'
 import {
   Banner,
   Button,
@@ -44,6 +45,7 @@ import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
 import { ExistingPartFills } from './ExistingPartFills'
+import { ExistingPartChanges } from './ExistingPartChanges'
 import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
 
@@ -72,8 +74,14 @@ type Props = {
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
+  /** Reads what an existing Part holds, for the changes one approval can make to it. */
+  readPart?: RecordsClient['existingPart']
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
+  /** The batch no longer has the record, which stays open for its unsaved changes. */
+  dropped?: boolean
+  /** The title, for a page that moves the focus to it. */
+  titleRef?: RefObject<HTMLHeadingElement | null>
 }
 
 const EXISTING_COLUMNS: DataColumn[] = [
@@ -191,8 +199,13 @@ export function RecordDetail({
   dirty = false,
   ask,
   existing,
+  readPart,
   questions,
+  dropped = false,
+  titleRef,
 }: Props) {
+  const ownTitle = useRef<HTMLHeadingElement>(null)
+  const title = titleRef ?? ownTitle
   // A value not supported yet shows at its field when the record lists that field. A proposed
   // description shows in Not supported yet, as a description field with its count.
   const listed = new Set(
@@ -216,7 +229,9 @@ export function RecordDetail({
   return (
     <Card aria-label={record.label}>
       <Head>
-        <Title>{record.label}</Title>
+        <Title ref={title} tabIndex={-1}>
+          {record.label}
+        </Title>
         <RecordStatePill state={record.state}>{STATE_LABELS[record.state]}</RecordStatePill>
       </Head>
       {target && <Small>{scopeText(batch, target)}</Small>}
@@ -273,7 +288,21 @@ export function RecordDetail({
         save={save}
         disabled={disabled}
         reportFor={reportFor}
+        dropped={dropped}
+        recordTitle={title}
       />
+      {record.type === 'part' && (
+        <ExistingPartChanges
+          batch={batch}
+          record={record}
+          readPart={readPart}
+          save={save}
+          disabled={disabled}
+          reportFor={reportFor}
+          dropped={dropped}
+          recordTitle={title}
+        />
+      )}
       {stockLot && (
         <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
       )}
@@ -291,6 +320,7 @@ export function RecordDetail({
         }
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
+      {/* TODO(#1427): an unsaved edit is lost when its lot is retired. */}
       {stockLot && (
         <StockDetailsEditor
           batch={batch}
@@ -352,6 +382,7 @@ export function RecordDetail({
           report={report}
         />
       )}
+      {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}

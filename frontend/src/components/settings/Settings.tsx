@@ -10,7 +10,7 @@ import {
   type SettingsSectionId,
 } from '#/navigation/app-route'
 import { settingsBack } from '#/navigation/settings-return'
-import { useCachedBatchReads } from '#/header/useCachedBatchReads'
+import { useKnownBatchTitle } from '#/header/useCachedBatchReads'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { AgentsSection } from './AgentsSection'
 import { AppearanceSection } from './AppearanceSection'
@@ -77,7 +77,7 @@ export function Settings({
   onDirtyChange,
 }: Props) {
   // The batch screen's own read names the batch; Settings never reads it again.
-  const { title } = useCachedBatchReads(routeBatchId(returnTo))
+  const title = useKnownBatchTitle(routeBatchId(returnTo))
   // Stacked, the nav isn't in view while the content scrolls, so the route alone decides.
   const stacked = useMediaQuery(media.stacked)
   const { inView, pause } = useSubsectionInView(

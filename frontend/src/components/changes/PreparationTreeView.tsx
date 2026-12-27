@@ -45,6 +45,8 @@ function summary(counts: Tally) {
 
 const KIND_LABELS: Record<string, string> = {
   category: 'Category',
+  parameter_template: 'Parameter template',
+  category_parameter: 'Template link',
   part: 'Part',
   parameter: 'Parameter',
   company: 'Company',

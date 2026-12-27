@@ -9,6 +9,7 @@ import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
+import { changeNodeKey, existingPartNodes, type ChangeNames } from './existing-part-tree.ts'
 
 type Node = PreparationNodeDto
 type Label = (observationId: string) => string | undefined
@@ -293,6 +294,10 @@ export function preparationTree(
     }
   }
   addStageEffects(plan, nodes, add, partKey, names)
+  addExistingPartChanges(plan, add, partKey, {
+    template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
+    company: (company) => tree.namedBy('manufacturer', company).label,
+  })
   for (const lot of unticked) {
     const part = lot.part_subject_id ? `part:${lot.part_subject_id}` : null
     add({
@@ -351,6 +356,10 @@ function effectNodeKey(effect: {
       return `datasheet:${effect.operationKey}`
     case 'parameter_fill':
       return `parameter_fill:${effect.operationKey}`
+    case 'parameter_change':
+    case 'add_manufacturer_part':
+    case 'add_supplier_part':
+      return changeNodeKey(effect.operationKey)
     // A link is the stock line's own attribution, and its tags are among its details; its upload
     // is the stock attachment shown.
     case 'link_stock_barcode':
@@ -398,6 +407,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
 }
 
 /** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+// TODO(#1432): the write has its own row as new, so it is counted twice.
 function partGains(nodes: Node[], partKey: string, field: string, after: string) {
   const part = nodes.find((node) => node.key === partKey)
   if (!part || part.state === 'new') {
@@ -405,6 +415,40 @@ function partGains(nodes: Node[], partKey: string, field: string, after: string)
   }
   part.state = 'update'
   part.changes = [...(part.changes ?? []), { field: clip(field), before: null, after: clip(after) }]
+}
+
+/** The Part node a write goes under: the one its stock line is on. */
+function targetKey(
+  plan: ExecutablePlan,
+  partKey: (operation: Operation) => string,
+  part: string | null,
+  partOperationKey: string | null,
+) {
+  const operation = plan.operations.find((value) =>
+    part === null
+      ? 'partOperationKey' in value && value.partOperationKey === partOperationKey
+      : value.part === part,
+  )
+  return operation ? partKey(operation) : `part:pk:${part}`
+}
+
+/** `/5`'s changes to an existing Part, each under the Part. */
+function addExistingPartChanges(
+  plan: ExecutablePlan,
+  add: AddNode,
+  partKey: (operation: Operation) => string,
+  names: ChangeNames,
+) {
+  const changes = (isEffectsPlan(plan) && plan.existingPartChanges) || []
+  for (const { part, node } of existingPartNodes(changes, names)) {
+    const parent = targetKey(plan, partKey, part, null)
+    const shown = node.changes?.map(({ field, before, after }) => ({
+      field: clip(field),
+      before: before && clip(before),
+      after: after && clip(after),
+    }))
+    add({ ...node, parent_key: parent, ...(shown ? { changes: shown } : {}) })
+  }
 }
 
 /**
@@ -422,12 +466,8 @@ function addStageEffects(
     return
   }
 
-  const targetOf = (part: string | null, partOperationKey: string | null) => {
-    const operation = plan.operations.find((value) =>
-      part === null ? value.partOperationKey === partOperationKey : value.part === part,
-    )
-    return operation ? partKey(operation) : `part:pk:${part}`
-  }
+  const targetOf = (part: string | null, partOperationKey: string | null) =>
+    targetKey(plan, partKey, part, partOperationKey)
 
   const evidenceName = (evidenceId: string, fallback: string) =>
     names.evidence?.(evidenceId) || fallback
@@ -466,7 +506,8 @@ function addStageEffects(
     add({
       key: `parameter_fill:${key}`,
       kind: 'parameter',
-      label: `${template}: ${fill.value}`,
+      // An update's row names the field, and its change gives the value.
+      label: update ? template : `${template}: ${fill.value}`,
       state: update ? 'update' : 'new',
       parent_key: parent,
       part_subject_id: fill.partSubjectId,

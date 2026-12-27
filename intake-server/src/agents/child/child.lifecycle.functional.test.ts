@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from './child.ts'
+import { AgentChild, DEFAULT_LIMITS, type ChildLimits, type SendOptions } from './child.ts'
+import { INPUT_REFUSED_EXIT_WAIT_MS } from './child-lifecycle.ts'
 import type { ChildOutputTap } from '#/agents/raw-output/raw-output.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 
@@ -241,11 +242,11 @@ describe('agent-child-lifecycle', () => {
    * Sends without waiting until the input is backed up, as a delivery to a stalled CLI would, and
    * fails after 64 sends (4 MiB) if the stream never shows it.
    */
-  function sendUntilBackedUp(child: AgentChild) {
+  function sendUntilBackedUp(child: AgentChild, options?: SendOptions) {
     const sends: Promise<void>[] = []
     while (!inputOf(child).writableNeedDrain) {
       assert.ok(sends.length < 64, `the input never backed up after ${sends.length} sends`)
-      const send = child.send({ type: 'user', text: 'x'.repeat(64 * 1024) })
+      const send = child.send({ type: 'user', text: 'x'.repeat(64 * 1024) }, options)
       send.catch(() => undefined)
       sends.push(send)
     }
@@ -967,12 +968,81 @@ describe('agent-child-lifecycle', () => {
     assert.strictEqual(writeCalls(log), 0, log.join(', '))
   })
 
-  // TODAY'S REFUSED WRITE: task 5 changes the next two cases for the Claude adapter's operator
-  // messages, which opt in to waiting for the exit; without the option they keep this behaviour.
-  // In both, writes are in flight when the CLI exits: each fails in its callback and on the
-  // input's `error` event.
+  // A refused write, by default and when it waits for the CLI's exit, which only the Claude
+  // adapter's operator messages do. In each, writes are in flight when the CLI exits: each fails in
+  // its callback and on the input's `error` event.
 
-  test('today a write refused by a CLI that exits cleanly after its result discards the result', async (t) => {
+  const AWAIT_EXIT: SendOptions = { onRefusal: 'awaitExit' }
+
+  for (const [name, code, ended] of [
+    ['exits cleanly', 0, 'end'],
+    ['fails', 1, 'agent_process_failed'],
+  ] as const) {
+    test(`a write that waits, refused by a CLI that ${name}, keeps the output and the exit decides`, async (t) => {
+      const { path, release } = await markers(t)
+      const log: string[] = []
+      const child = spawned(
+        `${line({ type: 'result' })} ${onRelease(path('exit'), `process.exit(${code})`)}`,
+        { log },
+      )
+      try {
+        await until(() => log.includes('line {"type":"result"}'), 'the result')
+        const sends = sendUntilBackedUp(child, AWAIT_EXIT)
+        await release('exit')
+        const outcomes = await within(Promise.allSettled(sends))
+        assert.ok(outcomes.some((outcome) => outcome.status === 'rejected'))
+        // The refusal is latched before the write settles, so nothing more is written. A failed
+        // exit already seen is the code the send is refused with.
+        const refused =
+          code === 0 ? /agent_input_closed/ : /agent_input_closed|agent_process_failed/
+        await refusedWithoutWrite(() => child.send({}, AWAIT_EXIT), refused, log)
+        await until(() => log.includes('close'), 'the close')
+        assertRefusedInFlight(log)
+        // A failed exit is known before the read, and a failure is read first, as with no write.
+        const frames = code === 0 ? [{ type: 'result' }] : []
+        assert.deepEqual(await readAll(child, 1), { frames, ended })
+      } finally {
+        await child.close()
+      }
+    })
+  }
+
+  test('a write that waits, refused by a CLI that keeps running, fails the turn once the wait passes', async (t) => {
+    const { path, release } = await markers(t)
+    const log: string[] = []
+    // Closing descriptor 0 makes the next write fail while the CLI runs on.
+    const child = spawned(
+      `${onRelease(path('refuse'), `require('node:fs').closeSync(0); ${line({ refusing: true })} setInterval(() => {}, 1000)`)}`,
+      { log },
+    )
+    try {
+      await release('refuse')
+      assert.deepEqual(await within(child.next()), { refusing: true })
+      const read = child.next()
+      read.catch(() => undefined)
+      const started = performance.now()
+      await expect(within(child.send({}, AWAIT_EXIT))).rejects.toThrow(/agent_input_closed/)
+      assert.strictEqual(child.failure, undefined)
+      await stillPending(read, 'the read', INPUT_REFUSED_EXIT_WAIT_MS / 2)
+      await expect(within(read)).rejects.toThrow(/agent_input_closed/)
+      assert.ok(performance.now() - started >= INPUT_REFUSED_EXIT_WAIT_MS)
+      await until(() => log.includes('exit'), 'the stop')
+    } finally {
+      await child.close()
+    }
+  })
+
+  test('an input error with no write in flight still fails the turn', async () => {
+    const child = spawned('setInterval(() => {}, 1000)')
+    try {
+      inputOf(child).destroy(new Error('input lost'))
+      await expect(within(child.next())).rejects.toThrow(/agent_input_closed/)
+    } finally {
+      await child.close()
+    }
+  })
+
+  test('by default a write refused by a CLI that exits cleanly after its result discards the result', async (t) => {
     const { path, release } = await markers(t)
     const log: string[] = []
     // The CLI never reads its input, so the writes back up until its exit refuses them.
@@ -1000,7 +1070,7 @@ describe('agent-child-lifecycle', () => {
     await expect(child.next()).rejects.toThrow(/agent_input_closed/)
   })
 
-  test('today a write refused by a CLI that fails keeps the closed input, not the process failure', async (t) => {
+  test('by default a write refused by a CLI that fails keeps the closed input, not the process failure', async (t) => {
     const { path, release } = await markers(t)
     const log: string[] = []
     const child = spawned(
@@ -1065,32 +1135,36 @@ describe('agent-child-lifecycle', () => {
     }
   })
 
-  test('a send once the CLI has exited fails only in its callback and does not fail the turn', async (t) => {
-    const { path, release } = await markers(t)
-    const log: string[] = []
-    // Node destroys the input at the exit; the output stays open, held by a descendant.
-    const child = spawned(
-      `${holdingOutput(onRelease(path('late'), line({ late: true })))} ${line({ type: 'result' })} process.exit(0)`,
-      { log },
-    )
-    try {
-      await until(() => log.includes('exit'), 'the exit')
-      await expect(within(child.send({ type: 'user' }))).rejects.toThrow(/agent_input_closed/)
-      // The contrast to the refusals without a write: here the write is called, then refused.
-      const call = log.indexOf('write call')
-      assert.ok(call !== -1 && call < log.indexOf('write ERR_STREAM_DESTROYED'), log.join(', '))
-      await release('late')
-      assert.deepEqual(await readAll(child, 2), {
-        frames: [{ type: 'result' }, { late: true }],
-        ended: 'end',
-      })
-      // By the close every event has arrived: the input never reported an error.
-      assert.ok(log.includes('close'), log.join(', '))
-      assert.ok(!log.some((entry) => entry.startsWith('input error')), log.join(', '))
-    } finally {
-      await child.close()
-    }
-  })
+  for (const options of [undefined, AWAIT_EXIT]) {
+    test(`a send${options ? ' that waits' : ''} once the CLI has exited fails only in its callback and does not fail the turn`, async (t) => {
+      const { path, release } = await markers(t)
+      const log: string[] = []
+      // Node destroys the input at the exit; the output stays open, held by a descendant.
+      const child = spawned(
+        `${holdingOutput(onRelease(path('late'), line({ late: true })))} ${line({ type: 'result' })} process.exit(0)`,
+        { log },
+      )
+      try {
+        await until(() => log.includes('exit'), 'the exit')
+        await expect(within(child.send({ type: 'user' }, options))).rejects.toThrow(
+          /agent_input_closed/,
+        )
+        // The contrast to the refusals without a write: here the write is called, then refused.
+        const call = log.indexOf('write call')
+        assert.ok(call !== -1 && call < log.indexOf('write ERR_STREAM_DESTROYED'), log.join(', '))
+        await release('late')
+        assert.deepEqual(await readAll(child, 2), {
+          frames: [{ type: 'result' }, { late: true }],
+          ended: 'end',
+        })
+        // By the close every event has arrived: the input never reported an error.
+        assert.ok(log.includes('close'), log.join(', '))
+        assert.ok(!log.some((entry) => entry.startsWith('input error')), log.join(', '))
+      } finally {
+        await child.close()
+      }
+    })
+  }
 
   /**
    * A CLI that writes `frames`, then kills itself as the kernel would for memory when the test

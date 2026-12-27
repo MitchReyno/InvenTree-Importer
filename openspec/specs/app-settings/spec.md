@@ -8,7 +8,7 @@ Give the operator one Settings page, opened from the masthead, for agent, InvenT
 
 ### Requirement: Settings page and navigation
 
-The masthead SHALL end with an icon-only Settings button (`aria-label` "Settings") that opens Settings.
+The masthead SHALL end with an icon-only Settings button (`aria-label` "Settings") that opens Settings. In sign-in mode the Account button follows it.
 
 **Section nav.** Settings SHALL show a section nav: Agents, InvenTree, Batch defaults, Appearance, Developer. Under the Agents link it SHALL list sub-nav links to the Agents subsections:
 
@@ -1156,3 +1156,19 @@ The operator SHALL be able to start a read of a provider's model list from the i
 - **GIVEN** an action's row kept in a search after it was used
 - **WHEN** the operator picks a model or closes the list, then opens it and searches again
 - **THEN** the list is as any search shows it, without the kept row
+
+### Requirement: Settings decide doubtful values
+
+Settings › Agents SHALL offer what an Examine value at Low confidence does, provisional (the default) or holding, and which of quantity, packaging, date code and condition are important (quantity by default). MPN and manufacturer SHALL be shown as always important, and quantity SHALL be described as holding approval only. Both settings SHALL save with the rest of the page, and a saved change SHALL change every value's outcome when it is next read.
+
+#### Scenario: Low values hold
+
+- **GIVEN** a lot whose condition is Low, asked, while condition is important
+- **WHEN** the operator sets Low values to holding and saves
+- **THEN** the condition holds the lot's approval until the question is answered
+
+#### Scenario: Identity cannot be made unimportant
+
+- **GIVEN** Settings › Agents
+- **WHEN** the operator looks at the important fields
+- **THEN** MPN and manufacturer are shown as always important, with no control to change them

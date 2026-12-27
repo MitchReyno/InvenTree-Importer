@@ -12,10 +12,12 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { id, SOURCE } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
+import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
+  catalogueFor,
   draftedValueIssues,
   knownCatalogueBindings,
   lotOfDraft,
@@ -30,11 +32,13 @@ useSystemClock()
 const LOTS = [id(101), id(102)]
 
 /** The drafts as Review reads them from the batch. */
-function material(records: CatalogueRecords = {}): Pick<ManualMaterial, 'catalogue' | 'companies'> {
+function material(
+  records: CatalogueRecords = {},
+): Pick<ManualMaterial, 'catalogue' | 'companies' | 'partChanges'> {
   const catalogue = [...draftBindings(records).values()].map(
     ({ specDigest: _digest, prior: _prior, ...record }) => ({ record, lotIds: LOTS, names: [] }),
   )
-  return { catalogue, companies: [] }
+  return { catalogue, companies: [], partChanges: new Map() }
 }
 
 /** The source after a run that made the small plan's category, or tried to. */
@@ -71,6 +75,39 @@ describe('catalogue-bindings.service', () => {
     )
     assert.deepEqual(all[0]!.prior, { runId: RUN.runId, intentId: createIntentId, pk: '14001' })
     assert.strictEqual(partCategoryPk(cataloguePlan(SMALL.memory).plan.parts[0]!, all), '14001')
+  })
+
+  test('a manufacturer drafted for an existing Part is needed without any new Part', async () => {
+    const { client } = await afterRun()
+    const source = { targetId: 'target', originalSourceKey: SOURCE }
+    const bought = {
+      role: 'manufacturer' as const,
+      company: { draft_id: DRAFTS.acme.draftId },
+      name: 'Acme',
+      number: 'MPN-1',
+    }
+    const changed = { part_pk: '144', parameters: [], companies: [bought] }
+    const drafted = { ...material(), partChanges: new Map([[LOTS[0]!, changed]]) }
+    const read = (from: typeof drafted) =>
+      knownCatalogueBindings(client as unknown as PoolClient, source, from, [])
+    const { catalogue } = await read(drafted)
+    assert.deepEqual(
+      catalogue.map(({ draftId, prior }) => [draftId, prior]),
+      [[DRAFTS.acme.draftId, null]],
+    )
+    assert.isEmpty((await read({ ...drafted, partChanges: new Map() })).catalogue)
+  })
+
+  test('a plan keeps only the drafts its Parts and changes still need', () => {
+    const { catalogue = [], parts } = cataloguePlan().plan
+    const kept = (...args: Parameters<typeof catalogueFor>) =>
+      catalogueFor(...args).map(({ draftId }) => draftId)
+    assert.deepEqual(
+      kept(catalogue, parts),
+      catalogue.map(({ draftId }) => draftId),
+    )
+    assert.deepEqual(kept(catalogue, [], everyChange()), [DRAFTS.acme.draftId])
+    assert.isEmpty(kept(catalogue, []))
   })
 
   test('one whose create isn’t settled, or that was changed since, is named', async () => {

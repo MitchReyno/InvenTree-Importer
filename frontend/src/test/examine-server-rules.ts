@@ -109,7 +109,9 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
   if (!facts) {
     const named =
       value.candidates.length > 0 ||
-      [value.maker, value.nsn, value.match_notes].some((item) => item !== undefined)
+      [value.maker, value.nsn, value.undetermined, value.match_notes].some(
+        (item) => item !== undefined,
+      )
     if ((named || fields.includes('identity')) && !(ownSet && fields.includes('identity'))) {
       refusals.push('an identity relies on identity and its lot’s observation set')
     }

@@ -10,7 +10,7 @@ import {
   verifyPartAttachment,
 } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
-import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
+import type { inventoryTransport } from '#/inventory/transport.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import {
@@ -27,11 +27,20 @@ import {
   closeInterruptedWrites,
   recordSupportedAssessment,
   recordSupportedConflict,
+  type Precondition,
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
-import { performSupportedRequest } from './effects-request.service.ts'
+import { performListRead, performSupportedRequest } from './effects-request.service.ts'
+import { FIFTH_EFFECTS_VERSION } from './effects-version.ts'
+import { existingPartChangeKey, type ParameterChange } from './existing-part-changes.ts'
+import {
+  parameterChangeFinding,
+  partLockFinding,
+  templateFinding,
+  type ChangeFinding,
+} from './parameter-change.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import {
   DATASHEET_COMMENT,
@@ -45,22 +54,21 @@ import {
 } from './stage-effects-scope.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
-type StageStep = EffectOperation & { kind: StageEffectKind }
+type StageStep = EffectOperation & { kind: StageEffectKind | 'parameter_change' }
 type StageEffect =
   | { kind: 'part_image'; binding: PartImageBinding }
   | { kind: 'datasheet_fill'; fill: DatasheetFill }
   | { kind: 'parameter_fill'; fill: ParameterFill }
+  | { kind: 'parameter_change'; change: ParameterChange }
 
 /** The largest retained original, which is the most a Part image download can need. */
 const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
-
-type Precondition =
-  | { state: 'empty' }
-  | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
-  | { state: 'unavailable' }
+const PAGE = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
 
 export function isStageStep(step: { kind?: string }): step is StageStep {
-  return STAGE_EFFECT_KINDS.includes(step.kind as StageEffectKind)
+  return (
+    step.kind === 'parameter_change' || STAGE_EFFECT_KINDS.includes(step.kind as StageEffectKind)
+  )
 }
 
 function stageEffect(plan: EffectsPlan, step: StageStep): StageEffect {
@@ -68,6 +76,13 @@ function stageEffect(plan: EffectsPlan, step: StageStep): StageEffect {
     const binding = plan.partImages?.find((item) => partImageKey(item) === step.operationKey)
     if (binding) {
       return { kind: 'part_image', binding }
+    }
+  } else if (step.kind === 'parameter_change') {
+    const change = plan.existingPartChanges?.find(
+      (item) => existingPartChangeKey(item) === step.operationKey,
+    )
+    if (change?.kind === 'parameter_change') {
+      return { kind: 'parameter_change', change }
     }
   } else {
     const fill = plan.gapsFills?.find((item) => gapsFillKey(item) === step.operationKey)
@@ -91,6 +106,9 @@ async function targetPart(
   current: SupportedState,
   verifying: boolean,
 ) {
+  if (effect.kind === 'parameter_change') {
+    return effect.change.part
+  }
   if (effect.kind !== 'part_image') {
     return effect.fill.part
   }
@@ -104,10 +122,10 @@ async function targetPart(
 }
 
 /**
- * A Part image or gaps fill: re-read the field it expects to be empty, record a conflict when it
- * is not, otherwise send the one write. InvenTree has no conditional update, so a competing write
- * between that re-read and the write can still be overwritten; the window is stated in the
- * `/3` capability manifest and accepted, not prevented.
+ * A Part image, gaps fill or parameter change: re-read the field it expects to be empty, or to hold
+ * the reviewed value, record a conflict when it doesn't, otherwise send the one write. InvenTree
+ * has no conditional update, so a competing write between that re-read and the write can still be
+ * overwritten; the window is stated in the capability manifests and accepted, not prevented.
  */
 export async function applyStageEffect(
   deps: ApplyDependencies,
@@ -182,6 +200,9 @@ async function rereadPrecondition(
   const read = (specification: unknown, send: () => Promise<Response>) =>
     performSupportedRequest(deps, context, step, 'read', specification, send, recovery)
 
+  const list = (operation: Parameters<typeof performListRead>[4]) =>
+    performListRead(deps, context, step, transport, operation, recovery)
+
   const destination = await read({ kind: 'get_part', pk: part }, () =>
     transport.read(context.plan, { kind: 'get_part', pk: part }),
   )
@@ -202,17 +223,34 @@ async function rereadPrecondition(
       return { state: 'unavailable' }
     }
     if (row.image === null || row.image === '') {
-      return { state: 'empty' }
+      return { state: 'expected' }
     }
     return typeof row.image === 'string'
       ? { state: 'conflict', reason: 'image_present', intentId: destination.intentId }
       : { state: 'unavailable' }
   }
+  const written = writtenValue(effect)
+  if (written && context.plan.version === FIFTH_EFFECTS_VERSION) {
+    const refused = await valueNotTaken(
+      context,
+      transport,
+      row,
+      destination.intentId,
+      written,
+      read,
+    )
+    if (refused) {
+      return refused
+    }
+  }
+  if (effect.kind === 'parameter_change') {
+    const listed = await list({ kind: 'list_part_parameters', part, ...PAGE })
+    return listed?.status === 200
+      ? asPrecondition(parameterChangeFinding(effect.change, listed.bytes), listed.intentId)
+      : { state: 'unavailable' }
+  }
   const kind = effect.kind === 'datasheet_fill' ? 'list_part_attachments' : 'list_part_parameters'
-  const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
-  // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
-  const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: '0' }
-  const listed = await read(specification, () => transport.matchList(context.plan, operation))
+  const listed = await list({ kind, part, ...PAGE })
   const page = listed?.status === 200 ? fillPage(effect, part, listed.bytes) : null
   if (!listed || !page) {
     return { state: 'unavailable' }
@@ -226,11 +264,52 @@ async function rereadPrecondition(
     return { state: 'conflict', reason: page.finding, intentId: listed.intentId }
   }
   if (page.finding === 'expected_row_empty') {
-    return { state: 'empty' }
+    return { state: 'expected' }
   }
   return effect.kind === 'parameter_fill' && effect.fill.expected.row !== null
     ? { state: 'conflict', reason: 'parameter_missing', intentId: listed.intentId }
-    : { state: 'empty' }
+    : { state: 'expected' }
+}
+
+function asPrecondition(finding: ChangeFinding, intentId: string): Precondition {
+  if (finding === 'held') {
+    return { state: 'expected' }
+  }
+  return finding === 'unknown'
+    ? { state: 'unavailable' }
+    : { state: 'conflict', reason: finding, intentId }
+}
+
+/**
+ * What stops a parameter write before its field is read: a locked Part, or a template that wouldn't
+ * keep the value. Null when neither does. A deleted template took its parameters with it, so the
+ * list proves an expected row gone; a value for a row still to be made has nothing left to name.
+ */
+async function valueNotTaken(
+  context: SupportedJournalContext,
+  transport: Transport,
+  part: Record<string, unknown>,
+  partIntentId: string,
+  written: WrittenValue,
+  read: (
+    specification: unknown,
+    send: () => Promise<Response>,
+  ) => ReturnType<typeof performSupportedRequest>,
+): Promise<Precondition | null> {
+  const lock = partLockFinding(part)
+  if (lock !== 'held') {
+    return asPrecondition(lock, partIntentId)
+  }
+  const template = { kind: 'get_parameter_template' as const, pk: written.template }
+  const rules = await read(template, () => transport.read(context.plan, template))
+  if (!rules) {
+    return { state: 'unavailable' }
+  }
+  const taken = templateFinding(written, rules.status, rules.bytes)
+  if (taken === 'gone') {
+    return written.expected.row === null ? { state: 'unavailable' } : null
+  }
+  return taken === 'held' ? null : asPrecondition(taken, rules.intentId)
 }
 
 /**
@@ -238,11 +317,11 @@ async function rereadPrecondition(
  * malformed). A scoped row can establish presence. Only a complete page can establish absence.
  */
 function fillPage(
-  effect: Exclude<StageEffect, { kind: 'part_image' }>,
+  effect: Extract<StageEffect, { kind: 'datasheet_fill' | 'parameter_fill' }>,
   part: string,
   bytes: Buffer,
 ) {
-  const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
+  const bounds = { part, ...PAGE }
   if (effect.kind === 'datasheet_fill') {
     const page = decodeMatchListPage({ kind: 'list_part_attachments', ...bounds }, bytes)
     if (!page) {
@@ -304,8 +383,8 @@ function parameterConflict(
 }
 
 /** Where a parameter row belongs: InvenTree names a Part's parameter model `part.part`. */
-function parameterDestination(plan: EffectsPlan, fill: ParameterFill, part: string) {
-  return { template: fill.template, model_type: parameterModelType(plan), model_id: part }
+function parameterDestination(plan: EffectsPlan, template: string, part: string) {
+  return { template, model_type: parameterModelType(plan), model_id: part }
 }
 
 /** Sends the write once, then checks a file; returns the read of its own record, if it made one. */
@@ -318,10 +397,29 @@ async function sendStageWrite(
   part: string,
   recovery: SupportedRecovery | undefined,
 ): Promise<OwnRecordRead | null> {
+  /** Sends one row its new value. The 200 confirms only when it names that row, with the value. */
+  const update = (
+    { template, value, row }: { template: string; value: string; row: string },
+    send: (retainedRequestBytes: string) => Promise<Response>,
+  ) => {
+    const sent = { data: value }
+    const body = { pk: row, ...parameterDestination(context.plan, template, part), data: value }
+    const specification = { kind: step.kind, updatedPk: row, sent, body }
+    return performSupportedRequest(
+      deps,
+      context,
+      step,
+      'create',
+      specification,
+      () => send(canonical(sent)),
+      recovery,
+    )
+  }
+
   if (effect.kind === 'parameter_fill') {
     const fill = effect.fill
     if (fill.expected.row === null) {
-      const body = { ...parameterDestination(context.plan, fill, part), data: fill.value }
+      const body = { ...parameterDestination(context.plan, fill.template, part), data: fill.value }
       await performSupportedRequest(
         deps,
         context,
@@ -334,21 +432,15 @@ async function sendStageWrite(
       return null
     }
     const row = fill.expected.row
-    const sent = { data: fill.value }
-    // The 200 confirms only when it names this row on this Part and template, with the value.
-    const confirmed = {
-      pk: row,
-      ...parameterDestination(context.plan, fill, part),
-      data: fill.value,
-    }
-    await performSupportedRequest(
-      deps,
-      context,
-      step,
-      'create',
-      { kind: step.kind, updatedPk: row, sent, body: confirmed },
-      () => transport.sendParameterFill(context.plan, { mode: 'update', pk: row }, canonical(sent)),
-      recovery,
+    await update({ ...fill, row }, (bytes) =>
+      transport.sendParameterFill(context.plan, { mode: 'update', pk: row }, bytes),
+    )
+    return null
+  }
+  if (effect.kind === 'parameter_change') {
+    const { template, value, expected } = effect.change
+    await update({ template, value, row: expected.row }, (bytes) =>
+      transport.sendParameterChange(context.plan, expected.row, bytes),
     )
     return null
   }
@@ -527,19 +619,34 @@ function samePk(value: unknown, expected: string) {
   }
 }
 
-/** The read row is the fill's: on the Part, for the template, holding the value. */
+/** The read row is the one written: on the Part, for the template, holding the value. */
 function writeObserved(effect: StageEffect, part: string, row: Record<string, unknown>) {
-  if (effect.kind !== 'parameter_fill') {
+  const written = writtenValue(effect)
+  if (!written) {
     return false
   }
   // Reads keep InvenTree's dotted label whichever model type the write sent.
-  const destination = { template: effect.fill.template, model_id: part }
+  const destination = { template: written.template, model_id: part }
   return (
     row.model_type === PART_PARAMETER_MODEL &&
     samePk(row.model_id, destination.model_id) &&
     samePk(row.template, destination.template) &&
-    row.data === effect.fill.value
+    row.data === written.value
   )
+}
+
+interface WrittenValue {
+  template: string
+  value: string
+  expected: { row: string | null }
+}
+
+/** The parameter value an effect writes, or null for a file. */
+function writtenValue(effect: StageEffect): WrittenValue | null {
+  if (effect.kind === 'parameter_change') {
+    return effect.change
+  }
+  return effect.kind === 'parameter_fill' ? effect.fill : null
 }
 
 /**

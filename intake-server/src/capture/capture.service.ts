@@ -58,6 +58,7 @@ import {
 import {
   RecordEditError,
   applyRecordChange,
+  isDraftReference,
   pkOf,
   referenceKey,
   validate,
@@ -81,7 +82,14 @@ import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
+import { populatedValue, validChangedValue } from '#/inventory/parameter-values.ts'
 import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
+import {
+  companyPartChoices,
+  confirmCompanyPart,
+  requireLotTarget,
+  snapshotTargets,
+} from './existing-part-choices.service.ts'
 import { readCaptureContexts, retainCaptureContext } from './context.service.ts'
 import { applyGroupLocation, readGroupLocations } from './locations.service.ts'
 import {
@@ -451,14 +459,17 @@ async function insertSelection(
   })
 }
 
-/** A fill edit says which confirmed value it was made from, as a record edit does. */
+/**
+ * A fill or replaced value says which confirmed value it was made from, as a record edit does. A
+ * parameter has one confirmation, whichever of the two it is.
+ */
 async function requireFillBase(c: PoolClient, b: Batch, change: ConfirmFillChangeDto) {
   if (change.base === undefined) {
     fail('record_base_missing', 422)
   }
   // Loaded on use: records reads Processing, which depends on capture.
-  const { fillConfirmations } = await import('#/records/fills.service.ts')
-  const confirmed = (await fillConfirmations(c, b.id, [change.lot_id])).find(
+  const { parameterConfirmations } = await import('#/records/fills.service.ts')
+  const confirmed = (await parameterConfirmations(c, b.id, [change.lot_id])).find(
     (item) => item.part_pk === change.part_pk && item.template_pk === change.template_pk,
   )
   const saved = confirmed?.value ?? null
@@ -468,19 +479,9 @@ async function requireFillBase(c: PoolClient, b: Batch, change: ConfirmFillChang
 }
 
 /**
- * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
- * fill what's missing for that Part and Match found the template missing there; a value taken
- * from a proposal must be that proposal's value for the template, from the lot's current Research.
+ * A value may be filled only where the lot's Match decision fills that Part and found it missing.
  */
-async function confirmFill(
-  c: PoolClient,
-  b: Batch,
-  change: ConfirmFillChangeDto,
-  revision: string,
-) {
-  if (change.value !== null && !validParameterFillValue(change.value)) {
-    fail('invalid_parameter_fill', 422)
-  }
+async function requireFillTarget(c: PoolClient, change: ConfirmFillChangeDto) {
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fillTargetOf } = await import('#/processing/match/read.service.ts')
   const privilege = await canReadMatches(c)
@@ -490,6 +491,32 @@ async function confirmFill(
   }
   if (change.value !== null && !target.missingTemplates.includes(change.template_pk)) {
     fail('fill_template_not_missing', 409)
+  }
+}
+
+/**
+ * Confirms or clears a key parameter of a lot's existing Part: a fill of an empty one, or with
+ * `expected` a value replacing the one shown there. A value taken from a proposal must be that
+ * proposal's value for the template, from the lot's current Research.
+ */
+async function confirmFill(
+  c: PoolClient,
+  b: Batch,
+  change: ConfirmFillChangeDto,
+  revision: string,
+) {
+  const { expected, value } = change
+  const valid = expected ? validChangedValue(value) : validParameterFillValue(value)
+  if (value !== null && !valid) {
+    fail('invalid_parameter_fill', 422)
+  }
+  if (expected) {
+    if (!populatedValue(expected.data) || expected.data === value) {
+      fail('parameter_not_changed', 422)
+    }
+    await requireLotTarget(c, b.id, change)
+  } else {
+    await requireFillTarget(c, change)
   }
   if (change.source.kind === 'proposal') {
     if (change.value === null) {
@@ -514,6 +541,7 @@ async function confirmFill(
     partPk: change.part_pk,
     templatePk: change.template_pk,
     value: change.value,
+    expected: expected ?? null,
     sourceKind: change.source.kind,
     sourceProposalId: change.source.kind === 'proposal' ? change.source.proposal_id : null,
     revision,
@@ -691,6 +719,18 @@ async function applyLockedCaptureEdit(
         fail('lot_retired', 409)
       }
       await confirmFill(c, b, change, nextRevision)
+      break
+    case 'confirm_company_part':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      await confirmCompanyPart(
+        c,
+        { ...owner, targetContextId: b.target_context_id },
+        change,
+        nextRevision,
+      )
       break
     case 'confirm_location':
       subject(change.lot_id, 'lot')
@@ -896,6 +936,9 @@ async function applyCatalogueDraftEdit(
   const specs = current.parts.flatMap((part) =>
     part.choice.mode === 'create' ? [part.choice.spec] : [],
   )
+  const retired = new Set((await selectRetiredLotIds(c, b.id)).map((row) => row.lot_id))
+  const lotIds = current.lots.flatMap((lot) => (retired.has(lot.id) ? [] : [lot.id]))
+  const chosen = await companyPartChoices(c, b.id, snapshotTargets(current, lotIds))
   await applyCatalogueDraftChange(
     c,
     { batchId: b.id, actorId: b.actor_id, targetContextId: b.target_context_id },
@@ -903,6 +946,9 @@ async function applyCatalogueDraftEdit(
     {
       observations: current.observations,
       specs,
+      companyPartDraftIds: chosen.flatMap(({ choice }) =>
+        isDraftReference(choice.company) ? [choice.company.draft_id] : [],
+      ),
       supplierNames: (current.reference_drafts ?? []).flatMap((draft) =>
         draft.kind === 'company' ? [draft.value.name] : [],
       ),

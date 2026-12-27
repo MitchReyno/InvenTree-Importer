@@ -96,6 +96,8 @@ export function insertFillConfirmation(
     partPk: string
     templatePk: string
     value: string | null
+    /** The parameter a new value replaces; null when it fills an empty one. */
+    expected: { row_pk: string; data: string } | null
     sourceKind: string
     sourceProposalId: string | null
     revision: string
@@ -104,8 +106,9 @@ export function insertFillConfirmation(
 ) {
   return client.query(
     `INSERT INTO public.capture_fill_confirmation
-       (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,source_proposal_id,revision,actor_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,source_proposal_id,revision,actor_id,
+        expected_row_pk,expected_data)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [
       randomUUID(),
       fill.batchId,
@@ -117,6 +120,8 @@ export function insertFillConfirmation(
       fill.sourceProposalId,
       fill.revision,
       fill.actorId,
+      fill.expected?.row_pk ?? null,
+      fill.expected?.data ?? null,
     ],
   )
 }
@@ -182,7 +187,10 @@ export function insertGroupLocation(
   )
 }
 
-/** The latest fill confirmation per lot, Part and template, a cleared one included. */
+/**
+ * The latest key parameter confirmation, a fill or a replaced value, per lot, Part and template, a
+ * cleared one included.
+ */
 export function selectLatestFillConfirmations(
   client: PoolClient,
   batchId: string,
@@ -195,9 +203,12 @@ export function selectLatestFillConfirmations(
     value: string | null
     source_kind: 'proposal' | 'operator'
     source_proposal_id: string | null
+    expected_row_pk: string | null
+    expected_data: string | null
   }>(
     `SELECT DISTINCT ON (lot_id, part_pk, template_pk)
-       lot_id, part_pk::text, template_pk::text, value, source_kind, source_proposal_id
+       lot_id, part_pk::text, template_pk::text, value, source_kind, source_proposal_id,
+       expected_row_pk::text, expected_data
      FROM public.capture_fill_confirmation
      WHERE batch_id=$1 AND lot_id = ANY($2::uuid[])
      ORDER BY lot_id, part_pk, template_pk, revision DESC`,

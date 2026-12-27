@@ -1,42 +1,36 @@
 import {
-  isDraftReference,
   specReferenceLabel,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
   type RecordChangeDto,
 } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
-import { companiesFor, referenceTo } from '#/records/model'
+import {
+  companyChoices,
+  companyChoiceValue,
+  type CompanyReference,
+} from '#/records/company-choices'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
-type Company = NonNullable<CapturePartSpecDto['manufacturer']>['company']
 type Observed = NonNullable<CapturePartSpecDto['supplier']>['company']
 
 type Props = {
   batch: CaptureSnapshotDto
   partId: string
   role: 'manufacturer' | 'supplier'
-  current: { company: Company; code: string } | null
+  current: { company: CompanyReference; code: string } | null
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
 }
 
 /** A company and its code as the form holds them: no company until one is chosen. */
-type Sourcing = { company: Company | null; code: string }
+type Sourcing = { company: CompanyReference | null; code: string }
 
 const NONE: Sourcing = { company: null, code: '' }
 
 const normalized = ({ company, code }: Sourcing): Sourcing => ({ company, code: code.trim() })
-
-/** A picker value: an observation ID, or `draft:<id>` for a manufacturer this batch drafted. */
-const choiceOf = (company: Company | null) =>
-  company === null
-    ? ''
-    : isDraftReference(company)
-      ? `draft:${company.draft_id}`
-      : company.observation_id
 
 /** A Part's manufacturer part (company and MPN) or supplier part (company and SKU). */
 export function SourcingEditor({ batch, partId, role, current, save, disabled, report }: Props) {
@@ -44,28 +38,13 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
   const draft = useFieldDraft<Sourcing>(saved, report, { normalize: normalized })
   const { value, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const drafts =
-    role === 'manufacturer'
-      ? (batch.catalogue_drafts ?? []).filter((item) => item.kind === 'manufacturer')
-      : []
-  const choices: { value: string; label: string; company: Company }[] = [
-    ...companiesFor(batch, role).map((item) => ({
-      value: item.id,
-      label: item.label,
-      company: referenceTo(item),
-    })),
-    ...drafts.map((item) => ({
-      value: `draft:${item.draft_id}`,
-      label: `${(item.value as { name: string }).name} (new)`,
-      company: { draft_id: item.draft_id, kind: 'manufacturer' as const },
-    })),
-  ]
-  const chosen = choiceOf(value.company)
+  const choices = companyChoices(batch, role)
+  const chosen = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === chosen)
   const code = role === 'manufacturer' ? 'MPN' : 'SKU'
 
   /** The edit saving `next` over `base`, the company and code the Part had when it was made. */
-  function edit(next: Sourcing & { company: Company }, base: Sourcing): RecordChangeDto {
+  function edit(next: Sourcing & { company: CompanyReference }, base: Sourcing): RecordChangeDto {
     return role === 'manufacturer'
       ? {
           kind: 'record',

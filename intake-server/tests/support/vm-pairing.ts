@@ -1,57 +1,28 @@
-import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export type VmPairingName = 'a' | 'b'
+
+const FIXTURES_ROOT = fileURLToPath(new URL('../fixtures/vm-pairing/', import.meta.url))
+const LEAVES = ['bench-coordinator', 'bench-guest'] as const
 
 /**
- * A throwaway pairing under `root`: `bench-coordinator/` and `bench-guest/`, each with its key,
- * certificate and the shared CA, valid for one day.
+ * Copies a committed test-only pairing (`a` or `b`) under `root`: `ca.pem`, plus
+ * `bench-coordinator/` and `bench-guest/`, each with its key, certificate and the shared CA.
  */
-export async function pairedCertificates(root: string) {
-  const ssl = (...args: string[]) => execFileSync('openssl', args, { cwd: root, stdio: 'ignore' })
-  ssl(
-    'req',
-    '-x509',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-subj',
-    '/CN=Test CA',
-    '-days',
-    '1',
-    '-keyout',
-    'ca.key',
-    '-out',
-    'ca.pem',
-  )
-  for (const name of ['bench-coordinator', 'bench-guest']) {
-    await mkdir(join(root, name))
-    ssl(
-      'req',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-subj',
-      '/CN=' + name,
-      '-keyout',
-      name + '/key.pem',
-      '-out',
-      name + '.csr',
-    )
-    ssl(
-      'x509',
-      '-req',
-      '-in',
-      name + '.csr',
-      '-CA',
-      'ca.pem',
-      '-CAkey',
-      'ca.key',
-      '-CAcreateserial',
-      '-days',
-      '1',
-      '-out',
-      name + '/cert.pem',
-    )
-    await copyFile(join(root, 'ca.pem'), join(root, name, 'ca.pem'))
+export async function pairedCertificates(root: string, pairing: VmPairingName = 'a') {
+  const source = join(FIXTURES_ROOT, pairing)
+  const caSource = join(source, 'ca.pem')
+  await mkdir(root, { recursive: true })
+  await copyFile(caSource, join(root, 'ca.pem'))
+  for (const name of LEAVES) {
+    const destDir = join(root, name)
+    await mkdir(destDir, { recursive: true })
+    await Promise.all([
+      copyFile(caSource, join(destDir, 'ca.pem')),
+      copyFile(join(source, name, 'cert.pem'), join(destDir, 'cert.pem')),
+      copyFile(join(source, name, 'key.pem'), join(destDir, 'key.pem')),
+    ])
   }
 }

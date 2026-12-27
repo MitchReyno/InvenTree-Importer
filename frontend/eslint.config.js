@@ -6,6 +6,16 @@ import readability from '../tooling/eslint/readability.mjs'
 import typedRules from '../tooling/eslint/typed-rules.mjs'
 import { frontendUnitTestFiles, unitTestImportRule } from '../tooling/test-placement/eslint.mjs'
 
+// Fixtures owe no unit test and count towards no coverage, so nothing the app runs may live there.
+const fixtureImports = {
+  patterns: [
+    {
+      regex: '(^|/)fixtures(/|$)',
+      message: 'Fixtures are for the proof pages and tests; move what the app needs out of them.',
+    },
+  ],
+}
+
 export default tseslint.config(
   { ignores: ['dist'] },
   readability,
@@ -49,6 +59,11 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/**/fixtures/**'],
+    rules: { 'no-restricted-imports': ['error', fixtureImports] },
+  },
+  {
     files: ['src/components/ui/**/*.{ts,tsx}', 'src/forms/**/*.{ts,tsx}'],
     rules: {
       // The barrels re-export these modules; importing one from inside either folder could form a cycle.
@@ -66,6 +81,7 @@ export default tseslint.config(
             name,
             message: 'Import the sibling module directly.',
           })),
+          ...fixtureImports,
         },
       ],
     },

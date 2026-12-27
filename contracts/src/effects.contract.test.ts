@@ -1,6 +1,6 @@
 import { Value } from '@sinclair/typebox/value'
 import { assert, describe, test } from 'vitest'
-import { mappedReference, PartDescription } from './effects.ts'
+import { mappedReference, PARAMETER_VALUE_MAX_CHARACTERS, PartDescription } from './effects.ts'
 import { conforms } from './index.ts'
 import { TEST_IDS, testId } from './testing/ids.ts'
 
@@ -89,6 +89,11 @@ describe('effects', () => {
     assert.isFalse(preview({ dependencies: [testId('9', 2), testId('9', 2)] }))
     assert.isFalse(preview({ kind: 'delete_part' }))
     assert.isFalse(preview({ inputs: { quantity: 5 } }))
+    // A replaced value can be as long as InvenTree keeps one.
+    const expected = (length: number) =>
+      preview({ kind: 'parameter_change', inputs: { expected: 'x'.repeat(length) } })
+    assert.isTrue(expected(PARAMETER_VALUE_MAX_CHARACTERS))
+    assert.isFalse(expected(PARAMETER_VALUE_MAX_CHARACTERS + 1))
   })
 
   test('a result marks only what happened, never that something did not', () => {
@@ -97,9 +102,32 @@ describe('effects', () => {
     assert.isTrue(result({}))
     assert.isTrue(result({ certainty: 'none', remote_pks: [], conflict: 'image_present' }))
     assert.isFalse(result({ conflict: 'unlisted' }))
-    for (const mark of ['rejected', 'manual_inspection', 'target_deleted', 'parent_deleted']) {
+    for (const mark of [
+      'rejected',
+      'manual_inspection',
+      'target_deleted',
+      'parent_deleted',
+      'dependency_conflict',
+    ]) {
       assert.isTrue(result({ [mark]: true }), mark)
       assert.isFalse(result({ [mark]: false }), mark)
     }
+  })
+  test('a refused change to an existing Part names what InvenTree holds there', () => {
+    const refused = (existing_record: unknown, conflict = 'existing_value_changed') =>
+      conforms('SupportedEffectResult', {
+        ...RESULT,
+        kind: 'parameter_change',
+        certainty: 'none',
+        remote_pks: [],
+        conflict,
+        existing_record,
+      })
+
+    assert.isTrue(refused({ pk: '5501', value: '2%' }))
+    assert.isTrue(refused({ pk: '3001', value: null }, 'manufacturer_part_present'))
+    assert.isFalse(refused({ pk: '5501' }))
+    assert.isFalse(refused({ pk: '0', value: '2%' }))
+    assert.isFalse(refused(null))
   })
 })

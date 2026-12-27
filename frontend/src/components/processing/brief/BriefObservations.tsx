@@ -11,7 +11,7 @@ const HEADING = 'Observations'
 
 /**
  * The observations the brief gave the session, each with where it was read and how many were
- * visible, and below it each of the operator's corrections to it, marked as theirs.
+ * visible, and below it each correction to it, saying who made it.
  */
 export function BriefObservations({
   rows,
@@ -39,7 +39,7 @@ export function BriefObservations({
               <Reading>{readingText(observation.readings)}</Reading>
             </span>
             {own.length > 0 && (
-              <Nested aria-label="Your corrections">
+              <Nested aria-label="Corrections">
                 {own.map((correction) => (
                   <BriefCorrection key={correction.revision ?? 'earlier'} correction={correction} />
                 ))}

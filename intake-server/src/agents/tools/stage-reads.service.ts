@@ -179,6 +179,7 @@ function matches(
  * continues only the list it came from: once the matching records change, it is refused as
  * stale and the session reads again from the first page.
  */
+// TODO(#1407): a new batch has read no categories, so Research proposes existing ones as new.
 export async function readVocabulary(
   client: PoolClient,
   config: ProcessingConfig,

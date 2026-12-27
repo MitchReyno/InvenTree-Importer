@@ -22,7 +22,10 @@ export function useOutOfView(enabled: boolean, onReturn?: () => void) {
     })
     observer.observe(element)
 
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      setOutOfView(false)
+    }
   }, [enabled, element])
 
   return { ref: setElement, outOfView: enabled && outOfView }

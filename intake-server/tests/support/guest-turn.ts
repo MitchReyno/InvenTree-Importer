@@ -7,7 +7,7 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from './processing.ts'
 import { pairedCertificates } from './vm-pairing.ts'
 import { laneGuest } from './vm-lanes.ts'
-import { lotSession } from './sessions.ts'
+import { leadSession } from './sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startRawOutputWriter } from '../../src/agents/raw-output/storage.service.ts'
@@ -16,7 +16,7 @@ import { serveGuestTurn } from '#/agents/shared-vm/turns/guest-turn.ts'
 import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 
 /**
- * One API-key turn from the real coordinator to the real guest turn handler. The guest runs the
+ * One API-key Examine lead's turn from the real coordinator to the real guest turn handler. The guest runs the
  * fake Claude CLI through the shared driver unless `runNative` replaces it. The turn's effort is
  * Max; `events` is what the fake CLI logged, including its opening.
  */
@@ -65,13 +65,13 @@ export async function guestTurn(
     }
   })
   // The runner drains a VM turn only when its own profile matches the attempt's.
-  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
   own(() => fixture.dispose())
   const capture = await fixture.seedCapture()
-  const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
+  const { job, attempt } = await leadSession(fixture, capture, {
     state: 'queued',
     profile: {
-      id: 'shared-vm-agent/1',
+      id: 'shared-vm-agent/4',
       agent: {
         provider: 'claude',
         authentication: 'api_key',
@@ -85,7 +85,10 @@ export async function guestTurn(
   const sessionsRoot = join(root, 'guest-sessions')
   const log = join(root, 'events')
   await mkdir(join(sessionsRoot, job), { recursive: true, mode: 0o700 })
-  await writeFile(join(sessionsRoot, job, 'fake-session.json'), JSON.stringify({ mode, log }))
+  await writeFile(
+    join(sessionsRoot, job, 'fake-session.json'),
+    JSON.stringify({ mode, log, toolProfile: true }),
+  )
   const tools = await startSessionToolServer({
     pool: fixture.runner.pool,
     config: fixture.config,
@@ -93,7 +96,9 @@ export async function guestTurn(
   })
   own(() => tools.close())
   const port = await freePort()
-  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+    protectedHosts: [],
+  })
   own(async () => {
     bridge.close()
   })
@@ -111,7 +116,7 @@ export async function guestTurn(
         config: fixture.config,
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: tools.url,
-        drivers: { 'shared-vm-agent/1': bridge.driver },
+        drivers: { 'shared-vm-agent/4': bridge.driver },
         ...(writer ? { rawOutputWriter: writer } : {}),
       },
       attempt,
@@ -119,7 +124,7 @@ export async function guestTurn(
     ),
   )
   // The manifest's guest, started for this turn.
-  const { socket, binding } = await laneGuest(t, { port, root }, 'claude-key', 'plain')
+  const { socket, binding } = await laneGuest(t, { port, root }, 'claude-key')
   own(async () => {
     socket.destroy()
   })
@@ -128,14 +133,13 @@ export async function guestTurn(
     serveGuestTurn(socket, {
       lane: binding,
       provider: 'claude',
-      isolated: false,
       reapProof: false,
       sessionsRoot,
       reapPath: join(root, 'reap'),
       policyPath: join(root, 'policy.json'),
       runNative:
         runNative ??
-        ((context, opening, request) => nativeTurn(context, opening, request, false, 'file', root)),
+        ((context, opening, request) => nativeTurn(context, opening, request, 'file', root)),
     }),
     session,
   ])

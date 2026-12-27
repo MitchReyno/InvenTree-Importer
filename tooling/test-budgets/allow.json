@@ -68,7 +68,7 @@
     "issue": 643
   },
   {
-    "file": "frontend/src/OperatorReview.test.tsx",
+    "file": "frontend/src/components/review/ReviewWorkspace.operator.test.tsx",
     "issue": 671
   },
   {
@@ -242,5 +242,49 @@
   {
     "file": "intake-server/src/header/work.service.test.ts",
     "issue": 1101
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/coordinator.turn-capacity.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/model-catalog.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-claude-catalog.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-credential-command.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-deliveries.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-fault-sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-lane-sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-lanes.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-provider-status.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-raw-output.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-turn-end.test.ts",
+    "issue": 643
   }
 ]

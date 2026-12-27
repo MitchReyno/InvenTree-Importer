@@ -1,0 +1,131 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { listedOptions, picker, pickOption } from '#/test/picker'
+import { batch, id, partA, partB, ref } from '#/test/records-stage'
+import { render } from '#/test/render'
+import type { Save } from './draft'
+import { SourcingEditor } from './SourcingEditor'
+
+type Props = Parameters<typeof SourcingEditor>[0]
+
+const yageo = ref(909, 'company')
+const DRAFT = id(950)
+const drafted = {
+  ...batch,
+  catalogue_drafts: [
+    {
+      draft_id: DRAFT,
+      kind: 'manufacturer',
+      value: { name: 'Kemet', website: null, description: null },
+    },
+  ],
+} as unknown as CaptureSnapshotDto
+
+function show(props: Partial<Props>) {
+  const save = vi.fn<Save>(async () => true)
+
+  const editor = (next: Partial<Props>) => (
+    <SourcingEditor
+      batch={batch}
+      partId={partA}
+      role="supplier"
+      current={{ company: yageo, code: 'S-47' }}
+      save={save}
+      disabled={false}
+      report={vi.fn()}
+      {...props}
+      {...next}
+    />
+  )
+
+  const view = render(editor({}))
+
+  return { save, savedElsewhere: (next: Partial<Props>) => view.rerender(editor(next)) }
+}
+
+test('a supplier part is saved over the one it replaces', async () => {
+  const user = userEvent.setup()
+  const { save } = show({})
+  expect(screen.queryByRole('group', { name: /changed since/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await pickOption(user, 'Supplier', 'DigiKey')
+  const sku = screen.getByRole('textbox', { name: 'SKU' })
+  await user.clear(sku)
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.type(sku, ' DK-1 ')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'supplier_part', part_subject_id: partA },
+        operation: {
+          op: 'set_sku',
+          company: ref(911, 'company'),
+          sku: 'DK-1',
+          base: { company: yageo, sku: 'S-47' },
+        },
+      },
+    ],
+  ])
+})
+
+test('a manufacturer part can use a manufacturer the batch drafted', async () => {
+  const user = userEvent.setup()
+  const { save } = show({ role: 'manufacturer', batch: drafted, partId: partB, current: null })
+  const add = screen.getByRole('button', { name: 'Add manufacturer part' })
+  await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'C-1')
+  // A code with no company can't be saved.
+  expect(add).toBeDisabled()
+  await pickOption(user, 'Manufacturer', 'Kemet (new)')
+  await user.click(add)
+
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: partB },
+        operation: {
+          op: 'set_mpn',
+          company: { draft_id: DRAFT, kind: 'manufacturer' },
+          mpn: 'C-1',
+          base: null,
+        },
+      },
+    ],
+  ])
+})
+
+test.each([
+  ['supplier', 'Supplier', ['Yageo', 'DigiKey']],
+  ['manufacturer', 'Manufacturer', ['Yageo', 'Vishay', 'Kemet (new)']],
+] as const)('only companies that can be a %s are offered', async (role, name, offered) => {
+  show({ role, batch: drafted })
+  await userEvent.click(picker(name))
+  expect(listedOptions()).toEqual(['Not chosen', ...offered])
+})
+
+test('a change saved elsewhere names the company and code it is now', async () => {
+  const { savedElsewhere } = show({})
+  await userEvent.type(screen.getByRole('textbox', { name: 'SKU' }), '-X')
+  savedElsewhere({ current: { company: ref(911, 'company'), code: 'DK-9' } })
+  expect(
+    screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' }),
+  ).toHaveTextContent('now DigiKey, DK-9.')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+  savedElsewhere({ current: null })
+  expect(screen.getByText(/now empty\./)).toBeVisible()
+})
+
+test('a manufacturer changed elsewhere is named with its MPN', async () => {
+  const { savedElsewhere } = show({ role: 'manufacturer' })
+  await userEvent.type(screen.getByRole('textbox', { name: 'MPN' }), '-X')
+  savedElsewhere({ role: 'manufacturer', current: { company: ref(910, 'company'), code: 'V-1' } })
+  expect(
+    screen.getByRole('group', { name: 'Manufacturer and MPN changed since you started editing' }),
+  ).toHaveTextContent('now Vishay, V-1.')
+})
