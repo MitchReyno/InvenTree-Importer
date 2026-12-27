@@ -2557,10 +2557,14 @@ Round 4 read `aebd5dfd9`, `e643aee70` and `e311ef745`. Round 3's two nitpicks ar
 
 **Siblings.** Every `maxItems` of `manual.ts` against what a `/5` plan can hold:
 
-| List                                                           | Most a plan holds                                 | Result                                 |
-| -------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
-| `part_attachments`, preview and run                            | 20                                                | Was 10. Fixed                          |
-| `evidence` (64), `attachments` (80), `supported_effects` (410) | The same, each checked before the preview is made | Unchanged, and over it says what to do |
-| `effects`, `part_outputs`, `operations`                        | 10 lots                                           | Unchanged                              |
+| List                                                           | Most a plan holds                                 | Result                                        |
+| -------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
+| `part_attachments`, preview and run                            | 20                                                | Was 10. Fixed                                 |
+| `evidence` (64), `attachments` (80), `supported_effects` (410) | The same, each checked before the preview is made | Unchanged, and over it says what to do        |
+| `effects`, `part_outputs`, `operations`                        | 10 lots                                           | Unchanged                                     |
+| `catalogue_notes` (200)                                        | One for each new catalogue record, at most 200    | Unchanged                                     |
+| Recovery's key lists (10)                                      | 410 effects                                       | Shorter, but the page sends one key at a time |
 
 **Coordinator's pass on the fix.** The new test failed on the old limit with a general error. It prepares ten new Parts with cut pages, approves them and reads the round, since a limit raised only on the preview would have failed there. Retained previews hold ten or fewer, so they stay valid, and no plan bytes change.
+
+Round 4's follow-up on `f525c81c7` found nothing blocking. A later round that uses 20 files again re-reads them within the same 30 seconds, so on a slow link it can stop before sending anything, and fewer lots gets past it.
