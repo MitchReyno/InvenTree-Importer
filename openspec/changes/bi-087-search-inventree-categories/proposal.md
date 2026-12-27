@@ -68,7 +68,7 @@ None.
 
 ## Impact and dependencies
 
-- `contracts`: the catalogue model gains `category`; an observation and a brief's vocabulary entry gain an optional path; `read_vocabulary` gains an argument and a result; a retained proposal gains an optional mark.
+- `contracts`: the catalogue model gains `category`; an observation and a brief's vocabulary entry gain an optional path and kind; `read_vocabulary` gains an argument and a result; a retained proposal gains an optional mark.
 - `intake-server`: one list read, two migrations, a lookup exchange between the worker and the web process, Research's packs and guides.
 - `frontend`: one category picker in six places.
 

@@ -40,7 +40,8 @@ export const UNSEEDED_NAMES = {
 /** What a catalogue detail read answers for a record no test seeded. */
 export function unseededCatalogue(family: string, pk: string): Record<string, unknown> {
   if (family === 'part/category') {
-    return { pk, name: CATEGORY_NAMES[pk] ?? 'Resistors', structural: false }
+    const name = CATEGORY_NAMES[pk] ?? 'Resistors'
+    return { pk, name, description: '', parent: null, pathstring: name, structural: false }
   }
   if (family === 'parameter/template') {
     const name = TEMPLATE_NAMES[pk] ?? 'Resistance'

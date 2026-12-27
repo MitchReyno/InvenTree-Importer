@@ -198,6 +198,8 @@ describe('CatalogueDraftEditor', () => {
           pk: '81',
           target_context_id: id(3),
           mapping: { kind: 'category' },
+          // A parent may hold only subcategories, where a Part can't go.
+          structural: true,
         },
       ],
       catalogue_drafts: [categoryDraft(50, 'Film'), categoryDraft(52, 'Thin')],
@@ -222,6 +224,7 @@ describe('CatalogueDraftEditor', () => {
     await user.click(picker('Parent category'))
     // A category can't be its own parent.
     expect(listedOptions()).toEqual(['Top level', 'Resistors', 'Film (new)'])
+    expect(screen.getByText(/InvenTree can’t be searched/)).toBeVisible()
     await user.click(screen.getByRole('option', { name: 'Resistors' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(save).toHaveBeenLastCalledWith({

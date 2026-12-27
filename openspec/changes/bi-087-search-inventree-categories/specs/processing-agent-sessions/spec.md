@@ -22,7 +22,13 @@
 
 - **GIVEN** InvenTree marks "Semiconductors" as holding only subcategories
 - **WHEN** Research asks for it by ID
-- **THEN** the call is refused, saying to choose a category under it, whether or not the batch already holds it, and nothing is read into the batch
+- **THEN** the call is refused, saying to choose a category under it, and nothing is read into the batch
+
+#### Scenario: Parent-only category already in the batch
+
+- **GIVEN** the operator read "Semiconductors", which holds only subcategories, as a new category's parent
+- **WHEN** Research reads its brief or searches for it
+- **THEN** no citable reference to it is given, and the search says it holds only subcategories
 
 #### Scenario: Another stage
 

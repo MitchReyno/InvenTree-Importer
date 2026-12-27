@@ -54,6 +54,7 @@ import {
 import { ChoicePicker } from '#/forms'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
+import { PlannedProvenanceFiles } from './PlannedProvenanceFiles'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
 import { tileFit } from '#/media/photo-frame'
@@ -393,6 +394,7 @@ export function ReadyToAdd({
                 {null}
               </ReadState>
             )}
+            <PlannedProvenanceFiles counts={preview.record_file_counts} />
             <DebugDetails
               label="Exact approval binding"
               rows={[

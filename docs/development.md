@@ -117,7 +117,7 @@ Every profile runs agent sessions and seals `/7` inputs. The app and worker refu
 `INTAKE_VM_AGENT_TOOLS` is refused as unused: remove it from your `.env`.
 
 With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
-A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears the old ones, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
@@ -299,7 +299,7 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 ## Processing and native agents
 
 By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents.
-They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, Capture's location and supplier pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
+They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, the location, supplier and category pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
 
 To use real agents for new work:
 

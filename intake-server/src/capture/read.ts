@@ -1,5 +1,6 @@
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  CATEGORY_PATH_MAX_CHARACTERS,
   PositivePk,
   validate,
   type InventoryMappingDto,
@@ -12,6 +13,7 @@ import type { CaptureRead, CaptureReadOperation } from './routes.ts'
 import { CaptureError, fail } from './model.ts'
 import { readBoundedBody } from './bounded-body.ts'
 import { log } from '#/events/log.ts'
+import { storableText } from '#/db/storable-text.ts'
 
 const READ_BODY_MAX_BYTES = 64 * 1024
 const READ_BODY_DEADLINE_MS = 5000
@@ -86,6 +88,28 @@ function readMapping(
   return value as InventoryMappingDto
 }
 
+/** A category's path and kind, each left out when InvenTree sent none. */
+function categoryPlacement(row: Record<string, unknown>) {
+  const path = categoryPath(row)
+  const structural = row.structural ?? null
+  if (structural !== null && typeof structural !== 'boolean') {
+    fail('inventory_response_invalid', 503)
+  }
+  return { ...(path ? { path } : {}), ...(structural === null ? {} : { structural }) }
+}
+
+function categoryPath(row: Record<string, unknown>) {
+  const path = row.pathstring ?? null
+  if (path === null || path === '') {
+    return null
+  }
+  const bounded = typeof path === 'string' && [...path].length <= CATEGORY_PATH_MAX_CHARACTERS
+  if (!bounded || !storableText(path)) {
+    fail('inventory_response_invalid', 503)
+  }
+  return path
+}
+
 function exactPk(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value
 }
@@ -125,5 +149,11 @@ export function decodeInventoryObservation(operation: CaptureReadOperation, byte
       partIdentity = { category_id: category }
     }
   }
-  return { label, ...(mapping ? { mapping } : {}), ...(partIdentity ? { partIdentity } : {}) }
+  const placement = operation.model === 'category' ? categoryPlacement(row) : {}
+  return {
+    label,
+    ...(mapping ? { mapping } : {}),
+    ...placement,
+    ...(partIdentity ? { partIdentity } : {}),
+  }
 }

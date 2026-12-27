@@ -36,7 +36,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('15'), value), value)
+    assert.strictEqual(forReadLevel(at('16'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -146,7 +146,7 @@ describe('read-level', () => {
       ],
       effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
     }
-    assert.strictEqual(forReadLevel(at('15'), value), value)
+    assert.strictEqual(forReadLevel(at('16'), value), value)
     assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
       lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
       effects: [{ certainty: 'none', ...deleted }],
@@ -161,7 +161,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('15'), value), value)
+    assert.strictEqual(forReadLevel(at('16'), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
@@ -183,7 +183,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
-    assert.strictEqual(forReadLevel(at('15'), value), value)
+    assert.strictEqual(forReadLevel(at('16'), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })
@@ -230,6 +230,20 @@ describe('read-level', () => {
       confirms[2],
       confirms[3],
     ])
+  })
+
+  test('where a read category sits is taken out for an older level, and a location keeps its path', () => {
+    const read = {
+      observations: [
+        { id: 'a', model: 'category', path: 'ICs/Memory', structural: false, observed_at: 'now' },
+      ],
+      results: [{ kind: 'location', path: 'Shelf/Bin', structural: true }],
+    }
+    assert.deepEqual(forReadLevel(at('16'), read), read)
+    assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
+      observations: [{ id: 'a', model: 'category', observed_at: 'now' }],
+      results: read.results,
+    })
   })
 
   test('a missing or unreadable level is a build from before levels', () => {

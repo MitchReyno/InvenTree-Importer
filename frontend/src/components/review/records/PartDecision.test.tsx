@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { pickOption } from '#/test/picker'
+import { picker, pickOption } from '#/test/picker'
 import { batch as records, id, partC, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import type { Save } from './draft'
@@ -61,6 +61,18 @@ test('a lot with no Part starts one for its lots, from what was proposed', async
   expect(save.mock.calls).toEqual([
     [{ kind: 'start_part', label: 'Film 47R', spec: spec('Film 47R'), lot_ids: LOTS }],
   ])
+})
+
+test('a Part is not started in a category that holds only subcategories', async () => {
+  const observations = batch.observations.map((item) =>
+    item.id === id(901) ? { ...item, structural: true } : item,
+  )
+  show({ subject: { partId: partC }, batch: { ...batch, observations } })
+  await userEvent.click(picker('Existing category'))
+  expect(screen.getByRole('option', { name: /^Resistors/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
 })
 
 test('a blank name can’t start one', async () => {

@@ -29,6 +29,8 @@ export const observation = (
   pk,
   label,
   observed_at: AT,
+  path: null,
+  structural: null,
   mapping,
 })
 

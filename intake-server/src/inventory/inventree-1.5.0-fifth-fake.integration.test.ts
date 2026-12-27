@@ -2683,8 +2683,14 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/part/1/?tags=true', ['tags']),
       json('POST', '/api/part/?tags=true'),
       { method: 'PATCH', path: '/api/part/1/', optional: [], ...form },
-      get(`/api/part/category/?parent=1&ordering=name&${page}`),
-      get(`/api/part/category/?parent=1&search=x&ordering=name&${page}`, ['search', 'ordering']),
+      get(`/api/part/category/?ordering=name&search=x&${page}`, ['search']),
+      // Without its parent, each is the picker's list of the whole tree.
+      get(`/api/part/category/?parent=1&ordering=name&${page}`, ['parent']),
+      get(`/api/part/category/?parent=1&search=x&ordering=name&${page}`, [
+        'parent',
+        'search',
+        'ordering',
+      ]),
       get(`/api/part/category/?top_level=true&name=x&ordering=name&${page}`, ['name', 'ordering']),
       get('/api/part/category/1/'),
       json('POST', '/api/part/category/'),

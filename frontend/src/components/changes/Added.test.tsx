@@ -249,6 +249,79 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Test InvenTree')
   })
 
+  const files = (reason: 'refused' | 'not_sent', extra: object) =>
+    ({
+      state: 'ended',
+      ended: 'failed',
+      total: 2,
+      attached: 1,
+      unattached: [{ model: 'stockitem', pk: '7101', reason }],
+      can_attach: true,
+      can_stop: false,
+      ...extra,
+    }) as ManualRunDto['record_files']
+
+  it.each([
+    ['refused', files('refused', {})],
+    ['stopped', files('not_sent', { ended: 'stopped' })],
+    [
+      'being sent',
+      files('not_sent', { state: 'sending', ended: null, can_attach: false, can_stop: true }),
+    ],
+    [
+      'held by the runner’s check',
+      files('not_sent', {
+        state: 'queued',
+        ended: null,
+        waiting_on: 'writer_identity_changed',
+        can_attach: false,
+        can_stop: true,
+      }),
+    ],
+  ])('files %s change nothing the page says of their round', (_state, record_files) => {
+    // Two rounds, so the filter shows how many need somebody.
+    const second = run(2, { confirmed_stock_ids: ['7102'] })
+
+    const says = () => ({
+      strip: screen.getByRole('region', { name: 'Outcome' }).textContent,
+      heading: screen.getByRole('heading', { name: /^Round 1/ }).textContent,
+      filter: screen.getByRole('group', { name: 'Filter rounds' }).textContent,
+      activity: screen.getByRole('list', { name: 'Activity' }).textContent,
+    })
+
+    setup([confirmed, second])
+    const without = says()
+    expect(without.heading).toBe('Round 1 · Added')
+    cleanup()
+
+    setup([{ ...confirmed, record_files }, second])
+
+    expect(says()).toEqual(without)
+    expect(screen.getByText(/provenance files/)).toBeVisible()
+  })
+
+  it('each round tells of its own files, in an archived batch too', () => {
+    const second = run(2, { record_files: files('not_sent', { ended: 'stopped' }) })
+    const rounds = [{ ...confirmed, record_files: files('refused', {}) }, second, run(3, {})]
+    render(
+      <Added
+        batch={{ ...batch, archived: true }}
+        workspace={workspace(rounds)}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />,
+    )
+
+    const round = (n: number) => screen.getByRole('region', { name: `Round ${n}` })
+
+    expect(round(1)).toHaveTextContent('1 of 2 provenance files attached.')
+    expect(within(round(1)).getByRole('button', { name: /^Try again/ })).toBeEnabled()
+    expect(round(2)).toHaveTextContent('1 of 2 provenance files attached. Sending was stopped.')
+    // Its plan has none, as before `/5`.
+    expect(round(3)).not.toHaveTextContent(/provenance/)
+  })
+
   // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.service.ts`).
   const lostFourth = (n: number) =>
     run(n, {
