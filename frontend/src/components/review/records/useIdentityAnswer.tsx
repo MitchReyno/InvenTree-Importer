@@ -4,6 +4,7 @@ import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
+import { observed } from '#/records/model'
 import {
   forgetSent,
   keepSent,
@@ -19,6 +20,7 @@ import { SaveRow, useRecordSave, type Save } from './draft'
 import { FieldQuestionFigures } from './FieldQuestionFigures'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
 import { QuestionOption } from './QuestionOption'
+import { ReadCategory } from './ReadCategory'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -284,6 +286,14 @@ export function useIdentityAnswer({
                 disabled={off}
                 onChange={(categoryId) => edit({ categoryId })}
               />
+              {!draft.categoryId && (
+                <ReadCategory
+                  held={observed(batch, 'category').filter(
+                    (item) => item.target_context_id === batch.target_context_id,
+                  )}
+                  disabled={off}
+                />
+              )}
             </>
           )}
           <Small>

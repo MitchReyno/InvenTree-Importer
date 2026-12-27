@@ -9,10 +9,12 @@ import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { devConfig, processingConfig } from '#/config.ts'
+import { testCleanup } from '@invimport/test-kit'
+import { withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 
-describe('session-schema', () => {
+describe('the session tables', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
   const pgError = (code: string) => (error: unknown) =>
@@ -519,5 +521,52 @@ describe('session-schema', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  describe('the model catalogue table', () => {
+    test('the refresh function takes the list key alone, and the table keeps no invalidation counter', async (t) => {
+      const db = await isolatedDatabase()
+      testCleanup(t).after(() => db.dispose())
+
+      const signatures = await db.pool.query<{ arguments: string; result: string }>(
+        `SELECT pg_get_function_identity_arguments(p.oid) AS arguments,
+          pg_get_function_result(p.oid) AS result
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='public' AND p.proname='request_model_catalog_refresh'`,
+      )
+      assert.deepEqual(signatures.rows, [
+        {
+          arguments:
+            'p_actor_id uuid, p_target_id uuid, p_target_context_id uuid, p_provider text, p_authentication text',
+          result: 'boolean',
+        },
+      ])
+
+      const columns = await db.pool.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='agent_model_catalog'
+          AND column_name IN ('invalidation_seq','generation_seq','refresh_seq','stale_sign_in')
+        ORDER BY column_name`,
+      )
+      assert.deepEqual(
+        columns.rows.map((row) => row.column_name),
+        ['generation_seq', 'refresh_seq', 'stale_sign_in'],
+      )
+    })
+  })
+
+  describe('the acknowledgement log and question replacements', () => {
+    test('the API role reads the log and replacements but cannot write them', async () => {
+      await withSessions(async ({ fixture }) => {
+        await fixture.api.pool.query('SELECT 1 FROM agent_session_ack')
+        await fixture.api.pool.query('SELECT 1 FROM processing_question_replacement')
+        await expect(
+          fixture.api.pool.query(
+            'INSERT INTO agent_session_ack(session_lineage_id,from_seq,to_seq) VALUES($1,0,1)',
+            [randomUUID()],
+          ),
+        ).rejects.toThrow(/permission denied/)
+      })
+    })
   })
 })

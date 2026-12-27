@@ -282,7 +282,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
   - `supervisor-fence.service` (a fixture pool with a short `statement_timeout`);
   - `live` heartbeat (`manualClock`);
   - `connection-health` (`manualClock`);
-  - `question-figures`' slow-read case (await the injected step);
+  - `handlers.service.figure-previews`' slow-read case (await the injected step);
   - the match sweep sleeps (await the catch-up pass);
   - `shared-vm-effort` and `concurrent-relay-turns` (short `TurnTiming`);
   - `provider-status.service` pump retries (test-only override of `STATUS_START_MS`);
@@ -354,8 +354,8 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
   - `match-drift` (one 4-lot template);
   - `lot-claim.service.pacing` (one key, `lotsPerSession` set per case);
   - `session-runner.service.unknown-input` (share a default-key file, or seed with `lotSession`);
-  - `question-figures` near-limit previews (fixed widths, with a size guard);
-  - `activity.service` and `agent-session-rows` (bulk SQL fillers);
+  - `mcp-proxy.figure-previews` near-limit previews (fixed widths, with a size guard);
+  - `activity.service` and `sessions.service.rows` (bulk SQL fillers);
   - `vm-agent-drain` (small `wakePendingSessions` limit);
   - `operations.functional`'s archive case (a fake `PgTools`);
   - `handlers.service.evidence-bounds`'s PNG→JPEG case → unit via an exported `boundedImage`;
