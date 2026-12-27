@@ -7,14 +7,14 @@ x-planning:
     runId: "52051836148"
   type: Feature
   priority: Unassessed
-  # Designation, the runner and backup exist; the cost is keeping real history safe from dev commands.
+  # Designation and the runner exist; the cost is keeping real history safe and recoverable.
   size: L
   decision: Proposed
   prerequisites:
     - bi-085-write-to-inventree-1-7
     - bi-043-import-parity-with-cli
-  conditions: EW-1 to EW-4 need Mitch's decision. Starts after bi-043-import-parity-with-cli's
-    task 8 has proven `/5` on 1.7.x.
+  conditions: EW-1 to EW-4 need Mitch's decision. Tasks 1 and 2 can start then. Task 3
+    waits for BI-085 and for bi-043-import-parity-with-cli's task 8.
   intent: Nothing can send writes to a real InvenTree server. Let `pnpm dev` do it for one
     designated server, off by default, from code on main, with its own database that dev
-    commands can't wipe and a backup before each upgrade.
+    commands can't wipe and a copy at every start and stop.
