@@ -117,7 +117,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases, each with a valid control: a blocking question raising the issue and clearing on its answer, on replacement and on release; `blocks_approval` on a question with no subject refused; each flag kind; a flag on a lot the session does not read, an empty or long text, and a ninth open flag of one kind refused, while a lot with eight open suggestions still takes a problem; the lead flagging and asking a blocking question about any live lot of its batch, refused for a retired lot or a Part, and withdrawing its own flag from its next session; a repeated flag returning the first; withdrawal by the raising lineage's next session and refusal from another lineage; the operator resolving with and without a reason; a retired lot blocking nothing; approval refusing a preparation made before a flag. They fail because nothing blocks today.
 
-- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/src/records/records-proposed.integration.test.ts`, extended with a flagged problem and a blocking question).
+- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/src/review/approve-preparation.service.proposed-records.integration.test.ts`, extended with a flagged problem and a blocking question).
 
 - Risks and decisions: whether approval's locked step holds the capture lock a flag takes is confirmed in 3.1.
 

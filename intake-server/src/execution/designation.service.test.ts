@@ -82,35 +82,103 @@ describe('designation.service', () => {
     await requireDesignatedWriter(pool(null), DEPLOYMENT, fake, async () => assert.fail('sent'))
   })
 
-  test('the token must still belong to the writer, asked with one read', async () => {
-    const sent: string[] = []
-    const answer = (body: unknown, status = 200) =>
-      (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        sent.push(`${init?.method} ${new URL(String(input)).pathname}`)
-        return new Response(JSON.stringify(body), { status })
+  describe('the check before a dispatch', () => {
+    const ROOT = { server: 'InvenTree', version: '1.5.0', apiVersion: 530 }
+    const WRITER = { pk: 7, username: 'writer' }
+
+    interface Answer {
+      root?: unknown
+      rootStatus?: number
+      user?: unknown
+      userStatus?: number
+    }
+
+    function server({
+      root = ROOT,
+      rootStatus = 200,
+      user = WRITER,
+      userStatus = 200,
+    }: Answer = {}) {
+      const sent: string[] = []
+      const send = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const { pathname } = new URL(String(input))
+        sent.push(`${init?.method} ${pathname}`)
+        return pathname === '/api/'
+          ? new Response(JSON.stringify(root), { status: rootStatus })
+          : new Response(JSON.stringify(user), { status: userStatus })
       }) as typeof fetch
+      return { sent, send }
+    }
+
     const check = (send: typeof fetch, held: Designation | null = designation) =>
       requireDesignatedWriter(pool(held), DEPLOYMENT, profile, send)
 
-    await check(answer({ pk: 7, username: 'writer' }))
-    assert.deepEqual(sent, ['GET /api/user/me/'])
-    await expect(check(answer({ pk: 8, username: 'writer' }))).rejects.toThrow(
-      'writer_identity_changed',
-    )
-    await expect(check(answer({ pk: 7, username: 'renamed' }))).rejects.toThrow(
-      'writer_identity_changed',
-    )
-    for (const send of [answer({}, 401), answer({ pk: 7, username: 'writer', echo: TOKEN })]) {
+    async function refused(answer: Answer) {
+      const { sent, send } = server(answer)
       const failure = await check(send).catch((error: unknown) => error as Error)
       assert.instanceOf(failure, Error)
-      assert.strictEqual(failure.message, 'writer_identity_unreadable')
-      assert.notInclude(String(failure.cause), TOKEN)
+      assert.notInclude(`${failure.message} ${String(failure.cause)}`, TOKEN)
+      return { reason: failure.message, sent }
     }
-    sent.length = 0
-    const moved = { ...designation, origin: 'https://inventree.example' }
-    for (const held of [null, moved]) {
-      await expect(check(answer({}), held)).rejects.toThrow('apply_runner_profile_refused')
-    }
-    assert.deepEqual(sent, [])
+
+    const VERSION_ONLY = ['GET /api/']
+    const BOTH = ['GET /api/', 'GET /api/user/me/']
+
+    test('a supported server and its writer pass, with one read of each', async () => {
+      const { sent, send } = server()
+      await check(send)
+      assert.deepEqual(sent, BOTH)
+    })
+
+    test('a server upgraded to an unsupported version is refused before the writer is read', async () => {
+      assert.deepEqual(await refused({ root: { ...ROOT, version: '1.7.8', apiVersion: 570 } }), {
+        reason: 'server_version_unsupported',
+        sent: VERSION_ONLY,
+      })
+    })
+
+    test('a version that cannot be read is not taken as supported', async () => {
+      for (const answer of [
+        { root: { ...ROOT, version: undefined } },
+        { root: {}, rootStatus: 502 },
+        { root: { ...ROOT, echo: TOKEN } },
+      ]) {
+        assert.deepEqual(await refused(answer), {
+          reason: 'server_version_unreadable',
+          sent: VERSION_ONLY,
+        })
+      }
+    })
+
+    test('a token the server refuses is a writer problem, though the version read meets it first', async () => {
+      assert.deepEqual(await refused({ root: { detail: 'Invalid token.' }, rootStatus: 401 }), {
+        reason: 'writer_identity_unreadable',
+        sent: VERSION_ONLY,
+      })
+    })
+
+    test('the token must still belong to the writer', async () => {
+      for (const user of [
+        { pk: 8, username: 'writer' },
+        { pk: 7, username: 'renamed' },
+      ]) {
+        assert.deepEqual(await refused({ user }), { reason: 'writer_identity_changed', sent: BOTH })
+      }
+      for (const answer of [{ user: {}, userStatus: 401 }, { user: { ...WRITER, echo: TOKEN } }]) {
+        assert.deepEqual(await refused(answer), {
+          reason: 'writer_identity_unreadable',
+          sent: BOTH,
+        })
+      }
+    })
+
+    test('a deployment without this designation is refused before any read', async () => {
+      const { sent, send } = server()
+      const moved = { ...designation, origin: 'https://inventree.example' }
+      for (const held of [null, moved]) {
+        await expect(check(send, held)).rejects.toThrow('apply_runner_profile_refused')
+      }
+      assert.deepEqual(sent, [])
+    })
   })
 })

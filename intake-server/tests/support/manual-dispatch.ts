@@ -9,6 +9,7 @@ import {
   settleRevokedDispatches,
   type DispatchWork,
 } from '#/review/runner/runner.service.ts'
+import type { WriterWait } from '#/review/runner/dispatch-wait.ts'
 import { applyInProcess } from './in-process-apply.ts'
 import { barrier } from './test-barrier.ts'
 
@@ -17,17 +18,14 @@ import { barrier } from './test-barrier.ts'
 // reports it (`tests/execution/designation.functional.test.ts`).
 
 export type Fixture = Awaited<ReturnType<typeof manualFixture>>
-export type Check = 'ok' | 'writer_identity_changed' | 'writer_identity_unreadable'
+export type Check = 'ok' | WriterWait
 
 /** The writer check, passing or failing as scripted, after `during` runs. */
 export function writer(outcome: Check, during?: () => Promise<void>) {
   return async () => {
     await during?.()
-    if (outcome === 'writer_identity_unreadable') {
+    if (outcome !== 'ok') {
       throw new Error(outcome, { cause: new Error('fetch failed') })
-    }
-    if (outcome === 'writer_identity_changed') {
-      throw new Error(outcome)
     }
   }
 }

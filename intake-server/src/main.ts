@@ -37,6 +37,9 @@ import { matchReader } from './inventory/match-reads.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
+import { pdfFetcher } from './media/fetch/source-fetch.ts'
+import { protectedOrigins } from './media/fetch/source-policy.ts'
+import { currentDatasheetUrl } from './processing/research-datasheet.service.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
@@ -317,6 +320,10 @@ async function main(configure: typeof processingConfig) {
           config,
           mediaStore,
           `${process.env.INTAKE_BLOB_ROOT!.replace(/\/+$/, '')}-region-crops`,
+          processing && {
+            researchUrl: currentDatasheetUrl,
+            fetch: pdfFetcher(protectedOrigins(process.env, config.origin)),
+          },
         )
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {

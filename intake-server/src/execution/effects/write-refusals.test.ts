@@ -17,7 +17,7 @@ const CREATES = [
   'add_manufacturer_part',
   'add_supplier_part',
 ]
-const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment']
+const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment', 'manufacturer_datasheet']
 const UPDATES = ['part_image', 'link_stock_barcode', 'stock_tags', 'parameter_change']
 
 const reply = (status: number, body: string) => ({

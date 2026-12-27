@@ -1,6 +1,7 @@
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
+  PDF_EXTRACT_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
@@ -60,4 +61,21 @@ export function decodedPage(width: number, height: number) {
   const { headers, images } = renditionsOf(width, height)
   const pages = [{ page: 1, ...describedImage(page, width, height), renditions: headers }]
   return decoderReply({ state: 'ready', pages }, page, ...images)
+}
+
+/** The decoder's reply for an extract whose one page is this size. */
+export function extractedPage(pdf: Buffer, width: number, height: number) {
+  const page = fakePng(width, height)
+  const { headers, images } = renditionsOf(width, height)
+  return decoderReply(
+    {
+      state: 'ready',
+      toolchain: PDF_EXTRACT_TOOLCHAIN,
+      extract: { byte_size: pdf.length, digest: sha256Hex(pdf) },
+      pages: [{ page: 1, ...describedImage(page, width, height), renditions: headers }],
+    },
+    pdf,
+    page,
+    ...images,
+  )
 }

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { selectMediaBatch } from './batches.repository.ts'
 import { selectBlobPage } from './blobs/blobs.repository.ts'
 import {
+  selectBatchVersions,
   selectBatchEvidenceLabels,
   selectEvidenceLabels,
   selectEvidenceVersion,
@@ -42,6 +43,11 @@ export function labelEvidence(client: PoolClient, evidenceIds: string[]) {
 
 export function labelBatchEvidence(client: PoolClient, batchId: string, evidenceIds: string[]) {
   return selectBatchEvidenceLabels(client, batchId, evidenceIds)
+}
+
+/** Every version of the batch as retained, with its recipe's bytes. */
+export function batchVersions(client: PoolClient, batchId: string) {
+  return selectBatchVersions(client, batchId)
 }
 
 export function mediaBatch(client: PoolClient, batchId: string) {

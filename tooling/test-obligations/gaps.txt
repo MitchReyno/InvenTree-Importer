@@ -81,7 +81,6 @@ intake-server/src/capture/lot-history.repository.ts integration-test
 intake-server/src/capture/lots.repository.ts integration-test
 intake-server/src/capture/observations.repository.ts integration-test
 intake-server/src/capture/privileges.repository.ts integration-test
-intake-server/src/capture/routes.ts integration-test
 intake-server/src/capture/settings.repository.ts integration-test
 intake-server/src/capture/subjects.repository.ts integration-test
 intake-server/src/db/command.repository.ts integration-test
@@ -115,7 +114,6 @@ intake-server/src/execution/supervisor.ts functional-test
 intake-server/src/execution/supervisor.ts unit-test
 intake-server/src/execution/writer-lock.repository.ts integration-test
 intake-server/src/header/active-sessions.repository.ts integration-test
-intake-server/src/header/work.service.ts integration-test
 intake-server/src/inbox/projection.service.ts integration-test
 intake-server/src/inventory/credential-routes.ts integration-test
 intake-server/src/live/projection-gate.service.ts integration-test
@@ -128,7 +126,6 @@ intake-server/src/media/decode.repository.ts integration-test
 intake-server/src/media/decoder-cleanup.ts functional-test
 intake-server/src/media/dispatcher-main.ts unit-test
 intake-server/src/media/docker-decoder.ts functional-test
-intake-server/src/media/edit.service.ts integration-test
 intake-server/src/media/encoding.service.ts integration-test
 intake-server/src/media/evidence.repository.ts integration-test
 intake-server/src/media/grants.ts integration-test
@@ -136,13 +133,11 @@ intake-server/src/media/groups.repository.ts integration-test
 intake-server/src/media/image-selections/image-selections.repository.ts integration-test
 intake-server/src/media/local-launcher.ts functional-test
 intake-server/src/media/locks.repository.ts integration-test
-intake-server/src/media/media.service.ts integration-test
 intake-server/src/media/pins.repository.ts integration-test
 intake-server/src/media/previews.repository.ts integration-test
 intake-server/src/media/removal/removals.repository.ts integration-test
 intake-server/src/media/rendition-backfill.repository.ts integration-test
 intake-server/src/media/transaction.ts integration-test
-intake-server/src/media/worker.service.ts integration-test
 intake-server/src/operations/activation-lock.repository.ts integration-test
 intake-server/src/operations/archive.service.ts integration-test
 intake-server/src/operations/config.ts integration-test
@@ -154,7 +149,6 @@ intake-server/src/operations/grants.ts integration-test
 intake-server/src/operations/history-identity.repository.ts integration-test
 intake-server/src/operations/main.ts unit-test
 intake-server/src/operations/migrate-main.ts unit-test
-intake-server/src/operations/migrate.service.ts integration-test
 intake-server/src/operations/migrations.repository.ts integration-test
 intake-server/src/operations/readiness.ts unit-test
 intake-server/src/operations/retained-apply-main.ts unit-test
@@ -195,7 +189,6 @@ intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/grants.ts integration-test
 intake-server/src/review/mark-reviewed.service.ts integration-test
-intake-server/src/review/part-attachments.service.ts integration-test
 intake-server/src/review/preparation/preparation-issues.repository.ts integration-test
 intake-server/src/review/preparation/preparation-issues.service.ts integration-test
 intake-server/src/review/preparation/preparations.repository.ts integration-test

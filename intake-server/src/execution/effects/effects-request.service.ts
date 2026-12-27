@@ -32,7 +32,8 @@ function mutationShape(step: EffectStep, specification: unknown) {
       kind === 'part_attachment' ||
       kind === 'datasheet_fill' ||
       kind === 'part_image' ||
-      kind === 'stock_attachment',
+      kind === 'stock_attachment' ||
+      kind === 'manufacturer_datasheet',
   }
 }
 

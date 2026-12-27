@@ -573,6 +573,15 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/batches/{batchId}/media/datasheets",
+    {
+      "timeoutMs": 60000,
+      "errorMode": "typed",
+      "responseSchema": "MediaReceipt",
+      "requestSchema": "MediaDatasheetFetch"
+    }
+  ],
+  [
     "POST /api/v1/batches/{batchId}/media/originals",
     {
       "timeoutMs": 45000,

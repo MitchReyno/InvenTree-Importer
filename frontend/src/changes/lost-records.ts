@@ -3,7 +3,8 @@ import type {
   ManualRunDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { inputName, quoted } from './catalogue-results'
+import { inputName, quoted, written } from './catalogue-results'
+import { isMakerFile } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
 type Effects = readonly Effect[]
@@ -48,6 +49,7 @@ const MODELS: Record<Effect['kind'], Model | null> = {
   part_attachment: 'attachment',
   datasheet_fill: 'attachment',
   stock_attachment: 'attachment',
+  manufacturer_datasheet: 'attachment',
   // These change a record they name, so none is ever lost.
   parameter_change: null,
   part_image: null,
@@ -119,6 +121,26 @@ function parameterSought(
   return `the ${template ? `parameter “${template}”` : 'parameter'} with the value “${effect.inputs.data}” on ${partOf(effect, run).text}`
 }
 
+/** The manufacturer part a file goes on, by its InvenTree ID when the run knows it. */
+function makerPartOf(effect: Effect, run: ManualRunDto) {
+  const { manufacturer_part: held, manufacturer_part_operation_key: key } = effect.inputs
+  const made = run.supported_effects?.find((item) => item.operation_key === key)
+  return { made, pk: held ?? made?.remote_pks[0] }
+}
+
+function makerFileSought(
+  effect: Effect,
+  run: ManualRunDto,
+  named: Effects,
+  batch: CaptureSnapshotDto,
+) {
+  const { made, pk } = makerPartOf(effect, run)
+  const name = made && written(made, named, batch)
+  const part = `the manufacturer part${name ? ` “${name}”` : ''}${pk ? ` #${pk}` : ''}`
+  // Each of these files is named by its own step.
+  return `a file whose name starts with “bench-${effect.operation_key}” on ${part}`
+}
+
 function attachmentSought(effect: Effect, run: ManualRunDto) {
   const file = effect.inputs.artifact_key ?? effect.inputs.artifact
   const item = effect.stock_item ? `stock item #${effect.stock_item}` : 'its stock item'
@@ -145,7 +167,9 @@ function sought(
     case 'supplier_part':
       return `the supplier part “${effect.inputs.SKU}” of ${partOf(effect, run).text}`
     case 'attachment':
-      return attachmentSought(effect, run)
+      return isMakerFile(effect)
+        ? makerFileSought(effect, run, named, batch)
+        : attachmentSought(effect, run)
     case 'template':
     case 'category':
     case 'category_link':
@@ -163,10 +187,14 @@ function linkedCategory(effect: Effect, effects: Effects) {
   return effect.inputs.category ?? made?.remote_pks[0]
 }
 
-/** The path of InvenTree's own list of the parameters or attachments on an effect's Part or item. */
+/** The path of InvenTree's own list of the parameters or attachments on what an effect writes to. */
 function listOnParent(effect: Effect, model: 'parameter' | 'attachment', run: ManualRunDto) {
   if (effect.stock_item) {
     return `api/${model}/?model_type=stockitem&model_id=${effect.stock_item}`
+  }
+  if (isMakerFile(effect)) {
+    const { pk } = makerPartOf(effect, run)
+    return pk ? `api/${model}/?model_type=manufacturerpart&model_id=${pk}` : null
   }
   const part = partOf(effect, run).pk
   return part ? `api/${model}/?model_type=part&model_id=${part}` : null

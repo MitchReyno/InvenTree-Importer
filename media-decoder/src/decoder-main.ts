@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto'
 import { assertMediaDecoderInputHeader } from '@invimport/contracts/media'
 import { strictJson } from '@invimport/contracts/json'
 import { decode, renderRetained } from './decode.ts'
-import { MEDIA_LIMITS, type PreviewPage, type ViewImage } from './decoder-protocol.ts'
+import {
+  MEDIA_LIMITS,
+  type PreviewPage,
+  type RenderedPage,
+  type ViewImage,
+} from './decoder-protocol.ts'
+import { extractPages } from './extract.ts'
 import { renderGrid } from './grid.ts'
 import { matchLogo } from './logo-match.ts'
 import { renderPreview } from './preview.ts'
@@ -71,6 +77,25 @@ function writeImageResult(
   }
   process.stdout.write(JSON.stringify({ ...result, [key]: imageHeader(image) }) + '\n')
   process.stdout.write(image.bytes)
+}
+
+const pageHeader = (page: RenderedPage) => ({
+  page: page.page,
+  width: page.width,
+  height: page.height,
+  byte_size: page.bytes.length,
+  digest: digest(page.bytes),
+  renditions: page.renditions.map(sizedHeader),
+})
+
+/** Each page's bytes are followed by its renditions, in header order. */
+function writePages(pages: readonly RenderedPage[]) {
+  for (const page of pages) {
+    process.stdout.write(page.bytes)
+    for (const item of page.renditions) {
+      process.stdout.write(item.bytes)
+    }
+  }
 }
 
 /** The page bytes after the header, split in order by each page's declared size. */
@@ -165,6 +190,19 @@ if (value.version === 'media-preview/1') {
   for (const item of rendered.renditions) {
     process.stdout.write(item.bytes)
   }
+} else if (value.version === 'media-extract/1') {
+  const result = await extractPages({ ...value, bytes: protocol.subarray(headerEnd + 1) })
+  if (result.state === 'ready') {
+    const { state, toolchain, extract, pages } = result
+    const described = { byte_size: extract.length, digest: digest(extract) }
+    process.stdout.write(
+      JSON.stringify({ state, toolchain, extract: described, pages: pages.map(pageHeader) }) + '\n',
+    )
+    process.stdout.write(extract)
+    writePages(pages)
+  } else {
+    process.stdout.write(JSON.stringify(result) + '\n')
+  }
 } else {
   const result = await decode({
     version: value.version,
@@ -172,25 +210,7 @@ if (value.version === 'media-preview/1') {
     bytes: protocol.subarray(headerEnd + 1),
     recipe: value.recipe ?? undefined,
   })
-
-  const resultHeader = JSON.stringify({
-    state: result.state,
-    toolchain: result.toolchain,
-    pages: result.pages.map((page) => ({
-      page: page.page,
-      width: page.width,
-      height: page.height,
-      byte_size: page.bytes.length,
-      digest: digest(page.bytes),
-      renditions: page.renditions.map(sizedHeader),
-    })),
-  })
-  process.stdout.write(resultHeader + '\n')
-  // Each page's bytes are followed by its renditions, in header order.
-  for (const page of result.pages) {
-    process.stdout.write(page.bytes)
-    for (const item of page.renditions) {
-      process.stdout.write(item.bytes)
-    }
-  }
+  const { state, toolchain, pages } = result
+  process.stdout.write(JSON.stringify({ state, toolchain, pages: pages.map(pageHeader) }) + '\n')
+  writePages(pages)
 }

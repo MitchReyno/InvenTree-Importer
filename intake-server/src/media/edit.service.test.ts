@@ -269,6 +269,94 @@ describe('edit.service', () => {
     })
   })
 
+  describe('page extracts', () => {
+    const ID = testId('c', 11)
+    const pages = (first_page: number, last_page: number, changes: object = {}) => ({
+      version: 'pdf-page-extract/1' as const,
+      source_version_id: first.original,
+      source_digest: photoDigest(1),
+      first_page,
+      last_page,
+      ...changes,
+    })
+    const extract = (first_page: number, last_page: number, changes?: object) =>
+      ({
+        kind: 'derive',
+        evidence_id: first.evidence,
+        derivation_id: ID,
+        recipe: pages(first_page, last_page, changes),
+      }) as const
+    const pdf = (photo: object = {}, batch: FakeMediaBatch = {}): FakeMediaBatch => ({
+      photos: [{ n: 1, pdfPages: 5, ...photo }],
+      routes: [{ match: 'insert into "media_derivation"', reply: () => [[ID]] }],
+      ...batch,
+    })
+    const TOO_LONG = { pdfPages: 0, state: 'limit_exceeded' }
+
+    test('a run of a PDF’s pages is requested as a decode of its original', async () => {
+      const { written } = await edit(extract(2, 5), pdf())
+
+      assert.deepInclude(written('media_decode_command')[0], {
+        version_id: first.original,
+        derivation_id: ID,
+      })
+    })
+
+    test('a range that is backwards, too long or past the end is refused with its reason', async () => {
+      await refuses(extract(3, 2), 'page_range_invalid', pdf())
+      await refuses(extract(1, 31), 'page_range_too_long', pdf(TOO_LONG))
+      await refuses(extract(5, 6), 'page_range_out_of_bounds', pdf())
+    })
+
+    test('a PDF too long to preview can be cut, wherever its end is', async () => {
+      const { written } = await edit(extract(140, 142), pdf(TOO_LONG))
+
+      assert.lengthOf(written('media_decode_command'), 1)
+    })
+
+    test('only the opened PDF original it names can be cut', async () => {
+      await refuses(extract(1, 1), 'invalid_recipe_source', { photos: [{ n: 1 }] })
+      await refuses(extract(1, 1), 'invalid_recipe_source', pdf({ state: 'malformed' }))
+      await refuses(extract(1, 1), 'invalid_recipe_source', pdf({ state: null }))
+      const other = { source_digest: photoDigest(2) }
+      await refuses(extract(1, 1, other), 'invalid_recipe_source', pdf())
+    })
+
+    test('the same pages are cut once, unless the first attempt failed', async () => {
+      const made = (state: 'ready' | null | 'malformed') =>
+        pdf({}, { crops: [{ id: testId('c', 20), of: 1, recipe: pages(2, 3), state }] })
+
+      for (const [state, commands] of [
+        ['ready', 0],
+        [null, 0],
+        ['malformed', 1],
+      ] as const) {
+        const { written } = await edit(extract(2, 3), made(state))
+        assert.lengthOf(written('media_decode_command'), commands, String(state))
+      }
+    })
+
+    test('an extract, or a PDF too long to preview, can be attached whole', async () => {
+      const attach = (version_id: string) =>
+        ({
+          kind: 'select_attachment',
+          subject_id: PART,
+          mode: 'selected',
+          version_id,
+          destination: 'part_attachment',
+        }) as const
+      const extracted = pdf(TOO_LONG, {
+        crops: [{ id: ID, of: 1, recipe: pages(2, 3), state: 'ready' }],
+      })
+
+      for (const version of [ID, first.original]) {
+        const { written } = await edit(attach(version), extracted)
+        assert.strictEqual(written('media_attachment_selection')[0]!.version_id, version)
+      }
+      await refuses(attach(first.original), 'media_not_ready', pdf({ state: 'malformed' }))
+    })
+  })
+
   test('a repeated command gives its first answer, and changes nothing', async () => {
     const key = randomUUID()
     const input: MediaEditDto = { expected_revision: '4', change: { kind: 'group', label: 'Reel' } }

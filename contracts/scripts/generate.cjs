@@ -13,11 +13,17 @@ const {
   CREDENTIAL_COMMAND_BUDGET_MS,
   CREDENTIAL_SOCKET_MARGIN_MS,
   CREDENTIAL_CLIENT_MARGIN_MS,
+  DATASHEET_FETCH_BUDGET_MS,
+  DATASHEET_SOCKET_MARGIN_MS,
+  DATASHEET_CLIENT_MARGIN_MS,
 } = require('../src/index.ts')
 
 const SETUP_TIMEOUT_MS = 5000
 const CAPTURE_TIMEOUT_MS = 10000
 const MANUAL_TIMEOUT_MS = 45000
+// Outside the server's fetch and its connection's extra time, so the server's reason arrives first.
+const DATASHEET_FETCH_TIMEOUT_MS =
+  DATASHEET_FETCH_BUDGET_MS + DATASHEET_SOCKET_MARGIN_MS + DATASHEET_CLIENT_MARGIN_MS
 // Exceeds the server's 15-second bounded candidate snapshot plus its context fences.
 const CATALOGUE_SNAPSHOT_TIMEOUT_MS = 20000
 // Outside the server's wait and its connection's extra time, so the server's refusal arrives first.
@@ -550,6 +556,9 @@ async function main() {
         },
       },
       '/api/v1/batches/{batchId}/media/commands': { post: post('MediaEdit', 'MediaSnapshot') },
+      '/api/v1/batches/{batchId}/media/datasheets': {
+        post: post('MediaDatasheetFetch', 'MediaReceipt', '200', DATASHEET_FETCH_TIMEOUT_MS),
+      },
       '/api/v1/batches/{batchId}/media/originals': {
         post: {
           'x-intake-client': { timeoutMs: MANUAL_TIMEOUT_MS, errorMode: 'typed' },

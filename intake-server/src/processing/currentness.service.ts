@@ -21,6 +21,7 @@ import {
   selectEvidenceSourceIds,
   selectObservationVersion,
 } from './attempts/attempt-currentness.repository.ts'
+import { selectEvidenceLeadKnows } from './attempts/attempt-state.repository.ts'
 import { selectProposalKinds, selectProposalsVisible } from './proposals.repository.ts'
 import { selectLotSessionJobs } from './jobs/jobs.repository.ts'
 import { selectLineagesPinningProposals } from './inputs.repository.ts'
@@ -593,6 +594,21 @@ async function leadSession(client: PoolClient, batchId: string) {
   return rows.rows[0]?.id ?? null
 }
 
+/**
+ * Of the items removed or restored, those the lead is told of: its own to examine, and any it
+ * already has or was told was deleted. Both directions ask this, so it never last hears that a file
+ * is deleted when it is back.
+ */
+async function toldToLead(
+  client: PoolClient,
+  batchId: string,
+  lead: string,
+  { evidenceIds, leadEvidenceIds }: { evidenceIds: readonly string[]; leadEvidenceIds: string[] },
+) {
+  const { rows } = await selectEvidenceLeadKnows(client, batchId, lead, evidenceIds)
+  return new Set([...leadEvidenceIds, ...rows.map((row) => row.evidence_id)])
+}
+
 async function captureRevision(client: PoolClient, batchId: string) {
   const rows = await batchRevision(client, batchId)
   return rows.rows[0].revision
@@ -603,8 +619,9 @@ async function captureRevision(client: PoolClient, batchId: string) {
  * a cited version, an observation on one of its versions or one of its evidence notes, wherever the
  * proposal names it (its sources, its catalogue values or `relies_on`), is stale
  * with `evidence_removed`, and so is everything built on those. The Examine lead gets a batch
- * notice and the affected lots' Research and Images sessions a notice each, keyed by the revision
- * so a later removal after a restore is told again.
+ * notice naming those `toldToLead` gives, and one if it relied on any; the affected lots' Research
+ * and Images sessions get a notice each. Each is keyed by the revision, so a later removal after a
+ * restore is told again.
  */
 export async function evidenceRemoved(
   client: PoolClient,
@@ -612,6 +629,8 @@ export async function evidenceRemoved(
     batchId: string
     evidenceIds: readonly string[]
     lotIds: readonly string[]
+    /** Those that were the Examine lead's own (`isLeadEvidence`). */
+    leadEvidenceIds: string[]
     revision: string
   },
 ) {
@@ -651,14 +670,16 @@ export async function evidenceRemoved(
       relied.set(lineage, relied.get(lineage) ?? [])
     }
   }
-  if (lead) {
+  const leadTold = lead ? await toldToLead(client, input.batchId, lead, input) : new Set<string>()
+  if (lead && leadTold.size) {
     relied.set(lead, relied.get(lead) ?? [])
   }
-  const removed: RevisionChangeDto[] = input.evidenceIds.map((evidenceId) => ({
-    kind: 'evidence',
-    evidence_id: evidenceId,
-    removed: true,
-  }))
+
+  const removedOf = (lineage: string): RevisionChangeDto[] =>
+    input.evidenceIds
+      .filter((evidenceId) => lineage !== lead || leadTold.has(evidenceId))
+      .map((evidenceId) => ({ kind: 'evidence', evidence_id: evidenceId, removed: true }))
+
   const lineages = [...relied.keys()].sort()
   for (const lineage of lineages) {
     await notifyRevision(
@@ -672,7 +693,7 @@ export async function evidenceRemoved(
             ? 'The operator deleted evidence from this batch; observations on it no longer count. Revise the lots that relied on them.'
             : 'The operator deleted evidence this lot used; revise what relied on it.',
         changes: [
-          ...removed,
+          ...removedOf(lineage),
           ...(await staleChanges(client, relied.get(lineage)!, 'evidence_removed')),
         ],
       },
@@ -817,14 +838,16 @@ export async function observationCorrected(
 }
 
 /**
- * Restored items reach the Examine lead as new evidence, keyed by the restore revision: the
- * Examine trigger skips versions the lead has already seen, observed or pinned.
+ * Restored items `toldToLead` gives reach the Examine lead as new evidence, keyed by the restore
+ * revision: the Examine trigger doesn't repeat a version in the lead's manifest or an earlier notice.
  */
 export async function evidenceRestored(
   client: PoolClient,
   input: {
     batchId: string
     versions: readonly { evidenceId: string; versionId: string }[]
+    /** Those that are the Examine lead's own (`isLeadEvidence`). */
+    leadEvidenceIds: string[]
     revision: string
   },
 ) {
@@ -835,11 +858,15 @@ export async function evidenceRestored(
   if (!lead) {
     return []
   }
-  for (const version of input.versions) {
+  const told = await toldToLead(client, input.batchId, lead, {
+    evidenceIds: input.versions.map((version) => version.evidenceId),
+    leadEvidenceIds: input.leadEvidenceIds,
+  })
+  for (const version of input.versions.filter(({ evidenceId }) => told.has(evidenceId))) {
     await evidenceNotice(client, lead, `restored:${version.evidenceId}:${input.revision}`, {
       evidence_id: version.evidenceId,
       version_id: version.versionId,
     })
   }
-  return [lead]
+  return told.size ? [lead] : []
 }

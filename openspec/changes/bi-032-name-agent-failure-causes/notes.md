@@ -1157,7 +1157,7 @@ Each copy runs one probe. No new event class was found.
 - **Reproduced first.** With the limit switched off, one unread message ran all seven turns the test allows. With it on, three.
 - **Reach.** A host CLI that crashes, a failed delivery on either route, and a VM turn the coordinator stopped for what its guest sent. A CLI crash the VM guest reports already failed the session on its first turn. A lost VM worker also woke the session without a limit, and still does.
 - **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down, the app's or its own on the VM.
-- **Migration number.** Written as `0099` and renumbered `0100` when `main` was merged, since #1434 took `0099` first.
+- **Migration number.** Written as `0099` and renumbered `0101` as `main` was merged, since #1434 took `0099` and #1462 took `0100` first.
 
 ### Review round 1 (Codex, `90ae3c208`)
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { validate, type MediaReceiptDto } from '@invimport/contracts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
@@ -13,6 +13,72 @@ import { inspectMediaType, retainBlob } from './blobs/blob-reference.service.ts'
 import { advanceMediaRevision, lockMediaBatch, requireUploadCapacity } from './batches.service.ts'
 
 export const DECODER_BUILD = 'bench-media-decoder/1'
+
+/**
+ * Keeps a new original and queues its decode, under the batch's media lock. `source` is where a
+ * fetched file came from.
+ */
+export async function retainOriginal(
+  client: PoolClient,
+  binding: CaptureBinding,
+  store: BlobStore,
+  streamId: string,
+  file: {
+    batchId: string
+    label: string
+    bytes: Buffer
+    source?: { sourceUrl: string; fetchedAt: Date }
+  },
+) {
+  const { batchId, label, source } = file
+  const blob = await store.publish(client, file.bytes)
+  await retainBlob(client, blob)
+  const evidenceId = randomUUID()
+  const versionId = randomUUID()
+  const mediaType = inspectMediaType(file.bytes)
+  await insertEvidence(client, {
+    id: evidenceId,
+    batchId,
+    label,
+    actorId: binding.actorId,
+    ...source,
+  })
+  await insertVersion(client, {
+    id: versionId,
+    batchId,
+    evidenceId,
+    kind: 'original',
+    blobDigest: Buffer.from(blob.digest, 'hex'),
+    mediaType,
+    actorId: binding.actorId,
+  })
+  await insertDecodeCommand(client, { id: randomUUID(), batchId, versionId, build: DECODER_BUILD })
+  await advanceMediaRevision(client, batchId)
+  const receipt: MediaReceiptDto = {
+    status: 'retained',
+    batch_id: batchId,
+    evidence_id: evidenceId,
+    version: {
+      id: versionId,
+      evidence_id: evidenceId,
+      kind: 'original',
+      digest: blob.digest,
+      byte_size: blob.size,
+      media_type: mediaType,
+      state: 'queued',
+      decoder_build: null,
+      recipe: null,
+      pages: [],
+    },
+  }
+  await appendEvent(client, streamId, 'media_retained', {
+    batch_id: batchId,
+    evidence_id: evidenceId,
+    version_id: versionId,
+  })
+  validate('MediaReceipt', receipt)
+  return receipt
+}
 
 export function mediaService(pool: Pool, binding: CaptureBinding, store: BlobStore) {
   return {
@@ -52,57 +118,11 @@ export function mediaService(pool: Pool, binding: CaptureBinding, store: BlobSto
           async () => {
             const capture = await lockMediaBatch(client, binding, batchId, expectedRevision)
             await requireUploadCapacity(client, batchId)
-            const blob = await store.publish(client, bytes)
-            await retainBlob(client, blob)
-            const evidenceId = randomUUID()
-            const versionId = randomUUID()
-            const mediaType = inspectMediaType(bytes)
-            await insertEvidence(client, {
-              id: evidenceId,
+            return retainOriginal(client, binding, store, capture.streamId, {
               batchId,
               label,
-              actorId: binding.actorId,
+              bytes,
             })
-            await insertVersion(client, {
-              id: versionId,
-              batchId,
-              evidenceId,
-              kind: 'original',
-              blobDigest: Buffer.from(blob.digest, 'hex'),
-              mediaType,
-              actorId: binding.actorId,
-            })
-            await insertDecodeCommand(client, {
-              id: randomUUID(),
-              batchId,
-              versionId,
-              build: DECODER_BUILD,
-            })
-            await advanceMediaRevision(client, batchId)
-            const receipt: MediaReceiptDto = {
-              status: 'retained',
-              batch_id: batchId,
-              evidence_id: evidenceId,
-              version: {
-                id: versionId,
-                evidence_id: evidenceId,
-                kind: 'original',
-                digest: blob.digest,
-                byte_size: blob.size,
-                media_type: mediaType,
-                state: 'queued',
-                decoder_build: null,
-                recipe: null,
-                pages: [],
-              },
-            }
-            await appendEvent(client, capture.streamId, 'media_retained', {
-              batch_id: batchId,
-              evidence_id: evidenceId,
-              version_id: versionId,
-            })
-            validate('MediaReceipt', receipt)
-            return receipt
           },
         ),
       )

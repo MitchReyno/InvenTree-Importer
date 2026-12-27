@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { previewImage, shownVersion } from '#/media/images'
+import { isUnpreviewed, versionStateText } from '#/media/page-extract'
 import { CAPTURE_MIN_RATIO, stripTile } from '#/media/photo-frame'
 import { belowCondition, EVIDENCE_ROW, EvidenceTile, type PreviewState } from '#/components/ui'
 import { breakpoint } from '#/theme/generated/tokens'
@@ -61,6 +62,9 @@ export function EvidenceFileTile(props: EvidenceFileTileProps) {
       note={evidence.note?.text}
       kind={version?.media_type === 'application/pdf' ? 'document' : 'photo'}
       state={previewState(version)}
+      noPreview={
+        version && isUnpreviewed(version) ? `This file is ${versionStateText(version)}.` : undefined
+      }
       selectable={props.selectable}
       selected={props.selected}
       onSelect={props.onSelect}
