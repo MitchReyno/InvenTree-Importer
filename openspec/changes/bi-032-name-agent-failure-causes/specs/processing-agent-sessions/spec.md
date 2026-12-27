@@ -333,7 +333,7 @@ A guest SHALL send a refusal only to a coordinator that asked for one, as one co
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry when the probe or a re-sent command reads it, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present and valid for that entry when the probe or a re-sent command reads it, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
 #### Scenario: Final report lost after a failure with a cause
 
@@ -391,21 +391,15 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 #### Scenario: The cause can't be recorded
 
-- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk (writing, syncing or renaming it fails, including when every byte was written but syncing the file failed), so no record reaches its final name
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
-- **THEN** the outcome is still recorded, neither uses the cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
-
-#### Scenario: A confirmed cause whose directory entry can't be confirmed
-
-- **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync failed, so it logged a fixed event with a reason and no detail text and tried to remove the name, best effort
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
-- **THEN** both use only what is at the final name when they read: a valid record there, because the removal failed or a crash undid a removal whose directory sync failed, gives the outcome with that cause, since its contents were confirmed; no record there, because the removal took effect or a crash lost the name, gives the outcome alone, as before
+- **GIVEN** a failed turn whose outcome is recorded, and a guest that can't write its cause, or can't within the short time its report waits
+- **WHEN** the turn ends
+- **THEN** the final report is sent with the cause, the guest logs a fixed event with a reason, and a later probe or re-sent command that finds no valid record settles the turn from its outcome alone, as before
 
 #### Scenario: Interrupted while recording
 
-- **GIVEN** a guest that stops after recording a turn's cause but before its outcome
+- **GIVEN** a guest that stops after recording a turn's outcome, before or while it records the cause
 - **WHEN** the journal probe reads the entry
-- **THEN** the entry is incomplete and the turn awaits reconciliation, as before
+- **THEN** the turn settles from its outcome alone, as before
 
 ### Requirement: A session whose turns keep crashing fails
 

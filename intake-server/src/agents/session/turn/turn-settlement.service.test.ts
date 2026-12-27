@@ -121,7 +121,12 @@ describe('turn-settlement', () => {
       return crashedTurnsAfter(end, 2)
     }
 
-    for (const error of [crash, undelivered, crashedAtStartup]) {
+    // A VM turn whose worker is gone with no recorded outcome, as the coordinator reports it.
+    const vmWorkerGone = new NativeSessionError('agent_process_failed', {
+      cause: new NativeSessionError('agent_vm_unavailable'),
+    })
+
+    for (const error of [crash, undelivered, crashedAtStartup, vmWorkerGone]) {
       assert.strictEqual(after(error, RUNNING), 3)
       assert.strictEqual(after(error, SHUTDOWN), 2)
       assert.strictEqual(after(error, CANCELLED), 2)
