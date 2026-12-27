@@ -674,10 +674,10 @@ export async function evidenceRemoved(
 
 /**
  * The operator corrected an observation at `revision`. Every current proposal relying on it is
- * stale (`operator_correction`), with what relies on it, and the batch's lead, the observation's lot's sessions and those proposals' sessions are each told once, naming
- * what changed before and after. A count or same-item mark leaves the lot's identity current, and
- * is told only to the lead and the sessions whose work it staled. The lead is woken by it, as by
- * any unread item.
+ * stale (`operator_correction`), with what relies on it, and the batch's lead, the observation's
+ * lot's sessions and those proposals' sessions are each told once, naming what changed before and
+ * after. A count or same-item mark leaves the lot's identity current, and is told only to the lead
+ * and the sessions whose work it staled. The lead is woken by it, as by any unread item.
  */
 export async function observationCorrected(
   client: PoolClient,

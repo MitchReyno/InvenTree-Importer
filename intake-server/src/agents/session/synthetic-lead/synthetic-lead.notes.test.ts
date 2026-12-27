@@ -138,43 +138,16 @@ describe('synthetic-lead.notes', () => {
     })
   }
 
-  test('a reading from a photo with no sealed note is not cited once its note changes', async () => {
+  test('a reading from a label is not cited once the operator writes a note for its photo', async () => {
     await withCwd(async (cwd) => {
-      const delivered: Photo = {
-        evidenceId: randomUUID(),
-        versionId: randomUUID(),
-        note: PHOTO.note,
-      }
-      const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
-      const notes: Record<string, string> = {}
-      const { call: scripts, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
-        recordReplies: [
-          { ok: true, id: sealedReading, revision: '2' },
-          { ok: true, id: deliveredReading, revision: '2' },
-        ],
-        notes,
-      })
-      // Review corrects the delivered photo's note once it is recorded.
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        if (tool === 'record_observation' && args.evidence_version_id === delivered.versionId) {
-          notes[delivered.versionId] = 'LED 0603 red ×9'
-        }
-        return reply
-      }
-      const notice = {
-        id: randomUUID(),
-        seq: '1',
-        kind: 'evidence',
-        payload: { evidence_id: delivered.evidenceId, version_id: delivered.versionId },
-      }
+      const unannotated = labelled(2, 'LED 0603 red')
+      const { batch, turn } = leadOn([photo(1, 'LED 0603 red'), unannotated], cwd)
+      // Both readings are recorded by the time the lead forms their lot.
+      batch.reviewBefore(proposesLot, () => batch.editNote(unannotated, 'LED 0805 red'))
 
-      await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice])
+      await turn()
 
-      const cited = (proposals[0].markings as { observation_id: string }[]).map(
-        (marking) => marking.observation_id,
-      )
-      assert.deepEqual(cited, [sealedReading])
+      assert.deepEqual(batch.summary().proposals, ['identity L1 set 2 [photo1@2]'])
     })
   })
 

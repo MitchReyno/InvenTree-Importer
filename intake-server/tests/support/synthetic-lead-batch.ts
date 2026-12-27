@@ -50,7 +50,8 @@ import { syntheticLeadTurn } from '#/agents/session/synthetic-lead/synthetic-lea
  * - A facts record carrying a quantity sets its lot's estimate and basis at the next revision,
  *   unless they are unchanged (`agents/tools/handlers.service.ts` `leadEstimate`; `capture/evidence-observations.service.ts`
  *   `recordLotEstimate`). It makes the lot's earlier facts record stale, with no notice
- *   (`processing/stable-identity.service.ts` `supersedeEarlierFacts`).
+ *   (`processing/stable-identity.service.ts` `supersedeEarlierFacts`). An identity does the same to the
+ *   lot's earlier ones (`retireEarlierIdentities`).
  * - Review removing a photo, or undoing that, advances the media revision and leaves the Capture
  *   revision the lead reads (`media/edit.service.ts`, `media/batches.service.ts` `advanceMediaRevision`). It
  *   tells the lead with the evidence removed and the proposals made stale, naming the Capture
@@ -628,11 +629,9 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
       .sort()
     const cites = `set ${set ? String(set.version) : '-'} [${[...new Set(read)].join(' ')}]`
     const id = nextId('b')
-    if (!identity) {
-      for (const earlier of proposals) {
-        if (earlier.schema === 'examine-facts/1' && earlier.subject === proposal.subject_id) {
-          earlier.stale = true
-        }
+    for (const earlier of proposals) {
+      if (earlier.schema === proposal.schema_version && earlier.subject === proposal.subject_id) {
+        earlier.stale = true
       }
     }
     accepted.push(proposal)

@@ -14,7 +14,7 @@ Native agent sessions reuse Processing attempts, currentness, human questions an
 
 One settings row, with one provider row each for Claude and Codex, belongs to the configured operator, target and target context, and applies across batches.
 No billable model is selected implicitly. Expected-revision writes preserve concurrent edits. Each new native attempt seals the provider, authentication mode, requested model, effort and settings revision resolved for its stage (`resolve-selection.ts`) in its immutable input.
-An operator-started attempt reads the settings under a shared lock; the Examine trigger and a stable identity's successors, which run as the agent writer, read them once without a lock and seal that same read into every attempt they queue.
+An operator-started attempt reads the settings under a shared lock; the Examine trigger, which runs as the agent writer, reads them once without a lock and seals that same read into every attempt it queues. Match queues Research and Images when an outcome settles, also without a lock: it reads the settings once for the jobs it replaces and once for new ones.
 Default changes neither rewrite nor invalidate an existing attempt.
 
 Examine, Research and Images may each have their own instructions (`stage_instructions`, migration `0045`), up to 1,000 characters each, counted in code points on save.

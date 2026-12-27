@@ -158,8 +158,9 @@ export async function prepareSessionAttempt(
 }
 
 /**
- * Seals the input with its stage pack's digest and the brief, assembled now from retained state. As many brief pages as fit stay in the manifest under the retained-input cap;
- * the rest go to the input's page store.
+ * Seals the input with its stage pack's digest and the brief, assembled now from retained state. As
+ * many brief pages as fit stay in the manifest under the retained-input cap; the rest go to the
+ * input's page store.
  */
 async function sealStageInput(
   client: PoolClient,

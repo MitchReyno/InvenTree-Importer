@@ -456,8 +456,8 @@ describe('synthetic-lead.resume', () => {
     assert.deepEqual(batch.summary().proposals, [
       'identity L1 set 2 [photo1@2 photo2@3] stale',
       'estimate L1 5 set 2 [photo1@2 photo2@3] stale',
-      'identity L1 set 2 [photo1@2]',
-      // Replaced by the next facts record.
+      // Each replaced by the next one of its kind.
+      'identity L1 set 2 [photo1@2] stale',
       'estimate L1 5 set 2 [photo1@2] stale',
       'identity L1 set 2 [photo1@2 photo2@3]',
       'estimate L1 5 set 2 [photo1@2 photo2@3]',

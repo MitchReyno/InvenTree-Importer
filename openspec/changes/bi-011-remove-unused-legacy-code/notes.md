@@ -717,6 +717,13 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Before round 2.** The fixes change comments, guides, fixtures and tests only. Searched the guides, sources and tests again for Inventory's prerequisites, pipeline versions, the retired profiles and earlier batches. Projected the frontend's batch with its Match read as well as without: the records are the same. Ran the Records tests with every output validated, which also caught a price the contract refuses and a list longer than one proposal may hold.
 
+- **Round 2** (`dc1dd8ec3`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid: the agents guide still said a stable identity queues Research and Images, and the PR's review and verification text was not filled in. Of five smaller ones:
+  - Introduced: no test covered a reading from a label once the operator writes that photo's note, as the removed count tests had. One does now. Four comments are wrapped again.
+  - Pre-existing, fixed here: the simulated batch kept a replaced identity current, and the processing guide left Match out of regrouping.
+  - The older checkpoint shapes stay with PR-O.
+
+- **Before round 3.** Took out the comparison the new test covers: only that test failed. The simulated batch now makes earlier records of the same kind stale, as `retireEarlierIdentities` and `supersedeEarlierFacts` do; one expected state changed, and all 159 scripted-lead tests pass, the seeded sequences included. Read `settleOutcomeStages` for the guide's new sentence.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

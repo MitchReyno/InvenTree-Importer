@@ -76,8 +76,9 @@ export async function sessionSlotsToSpare(client: PoolClient, config: Processing
 /**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
  * are serialized, the limit is read on each claim, and queued sessions start oldest first,
- * Examine lead sessions before per-lot ones. Lowering the limit only stops new claims. `vmCapacity` reads the turns the agent VM holds, which lower the limit for VM
- * sessions; it is read once the claims are serialized, so a claim never uses an older value.
+ * Examine lead sessions before per-lot ones. Lowering the limit only stops new claims. `vmCapacity`
+ * reads the turns the agent VM holds, which lower the limit for VM sessions; it is read once the
+ * claims are serialized, so a claim never uses an older value.
  */
 export async function claimSessionSlot(
   client: PoolClient,

@@ -44,9 +44,9 @@ export type MatchGate =
  * held, Capture still binds the lot as Match last saw it, the lot has an outcome that runs the
  * stage, and, for sealed work, it was sealed under that outcome and binding. A changed binding
  * waits for the search the Match sweep requests for it. Work sealed without a Match outcome never
- * starts; a lot Match has never seen is allowed only where nothing is sealed yet, as at Start. A doubtful MPN or manufacturer whose outcome is held holds full work too, with the
- * settings as they are now. A read only; claim, resume, Start and replacement each check it in
- * their own transaction.
+ * starts; a lot Match has never seen is allowed only where nothing is sealed yet, as at Start. A
+ * doubtful MPN or manufacturer whose outcome is held holds full work too, with the settings as they
+ * are now. A read only; claim, resume, Start and replacement each check it in their own transaction.
  */
 export async function matchGate(
   client: PoolClient,
