@@ -21,6 +21,7 @@ import {
 import { acceptsNamedRecord, applyCreateAnswer } from './answer-apply.service.ts'
 import { checksRecord, isCreateAnswer, recordToCheck } from './create-answers.ts'
 import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { earlierStockAbsent } from './earlier-stock.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditions } from './effects-preconditions.service.ts'
@@ -74,6 +75,7 @@ export async function applySupportedEffects(
     throw new Error('recovery_scope_mismatch')
   }
   const context: SupportedJournalContext = { pool: deps.pool, runId, plan, health }
+  const earlierClaims = claimsReader(deps.pool)
   for (const step of orderedSteps(plan)) {
     const recovery = selected.find((row) => row.operationKey === effectStepKey(step))
     if (recoveryIds.length && !recovery) {
@@ -218,7 +220,7 @@ export async function applySupportedEffects(
       }
     }
     if (!('kind' in step)) {
-      const next = await earlierStockAbsent(deps, context, transport, step, recovery)
+      const next = await earlierStockAbsent(deps, context, transport, step, recovery, earlierClaims)
       if (next === 'stop') {
         break
       }

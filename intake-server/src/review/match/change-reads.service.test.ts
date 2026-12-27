@@ -200,7 +200,7 @@ describe('change-reads.service', () => {
     const held = target({ parameters: [{ ...row, data: '4.7 kΩ' }] })
     const reads = { part: '144', parameters: [change], companies: [] }
     await readChangeFacts(held.reader, reads, DEADLINE)
-    assert.deepEqual(held.read, ['list_part_parameters', 'part'])
+    assert.deepEqual(held.read, ['list_part_parameters'])
 
     const companies = target()
     await readChangeFacts(

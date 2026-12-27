@@ -328,6 +328,8 @@ describe('stage-plan.service', () => {
       assert.isEmpty(held.gapsFills)
       const changed = await plan([holding('expected')], { confirmed, madeBefore })
       assert.deepEqual(changed.codes, [['parameter_fill_no_longer_missing', LOTS[0]]])
+      const unread = await plan([holding('unknown')], { confirmed, madeBefore })
+      assert.deepEqual(unread.codes, [['inventory_read_unavailable', LOTS[0]]])
       assert.isEmpty((await plan([facts()], { files: [pdf], madeBefore })).codes)
     })
 

@@ -8,8 +8,8 @@ import { linesNeeding } from './needing-lines.ts'
 import { catalogueCreateKey } from './catalogue-plan.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
 
-const lines = (plan: EffectsPlan, key: string) =>
-  linesNeeding(plan, key).map((line) => line.operationKey)
+const lineKey = (line: EffectsPlan['operations'][number]) => line.operationKey
+const lines = (plan: EffectsPlan, key: string) => linesNeeding(plan, key).map(lineKey)
 
 describe('needing-lines', () => {
   test('a step goes with the lines of its Part, of what needs it, or its own', () => {
@@ -36,8 +36,8 @@ describe('needing-lines', () => {
     for (const key of [keys.existingImage, keys.datasheetFill, keys.parameterFill]) {
       assert.deepEqual(lines(plan, key), existing)
     }
-    // A supplier no Part of the plan uses.
-    assert.isEmpty(lines(plan, keys.createCompany))
+    // Whether or not a Part uses it, as here.
+    assert.deepEqual(lines(plan, keys.createCompany), plan.operations.map(lineKey))
   })
 
   test('a new catalogue record goes with every line its Part or change is for', () => {

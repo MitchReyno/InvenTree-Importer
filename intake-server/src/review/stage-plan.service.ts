@@ -30,10 +30,10 @@ import {
   parameterStateIssues,
   templateNames,
   undoneIssue,
+  undoneValue,
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
-import { shortened } from './catalogue-material.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
 /**
@@ -424,23 +424,29 @@ export async function stageScope(
           continue
         }
         const missing = known.missing.find((item) => item.template === confirmed.template)
-        const read = facts.changes?.parameters.find((item) => item.template === confirmed.template)
+        const read = facts.changes?.parameters.find(
+          (item) => item.template === confirmed.template,
+        ) ?? { template: confirmed.template, state: 'unknown' as const }
         const made = madeBefore(lotId).parameter(
           facts.target.pk,
           confirmed.template,
           confirmed.value,
         )
-        if (made && !missing && read?.state === 'held') {
+        if (made && !missing && read.state === 'held') {
+          continue
+        }
+        if (made && !missing && read.state === 'unknown') {
+          states.push(read)
           continue
         }
         if (made && missing && !made.confirmedSince) {
-          const name = `“${shortened(confirmed.value)}” for ${namedParameters([confirmed.template], nameOf)}`
+          const name = undoneValue(confirmed.value, confirmed.template, nameOf)
           gone.push({ name, made })
           continue
         }
         if (missing) {
           if (changesExistingParts) {
-            states.push(read ?? { template: confirmed.template, state: 'unknown' })
+            states.push(read)
           }
           parameters.push({
             lotId,
@@ -454,7 +460,7 @@ export async function stageScope(
           staleTemplates.push(confirmed.template)
         }
       }
-      issues.push(...parameterStateIssues(lotId, states, nameOf), ...undoneIssue(lotId, gone))
+      issues.push(...parameterStateIssues(lotId, states, nameOf), ...undoneIssue(lotId, gone, true))
       if (staleTemplates.length) {
         issues.push(
           issue(

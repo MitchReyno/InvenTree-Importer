@@ -4,7 +4,7 @@ import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-pla
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
-import { claimsReader } from '#/execution/claims.service.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { confirmationTimes } from '#/capture/reads.service.ts'
 import type { CompanyChoice } from './existing-part-choices.ts'
 import type { ManualMaterial } from './model.ts'
@@ -122,15 +122,16 @@ export async function madeByEarlierRounds(
   targetId: string,
   batchId: string,
   { effects }: Pick<ManualMaterial, 'effects'>,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<(lotId: string) => MadeByLot> {
-  const chains = await claimsReader(client).lots(
+  const chains = await claims.lots(
     targetId,
     effects.map((effect) => effect.contribution_key),
   )
   const made = new Map<string, (MadeStep & { runId: string })[]>()
   for (const effect of effects) {
-    const claims = chains.get(effect.contribution_key)?.claims ?? []
-    const steps = claims.flatMap(({ plan, states, runId }) =>
+    const rounds = chains.get(effect.contribution_key)?.claims ?? []
+    const steps = rounds.flatMap(({ plan, states, runId }) =>
       isEffectsPlan(plan) ? madeSteps(plan, states).map((step) => ({ ...step, runId })) : [],
     )
     if (steps.length) {

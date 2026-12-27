@@ -277,13 +277,19 @@ A run SHALL claim each lot, Part, draft and upload it was approved for. Once the
 
 ### Requirement: Changes an earlier round already made
 
-A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
+A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it, on every plan version that made it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
 
 #### Scenario: Changes made, stock refused
 
 - **GIVEN** round 1 changed a parameter, filled another and added a supplier part to a lot's Part, and InvenTree refused its stock
 - **WHEN** the lot is corrected and prepared again
 - **THEN** the plan holds the stock and none of the three changes.
+
+#### Scenario: Fill made on a version without changes
+
+- **GIVEN** a deployment that prepares `/3` or `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and not the fill, and approval accepts it.
 
 #### Scenario: Undone in InvenTree
 

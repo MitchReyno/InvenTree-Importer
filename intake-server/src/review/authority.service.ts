@@ -1,3 +1,4 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
@@ -113,11 +114,13 @@ export async function historyIssues(
   source: Parameters<typeof stockSourceHistory>[1],
   material: ManualMaterial,
   activeRunId: string | null,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<ManualIssueDto[]> {
   const history = await stockSourceHistory(
     client,
     source,
     material.effects.map((value) => value.contribution_key),
+    claims,
   )
   const issues: ManualIssueDto[] = []
   const blocking = history.runs.find(

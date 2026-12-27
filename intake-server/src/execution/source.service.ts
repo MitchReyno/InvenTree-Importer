@@ -3,7 +3,7 @@ import { id, CAPABILITY, EXECUTOR_BUILD } from './plan.ts'
 import { snapshot, type StockSnapshot } from './authority.service.ts'
 import { selectDeploymentWithTarget } from './deployments.repository.ts'
 import { insertSourceGuard, lockSourceGuard, selectSourceGuard } from './guards.repository.ts'
-import { claimsReader } from './claims.service.ts'
+import { claimsReader, type ClaimsReader } from './claims.service.ts'
 import { selectSourceRunHistory } from './runs.repository.ts'
 import { selectSourceOriginalKey } from './sources.repository.ts'
 import { lockTargetRevision } from '#/db/targets.repository.ts'
@@ -34,13 +34,14 @@ export async function stockSourceHistory(
   client: PoolClient,
   source: OriginalSource,
   contributionKeys: string[],
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const previousResult = await selectSourceRunHistory(client, source)
   const runs: StockSnapshot[] = []
   for (const previous of previousResult) {
     runs.push(await snapshot(client, previous.id))
   }
-  const lots = await claimsReader(client).lots(source.targetId, contributionKeys)
+  const lots = await claims.lots(source.targetId, contributionKeys)
   const guardResult = await selectSourceGuard(client, source)
   return {
     runs,

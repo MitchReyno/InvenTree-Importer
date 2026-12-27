@@ -122,6 +122,12 @@ describe('preparing again what a settled round never made', () => {
       ...valueChange({ pk: 1, template: power, data: 'x' }, '0.1 W'),
       expected: undefined,
     }
+    const match = async () => {
+      const lots = { lot_ids: [batch.a] }
+      const path = `/batches/${batch.batchId}/match/checks`
+      assert.strictEqual((await batch.fixture.http(path, lots)).status, 202)
+      await batch.decide(batch.a)
+    }
     await accepted(fill)
     await price(REFUSED_PRICE)
     const first = await round()
@@ -134,9 +140,16 @@ describe('preparing again what a settled round never made', () => {
     await fake.changeOwnRecord('parameter', filled.remotePks[0]!)
     assert.deepEqual(await batch.codes(), ['parameter_fill_no_longer_missing'])
 
+    // Match's search sees it filled, so only another offers it again.
+    await match()
     await fake.deleteOwnRecord('parameter', filled.remotePks[0]!)
     assert.deepEqual(await batch.codes(), ['made_change_undone'])
-    await accepted({ ...fill, base: '0.1 W' })
+    assert.include((await batch.issues())[0]!.message, 'check Match again')
+
+    await accepted({ ...fill, value: null, base: '0.1 W' })
+    assert.strictEqual(await batch.refused({ ...fill, base: null }), 'fill_template_not_missing')
+    await match()
+    await accepted({ ...fill, base: null })
     assert.include(await planned(), 'parameter_fill')
   })
 })

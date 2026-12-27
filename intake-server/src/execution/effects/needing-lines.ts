@@ -15,13 +15,16 @@ function partOf(plan: EffectsPlan, effect: EffectOperation) {
 
 /**
  * The stock lines a step was planned for: its own, those that need the record it makes, and those
- * of the Part it, or a step that needs it, writes to. Only their lots can bring it into a later
- * round.
+ * of the Part it, or a step that needs it, writes to. The batch's new supplier goes with every
+ * line, needed or not. Only their lots can bring the step into a later round.
  */
 export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   const step = plan.effects.find((effect) => effect.operationKey === operationKey)
   if (step && isStockStepKind(step.kind)) {
     return plan.operations.filter((line) => step.dependencies.includes(line.operationKey))
+  }
+  if (step?.kind === 'create_company') {
+    return plan.operations
   }
   const reached = new Set([operationKey])
   // Steps come after the ones they need, so one pass follows a whole chain.

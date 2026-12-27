@@ -2017,3 +2017,54 @@ On `52f3acff0`, reading the claims, guards, approval, preparation and page facts
 - **Two approvals at once:** the source guard refuses one, and behind it the database's unique key.
 - **A found item that isn't the lot's:** nothing is sent. The way on is to add the lot as a new one.
 - **A file stored under a changed name:** matched by its suffix.
+
+### Review round 1 of task 15 (2026-12-27)
+
+On `52f3acff0`. Nothing blocking. All are Introduced by task 15, and all are fixed or recorded here.
+
+| Finding                                                                                                         | Decision                                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **N1.** On `/3` and `/4` a value an earlier round filled still blocked the lot                                  | Fixed. Preparation reads the Part's parameters on every version, but where a deployment can't change existing Parts only for fills an earlier round made. Approval uses the same stored read. Plan bytes are unchanged. A failed read now says InvenTree couldn't be read, not that the value isn't missing |
+| **N2.** `made_change_undone` said to confirm again, but the editors turn the button off for an unchanged value  | Fixed in words: clear it, then confirm it. A fill also needs "check Match again", since Records takes a fill only for a parameter Match's last search found missing. The page change is in task 16. The message could also pass 256 characters, so its value is cut shorter                                 |
+| **N3.** A refused new supplier never said it can be prepared again                                              | Fixed. The batch's supplier goes with every line. It is the only draft that does: a new location is in the plan only for a line that uses it, and a catalogue draft only for a Part or change that needs it                                                                                                 |
+| **N4.** The look for earlier stock misses an item someone moved, used some of or rebatched                      | Accepted, and written down as the fourth gap in `claims.md` and D12                                                                                                                                                                                                                                         |
+| **N5.** Each part of a preparation made its own claims reader, and the look before a create decoded every claim | Fixed, with counts below. Reservation still reads afresh, since it is the last check before the write                                                                                                                                                                                                       |
+| **N6.** `last_round` brings the operator review nearer its 245,760-byte limit (`operator_review_capacity`)      | Accepted for now. About 600 bytes a lot. The coordinator files the issue                                                                                                                                                                                                                                    |
+
+**Shared cause of N1 and N3:** a rule checked only for the kinds and versions the tests drove. `prepare-selection.service.released-kinds.integration.test.ts` now runs `/3`, `/4` and `/5`, with an existing and a new Part, and every kind of step each version plans. After each of two rounds it compares, for every step, "never made" with `may_prepare_again`, the next plan, approval, `prepared_again` and Records' `last_planned`. It failed for N3 in all six cases and then for N1 on `/3` and `/4`, before the fixes. The kinds are a typed record, so a new kind needs a row to compile.
+
+**Images and datasheets don't have N1's gap.** Whether the Part has one is read with the lot's Match facts, on every version. The table shows it.
+
+**Found by the table:** when a round made a new Part that Match searches for by number, and not its stock, the next preparation gives `match_part_not_covered`. The operator decides again in Match and adds the stock to that Part, which works. "New Part" is refused there. The rule is Pre-existing (Match's validation covers only what its question showed) and also meets a second lot on the same draft. Task 15 makes it a common step for a released lot. Nothing is made twice. Task 16 must send the operator there.
+
+**Kept as found.** An image or changed value whose write was lost and then kept as found isn't "never made", so its run doesn't offer it again. The next round still sends it while it is confirmed and InvenTree lacks it, as D12's table says.
+
+**Searches,** each over `intake-server/src`:
+
+- `existingPartChangesAdmitted`, `isRealServerVersion`, `FIFTH_EFFECTS_VERSION` and `changesExistingParts`: only the change reads limited a rule about earlier rounds to one version.
+- `linesNeeding`: one caller, the page facts.
+- `undoneIssue`: three callers. Values and company parts keep "confirm it after that"; fills add the Match check. `Confirm it again` elsewhere is `existing_value_changed`, where the changed value turns the button on.
+- `claimsReader(`: preparation and approval now make one each. The rest make one for a read of their own.
+
+**N5's counts,** in queries for ten lines of one Part on `/5`, with the test's fake server's own included. A first round isn't changed by the reader, except for the look before a create.
+
+| Step of the round            | First round, before | First round, after | Eleventh round, before | Eleventh round, after |
+| ---------------------------- | ------------------- | ------------------ | ---------------------- | --------------------- |
+| Prepare                      | 1,827               | 1,827              | 3,347                  | 3,257                 |
+| Approve                      | 319                 | 319                | 929                    | 839                   |
+| Apply (first round: refused) | 4,347               | 4,257              | 92,317                 | 91,436                |
+
+So a claims reader costs about nine queries for each earlier round, and sharing one is a small saving. Applying costs far more, and not because of claims: a first round of ten accepted lines takes 19,127 queries, and 10,680 of those check the gate's witnesses against the database. Each health check reads every witness the gate holds, so the cost grows with every write ever made. That is Pre-existing.
+
+**Impact check and pass before round 2.** Readers of what changed: approval reads the stored change facts and the same "made" answer, so it agrees with preparation. The page facts take their lines from `linesNeeding`. Tried:
+
+- **A made fill whose Part can't be read, on any version:** blocked with `inventory_read_unavailable`, not told to clear it.
+- **A made fill someone changed to another value:** still `parameter_fill_no_longer_missing`.
+- **A fill checked in Match while filled, then emptied:** clearing and confirming is refused with `fill_template_not_missing`, and works after another check. So the message names the check.
+- **Changes confirmed on `/5`, then prepared on `/4`:** not read, and refused by `existing_part_change_unavailable` as before.
+- **One claims reader across a transaction:** the source is locked before its first read, and reservation makes its own.
+- **One reader across the lines of an apply:** only earlier rounds are used from it. "Nothing was made" is final, and no earlier round can recover while this one holds the source.
+- **A refused supplier whose lines are all in InvenTree:** no `may_prepare_again`, though a lot not yet in any round would bring it. Task 16 must not say there is no way on.
+- **A Part with more than 100 parameters:** a made fill beyond the first page is still called no longer missing. Clearing it is safe, since InvenTree has it.
+
+**Times.** The table test takes 96 s here with the machine at a load of 10, so perhaps 50 to 70 s in CI, where it hasn't run. Each new unit test file takes under 0.8 s alone.

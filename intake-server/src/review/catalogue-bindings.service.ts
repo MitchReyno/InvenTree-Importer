@@ -19,6 +19,7 @@ import {
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
 import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
 
@@ -45,6 +46,7 @@ export async function knownCatalogueBindings(
   source: { targetId: string; originalSourceKey: string },
   material: Pick<ManualMaterial, 'catalogue' | 'partChanges'>,
   parts: readonly PartBinding[],
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<KnownCatalogue> {
   const records = new Map(material.catalogue.map(({ record }) => [record.draftId, record]))
   const known = new Map<string, CatalogueBinding>()
@@ -58,7 +60,7 @@ export async function knownCatalogueBindings(
     }
     const record = records.get(draftId) ?? fail('catalogue_draft_missing', 409)
     const specDigest = catalogueSpecDigest(record.spec)
-    const found = await findPriorRecord(client, source, {
+    const found = await findPriorRecord(claims, source, {
       draftId,
       operationKey: catalogueCreateKey(record),
       specDigest,

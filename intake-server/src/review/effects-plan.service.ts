@@ -9,7 +9,7 @@ import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { plannedStockDetails } from './stock-details.ts'
 import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import type { PoolClient } from 'pg'
-import { claimsReader } from '#/execution/claims.service.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { claimNameChanged, type NamedRecord } from '#/execution/effects/claimed-names.ts'
 import { fail } from '#/capture/model.ts'
 import {
@@ -52,8 +52,8 @@ export async function knownPartBindings(
   client: PoolClient,
   source: Source,
   material: ManualMaterial,
+  claims: ClaimsReader = claimsReader(client),
 ) {
-  const claims = claimsReader(client)
   const parts: PartBinding[] = []
   for (const part of material.parts) {
     const specDigest = partSpecDigest(part.spec)
@@ -104,11 +104,11 @@ export type PriorRefusal =
 
 /** The record an earlier run of this source created from a draft, null when none has, or why not. */
 export async function findPriorRecord(
-  client: PoolClient,
+  claims: ClaimsReader,
   source: Source,
   draft: SourceDraft,
 ): Promise<RecordPrior | PriorRefusal | null> {
-  const chain = await claimsReader(client).record(source, draft.draftId)
+  const chain = await claims.record(source, draft.draftId)
   const retained = chain?.live
   if (!retained) {
     return claimNameChanged(chain, draft.draftId, draft.record) ? 'claim_name_changed' : null
@@ -126,8 +126,8 @@ export async function findPriorRecord(
   return { runId: retained.runId, intentId: state.createIntentId, pk: state.remotePks[0] }
 }
 
-async function priorRecord(client: PoolClient, source: Source, draft: SourceDraft) {
-  const prior = await findPriorRecord(client, source, draft)
+async function priorRecord(claims: ClaimsReader, source: Source, draft: SourceDraft) {
+  const prior = await findPriorRecord(claims, source, draft)
   return typeof prior === 'string' ? fail(prior, 409) : prior
 }
 
@@ -136,6 +136,7 @@ export async function knownRecordBindings(
   client: PoolClient,
   source: Source,
   material: ManualMaterial,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<RecordBindings> {
   const locations: LocationBinding[] = []
   for (const location of material.locations) {
@@ -144,7 +145,7 @@ export async function knownRecordBindings(
       draftId: location.draftId,
       spec: location.spec,
       specDigest,
-      prior: await priorRecord(client, source, {
+      prior: await priorRecord(claims, source, {
         draftId: location.draftId,
         operationKey: locationCreateKey(location.draftId),
         specDigest,
@@ -165,7 +166,7 @@ export async function knownRecordBindings(
       draftId: company.draftId,
       spec,
       specDigest,
-      prior: await priorRecord(client, source, {
+      prior: await priorRecord(claims, source, {
         draftId: company.draftId,
         operationKey: companyCreateKey(company.draftId),
         specDigest,

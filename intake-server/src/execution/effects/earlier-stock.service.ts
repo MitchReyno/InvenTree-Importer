@@ -1,5 +1,6 @@
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { claimsReader, saidNotMade } from '#/execution/claims.service.ts'
+import { selectLotClaims } from '#/execution/claims.repository.ts'
+import { saidNotMade, type ClaimsReader } from '#/execution/claims.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import { stockHeldBefore } from './answer-facts.service.ts'
 import {
@@ -22,10 +23,13 @@ const MOST_STOCK = 1000
 async function earlierSends(
   { pool, plan, runId }: SupportedJournalContext,
   { contributionKey }: Pick<EffectsStockOperation, 'contributionKey'>,
+  claims: ClaimsReader,
 ): Promise<LostStock[]> {
-  const chain = (await claimsReader(pool).lots(plan.targetId, [contributionKey])).get(
-    contributionKey,
-  )
+  const rows = await selectLotClaims(pool, plan.targetId, [contributionKey])
+  if (rows.every((row) => row.runId === runId)) {
+    return []
+  }
+  const chain = (await claims.lots(plan.targetId, [contributionKey])).get(contributionKey)
   const sends: LostStock[] = []
   for (const claim of chain ? saidNotMade(chain) : []) {
     if (claim.runId === runId || !isEffectsPlan(claim.plan)) {
@@ -51,7 +55,7 @@ async function earlierSends(
  * Looks for the item of each earlier round of this lot that the operator said made nothing, just
  * before the lot's stock is created again. InvenTree takes a second identical item, and the earlier
  * one can have landed after the answer. One found settles the line unsent, and a failed look sends
- * nothing and leaves the line to be resumed.
+ * nothing and leaves the line to be resumed. The answer is final, so one `claims` serves every line.
  */
 export async function earlierStockAbsent(
   deps: ApplyDependencies,
@@ -59,8 +63,9 @@ export async function earlierStockAbsent(
   transport: ReturnType<typeof inventoryTransport>,
   step: EffectsStockOperation,
   recovery: SupportedRecovery | undefined,
+  claims: ClaimsReader,
 ): Promise<'create' | 'conflict' | 'stop'> {
-  const sends = await earlierSends(context, step)
+  const sends = await earlierSends(context, step, claims)
   const read = stockReader(deps, context, step, recovery)
   for (const lost of sends) {
     const found = await readMatchingStock(read, context, transport, step, lost, {

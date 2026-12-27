@@ -1,3 +1,4 @@
+import { claimsReader } from '#/execution/claims.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertManualApproval,
@@ -130,6 +131,8 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
+        // Reservation reads the claims again before it writes.
+        const claims = claimsReader(client)
         // A `/7` batch's lots need this preparation's successful pass 3, still current.
         const stageFacts = await requireMatchValidations(
           client,
@@ -159,6 +162,7 @@ export async function approvePreparation(
             capture.source,
             material,
             capture.guard.activeRunId,
+            claims,
           )),
         ]
         if (problems.length) {
@@ -173,10 +177,10 @@ export async function approvePreparation(
           fail('stale_preparation', 409)
         }
         requireReviews(material, reviews)
-        const parts = await knownPartBindings(client, capture.source, material)
+        const parts = await knownPartBindings(client, capture.source, material, claims)
         requireTargetsAgree(stageFacts, material, parts)
         const catalogue = isEffectsBinding(binding)
-          ? await approvedCatalogueBindings(client, capture.source, material, parts)
+          ? await approvedCatalogueBindings(client, capture.source, material, parts, claims)
           : []
         const stage = await stageScope(
           client,
@@ -195,6 +199,7 @@ export async function approvePreparation(
               config.targetId,
               preview.batch_id,
               material,
+              claims,
             ),
           },
         )
@@ -213,6 +218,7 @@ export async function approvePreparation(
               material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              claims,
             )
           : { transfers: [], issue: null }
         if (selected.issue) {
@@ -230,7 +236,7 @@ export async function approvePreparation(
                   (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
                 {
-                  ...(await knownRecordBindings(client, capture.source, material)),
+                  ...(await knownRecordBindings(client, capture.source, material, claims)),
                   catalogue,
                 },
                 stage,

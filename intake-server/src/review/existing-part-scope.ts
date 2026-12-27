@@ -128,24 +128,36 @@ export function parameterStateIssues(
 
 /**
  * What earlier rounds of a lot made and InvenTree no longer has: someone took it out, so only a
- * later confirmation sends it again.
+ * later confirmation sends it again. Records confirms a value again only once it is cleared, and
+ * offers a fill only while Match's last search found it missing.
  */
-export function undoneIssue(lotId: string, undone: readonly { name: string; made: Made }[]) {
+export function undoneIssue(
+  lotId: string,
+  undone: readonly { name: string; made: Made }[],
+  offeredByMatch = false,
+) {
   const [first, ...others] = undone
   if (!first) {
     return []
   }
-  const more = others.length ? `, and ${others.length} more are gone too` : ''
-  const again = others.length
-    ? 'Confirm them again in Records, or clear them.'
-    : 'Confirm it again in Records, or clear it.'
+  const more = others.length ? `, with ${others.length} more` : ''
+  const it = others.length ? 'them' : 'it'
+  const confirm = offeredByMatch
+    ? `check Match again, then confirm ${it}`
+    : `confirm ${it} after that`
+  const again = `Clear ${it} in Records. To add ${it} again, ${confirm}.`
   return [
     issue(
       'made_change_undone',
-      `Round ${first.made.round} added ${first.name} to this lot’s Part, and InvenTree no longer has it${more}. ${again}`,
+      `Round ${first.made.round} added ${first.name} to this lot’s Part, and it’s gone from InvenTree${more}. ${again}`,
       lotId,
     ),
   ]
+}
+
+/** A value short enough that the issue for many of them keeps within its 256 characters. */
+export function undoneValue(value: string, template: string, nameOf: TemplateNames) {
+  return `“${shortened(value, 24)}” for ${namedParameters([template], nameOf)}`
 }
 
 const undone = (made: Made | undefined): made is Made => made !== undefined && !made.confirmedSince
@@ -372,8 +384,7 @@ function changedValues(
     for (const [index, { template_pk: template, value }] of changes.parameters.entries()) {
       const before = made.parameter(changes.part_pk, template, value)
       if (states[index]!.state === 'expected' && undone(before)) {
-        const name = `“${shortened(value)}” for ${namedParameters([template], nameOf)}`
-        gone.set(template, { name, made: before })
+        gone.set(template, { name: undoneValue(value, template, nameOf), made: before })
       }
     }
     issues.push(...undoneIssue(lotId, [...gone.values()]))

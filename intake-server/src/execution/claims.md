@@ -32,17 +32,24 @@ A refusal and a step never sent are certain. The operator's word isn't, because 
 | Split or merged lot | Refused with `lot_said_not_made`, since the new lots would lose the link to what was sent                                                                                                                               |
 | File                | None. The Part can get a second copy, stored under a name with a suffix, which `attachmentDifferences` allows                                                                                                           |
 
-Three gaps stay open. An item that lands between the look and the create is added twice. So is a Part or record that someone has renamed or given an IPN in InvenTree, because its name no longer matches. The look also stops at 1,000 items created since the first send, and then sends nothing.
+Four gaps stay open:
+
+- An item that lands between the look and the create is added twice.
+- So is one that landed and that someone has since moved, used some of or given another batch code. The look compares every field that was sent, so it no longer matches.
+- So is a Part or record that someone has renamed or given an IPN in InvenTree, because its name no longer matches.
+- The look stops at 1,000 items created since the first send, and then sends nothing.
 
 ## What an earlier round changed on an existing Part
 
 Changes, fills and added company parts have no claim. `review/earlier-rounds.service.ts` compares what the lot's earlier rounds made with what InvenTree has now:
 
 - One that is still there counts as done and is left out of the plan.
-- One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it.
+- One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan version reads the Part for this, not only those that change existing Parts.
 - A value someone has set to something else is confirmed over like any other.
 
 ## What the pages are told
+
+A page must reach the same conclusion as preparation and approval for every step kind and plan version. `review/prepare-selection.service.released-kinds.integration.test.ts` checks that from one table, where a new kind doesn't compile until it has a row.
 
 `review/round-outcomes.service.ts` gives each step of a run `may_prepare_again` or `prepared_again`, each lot its last round, and each change of an existing Part what the last round to plan it did. A round has only its number when the reader may not open its run.
 

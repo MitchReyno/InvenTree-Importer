@@ -1,3 +1,4 @@
+import { claimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import {
@@ -473,7 +474,8 @@ export async function prepareSelection(
       commandScope(config, 'manual_prepare', batchId, key),
       normalizedScope(input),
       async () => {
-        const selected = await checkedSelection(client, config, batchId, input)
+        const claims = claimsReader(client)
+        const selected = await checkedSelection(client, config, batchId, input, claims)
         if (selected.issues.length) {
           return blockedPreparation(client, batchId, selected.issues)
         }
@@ -492,13 +494,14 @@ export async function prepareSelection(
         // outcome, or a target its outcome didn't decide is blocked without a validation search.
         const binding = selected.binding!
         const parts = effectsCapable(binding.capability)
-          ? await knownPartBindings(client, selected.capture.source, selected.material)
+          ? await knownPartBindings(client, selected.capture.source, selected.material, claims)
           : []
         const { catalogue, refused } = await knownCatalogueBindings(
           client,
           selected.capture.source,
           selected.material,
           parts,
+          claims,
         )
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
@@ -527,6 +530,7 @@ export async function prepareSelection(
               selected.material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              claims,
             )
           : { transfers: [], issue: null }
         if (selectedTransfers.issue) {
@@ -560,6 +564,7 @@ export async function prepareSelection(
             config.targetId,
             batchId,
             selected.material,
+            claims,
           ),
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
@@ -619,19 +624,17 @@ export async function prepareSelection(
     { batchId, commandId: retained.commandId },
     retained.matchStandings,
     deadline,
-    existingPartChangesAdmitted(retained.binding.capability)
-      ? changeReads(
-          retained.material,
-          retained.matchStandings,
-          retained.catalogue,
-          retained.madeBefore,
-        )
-      : undefined,
+    changeReads(retained.material, retained.matchStandings, {
+      catalogue: retained.catalogue,
+      madeBefore: retained.madeBefore,
+      changesExistingParts: existingPartChangesAdmitted(retained.binding.capability),
+    }),
   )
   const notes = readIssues.length
     ? []
     : await catalogueNotes(match.reader, retained.catalogue, deadline)
   return transaction(pool, async (client) => {
+    const claims = claimsReader(client)
     const capture = await lockedCapture(client, config, batchId)
     const material = await materializeWithMedia(
       client,
@@ -643,7 +646,14 @@ export async function prepareSelection(
     const reviews = await currentReviews(client, batchId, material)
     const issues = [...readIssues, ...material.issues, ...warningIssues(material)]
     issues.push(
-      ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+      ...(await historyIssues(
+        client,
+        config,
+        capture.source,
+        material,
+        capture.guard.activeRunId,
+        claims,
+      )),
     )
     issues.push(
       ...(await publishValidations(
@@ -718,7 +728,7 @@ export async function prepareSelection(
             retained.parts,
             retained.partTransfers,
             {
-              ...(await knownRecordBindings(client, capture.source, material)),
+              ...(await knownRecordBindings(client, capture.source, material, claims)),
               catalogue: retained.catalogue,
             },
             stage,

@@ -70,10 +70,11 @@ export async function readChangeFacts(
   const listed = parameters.some(({ expected, made }) => expected !== null || made)
     ? await reader.list({ kind: 'list_part_parameters', part, ...PAGE }, timeout())
     : null
-  const read = parameters.length || companies.length ? await reader.partFlags(part) : null
+  const held = parameters.map((read) => ({ read, state: heldState(part, read, listed) }))
+  const writes = companies.length > 0 || held.some(({ state }) => state === 'expected')
+  const read = writes ? await reader.partFlags(part) : null
   const flags = read?.kind === 'found' ? read.value : null
-  const states = await eachOf(parameters, async (read) => {
-    const state = heldState(part, read, listed)
+  const states = await eachOf(held, async ({ read, state }) => {
     if (state !== 'expected') {
       return state
     }

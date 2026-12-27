@@ -9,6 +9,7 @@ import {
   parameterChoiceIssue,
   parameterStateIssues,
   undoneIssue,
+  undoneValue,
   type LotChanges,
   type LotFill,
 } from './existing-part-scope.ts'
@@ -125,6 +126,13 @@ describe('existing-part-scope', () => {
     ])
     assert.include(first!.message, '“1%”')
     assert.include(first!.message, '1 more')
+
+    const name = undoneValue('9'.repeat(256), '15', nameOf)
+    const longest = { name, made: { ...made, round: '100' } }
+    for (const offered of [false, true]) {
+      const [issue] = undoneIssue(LOTS[0]!, Array(32).fill(longest), offered)
+      validate('ManualIssue', issue)
+    }
   })
 
   test('a lot’s value and company parts are planned with what they expect', () => {

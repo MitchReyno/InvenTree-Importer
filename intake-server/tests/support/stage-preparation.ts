@@ -73,12 +73,9 @@ export async function settle(fixture: StageFixture) {
   }
 }
 
-export async function observe<M extends 'category' | 'company' | 'parameter_template'>(
-  fixture: StageFixture,
-  batchId: string,
-  model: M,
-  pk: string,
-) {
+export async function observe<
+  M extends 'category' | 'company' | 'parameter_template' | 'category_parameter',
+>(fixture: StageFixture, batchId: string, model: M, pk: string) {
   const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
   assert.strictEqual(response.status, 201, JSON.stringify(response.value))
   const observed = response.value as CaptureObservationDto

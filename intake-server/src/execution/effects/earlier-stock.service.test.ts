@@ -1,10 +1,12 @@
 import { assert, describe, test, type TestContext } from 'vitest'
+import type { ClaimsReader } from '#/execution/claims.service.ts'
 import { LATER_RUN } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import type { Instead } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { lostRun, notMade } from '#test/support/lost-run.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { earlierStockAbsent } from './earlier-stock.service.ts'
 
 const MINUTE = 60_000
 
@@ -60,6 +62,17 @@ describe('earlier-stock.service', () => {
 
     assert.deepEqual(await apply(), ['listNewestStock', 'create_stock'])
     assert.include(conflicts(), 'earlier_stock_found')
+  })
+
+  test('a lot no other round claimed has no earlier round to read', async (t) => {
+    const { context, deps, plan } = await lostRun(t)
+    const unread = { lots: () => assert.fail('read an earlier round') } as unknown as ClaimsReader
+    const transport = {} as Parameters<typeof earlierStockAbsent>[2]
+    const [line] = plan.operations
+
+    const next = await earlierStockAbsent(deps, context, transport, line!, undefined, unread)
+
+    assert.strictEqual(next, 'create')
   })
 
   test('a look that fails sends nothing and settles nothing', async (t) => {
