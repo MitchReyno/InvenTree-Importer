@@ -68,7 +68,7 @@ The designation command SHALL refuse when a live app or a copy of one already ex
 
 ### Requirement: Old live data is refused
 
-A live start and every copy SHALL first check that the live app's data is current, and refuse when its gate is missing or incomplete, when any of its copies holds a witness that the gate lacks, when any copy came from a live app designated later, or when its state directory isn't the original one. A start MUST NOT designate a server again.
+A live start and every copy SHALL first check that the live app's data is current, and refuse when its gate is missing or incomplete, when any of its copies holds a witness that the gate lacks, when any copy came from a live app designated later, or when its state directory isn't the original one. The marked last copy made when starting again is the one exception. A start MUST NOT designate a server again.
 
 #### Scenario: Gate missing
 
