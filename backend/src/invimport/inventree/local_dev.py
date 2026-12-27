@@ -31,7 +31,7 @@ INVENTREE_SETTINGS = (
 
 # The same limit and token form as the Node side's private-file read and state validation.
 _MAX_STATE_BYTES = 16384
-_TOKEN = re.compile(r"^inv-[A-Za-z0-9]{20,80}-\d{8}$", re.ASCII)
+_TOKEN = re.compile(r"^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$", re.ASCII)
 _PRIVATE_MODE_BITS = 0o077
 
 

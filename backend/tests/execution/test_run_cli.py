@@ -1037,7 +1037,7 @@ def test_cancelled_write_retains_exit130_when_event_export_fails(
     assert len(api.get("stock/")) == 1
 
 
-WRITER = "inv-" + "c" * 40 + "-20261118"
+WRITER = f"inv-2-{'c' * 20}.{'c' * 40}-20261118"
 
 
 def no_inventree_settings(monkeypatch, tmp_path):

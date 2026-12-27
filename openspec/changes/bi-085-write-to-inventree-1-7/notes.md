@@ -154,3 +154,26 @@ Merging main brought BI-043's datasheets, which add a step kind of their own at 
 - A refused note on stock that was made can't be prepared again, since its line stays claimed. The page still says to add it in InvenTree.
 
 **Rounds 3 and 4 (PR-C, `75199305a` and `1dbfe6865`, Opus).** Both merges are clean. Round 4 asked for a test of a refused note on stock that was made, as the next round sees it, and corrected one sentence above.
+
+**Before round 1 (PR-D).** Departures from design V6:
+
+- An instance from before 1.7 is refused (`inventree_dev_reset_required`) rather than upgraded. Without that, the next `up` after this merge would have migrated the local 1.5.0 database in place, before anyone agreed to the wipe. It is recognised by the form of its tokens.
+- The CLI still checks a saved token in full. InvenTree keys the digest with its secret key, which the private state holds, so the CLI works out the same digest.
+- `bootstrap.py` has no unit test, since a stub of InvenTree's token model would only repeat this code. It ran for real, below. The unit test covers a second `up` in the CLI.
+
+Run on a throwaway copy of the stack, under its own names, ports and database, since removed:
+
+| Step                                 | Result                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| First `up`                           | Migrated and seeded in 152 seconds: 110 categories, 158 templates and 22 records     |
+| Second `up`                          | Skipped init, kept both tokens, created nothing                                      |
+| `up` with a changed bootstrap script | Ran init again and kept both tokens                                                  |
+| The writer                           | Not staff. Creating a parameter template: 403                                        |
+| An attachment through the proxy      | Same bytes with the reader's and the writer's token. 401 with none or a wrong secret |
+| Sign-in check                        | Every check passed, including a 403 outside the token's scopes                       |
+
+Not done until the wipe: 4.3, the sign-in check on the real local stack, and one sign-in through the app (4.4).
+
+Impact: `IMAGE` and `TOKEN` are read only in `tooling/inventree-dev/` and its tests. The token form is in three places, which the contract test and `local-inventree.test.ts` hold together. The importer's default server uses the writer token, so `invimport parameters` needs the admin account there, as the guide now says. `status`, `credentials`, `env` and `seed` also stop on an instance from before 1.7. `down` and `reset` don't read its state, so they still work.
+
+Adversarial pass: an old state with an old image, a wrong secret on a real identifier, a stored token whose owner differs (the query names both), and a root environment holding another server's token, which would win over the admin's password. The seed drops every inherited `INVENTREE_` setting, and its test now plants a token.

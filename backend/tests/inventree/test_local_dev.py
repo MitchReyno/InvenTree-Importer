@@ -15,8 +15,8 @@ from invimport.inventree.local_dev import (
     read_local_writer_token,
 )
 
-WRITER = "inv-" + "a" * 40 + "-20261118"
-READER = "inv-" + "b" * 40 + "-20261118"
+WRITER = f"inv-2-{'a' * 20}.{'c' * 40}-20261118"
+READER = f"inv-2-{'b' * 20}.{'d' * 40}-20261118"
 
 
 def write_state(directory, state=None, *, mode=0o600):
@@ -114,7 +114,7 @@ def test_no_state_file_means_no_local_instance(development_state_directory):
         {"version": 1.0, "tokens": {"writer": WRITER}},
         {"version": 1, "tokens": {"writer": WRITER + "\n"}},
         '{"version": ' + "9" * 5000 + ', "tokens": {"writer": "' + WRITER + '"}}',
-        {"version": 1, "tokens": {"writer": "inv-" + "a" * 40 + "-2026111\u0663"}},
+        {"version": 1, "tokens": {"writer": WRITER[:-1] + "\u0663"}},
     ],
 )
 def test_an_invalid_state_file_is_not_used(development_state_directory, state):

@@ -3,7 +3,7 @@
 name: bench-inventree-dev
 
 x-inventree: &inventree
-  image: inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53
+  image: inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7
   labels:
     bench-intake.owner: inventree-dev
   restart: "no"
