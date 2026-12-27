@@ -2416,6 +2416,15 @@ On `9f5ff1c41`. All `Introduced`, all fixed here.
 | Linked again before any sweep                                                             | Same as a sweep after both: told once if the new manifest lacks it                                 |
 | Start fresh between the trigger's candidate read and its transaction                      | The files are chosen again inside the transaction                                                  |
 
+**Coordinator's pass before round 3**, on `958a0d5e2`, reading the fixes:
+
+| Tried                                                                                                | Result                                                                   |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A photo and an address in one lot's Research: the page offers the fetch, and the server must take it | It checks the lot's own address and doesn't look at the file, so it does |
+| A named file whose kind isn't known                                                                  | Stays a file; only a known photo is passed over                          |
+| A Part whose named file is chosen for no lot and whose other lot adds stock only                     | The offer, the fill and the block all look at the Part's active lots     |
+| `main`'s #1468 and #1399 beside these fixes                                                          | Neither touches datasheets, pins or notices                              |
+
 **Between calls.** Nothing here adds a call between a read and a write.
 
 **Limit.** With media turned off, the texts still name Capture and Fetch PDF, as they did. No attachment can be chosen there at all.
