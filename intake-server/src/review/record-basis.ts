@@ -20,8 +20,8 @@ import { sourcesOf } from '#/execution/record-files/document.ts'
 import { sentValues, type SentValue } from '#/execution/record-files/sent-values.ts'
 import { planSteps, type PlanStep } from '#/execution/record-files/targets.ts'
 import { boundedName, safeUrl } from '#/execution/record-files/text.ts'
+import { GIVERS } from './record-basis-givers.ts'
 
-type RecordField = BatchRecordDto['fields'][number]
 type Said = Extract<RecordOriginDto, { kind: 'step' }>
 type Entry = NonNullable<Said['sources']>['entries'][number]
 
@@ -36,39 +36,9 @@ export interface RecordBasisInput {
   madeAt: Date
 }
 
-/** The record field each input a step sends comes from, by the step's kind. */
-const FIELDS: Partial<Record<PlanStep['kind'], Readonly<Record<string, string>>>> = {
-  create_part: { name: 'name', description: 'description', category: 'category', tags: 'tags' },
-  parameter: { data: 'value' },
-  manufacturer: { manufacturer: 'company', MPN: 'mpn' },
-  supplier: { supplier: 'company', SKU: 'sku' },
-  create_stock: {
-    quantity: 'quantity',
-    batch: 'batch',
-    packaging: 'packaging',
-    status: 'condition',
-    notes: 'stock_notes',
-    purchase_price: 'unit_price',
-    purchase_price_currency: 'unit_price',
-  },
-  stock_tags: { tags: 'stock_tags' },
-}
-
-/** What the app works out for itself. */
-const APP: ReadonlySet<string> = new Set(['barcode', 'comment', 'roles'])
-
-/** The record in Records a new Part's or a stock line's step is shown as, before its subject. */
-const RECORDS: Partial<Record<PlanStep['kind'], string>> = {
-  create_part: 'part',
-  parameter: 'parameter',
-  manufacturer: 'manufacturer_part',
-  supplier: 'supplier_part',
-  create_stock: 'stock_item',
-  stock_tags: 'stock_item',
-}
-
+/** The record in Records a new Part's or a stock line's step is shown as. */
 function recordKey(plan: EffectsPlan, { kind, partSubjectId: subject, operationKey }: PlanStep) {
-  const type = RECORDS[kind]
+  const type = GIVERS[kind]?.shownAs
   if (kind !== 'parameter') {
     return type && `${type}:${subject}`
   }
@@ -92,14 +62,25 @@ const templateKey = (template: Template) =>
  * credits it, with the photos, documents and pages it rests on.
  */
 export function recordBasis(input: RecordBasisInput) {
-  // Fewer sources, then none, then no values: files never stop a preparation.
+  // Fewer sources, then none, then nobody named: files never stop a preparation.
   for (const limit of [MAX_VALUE_SOURCES, 3, 0]) {
     const encoded = encodeRecordBasis(basisWith(input, limit))
     if (encoded.bytes.length <= MAX_RECORD_BASIS_BYTES) {
       return encoded
     }
   }
-  return encodeRecordBasis({ ...basisWith(input, 0), values: {} })
+  const { values, ...rest } = basisWith(input, 0)
+  return encodeRecordBasis({ ...rest, values: withoutGivers(values) })
+}
+
+/** The same values, each saying that who gave it was left out for size. */
+function withoutGivers(values: RecordBasis['values']): RecordBasis['values'] {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, own]) => [
+      key,
+      own.map(({ field }) => ({ field, given_by: 'left_out' as const })),
+    ]),
+  )
 }
 
 function basisWith(input: RecordBasisInput, limit: number): RecordBasis {
@@ -128,43 +109,49 @@ function basisWith(input: RecordBasisInput, limit: number): RecordBasis {
 
 function valuesOf(input: RecordBasisInput, step: PlanStep, limit: number): BasisValue[] {
   const { plan, records } = input
+  const givers = GIVERS[step.kind]
+  if (!givers) {
+    return []
+  }
   const key = recordKey(plan, step)
-  const fields = records.records.find((record) => record.key === key)?.fields ?? []
-  const names = FIELDS[step.kind] ?? {}
+  // A field with no value credits nobody, though Records shows it as the operator's.
+  const fields = (records.records.find((record) => record.key === key)?.fields ?? []).filter(
+    (item) => item.value !== null,
+  )
+
   return Object.entries(sentValues(plan, step).sent).flatMap(([field, value]): BasisValue[] => {
-    // Which record a step writes to isn't a value anyone gave.
-    if (['part', 'template', 'manufacturer_part'].includes(field)) {
+    const giver = givers.values[field]
+    if (giver === 'record') {
       return []
     }
-    if (APP.has(field)) {
-      return [{ field, given_by: 'app' }]
+    if (giver === 'app' || giver === 'operator') {
+      return [{ field, given_by: giver }]
     }
     const origin =
-      existingPartOrigin(input, step, field, value) ??
-      fields.find((item: RecordField) => item.name === names[field])?.origin
+      giver === 'confirmed_change'
+        ? confirmedChange(input, step, value)
+        : giver?.records
+            .flatMap((name) => fields.filter((item) => item.name === name))
+            .map((item) => item.origin)
+            .at(0)
     return [origin ? given(input, field, origin, limit) : { field, given_by: 'not_recorded' }]
   })
 }
 
 /** Who gave a value for a Part InvenTree already has, which Records shows as a fill or a change. */
-function existingPartOrigin(
+function confirmedChange(
   { records }: RecordBasisInput,
   { kind, input }: PlanStep,
-  field: string,
   value: SentValue,
 ): RecordOriginDto | undefined {
   const { part, template } = input
-  if ((kind === 'parameter_fill' || kind === 'parameter_change') && field === 'data') {
+  if (kind === 'parameter_fill' || kind === 'parameter_change') {
     const shown = records.records
       .flatMap((record) => (kind === 'parameter_fill' ? record.fills : record.part_changes) ?? [])
       .filter((item) => item.kind === 'parameter' && item.part_pk === part)
       .find((item) => item.template_pk === template && item.confirmed?.value === value)
     const { proposed, confirmed } = shown ?? {}
     return confirmed && confirmedOrigin(confirmed.source, proposed, value)
-  }
-  const role = { add_manufacturer_part: 'MPN', add_supplier_part: 'SKU' }[kind as string]
-  if (!role || !['manufacturer', 'supplier', role].includes(field)) {
-    return undefined
   }
   const type = kind === 'add_manufacturer_part' ? 'manufacturer_part' : 'supplier_part'
   const chosen = records.records
@@ -218,9 +205,15 @@ function given(
   limit: number,
 ): BasisValue {
   if (origin.kind === 'operator') {
-    return { field, given_by: 'operator', agrees_with: [] }
+    return { field, given_by: 'operator' }
   }
-  if (origin.kind === 'undetermined' || origin.used === 'provisional') {
+  // An estimate fills a field only once it is accepted.
+  const estimate = origin.kind === 'estimate'
+  if (
+    origin.kind === 'undetermined' ||
+    origin.used === 'provisional' ||
+    (estimate && origin.used !== 'accepted')
+  ) {
     return { field, given_by: 'not_recorded' }
   }
   const { step: stage, proposal_id: proposalId, confidence, sources } = origin
@@ -240,10 +233,13 @@ function given(
     ...(left ? { sources_left_out: String(left) } : {}),
   }
   if (origin.used === 'accepted') {
-    return { field, given_by: 'agent', ...said }
+    return { field, given_by: 'agent', ...(estimate ? { estimate: true as const } : {}), ...said }
   }
-  const agrees = currentProposals.has(proposalId) ? [said] : []
-  return { field, given_by: 'operator', agrees_with: agrees }
+  return {
+    field,
+    given_by: 'operator',
+    ...(currentProposals.has(proposalId) ? { agrees_with: [said] } : {}),
+  }
 }
 
 function basisSource(

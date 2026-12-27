@@ -37,9 +37,16 @@ export async function stopFiles(client: PoolClient, runId: string): Promise<void
   await setOpenRequestStop(client, runId, true)
 }
 
-/** Takes back a stop the runner hasn't yet ended the request for. */
-export async function continueFiles(client: PoolClient, runId: string): Promise<void> {
-  await setOpenRequestStop(client, runId, false)
+/**
+ * Takes back a stop the runner hasn't yet ended the request for. The request is then the
+ * operator's, since the runner sends none of its own for a cancelled round.
+ */
+export async function continueFiles(
+  client: PoolClient,
+  runId: string,
+  actorId: string,
+): Promise<void> {
+  await setOpenRequestStop(client, runId, false, actorId)
 }
 
 export async function takeUpRequest(client: PoolClient, id: string, dispatchSequence: bigint) {

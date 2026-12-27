@@ -222,7 +222,7 @@ function fewerSources(basis: RecordBasis, value: BasisValue, limit: number) {
   if (value.given_by === 'agent') {
     return fewer(value)
   }
-  return value.given_by === 'operator'
+  return value.given_by === 'operator' && value.agrees_with
     ? { ...value, agrees_with: value.agrees_with.map((item) => fewer(item)) }
     : value
 }
@@ -260,7 +260,9 @@ export function sourcesOf(value: BasisValue): BasisSource[] {
   if (value.given_by === 'agent') {
     return value.sources
   }
-  return value.given_by === 'operator' ? value.agrees_with.flatMap((item) => item.sources) : []
+  return value.given_by === 'operator'
+    ? (value.agrees_with ?? []).flatMap((item) => item.sources)
+    : []
 }
 
 function relatedTo(

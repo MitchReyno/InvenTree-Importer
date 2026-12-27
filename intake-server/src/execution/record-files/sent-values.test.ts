@@ -56,6 +56,12 @@ describe('sent-values', () => {
     assert.deepEqual(sent('create_manufacturer', cataloguePlan().plan).roles, ['manufacturer'])
   })
 
+  test('a Part’s tags are told only when it has some', () => {
+    assert.notProperty(sent('create_part'), 'tags')
+    const tagged = newRecordsPlan({ version: 5, tags: ['Passive'] }).plan
+    assert.deepEqual(sent('create_part', tagged).tags, ['Passive'])
+  })
+
   test('stock in no location says none, and the plan’s own bookkeeping is never told', () => {
     const unplaced = newRecordsPlan({ version: 5, unplaced: true }).plan
     const line = unplaced.operations.find(({ locationOperationKey }) => !locationOperationKey)!

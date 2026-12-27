@@ -11,8 +11,11 @@ export type StepOutcome =
   | { outcome: 'refused'; fields: string[] }
   /** The operator said it made nothing; the app didn't see that. */
   | { outcome: 'not_made'; said_by: 'operator' }
-  /** What the app read just before the write stopped it, or what InvenTree said of it since. */
-  | { outcome: 'stopped'; reason: string }
+  /**
+   * What the app read before the write stopped it, or what InvenTree said settled one that may have
+   * been sent, whose effect isn't known.
+   */
+  | { outcome: 'stopped'; reason: string; may_have_been_sent?: true }
   | { outcome: 'not_sent' }
 
 /** How a settled round's step ended. An unknown one has no outcome, so no file may tell of it. */
@@ -24,7 +27,11 @@ export function stepOutcome(state: SupportedState): StepOutcome {
     return { outcome: 'kept_as_found', pk: onlyPk(state) }
   }
   if (state.conflict) {
-    return { outcome: 'stopped', reason: state.conflict }
+    return {
+      outcome: 'stopped',
+      reason: state.conflict,
+      ...(state.createIntentId === null ? {} : { may_have_been_sent: true as const }),
+    }
   }
   if (state.rejected) {
     return { outcome: 'refused', fields: [...state.refusedFields].sort() }

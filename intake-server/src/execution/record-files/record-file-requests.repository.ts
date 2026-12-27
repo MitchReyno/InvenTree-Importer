@@ -29,12 +29,17 @@ export function insertRequest(
   return executeDatabaseQuery(queryDatabase(client).insert(recordFileRequests).values(request))
 }
 
-/** Sets whether the run's open request should stop. */
-export function setOpenRequestStop(client: PoolClient, runId: string, stopRequested: boolean) {
+/** Sets whether the run's open request should stop, and whose it is when `actorId` is given. */
+export function setOpenRequestStop(
+  client: PoolClient,
+  runId: string,
+  stopRequested: boolean,
+  actorId?: string,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set({ stopRequested })
+      .set({ stopRequested, actorId })
       .where(and(eq(recordFileRequests.runId, runId), ne(recordFileRequests.state, 'ended'))),
   )
 }

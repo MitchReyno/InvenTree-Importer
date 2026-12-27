@@ -175,7 +175,7 @@ describe('document', () => {
         },
       ],
     }
-    const alone: BasisValue = { field: 'MPN', given_by: 'operator', agrees_with: [] }
+    const alone: BasisValue = { field: 'MPN', given_by: 'operator' }
     const app: BasisValue = { field: 'barcode', given_by: 'app' }
     const { doc } = fileOf(
       given(
@@ -193,7 +193,7 @@ describe('document', () => {
     ])
     assert.strictEqual(of('data').given_by, 'operator')
     assert.notProperty(of('data'), 'sources')
-    assert.deepEqual(of('MPN').agrees_with, [])
+    assert.deepEqual(of('MPN'), { step: keys.createPart, ...alone })
     assert.strictEqual(of('barcode').given_by, 'app')
     // Only the files its values cite, with nothing that names a row of ours.
     assert.deepEqual(

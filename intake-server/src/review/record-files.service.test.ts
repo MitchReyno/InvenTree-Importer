@@ -105,6 +105,31 @@ describe('record-files.service', () => {
     await attach('three')
     assert.deepInclude((await read()).record_files, { state: 'queued', can_stop: true })
     assert.lengthOf(requests(), 2)
+    assert.strictEqual(requests()[1]!.actor_id, RUN.actorId)
+  })
+
+  test('files stopped while a dispatch waits are not promised', async () => {
+    const { attach, queueNext, requests, stop } = await refused()
+    await attach()
+    await stop()
+    queueNext()
+
+    await expect(attach('waiting')).rejects.toMatchObject({ code: 'record_files_not_offered' })
+    assert.isTrue(requests()[1]!.stop_requested)
+  })
+
+  test('asking for files the runner has yet to ask for makes the request the operator’s', async () => {
+    const round = await recordFilesRound()
+    const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)
+
+    await attachRecordFiles(round.pool, round.config, {
+      runId: RUN.runId,
+      key: 'early',
+      input: { expected_run_revision: revision },
+    })
+
+    assert.lengthOf(round.requests(), 1)
+    assert.strictEqual(round.requests()[0]!.actor_id, RUN.actorId)
   })
 
   test('a stop reaches files the runner has not asked for yet', async () => {

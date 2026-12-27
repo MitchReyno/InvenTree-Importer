@@ -47,10 +47,17 @@ export interface AgreeingProposal extends Given {
 
 /** Who gave one value a step sends. */
 export type BasisValue = { field: string } & (
-  | ({ given_by: 'agent'; stage: string; proposal_id: string } & Given)
-  | { given_by: 'operator'; agrees_with: AgreeingProposal[] }
-  /** The app worked it out, or nothing records who gave it. */
-  | { given_by: 'app' | 'not_recorded' }
+  | ({
+      given_by: 'agent'
+      stage: string
+      proposal_id: string
+      /** The agent judged the amount, and the approval took its estimate. */
+      estimate?: true
+    } & Given)
+  /** With no `agrees_with`, none is recorded: Records doesn't compare every value with one. */
+  | { given_by: 'operator'; agrees_with?: AgreeingProposal[] }
+  /** The app worked it out, nothing records who gave it, or the basis had no room to say. */
+  | { given_by: 'app' | 'not_recorded' | 'left_out' }
 )
 
 /** What preparation knew of every record its plan may touch; its digest is in the plan. */
@@ -59,7 +66,7 @@ export interface RecordBasis {
   made_at: string
   batch: { id: string; name: string }
   lots: { id: string; name: string }[]
-  /** Each step's values, by its operation key. A step with nothing known has no entry. */
+  /** Each step's values, by its operation key. A step no file tells of has no entry. */
   values: Record<string, BasisValue[]>
   files: BasisFile[]
   /** The names InvenTree gave the records the plan names by ID, by `<model>:<pk>`. */
@@ -79,7 +86,7 @@ export function encodeRecordBasis(basis: RecordBasis): EncodedRecordBasis {
 /** The basis the approved plan names, or a refusal. */
 export function decodeRecordBasis(bytes: Buffer, basisDigest: string): RecordBasis {
   verifyBytes(bytes, Buffer.from(basisDigest, 'hex'))
-  const basis = strictJson(bytes.toString('utf8')) as RecordBasis
+  const basis = strictJson(bytes.toString('utf8'), MAX_RECORD_BASIS_BYTES) as RecordBasis
   if (basis.version !== RECORD_BASIS_VERSION) {
     throw new Error('record_basis_version_unknown')
   }

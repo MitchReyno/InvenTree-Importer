@@ -26,8 +26,8 @@ import {
   selectNextRecordFileRound,
   type RecordFileRound,
 } from '#/review/record-file-rounds.repository.ts'
-import { sleep } from '#/time/clock.ts'
-import { waitReason } from './dispatch-wait.ts'
+import { clock, sleep } from '#/time/clock.ts'
+import { retryDelayMs, waitReason } from './dispatch-wait.ts'
 import type { RunnerLifecycle } from './runner-lifecycle.ts'
 import type { ManualRunnerConfig } from './runner.service.ts'
 import type { WriterTurns } from './writer-turns.ts'
@@ -54,7 +54,8 @@ export interface RecordFilesPass {
 
 /**
  * Starts one pass in the background whenever the turn is free, so the runner's loop never waits for
- * files. A verify-only runner never writes, so it sends none.
+ * files. A verify-only runner never writes, so it sends none. After a pass that failed it waits, as
+ * long as a dispatch would, so a server that is down isn't asked at every turn of the loop.
  */
 export function recordFilesPasses(
   turns: WriterTurns,
@@ -66,16 +67,26 @@ export function recordFilesPasses(
     recovered: 'manual_record_files_pass_recovered',
   })
 
+  let failures = 0
+  let retryAt = -Infinity
+
   return () => {
     const started =
-      pass.config.verifyOnly || pass.stopping()
+      pass.config.verifyOnly || pass.stopping() || clock.now() < retryAt
         ? null
         : turns.files((stop) => sendNextRecordFiles(pass, stop))
     if (started) {
       void lifecycle.track(() =>
         started.then(
-          () => passes.succeeded(),
-          (error: unknown) => passes.failed({ error }),
+          () => {
+            failures = 0
+            passes.succeeded()
+          },
+          (error: unknown) => {
+            retryAt = clock.now() + retryDelayMs(failures)
+            failures += 1
+            passes.failed({ error })
+          },
         ),
       )
     }
@@ -91,7 +102,8 @@ interface TakenRound {
  * Takes up the next round whose files are due and sends them, or ends its request when there is
  * nothing to send. It runs outside any dispatch, so nothing waits for it: a queued dispatch, the
  * operator's stop and the runner's own each end the child after the request it has out. Returns
- * whether it took one up.
+ * whether a round was due. Rejects when the writer or the database can't be read for now, with the
+ * round's request as it was.
  */
 export async function sendNextRecordFiles(
   pass: RecordFilesPass,
@@ -105,7 +117,19 @@ export async function sendNextRecordFiles(
   if (!rows[0]) {
     return false
   }
-  const taken = await takeRound(pool, config, rows[0].run_id)
+  const runId = rows[0].run_id
+  // Asked outside a transaction, and only for a round with files to send.
+  if (!(await endOr(pool, config, runId, async () => true))) {
+    return true
+  }
+  const accepted = await writerAccepted(pass, runId)
+  const taken = await endOr(pool, config, runId, async (client, round) => {
+    if (accepted) {
+      return takeUp(client, round)
+    }
+    await endUnsent(client, round, 'unavailable')
+    return null
+  })
   if (taken) {
     const end = await sendRound(pass, taken, stop)
     await finishRound(pool, taken, end)
@@ -113,13 +137,31 @@ export async function sendNextRecordFiles(
   return true
 }
 
-/** Claims the round's request, making it if the runner owes one, or ends it without a child. */
-async function takeRound(
+/** Whether this runner may write; rejects when that can't be told for now. */
+async function writerAccepted({ pool, config, checkWriter }: RecordFilesPass, runId: string) {
+  try {
+    await (checkWriter?.() ?? requireDesignatedWriter(pool, config.deploymentId, config.profile))
+    return true
+  } catch (error) {
+    if (waitReason(error)) {
+      throw error
+    }
+    log.warn({ event: 'manual_record_files_refused', run_id: runId, error })
+    return false
+  }
+}
+
+/**
+ * Decides the round afresh under its lock: ends its request when there is nothing to send, making
+ * one if the runner owes it, and otherwise does `owed`. Null when it ended it or it isn't due.
+ */
+async function endOr<T>(
   pool: Pool,
   config: ManualRunnerConfig,
   runId: string,
-): Promise<TakenRound | null> {
-  const take = (decide: typeof endsUnsent) =>
+  owed: (client: PoolClient, round: RecordFileRound) => Promise<T>,
+): Promise<T | null> {
+  const decide = (reason: typeof endsUnsent) =>
     transaction(pool, async (client) => {
       await lockRunDispatchDecision(client, runId)
       const { rows } = await selectNextRecordFileRound(client, config, runId)
@@ -127,33 +169,52 @@ async function takeRound(
       if (!round) {
         return null
       }
-      const sequence = BigInt(round.dispatch_sequence)
-      const open = round.request_state === 'queued' || round.request_state === 'sending'
-      const end = await decide(client, round)
-      const requestId =
-        open && round.request_id
-          ? round.request_id
-          : await requestFiles(client, runId, null, sequence)
-      if (end) {
-        // One cut short says nothing about a dispatch that has ended since.
-        await endRequest(client, requestId, end, end === 'interrupted' ? undefined : sequence)
-      } else {
-        await takeUpRequest(client, requestId, sequence)
+      const end = await reason(client, round)
+      if (!end) {
+        return owed(client, round)
       }
-      await publishManualRun(client, runId)
-      return end ? null : { round, requestId }
+      await endUnsent(client, round, end)
+      return null
     })
 
   try {
-    return await take(endsUnsent)
+    return await decide(endsUnsent)
   } catch (error) {
     if (waitReason(error)) {
       throw error
     }
     // A round that can't be read would otherwise be tried for ever, before every later one.
     log.error({ event: 'manual_record_files_refused', run_id: runId, error })
-    return take(async () => 'unavailable')
+    return decide(async () => 'unavailable')
   }
+}
+
+/** The round's open request, or a new one of the runner's own. */
+async function openRequest(client: PoolClient, round: RecordFileRound) {
+  const open = round.request_state === 'queued' || round.request_state === 'sending'
+  return open && round.request_id
+    ? round.request_id
+    : requestFiles(client, round.run_id, null, BigInt(round.dispatch_sequence))
+}
+
+async function endUnsent(client: PoolClient, round: RecordFileRound, end: RecordFileEnd) {
+  const sequence = BigInt(round.dispatch_sequence)
+  // One cut short says nothing about a dispatch that has ended since.
+  await endRequest(
+    client,
+    await openRequest(client, round),
+    end,
+    end === 'interrupted' ? undefined : sequence,
+  )
+  await publishManualRun(client, round.run_id)
+}
+
+/** Claims the round's request for the child that sends its files. */
+async function takeUp(client: PoolClient, round: RecordFileRound): Promise<TakenRound> {
+  const requestId = await openRequest(client, round)
+  await takeUpRequest(client, requestId, BigInt(round.dispatch_sequence))
+  await publishManualRun(client, round.run_id)
+  return { round, requestId }
 }
 
 /** Why a round's request ends with nothing sent, or null when it has files to send. */
@@ -189,20 +250,17 @@ async function endsUnsent(
 type SendingEnd = RecordFileEnd | 'gave_way'
 
 async function sendRound(
-  { pool, config, stopping, checkWriter, start = startRecordFiles }: RecordFilesPass,
+  { pool, config, stopping, start = startRecordFiles }: RecordFilesPass,
   { round, requestId }: TakenRound,
   stop: AbortSignal,
 ): Promise<SendingEnd> {
   const runId = round.run_id
   let child: FilesChild
   try {
-    await (checkWriter?.() ?? requireDesignatedWriter(pool, config.deploymentId, config.profile))
-  } catch (error) {
-    log.warn({ event: 'manual_record_files_refused', run_id: runId, error })
-    return 'unavailable'
-  }
-  try {
     const [basis] = await selectPreparationBasis(pool, round.preparation_id)
+    if (stop.aborted || stopping()) {
+      return 'gave_way'
+    }
     child = await start({
       databaseUrl: config.applyDatabaseUrl,
       gateRoot: config.gateRoot,

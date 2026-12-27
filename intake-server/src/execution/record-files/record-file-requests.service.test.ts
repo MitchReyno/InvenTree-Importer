@@ -30,15 +30,16 @@ describe('record-file-requests.service', () => {
     assert.deepInclude(await latest(), { state: 'ended', endCode: 'done' })
   })
 
-  test('only an open request is stopped, and the stop can be taken back', async () => {
-    const { client } = fakeExecutor()
+  test('only an open request is stopped, and who takes the stop back has asked for it', async () => {
+    const { client, tables } = fakeExecutor()
     const stopped = async () => (await latestRequest(client, RUN.runId))!.stopRequested
     const id = await requestFiles(client, RUN.runId, null, 1n)
 
     await stopFiles(client, RUN.runId)
     assert.isTrue(await stopped())
-    await continueFiles(client, RUN.runId)
+    await continueFiles(client, RUN.runId, RUN.actorId)
     assert.isFalse(await stopped())
+    assert.strictEqual(tables.executor_record_file_request![0]!.actor_id, RUN.actorId)
 
     await endRequest(client, id, 'done')
     await stopFiles(client, RUN.runId)

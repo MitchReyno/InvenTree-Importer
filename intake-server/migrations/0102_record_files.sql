@@ -26,6 +26,8 @@ CREATE TABLE executor_record_file_request (
 );
 CREATE UNIQUE INDEX executor_record_file_request_open ON executor_record_file_request(run_id) WHERE state<>'ended';
 CREATE INDEX executor_record_file_request_run ON executor_record_file_request(run_id,sequence);
+-- The runner reads every round's latest dispatch twice a second.
+CREATE INDEX manual_dispatch_run ON manual_dispatch(run_id,sequence);
 -- A provenance file, with the bytes every attempt sends. A record's latest file is the one sent.
 CREATE TABLE executor_record_file (
   id uuid PRIMARY KEY,
@@ -89,9 +91,10 @@ END;
 $$;
 CREATE FUNCTION record_file_request_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF TG_OP='DELETE' OR OLD.state='ended' OR
-    (to_jsonb(NEW)-ARRAY['dispatch_sequence','state','end_code','stop_requested','ended_at']) IS DISTINCT FROM
-    (to_jsonb(OLD)-ARRAY['dispatch_sequence','state','end_code','stop_requested','ended_at']) THEN
+  -- An operator who takes back a stop has asked for the files, so the request becomes theirs.
+  IF TG_OP='DELETE' OR OLD.state='ended' OR (OLD.actor_id IS NOT NULL AND NEW.actor_id IS NULL) OR
+    (to_jsonb(NEW)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','ended_at']) IS DISTINCT FROM
+    (to_jsonb(OLD)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','ended_at']) THEN
     RAISE EXCEPTION 'immutable_record_file_request' USING ERRCODE='23000';
   END IF;
   RETURN NEW;

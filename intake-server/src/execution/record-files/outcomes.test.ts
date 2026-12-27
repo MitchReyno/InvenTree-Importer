@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import { everyEffectPlan, supportedState } from '#test/support/effects-run-plan.ts'
+import { everyEffectPlan, id, supportedState } from '#test/support/effects-run-plan.ts'
 import { settledStates, UNSENT } from '#test/support/record-files.ts'
 import { outcomesDigest, resolvedPk, stateOf, stepOutcome, writtenRecords } from './outcomes.ts'
 import { recordFileTargets, targetKey } from './targets.ts'
@@ -37,6 +37,11 @@ describe('outcomes', () => {
         { outcome: 'kept_as_found', pk: '9' },
       ],
       [{ conflict: 'image_present' }, { outcome: 'stopped', reason: 'image_present' }],
+      // The tags were sent and their reply lost, then a read found others.
+      [
+        { conflict: 'tags_conflict', createIntentId: id(5) },
+        { outcome: 'stopped', reason: 'tags_conflict', may_have_been_sent: true },
+      ],
       [UNSENT, { outcome: 'not_sent' }],
     ]
     for (const [fields, outcome] of cases) {

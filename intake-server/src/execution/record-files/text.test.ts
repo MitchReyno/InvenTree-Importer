@@ -36,6 +36,11 @@ describe('text', () => {
       'apiKey=x',
       'Expires=1',
       'doc=1&q=eyJhbGciOiJIUzI1NiJ9abcdefgh',
+      'eyJhbGciOiJIUzI1NiJ9abcdefgh',
+      'doc=1&eyJhbGciOiJIUzI1NiJ9abcdefgh=',
+      'hmac=ab12',
+      'x_hmac=ab12',
+      'access=ab12',
     ]) {
       assert.deepEqual(
         safeUrl(`https://files.example.com/ds.pdf?${query}`),

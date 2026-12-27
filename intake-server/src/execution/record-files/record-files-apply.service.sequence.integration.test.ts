@@ -1,6 +1,5 @@
 import { assert, chai, describe, test } from 'vitest'
 import { lotStockSelections } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
@@ -11,9 +10,11 @@ import { answerUnknowns } from '#test/support/create-answers.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
 import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
+import { partEffect } from '#test/support/part-effects.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
+import type { RecordFileModel } from './model.ts'
 import { selectFileBytes } from './record-files.repository.ts'
-import { requestFiles } from './record-file-requests.service.ts'
+import { latestFiles, sendOrder, type JournalledFile } from './record-files.service.ts'
 
 useSystemClock()
 
@@ -26,24 +27,33 @@ describe('record-files-sequence', () => {
     | { kind: 'fault'; value: string }
     /** The second round is approved; the runner then stops the files for it, or not yet. */
     | { kind: 'approve' }
-    | { kind: 'try_again' | 'review_edit' | 'delete_stock' | 'stop' | 'crash' }
+    /** One record's files, or every download, fail from now on, whatever else passes. */
+    | { kind: 'stick'; value: Stuck }
+    | { kind: 'review_edit' | 'delete_stock' | 'stop' | 'crash' }
+
+  type Stuck = RecordFileModel | 'downloads'
 
   const TAGS = ['NOS', 'shelf 3']
   const FILE_FAULTS = [
     'attachment_drop_stockitem',
+    'attachment_drop_part',
     'attachment_refused_stockitem',
     'attachment_refused_kept_stockitem',
+    'attachment_large_404',
     'read_unavailable',
     'own_read_forbidden',
     '',
   ]
+  /** How the first upload goes wrong. */
   const FOCUSES = [
-    'attachment_drop_stockitem',
-    'attachment_refused_stockitem',
-    'attachment_refused_kept_stockitem',
+    'attachment_drop',
+    'attachment_refused',
+    'attachment_refused_kept',
+    'downloads',
     'crash',
     'approve',
     'stop',
+    'stick',
   ] as const
   type Focus = (typeof FOCUSES)[number]
   const EFFECT_FAULTS = [
@@ -62,6 +72,7 @@ describe('record-files-sequence', () => {
     'deleted',
     'found after a lost reply',
     'gave way',
+    'got past a record that always fails',
     'not settled',
     'refused',
     'said a step was not sent',
@@ -96,6 +107,8 @@ describe('record-files-sequence', () => {
     /** Each kept file's bytes as first read. */
     kept: Map<string, string>
     edits: number
+    /** What always fails, once something does. */
+    stuck: Stuck | null
     stopping: boolean
     reached: Set<string>
   }
@@ -104,7 +117,7 @@ describe('record-files-sequence', () => {
     record: { pk: string }
     import: { run_id: string }
     follows_sha256?: string
-    changes: { step: string; outcome: string; pk?: string }[]
+    changes: { step: string; outcome: string; pk?: string; may_have_been_sent?: true }[]
   }
 
   const EFFECT_TABLES = [
@@ -166,7 +179,7 @@ describe('record-files-sequence', () => {
   }
 
   async function land(f: FourthEffects, step: Event, world: World) {
-    const { fake, db } = f.fixture
+    const { fake } = f.fixture
     switch (step.kind) {
       case 'fault':
         return fake.fault(step.value)
@@ -180,20 +193,9 @@ describe('record-files-sequence', () => {
           world.reached.add('approved while sending')
         }
         return
-      case 'try_again': {
-        const { sending } = world
-        if (sending) {
-          await transaction(db.pool, (client) =>
-            requestFiles(client, sending.runId, f.fixture.identity.actor, 1n),
-          )
-          const { rows } = await db.pool.query(
-            `SELECT id FROM executor_record_file_request WHERE run_id = $1 AND state <> 'ended'`,
-            [sending.runId],
-          )
-          assert.lengthOf(rows, 1, 'asking again while files are sent asks for nothing more')
-        }
+      case 'stick':
+        world.stuck = step.value
         return
-      }
       case 'review_edit':
         world.edits += 1
         return reviewEdit(f.capture, world.edits)
@@ -214,7 +216,10 @@ describe('record-files-sequence', () => {
     if (random.chance(0.5)) {
       return { kind: 'fault', value: random.pick(sending ? FILE_FAULTS : EFFECT_FAULTS)! }
     }
-    const kinds = ['approve', 'try_again', 'review_edit', 'stop', 'stop', 'crash', 'crash'] as const
+    if (random.chance(0.1)) {
+      return { kind: 'stick', value: random.pick(['part', 'stockitem', 'downloads'] as const)! }
+    }
+    const kinds = ['approve', 'review_edit', 'stop', 'stop', 'crash', 'crash'] as const
     return random.chance(0.08) ? { kind: 'delete_stock' } : { kind: random.pick(kinds)! }
   }
 
@@ -232,16 +237,26 @@ describe('record-files-sequence', () => {
   const isWritten = (state: SupportedState) =>
     state.certainty === 'confirmed' && state.conflict === null && !state.rejected
 
+  /** The file the last request was for. */
+  const lastTried = (files: readonly JournalledFile[]) =>
+    files.toSorted((a, b) => Number((a.lastTried ?? 0n) - (b.lastTried ?? 0n))).at(-1)!
+
   /** A file about to be sent says of each step what the journal and InvenTree say of it now. */
-  async function assertTrue(f: FourthEffects, round: Round, world: World) {
+  async function assertTrue(
+    f: FourthEffects,
+    round: Round,
+    world: World,
+    latest: JournalledFile,
+    files: readonly JournalledFile[],
+  ) {
     const { fake } = f.fixture
-    const files = await round.files()
-    const latest = files.at(-1)!
     const said = JSON.parse((await bytesOf(f, latest.id)).toString('utf8')) as Document
     assert.strictEqual(said.import.run_id, round.runId)
     assert.strictEqual(said.record.pk, latest.recordPk)
     const states = await f.states(round.runId)
-    const [item] = (await fake.items()).filter(({ pk }) => pk === said.record.pk)
+    const [item] = (await fake.items()).filter(
+      ({ pk }) => latest.recordModel === 'stockitem' && pk === said.record.pk,
+    )
     const [tags, link] = [tagsEffectKey, linkEffectKey].map((key) => key(f.capture[round.lot].id))
     for (const change of said.changes) {
       const state = states.find(({ operationKey }) => operationKey === change.step)!
@@ -250,7 +265,7 @@ describe('record-files-sequence', () => {
       if (change.outcome === 'not_sent') {
         world.reached.add('said a step was not sent')
       }
-      if (item && change.step === tags && change.outcome !== 'stopped') {
+      if (item && change.step === tags && !change.may_have_been_sent) {
         const held = await fake.itemTags(item.pk)
         assert.sameMembers(held, change.outcome === 'written' ? TAGS : [])
       }
@@ -258,7 +273,9 @@ describe('record-files-sequence', () => {
         assert.strictEqual(item.barcode_hash, keyHash(f.stock(round.lot).barcode))
       }
     }
-    const earlier = files.slice(0, -1).findLast((file) => file.state.maybeSent)
+    const earlier = files
+      .slice(0, files.indexOf(latest))
+      .findLast((file) => file.recordModel === latest.recordModel && file.state.maybeSent)
     assert.strictEqual(said.follows_sha256, earlier?.fileDigest.toString('hex'))
     if (earlier) {
       world.reached.add('told of a later step')
@@ -309,9 +326,10 @@ describe('record-files-sequence', () => {
       }
       last.set(name, at)
     }
+    // A second copy has another name, since the first one's is taken.
     const { rows } = await f.fixture.db.pool.query(
-      `SELECT filename FROM fake_part_attachment WHERE filename LIKE 'provenance-%'
-       GROUP BY model_type, part, filename, bytes HAVING count(*) > 1`,
+      `SELECT min(filename) FROM fake_part_attachment WHERE filename LIKE 'provenance-%'
+       GROUP BY model_type, part, bytes HAVING count(*) > 1`,
     )
     assert.deepEqual(rows, [], 'InvenTree holds a file once at most')
     if (world.sending) {
@@ -340,7 +358,9 @@ describe('record-files-sequence', () => {
   async function nothingLeft(f: FourthEffects, world: World) {
     for (const round of world.rounds) {
       const files = await round.files()
-      const over = round.applied && (files.at(-1)?.state.over ?? round.tried)
+      const latest = latestFiles(files)
+      const over =
+        round.applied && (latest.length ? latest.every((file) => file.state.over) : round.tried)
       if (!over || (await recoveriesOf(f, round)).length) {
         return false
       }
@@ -353,14 +373,21 @@ describe('record-files-sequence', () => {
     return async (phase: string, request: string) => {
       const { sending } = world
       if (sending && phase === 'intent_committed' && request === 'upload') {
-        await assertTrue(f, sending, world)
+        const files = await sending.files()
+        const file = lastTried(files)
+        await assertTrue(f, sending, world, file, files)
         const { focus } = world
         world.focus = null
         if (focus) {
           log.push(`  ${phase}/${request}: ${focus}`)
-          const event = focus === 'crash' || focus === 'approve' || focus === 'stop'
-          return land(f, event ? { kind: focus } : { kind: 'fault', value: focus }, world)
+          return land(f, focusEvent(focus, file), world)
         }
+      }
+      if (sending && world.stuck && phase === 'intent_committed') {
+        const { recordModel } = lastTried(await sending.files())
+        const fault = recordModel === world.stuck ? 'read_unavailable' : ''
+        await f.fixture.fake.fault(world.stuck === 'downloads' ? 'attachment_large_404' : fault)
+        return
       }
       if (!random || random.chance(sending ? 0.86 : 0.93)) {
         return
@@ -371,7 +398,23 @@ describe('record-files-sequence', () => {
     }
   }
 
-  const describeEvent = (step: Event) => ('value' in step ? `fault=${step.value}` : step.kind)
+  function focusEvent(focus: Focus, { recordModel }: JournalledFile): Event {
+    switch (focus) {
+      case 'stick':
+        return { kind: focus, value: recordModel }
+      case 'crash':
+      case 'approve':
+      case 'stop':
+        return { kind: focus }
+      case 'downloads':
+        return { kind: 'stick', value: focus }
+      default:
+        return { kind: 'fault', value: `${focus}_${recordModel}` }
+    }
+  }
+
+  const describeEvent = (step: Event) =>
+    'value' in step ? `${step.kind}=${step.value}` : step.kind
 
   /** One attempt, whose crash or refusal is part of the sequence. */
   async function attempt(f: FourthEffects, world: World, log: string[], work: () => Promise<void>) {
@@ -416,7 +459,7 @@ describe('record-files-sequence', () => {
     log.push(`files ${round.lot}`)
     world.sending = round
     world.journal = await journal(f)
-    const maybe = (await round.files()).at(-1)?.state
+    const before = await round.files()
     await attempt(f, world, log, async () => {
       const { ended } = await round.send(options)
       round.tried = ended === 'sent'
@@ -426,10 +469,41 @@ describe('record-files-sequence', () => {
       } else if (ended === 'not_settled') {
         world.reached.add('not settled')
       }
-      if (maybe?.maybeSent && !maybe.over && (await round.files()).at(-1)?.state.reason === null) {
-        world.reached.add('found after a lost reply')
-      }
     })
+    await checkOrder(round, before, world)
+  }
+
+  /**
+   * A sending tries files in order of when each was last tried, those never tried first, so a
+   * record that always fails holds back no other for more than one try.
+   */
+  async function checkOrder(round: Round, before: readonly JournalledFile[], world: World) {
+    const was = new Map(before.map((file) => [file.id, file]))
+    const owed = sendOrder(
+      latestFiles(await round.files())
+        .filter((file) => !was.get(file.id)?.state.over)
+        .map((file) => ({ ...file, lastTried: was.get(file.id)?.lastTried ?? null })),
+    )
+    const now = new Map((await round.files()).map((file) => [file.id, file]))
+    const tried = owed.map(({ id, lastTried: last }) => now.get(id)!.lastTried !== last)
+    const attached = owed.map(({ id }) => now.get(id)!.state.reason === null)
+    assert.isFalse(
+      tried.some((each, index) => each && !tried[index - 1] && index > 0),
+      'no file is tried before one tried longer ago',
+    )
+    if (
+      owed.some(
+        ({ state }, index) => attached[index] && state.maybeSent && was.has(owed[index]!.id),
+      )
+    ) {
+      world.reached.add('found after a lost reply')
+    }
+    if (
+      world.stuck &&
+      owed.some(({ recordModel }, at) => attached[at] && recordModel !== world.stuck)
+    ) {
+      world.reached.add('got past a record that always fails')
+    }
   }
 
   /** Applies what waits and takes every recovery offered. */
@@ -446,6 +520,7 @@ describe('record-files-sequence', () => {
   /** Once events stop, each round settles and every record still there has its true file. */
   async function drain(f: FourthEffects, world: World, random: Random, log: string[]) {
     world.focus = null
+    world.stuck = null
     await f.fixture.fake.fault('')
     log.push('drain')
     await settleAll(f, world, random, log)
@@ -460,12 +535,17 @@ describe('record-files-sequence', () => {
       assert.deepEqual(await round.send(), { ended: 'sent' })
       await invariants(f, world)
       const standing = new Set((await f.fixture.fake.items()).map((item) => item.pk))
-      const latest = (await round.files()).at(-1)
+      const files = await round.files()
+      const latest = latestFiles(files)
+      assert.isTrue(
+        latest.every((file) => file.recordModel === 'stockitem' || file.state.reason === null),
+      )
+      const file = latest.find(({ recordModel }) => recordModel === 'stockitem')
       const states = await f.states(round.runId)
       const create = states.find((state) => state.operationKey === f.capture[round.lot].id)!
       if (isWritten(create) && standing.has(create.remotePks[0]!)) {
-        assert.isNull(latest?.state.reason, 'a record still there has its file')
-        await assertTrue(f, round, world)
+        assert.isNull(file?.state.reason, 'a record still there has its file')
+        await assertTrue(f, round, world, file!, files)
       }
       const sent = (await uploads(f)).length
       await round.send()
@@ -479,9 +559,12 @@ describe('record-files-sequence', () => {
     const f = await fifthEffectsFixture()
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
+      // A file on the Part too, so the round has two records to tell of.
+      const { plan } = await partEffect(f, 5, 'part_attachment')
       const first = await reserveWithFiles(f, {
+        ...plan,
         operations: [f.stock('a', { details: STOCK_DETAILS, tags: TAGS })],
-        evidence: [photo],
+        evidence: [...plan.evidence!, photo],
         attachments: [f.attachment('a', photo)],
       })
       const world: World = {
@@ -491,6 +574,7 @@ describe('record-files-sequence', () => {
         journal: '',
         kept: new Map(),
         edits: 0,
+        stuck: null,
         stopping: false,
         reached: new Set(),
       }

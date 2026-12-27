@@ -58,6 +58,8 @@ export interface NewRecords {
   /** Whether the new company has a logo. */
   logo?: boolean
   tags?: string[]
+  /** The new Part's and company's description. */
+  description?: string
   /** Whether the new location is at the top level, and the other line is in no location. */
   unplaced?: boolean
   earlier?: EarlierRecords
@@ -79,12 +81,18 @@ export function newRecordsPlan({
   earlier,
   lines = 0,
   photographed = true,
+  description,
   details = {},
   stockTags = [],
 }: NewRecords = {}) {
   const plain = part(id(401), 'New Part', earlier?.part ?? null)
   const bare = makes === 'file' && { parameters: [], manufacturer: null, supplier: null }
-  const spec = { ...plain.spec, ...bare, tags }
+  const spec = {
+    ...plain.spec,
+    ...bare,
+    tags,
+    ...(description === undefined ? {} : { description }),
+  }
   const binding: PartBinding = { ...plain, spec, specDigest: recordSpecDigest(spec as never) }
   const createPart = logicalEffectKey(binding.subjectId, 'create_part')
   const image = evidence(501, 'image/png')
@@ -100,7 +108,7 @@ export function newRecordsPlan({
   const location = { name: 'Shelf C', description: 'Reels', parent: unplaced ? null : '12' }
   const company = {
     name: 'Acme Reels',
-    description: '',
+    description: description ?? '',
     isManufacturer: true,
     logo: logo ? image : null,
   }

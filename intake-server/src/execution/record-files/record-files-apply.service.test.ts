@@ -96,8 +96,8 @@ describe('record-files-apply.service', () => {
     assert.lengthOf(run.uploads(), STOCK_FILES + 1)
     assert.isTrue((await run.reasons()).every(([, reason]) => reason === null))
     // The same bytes, though the first name is taken in the fake's storage.
-    const [first, second] = run.uploads()
-    assert.deepEqual(first, second)
+    const [first, , again] = run.uploads()
+    assert.deepEqual(first, again)
   })
 
   test('a file of the same name with other bytes isn’t ours, and the next is looked at', async () => {
@@ -144,6 +144,8 @@ describe('record-files-apply.service', () => {
     ['readPartAttachmentMetadata', 'drop', 'not_known', 1],
     ['readPartAttachmentFile', { status: 503, body: {} }, 'not_known', 1],
     ['readPartAttachmentFile', 'drop', 'not_known', 1],
+    // The media server may not be serving any file, so it says nothing of this one.
+    ['readPartAttachmentFile', { status: 404, body: {} }, 'not_known', 1],
   ] as const) {
     test(`${method} answered with ${JSON.stringify(reply)} stops until asked`, async () => {
       const run = await settled()
@@ -162,7 +164,7 @@ describe('record-files-apply.service', () => {
     { status: 500, body: {} },
     { status: 200, body: { results: 'none' } },
   ] as const) {
-    test(`a look answered with ${JSON.stringify(reply)} sends nothing`, async () => {
+    test(`a look answered with ${JSON.stringify(reply)} doesn’t send the file again`, async () => {
       const run = await settled()
       run.faults.instead = onCall('sendRecordFile', 'drop')
       await run.send()
@@ -170,26 +172,100 @@ describe('record-files-apply.service', () => {
 
       await run.send()
 
-      assert.lengthOf(run.uploads(), 1)
-      assert.deepEqual((await run.reasons())[0], ['stockitem', 'not_known'])
+      // The other file, never tried, went first.
+      assert.lengthOf(run.uploads(), STOCK_FILES)
+      assert.deepEqual(await run.reasons(), [
+        ['stockitem', 'not_known'],
+        ['stockitem', null],
+      ])
     })
   }
 
-  test('a look whose download is lost sends nothing', async () => {
+  for (const reply of ['drop', { status: 404, body: {} }] as const) {
+    test(`a look whose download answers ${JSON.stringify(reply)} sends nothing`, async () => {
+      const run = await settled()
+      run.faults.instead = onCall('sendRecordFile', 'drop')
+      await run.send()
+      const [file] = await run.files()
+      run.faults.instead = ([method, asked]) =>
+        method === 'readPartAttachmentFile' &&
+        (asked as { partPk: string }).partPk === file!.recordPk
+          ? reply
+          : undefined
+
+      await run.send()
+      await run.send()
+
+      const sent = run.uploads().filter(([, body]) => String(body).includes(file!.name))
+      assert.lengthOf(sent, 1)
+      assert.deepEqual(await run.reasons(), [
+        ['stockitem', 'not_known'],
+        ['stockitem', null],
+      ])
+    })
+  }
+
+  test('a listed copy at another server’s address is not fetched, and nothing is sent', async () => {
     const run = await settled()
     run.faults.instead = onCall('sendRecordFile', 'drop')
     await run.send()
-    run.faults.instead = onCall('readPartAttachmentFile', 'drop')
+    const [file] = await run.files()
+    const { recordModel, recordPk, name } = file!
+    const row = {
+      pk: 1,
+      model_type: recordModel,
+      model_id: recordPk,
+      attachment: `https://x.invalid/${name}`,
+    }
+    run.faults.instead = ([method, , pk]) =>
+      method === 'listNewestAttachments' && pk === recordPk
+        ? { status: 200, body: { results: [row] } }
+        : undefined
 
     await run.send()
+    await run.send()
 
-    assert.lengthOf(run.uploads(), 1)
+    assert.deepEqual((await run.reasons())[0], ['stockitem', 'not_known'])
+    assert.lengthOf(run.uploads(), STOCK_FILES)
+  })
+
+  test('a record whose file always fails holds up nothing past the next try', async () => {
+    const run = await settled()
+    const [first] = [...run.inventory.records.keys()].map((key) => key.split(':')[1])
+    const reads = () =>
+      run.inventory.calls.filter(
+        ([method, , pk]) => method === 'readSupported' && String(pk) === first,
+      ).length
+    run.faults.instead = ([method, , pk]) =>
+      method === 'readSupported' && String(pk) === first ? { status: 503, body: {} } : undefined
+
+    await run.send()
+    assert.deepEqual(await run.reasons(), [
+      ['stockitem', 'not_sent'],
+      ['stockitem', 'not_sent'],
+    ])
+    await run.send()
+
+    assert.deepEqual(await run.reasons(), [
+      ['stockitem', 'not_sent'],
+      ['stockitem', null],
+    ])
+    assert.strictEqual(reads(), 2, 'it is still tried, after the others')
+  })
+
+  test('a server that is down is asked once for each try', async () => {
+    const run = await settled()
+    run.faults.instead = () => ({ status: 503, body: {} })
+
+    for (const asked of [1, 2, 3]) {
+      await run.send()
+      assert.lengthOf(run.inventory.calls, asked)
+    }
   })
 
   for (const [name, method, reply] of [
     ['was taken away', 'readPartAttachmentMetadata', deletedReply('attachment')],
     ['is on another record', 'readPartAttachmentMetadata', { status: 200, body: { pk: 1 } }],
-    ['has no file', 'readPartAttachmentFile', { status: 404, body: {} }],
     ['holds other bytes', 'readPartAttachmentFile', { status: 200, body: {} }],
   ] as const) {
     test(`a kept file that ${name} is not attached, and the others go on`, async () => {
@@ -222,11 +298,8 @@ describe('record-files-apply.service', () => {
 
     await run.send()
 
-    assert.lengthOf(
-      run.inventory.calls.filter(([method]) => method === 'readPartAttachmentFile'),
-      1,
-    )
-    assert.deepEqual((await run.reasons())[0], ['stockitem', 'changed'])
+    assert.isFalse(run.inventory.calls.some(([method]) => method === 'readPartAttachmentFile'))
+    assert.deepEqual((await run.reasons())[0], ['stockitem', 'not_known'])
   })
 
   test('a deleted record’s file is over, and is never asked about again', async () => {

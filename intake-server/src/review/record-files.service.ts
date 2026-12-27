@@ -43,12 +43,15 @@ export async function attachRecordFiles(
   return recordFilesCommand(pool, config, 'attach_record_files', command, async (client, files) => {
     const { runId } = command
     if (files.state === 'stopping') {
-      return () => continueFiles(client, runId)
+      return () => continueFiles(client, runId, config.actorId)
     }
-    if (files.state === 'queued' || files.state === 'sending') {
+    const queued = files.state === 'queued'
+    const request = queued ? await latestRequest(client, runId) : null
+    if (files.state === 'sending' || (request && request.state !== 'ended')) {
       return null
     }
-    if (!files.can_attach) {
+    // Queued with no open request: the runner would ask itself, but not for a cancelled round.
+    if (!queued && !files.can_attach) {
       fail('record_files_not_offered', 409)
     }
     const [latest] = await selectLatestDispatchState(client, runId)

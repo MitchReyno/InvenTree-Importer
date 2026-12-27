@@ -57,7 +57,10 @@ describe('grants', () => {
       tables(purpose, privilege).filter((table) => table.startsWith('executor_record_file'))
 
     assert.deepEqual(files('approval', 'INSERT'), ['executor_record_file_request'])
-    assert.deepEqual(files('approval', 'UPDATE'), ['executor_record_file_request.stop_requested'])
+    assert.deepEqual(files('approval', 'UPDATE'), [
+      'executor_record_file_request.stop_requested',
+      'executor_record_file_request.actor_id',
+    ])
     assert.notInclude(files('apply', 'INSERT'), 'executor_record_file_request')
     assert.lengthOf(files('apply', 'INSERT'), 4)
     assert.deepEqual([...files('apply', 'UPDATE'), ...files('delivery', 'INSERT')], [])

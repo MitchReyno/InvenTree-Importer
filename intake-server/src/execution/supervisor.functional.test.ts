@@ -30,8 +30,9 @@ describe('supervisor', () => {
     const { runId } = await appliedRound(fixture, { lots: ['a', 'b'] })
     let child: Awaited<ReturnType<typeof startRecordFiles>> | undefined
     const start = async (input: Parameters<typeof startRecordFiles>[0]) => {
-      child = await startRecordFiles(input)
+      // Queued first, so the pass's first look finds it while the child is still starting.
       await startedDispatch(fixture)
+      child = await startRecordFiles(input)
       return child
     }
 

@@ -27,7 +27,7 @@ import {
   insertFileResult,
   selectFileBytes,
 } from './record-files.repository.ts'
-import { latestFiles, runFiles, type JournalledFile } from './record-files.service.ts'
+import { latestFiles, runFiles, sendOrder, type JournalledFile } from './record-files.service.ts'
 
 /** What the runner gives the child beside the run: facts only Review's tables hold. */
 export interface RecordFilesInput {
@@ -180,10 +180,13 @@ async function sendAll(
     )
   }
 
-  /** Whether an attachment holds the file's bytes; null when that couldn't be learnt. */
+  /**
+   * Whether an attachment holds the file's bytes; null when that couldn't be learnt. A 404 isn't an
+   * answer: InvenTree has just named the attachment, and its files can be served by something else.
+   */
   async function holdsFile(file: JournalledFile, { pk, path }: FoundAttachment) {
     if (!sameOrigin(path, profile.origin)) {
-      return { holds: false, intentId: null }
+      return null
     }
     const reply = await request(
       file,
@@ -192,11 +195,9 @@ async function sendAll(
       () => transport.readPartAttachmentFile(plan, { pk, partPk: file.recordPk, path }),
       MEDIA_SOURCE_MAX_BYTES,
     )
-    if (!reply || (reply.status !== 200 && reply.status !== 404)) {
-      return null
-    }
-    const holds = reply.status === 200 && sha256(reply.bytes).equals(file.fileDigest)
-    return { holds, intentId: reply.intentId }
+    return reply?.status === 200
+      ? { holds: sha256(reply.bytes).equals(file.fileDigest), intentId: reply.intentId }
+      : null
   }
 
   /** `sent` when the file may be in InvenTree already: it is looked for before it is sent again. */
@@ -219,7 +220,7 @@ async function sendAll(
         return 'stop'
       }
       if (held.holds) {
-        await check(file, held.intentId!, attachment.pk, true)
+        await check(file, held.intentId, attachment.pk, true)
         return 'attached'
       }
     }
@@ -242,11 +243,15 @@ async function sendAll(
       return 'stop'
     }
     const attachment = attachmentOn(row, file)
-    const held = attachment ? await holdsFile(file, attachment) : { holds: false, intentId: null }
+    if (!attachment) {
+      await check(file, reply.intentId, pk)
+      return 'next'
+    }
+    const held = await holdsFile(file, attachment)
     if (!held) {
       return 'stop'
     }
-    await check(file, held.intentId ?? reply.intentId, pk, held.holds)
+    await check(file, held.intentId, pk, held.holds)
     return 'next'
   }
 
@@ -294,7 +299,7 @@ async function sendAll(
     return pk ? confirm(file, pk) : 'stop'
   }
 
-  for (const file of latestFiles(await runFiles(pool, runId))) {
+  for (const file of sendOrder(latestFiles(await runFiles(pool, runId)))) {
     if (!file.state.over && (await send(file)) === 'stop') {
       break
     }

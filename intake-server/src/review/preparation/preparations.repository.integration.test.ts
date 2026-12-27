@@ -63,7 +63,7 @@ describe('preparations.repository', () => {
       .flat()
       .find((value) => value.field === 'description')
 
-    assert.deepEqual(description, { field: 'description', given_by: 'operator', agrees_with: [] })
+    assert.deepEqual(description, { field: 'description', given_by: 'operator' })
     assert.strictEqual(basis.batch.name, (await snapshot(stage, batchId)).title)
     const approved = await approve(stage, preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))

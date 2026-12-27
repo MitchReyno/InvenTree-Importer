@@ -1,0 +1,275 @@
+import { assert, describe, test } from 'vitest'
+import { cancelRun } from '#/execution/authority.service.ts'
+import { stopFiles } from '#/execution/record-files/record-file-requests.service.ts'
+import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
+import { manualRunSnapshot } from '#/review/runs.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { generator } from '#test/support/continuation.ts'
+import { RUN } from '#test/support/fake-executor.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { recordFilesRound } from '#test/support/record-files-round.ts'
+import { sendNextRecordFiles, type RecordFilesPass } from './record-files-pass.service.ts'
+
+useSystemClock()
+
+/**
+ * One round's files, with what the operator and the runner do landing between passes and at each
+ * gap within one: during the writer check, before the child starts and once it has ended.
+ */
+describe('record-files-pass-sequence', () => {
+  const EVENTS = ['cancel', 'stop', 'try_again', 'try_again', 'resume', 'take_turn'] as const
+  const FAULTS = ['writer_unreadable', 'refused', 'refused', 'child_lost', null] as const
+  type Gap = 'between' | 'writer check' | 'start' | 'child ended'
+  type Event = (typeof EVENTS)[number]
+  /** Orders that chance seldom reaches, one of which starts each seed; the rest is by chance. */
+  const OPENINGS: (readonly [Gap, Event])[][] = [
+    [
+      ['start', 'take_turn'],
+      ['between', 'cancel'],
+      ['between', 'try_again'],
+    ],
+    [
+      ['start', 'take_turn'],
+      ['start', 'cancel'],
+      ['child ended', 'try_again'],
+    ],
+    [
+      ['between', 'cancel'],
+      ['between', 'try_again'],
+    ],
+    [
+      ['start', 'take_turn'],
+      ['between', 'stop'],
+      ['between', 'resume'],
+      ['between', 'try_again'],
+    ],
+    [],
+  ]
+  const REACHED = [
+    'asked after a cancellation',
+    'cancelled',
+    'done',
+    'failed',
+    'interrupted',
+    'put back',
+    'stopped',
+    'writer waited for',
+  ]
+  const DEFAULT_SEEDS = 30
+  const SEEDS = Number(process.env.FILE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
+  const FIRST_SEED = Number(process.env.FILE_SEQUENCE_FIRST_SEED ?? 1)
+  const PASSES = 6
+
+  type Random = ReturnType<typeof generator>
+
+  interface World {
+    round: Awaited<ReturnType<typeof recordFilesRound>>
+    log: string[]
+    /** What is left of the seed's opening. */
+    opening: (readonly [Gap, Event])[]
+    reached: Set<string>
+    /** What the operator last asked of the files, or null when only the runner has. */
+    word: 'cancel' | 'stop' | 'ask' | null
+    cancelled: boolean
+    /** The pass's turn, which a dispatch takes. */
+    turn: AbortController
+    /** How many ended requests have been checked. */
+    checked: number
+  }
+
+  const snapshot = ({ round }: World) => manualRunSnapshot(round.client, round.config, RUN.runId)
+  const open = ({ round }: World) => round.requests().some((row) => row.state !== 'ended')
+
+  async function command(world: World) {
+    const { revision } = await snapshot(world)
+    const key = `key-${world.log.length}`
+    return { runId: RUN.runId, key, input: { expected_run_revision: revision } }
+  }
+
+  async function ask(world: World) {
+    try {
+      await attachRecordFiles(world.round.pool, world.round.config, await command(world))
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'record_files_not_offered') {
+        throw error
+      }
+      return
+    }
+    world.word = 'ask'
+    if (world.cancelled) {
+      world.reached.add('asked after a cancellation')
+    }
+  }
+
+  async function land(world: World, event: Event) {
+    const { round } = world
+    switch (event) {
+      case 'cancel':
+        // As the cancel command does for a round that isn't complete.
+        await cancelRun(round.client, RUN.runId, RUN.actorId)
+        await stopFiles(round.client, RUN.runId)
+        world.word = 'cancel'
+        world.cancelled = true
+        return
+      case 'stop': {
+        const offered = (await snapshot(world)).record_files!.can_stop
+        await stopRecordFiles(round.pool, round.config, await command(world))
+        world.word = offered ? 'stop' : world.word
+        return
+      }
+      case 'try_again':
+        return ask(world)
+      case 'resume':
+        // The dispatch of a resumed step, whose end makes the files due once more.
+        round.queueNext()
+        world.word = open(world) ? world.word : null
+        return
+      case 'take_turn':
+        world.turn.abort()
+    }
+  }
+
+  async function perhaps(world: World, random: Random | null, at: Gap, probability = 0.35) {
+    if (world.opening.length) {
+      while (world.opening[0]?.[0] === at) {
+        const [, event] = world.opening.shift()!
+        world.log.push(`${at}: ${event} (opening)`)
+        await land(world, event)
+      }
+      return
+    }
+    if (random?.chance(probability)) {
+      const event = random.pick(EVENTS)!
+      world.log.push(`${at}: ${event}`)
+      await land(world, event)
+    }
+  }
+
+  /** One pass, whose gaps take events; `random` is null once they stop. */
+  async function pass(world: World, random: Random | null) {
+    const { round } = world
+    const fault = world.opening.length ? null : (random?.pick(FAULTS) ?? null)
+    world.log.push(`pass: ${fault ?? 'no fault'}`)
+    round.faults.instead = ([method]) =>
+      fault === 'refused' && method === 'sendRecordFile' ? { status: 400, body: {} } : undefined
+    world.turn = new AbortController()
+
+    const changes: Partial<RecordFilesPass> = {
+      checkWriter: async () => {
+        await perhaps(world, random, 'writer check')
+        if (fault === 'writer_unreadable') {
+          world.reached.add('writer waited for')
+          throw new Error('writer_identity_unreadable')
+        }
+      },
+      start: async (input) => {
+        await perhaps(world, random, 'start')
+        if (fault === 'child_lost') {
+          return { completed: Promise.reject(new Error('lost')), stop: async () => undefined }
+        }
+        const child = await round.pass.start!(input)
+        const completed = child.completed.then(async (result) => {
+          await perhaps(world, random, 'child ended')
+          return result
+        })
+        return { ...child, completed }
+      },
+    }
+    const due = await sendNextRecordFiles({ ...round.pass, ...changes }, world.turn.signal).catch(
+      (error: Error) => {
+        assert.strictEqual(error.message, 'writer_identity_unreadable')
+        return true
+      },
+    )
+    checkEnds(world)
+    return due
+  }
+
+  /** A request ends as stopped or cancelled only when that was the operator's last word. */
+  function checkEnds(world: World) {
+    const requests = world.round.requests()
+    assert.isAtMost(requests.filter((row) => row.state !== 'ended').length, 1)
+    assert.isFalse(
+      requests.some((row) => row.state === 'sending'),
+      'a pass leaves nothing sending',
+    )
+    const ended = requests.filter((row) => row.state === 'ended')
+    for (const { end_code: end } of ended.slice(world.checked)) {
+      world.log.push(`  ended ${String(end)}`)
+      world.reached.add(String(end))
+      if (end === 'stopped' || end === 'cancelled') {
+        assert.notStrictEqual(world.word, 'ask', `an accepted Try again ended as ${end}`)
+      }
+      // What was asked has been answered; what follows is the runner's own.
+      world.word = null
+    }
+    world.checked = ended.length
+    if (requests.some((row) => row.state === 'queued' && row.actor_id === null)) {
+      world.reached.add('put back')
+    }
+  }
+
+  /** The runner's dispatches come before its next pass. */
+  function runDispatches({ round }: World) {
+    for (const dispatch of round.dispatches()) {
+      dispatch.state = 'finished'
+    }
+  }
+
+  async function passesUntilIdle(world: World) {
+    runDispatches(world)
+    for (let left = 4; await pass(world, null); left -= 1) {
+      assert.isAbove(left, 0, 'the passes end')
+    }
+  }
+
+  async function sequence(seed: number, reached: Set<string>) {
+    const random = generator(seed)
+    const log: string[] = []
+    const world: World = {
+      round: await recordFilesRound(),
+      log,
+      opening: [...OPENINGS[(seed - 1) % OPENINGS.length]!],
+      reached,
+      word: null,
+      cancelled: false,
+      turn: new AbortController(),
+      checked: 0,
+    }
+    try {
+      for (let index = 0; index < PASSES; index += 1) {
+        for (let events = 0; events < 3; events += 1) {
+          await perhaps(world, random, 'between', 0.5)
+        }
+        if (random.chance(0.7)) {
+          runDispatches(world)
+        }
+        await pass(world, random)
+      }
+      log.push('drain')
+      await passesUntilIdle(world)
+      runDispatches(world)
+      const { record_files: files } = await snapshot(world)
+      assert.strictEqual(files!.state, 'ended')
+      if (files!.attached < files!.total) {
+        await ask(world)
+        assert.strictEqual(world.word, 'ask', 'files left are offered')
+        await passesUntilIdle(world)
+      }
+      assert.isTrue((await world.round.reasons()).every(([, reason]) => reason === null))
+    } catch (error) {
+      assert.fail(`seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
+    }
+  }
+
+  test('no accepted Try again is lost, and a stop or cancellation holds until one', async (t) => {
+    captureLogs(t)
+    const reached = new Set<string>()
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+      await sequence(seed, reached)
+    }
+    if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
+      assert.deepEqual([...reached].sort(), REACHED, 'the default seeds reach every outcome')
+    }
+  })
+})

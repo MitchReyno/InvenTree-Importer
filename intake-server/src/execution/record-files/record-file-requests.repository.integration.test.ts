@@ -43,6 +43,11 @@ describe('record-file-requests.repository', () => {
     await expect(
       by(api, (client) => endOpenRequest(client, first, { state: 'ended', endCode: 'done' })),
     ).rejects.toThrow()
+    const { actor } = f.fixture.identity
+    await by(api, (client) => setOpenRequestStop(client, runId, false, actor))
+    await expect(
+      f.fixture.db.pool.query('UPDATE executor_record_file_request SET actor_id = NULL'),
+    ).rejects.toThrow('immutable_record_file_request')
     await by(api, (client) => setOpenRequestStop(client, runId, true))
     await by(runner, (client) =>
       moveRequest(client, first, 'sending', { state: 'queued', dispatchSequence: 4n }),

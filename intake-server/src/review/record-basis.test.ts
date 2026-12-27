@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import type {
   BatchRecordDto,
+  BatchRecordsDto,
   CaptureSnapshotDto,
   MediaSnapshotDto,
   RecordOriginDto,
@@ -14,6 +15,7 @@ import {
 import { everyEffectPlan, EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { EXISTING_SUBJECT, planRecords, type Credits } from '#test/support/plan-records.ts'
 import { reviewVectorSnapshot } from '#test/support/review-vectors.ts'
 import { recordBasis, type RecordBasisInput } from './record-basis.ts'
 
@@ -39,27 +41,21 @@ describe('record-basis', () => {
     ...fields,
   })
 
-  /** What Records says, cut to what the basis reads: each record's fields and who gave them. */
-  const record = (
-    key: string,
-    fields: Record<string, RecordOriginDto>,
-    more: Partial<BatchRecordDto> = {},
-  ) =>
-    ({
-      key,
-      fields: Object.entries(fields).map(([name, origin]) => ({ name, value: 'v', origin })),
-      ...more,
-    }) as BatchRecordDto
+  const isRead = (records: Credits | BatchRecordsDto): records is BatchRecordsDto =>
+    Array.isArray(records.records)
+
+  /** Records that say nothing of the batch, as when it has changed since. */
+  const NOTHING: BatchRecordsDto = { batch_id: id(1), revision: '1', counts: [], records: [] }
 
   function basisOf(
     of: EffectsPlan,
-    records: BatchRecordDto[],
+    credits: Credits | BatchRecordsDto,
     fields: Partial<RecordBasisInput> = {},
   ): RecordBasis {
     const { bytes, digest } = recordBasis({
       plan: of,
       snapshot: { ...reviewVectorSnapshot, observations: [] },
-      records: { batch_id: id(1), revision: '1', counts: [], records },
+      records: isRead(credits) ? credits : planRecords(of, credits),
       currentProposals: new Set([PROPOSAL]),
       media: undefined,
       madeAt: new Date('2026-12-01T00:00:00Z'),
@@ -75,25 +71,19 @@ describe('record-basis', () => {
     basis.values[key]?.find((value) => value.field === field)
 
   test('an accepted agent value is the agent’s; one the operator confirmed only agrees', () => {
-    const basis = basisOf(plan, [
-      record(`part:${subject}`, {
-        name: { kind: 'operator' },
-        description: step({ used: 'accepted' }),
-        category: step(),
-        tags: { kind: 'operator' },
-      }),
-      record(`manufacturer_part:${subject}`, {
+    const basis = basisOf(plan, {
+      [`part:${subject}`]: { category: step() },
+      [`manufacturer_part:${subject}`]: {
         company: step({ used: 'provisional' }),
         mpn: step({ used: 'accepted' }),
-      }),
-      record(`supplier_part:${subject}`, { company: step(), sku: step() }),
-      record(`parameter:${subject}:11`, { value: step({ used: 'accepted' }) }),
-    ])
+      },
+      [`supplier_part:${subject}`]: { company: step(), sku: step() },
+      [`parameter:${subject}:11`]: { value: step({ used: 'accepted' }) },
+    })
 
     assert.deepEqual(valueOf(basis, keys.createPart, 'name'), {
       field: 'name',
       given_by: 'operator',
-      agrees_with: [],
     })
     assert.deepEqual(valueOf(basis, keys.createPart, 'category'), {
       field: 'category',
@@ -107,31 +97,82 @@ describe('record-basis', () => {
   })
 
   test('a stale proposal is never named as agreeing with the operator', () => {
-    const basis = basisOf(plan, [record(`part:${subject}`, { category: step() })], {
-      currentProposals: new Set(),
-    })
+    const basis = basisOf(
+      plan,
+      { [`part:${subject}`]: { category: step() } },
+      { currentProposals: new Set() },
+    )
 
-    assert.deepInclude(valueOf(basis, keys.createPart, 'category'), {
+    assert.deepEqual(valueOf(basis, keys.createPart, 'category'), {
+      field: 'category',
       given_by: 'operator',
-      agrees_with: [],
     })
   })
 
+  test('a new Part with no tags says nobody gave any', () => {
+    assert.isUndefined(valueOf(basisOf(plan, {}), keys.createPart, 'tags'))
+    const tagged = newRecordsPlan({ version: 5, makes: 'file', tags: ['Passive'] })
+    const basis = basisOf(tagged.plan, {})
+    assert.strictEqual(valueOf(basis, tagged.keys.createPart, 'tags')?.given_by, 'operator')
+  })
+
+  test('a field Records shows with no value credits nobody', () => {
+    const described = newRecordsPlan({ version: 5, makes: 'file', description: 'A resistor' })
+    const records = planRecords(described.plan)
+    for (const field of records.records.flatMap((record) => record.fields)) {
+      if (field.name === 'description') {
+        field.value = null
+      }
+    }
+    assert.strictEqual(
+      valueOf(basisOf(described.plan, records), described.keys.createPart, 'description')?.given_by,
+      'not_recorded',
+    )
+  })
+
+  test('what only the operator can choose is the operator’s', () => {
+    const chosen = newRecordsPlan({ version: 5, logo: true })
+    const basis = basisOf(chosen.plan, NOTHING)
+    const given = (key: string, field: string) => valueOf(basis, key, field)
+
+    for (const value of [
+      given(chosen.keys.newStock, 'location'),
+      given(chosen.keys.photo, 'photo'),
+      given(chosen.keys.file, 'file'),
+      given(chosen.keys.createCompany, 'name'),
+      given(chosen.keys.createCompany, 'roles'),
+      given(chosen.keys.createCompany, 'logo'),
+    ]) {
+      assert.deepEqual(value, { field: value!.field, given_by: 'operator' })
+    }
+    assert.strictEqual(
+      valueOf(basisOf(plan, NOTHING), keys.createdImage, 'image')?.given_by,
+      'operator',
+    )
+    assert.notProperty(basis.values, chosen.keys.createLocation)
+  })
+
   test('what nothing records says so, and what the app works out is the app’s', () => {
-    const basis = basisOf(plan, [])
+    const basis = basisOf(plan, NOTHING)
 
     assert.strictEqual(valueOf(basis, keys.createPart, 'name')?.given_by, 'not_recorded')
     assert.strictEqual(valueOf(basis, keys.link, 'barcode')?.given_by, 'app')
-    assert.strictEqual(valueOf(basis, keys.createCompany, 'roles')?.given_by, 'app')
-    const estimate: RecordOriginDto = { kind: 'estimate', step: 'examine', used: 'accepted' }
+    const unnamed: RecordOriginDto = { kind: 'estimate', step: 'examine', used: 'accepted' }
+    const unanswered: RecordOriginDto = {
+      kind: 'estimate',
+      step: 'examine',
+      proposal_id: PROPOSAL,
+    }
     const why = {
       kind: 'undetermined',
       step: 'examine',
       proposal_id: PROPOSAL,
       why: 'Worn',
     } as const
-    for (const origin of [estimate, why]) {
-      const read = basisOf(plan, [record(`stock_item:${keys.createdStock}`, { quantity: origin })])
+    for (const origin of [unnamed, unanswered, why]) {
+      const read = basisOf(plan, {
+        [`stock_item:${keys.createdStock}`]: { quantity: origin },
+      })
       assert.strictEqual(valueOf(read, keys.createdStock, 'quantity')?.given_by, 'not_recorded')
     }
   })
@@ -140,26 +181,54 @@ describe('record-basis', () => {
     const { plan: stock } = newRecordsPlan({
       version: 5,
       makes: 'stock',
-      details: { batch: '9402', status: '10', notes: 'Bent' },
+      details: {
+        batch: '9402',
+        packaging: 'tube',
+        status: '10',
+        notes: 'Bent',
+        purchase_price: '1.5',
+        purchase_price_currency: 'AUD',
+      },
       stockTags: ['NOS'],
     })
     const [line] = stock.operations
     const agent = step({ used: 'accepted' })
-    const basis = basisOf(stock, [
-      record(`stock_item:${line!.operationKey}`, {
+    const basis = basisOf(stock, {
+      [`stock_item:${line!.operationKey}`]: {
         quantity: { kind: 'estimate', step: 'examine', proposal_id: PROPOSAL, used: 'accepted' },
         batch: agent,
+        packaging: agent,
         condition: agent,
-        stock_notes: agent,
-        stock_tags: { kind: 'operator' },
-      }),
-    ])
+      },
+    })
     const tags = stock.effects.find(({ kind }) => kind === 'stock_tags')!
 
-    for (const field of ['quantity', 'batch', 'status', 'notes']) {
+    for (const field of ['quantity', 'batch', 'packaging', 'status']) {
       assert.strictEqual(valueOf(basis, line!.operationKey, field)?.given_by, 'agent', field)
     }
+    assert.propertyVal(valueOf(basis, line!.operationKey, 'quantity'), 'estimate', true)
+    assert.notProperty(valueOf(basis, line!.operationKey, 'batch'), 'estimate')
+    for (const field of ['notes', 'purchase_price', 'purchase_price_currency']) {
+      assert.strictEqual(valueOf(basis, line!.operationKey, field)?.given_by, 'operator', field)
+    }
     assert.strictEqual(valueOf(basis, tags.operationKey, 'tags')?.given_by, 'operator')
+  })
+
+  test('a note that only says the count is approximate is as the operator marked it', () => {
+    const { plan: stock } = newRecordsPlan({
+      version: 5,
+      makes: 'stock',
+      details: { notes: 'Approximate count' },
+    })
+    const records = planRecords(stock)
+    for (const record of records.records) {
+      record.fields = record.fields.filter(({ name }) => name !== 'notes')
+    }
+    const [line] = stock.operations
+    assert.strictEqual(
+      valueOf(basisOf(stock, records), line!.operationKey, 'notes')?.given_by,
+      'operator',
+    )
   })
 
   test('a confirmed fill or change says whether it came from a proposal', () => {
@@ -176,17 +245,28 @@ describe('record-basis', () => {
     }
     const value = change.input.data!
     const expected = { row_pk: '1', data: 'x' }
-    const given = (source: object, proposed?: object) =>
+    type Change = NonNullable<BatchRecordDto['part_changes']>[number]
+    const given = (
+      source: NonNullable<Change['confirmed']>['source'],
+      proposed: Pick<Change, 'proposed'> = {},
+    ) =>
       valueOf(
-        basisOf(changed, [
-          record('part:x', {}, {
-            part_changes: [{ ...base, confirmed: { value, source, expected }, ...proposed }],
-          } as never),
-        ]),
+        basisOf(
+          changed,
+          planRecords(
+            changed,
+            {},
+            {
+              [`part:${EXISTING_SUBJECT}`]: {
+                part_changes: [{ ...base, confirmed: { value, source, expected }, ...proposed }],
+              },
+            },
+          ),
+        ),
         change.operationKey,
         'data',
       )
-    const offer = { proposed: { value, proposal_id: PROPOSAL, confidence: 'low' } }
+    const offer = { proposed: { value, proposal_id: PROPOSAL, confidence: 'low' as const } }
 
     assert.deepInclude(given({ kind: 'proposal', proposal_id: PROPOSAL }, offer), {
       given_by: 'agent',
@@ -197,27 +277,39 @@ describe('record-basis', () => {
       given_by: 'operator',
       'agrees_with[0].proposal_id': PROPOSAL,
     })
-    assert.deepInclude(given({ kind: 'operator' }), { given_by: 'operator', agrees_with: [] })
+    assert.deepEqual(given({ kind: 'operator' }), { field: 'data', given_by: 'operator' })
   })
 
   test('a company part the operator chose is the operator’s, whatever Research says', () => {
     const { plan: changed } = changesPlan(everyChange())
     const added = changed.effects.find(({ kind }) => kind === 'add_manufacturer_part')!
     const chosen = {
-      kind: 'manufacturer_part',
+      kind: 'manufacturer_part' as const,
+      label: 'MPN',
+      state: 'ready' as const,
+      detail: 'd',
+      lot_id: id(1),
       part_pk: EXISTING_PART,
-      chosen: { number: added.input.MPN },
-      proposed: { value: added.input.MPN, proposal_id: PROPOSAL, company: 'Intel' },
+      chosen: {
+        company: { draft_id: id(808), kind: 'manufacturer' as const },
+        number: added.input.MPN!,
+      },
+      proposed: { value: added.input.MPN!, proposal_id: PROPOSAL, company: 'Intel' },
     }
-    const basis = basisOf(changed, [record('part:x', {}, { part_changes: [chosen] } as never)])
+    const records = planRecords(
+      changed,
+      {},
+      { [`part:${EXISTING_SUBJECT}`]: { part_changes: [chosen] } },
+    )
+    const basis = basisOf(changed, records)
 
     assert.deepNestedInclude(valueOf(basis, added.operationKey, 'MPN'), {
       given_by: 'operator',
       'agrees_with[0].proposal_id': PROPOSAL,
     })
-    assert.deepInclude(valueOf(basis, added.operationKey, 'manufacturer'), {
+    assert.deepEqual(valueOf(basis, added.operationKey, 'manufacturer'), {
+      field: 'manufacturer',
       given_by: 'operator',
-      agrees_with: [],
     })
   })
 
@@ -240,7 +332,7 @@ describe('record-basis', () => {
     const observed = { id: id(970), evidence_version_id: id(976) }
     const basis = basisOf(
       plan,
-      [record(`part:${subject}`, { name: step({ used: 'accepted' }, entries) })],
+      { [`part:${subject}`]: { name: step({ used: 'accepted' }, entries) } },
       {
         snapshot: {
           ...reviewVectorSnapshot,
@@ -294,7 +386,7 @@ describe('record-basis', () => {
       ],
     } as unknown as Pick<MediaSnapshotDto, 'evidence'>
     const cited: Entry = { kind: 'document', evidence_id: id(991), version_id: id(992) }
-    const basis = basisOf(plan, [record(`part:${subject}`, { name: step({}, [cited]) })], { media })
+    const basis = basisOf(plan, { [`part:${subject}`]: { name: step({}, [cited]) } }, { media })
 
     assert.deepEqual(
       basis.files.map(({ version_id, name, fetched_from }) => [version_id, name, fetched_from]),
@@ -308,7 +400,7 @@ describe('record-basis', () => {
   test('an existing record is named as the batch last read it, and each lot by its label', () => {
     const read = (label: string) => ({ model: 'category', pk: '81', label })
     const lot = { id: keys.createdStock, label: 'Packet A' }
-    const basis = basisOf(plan, [], {
+    const basis = basisOf(plan, NOTHING, {
       snapshot: {
         ...reviewVectorSnapshot,
         title: 'Shed\nshelf',
@@ -330,26 +422,40 @@ describe('record-basis', () => {
     }))
     const { plan: large } = newRecordsPlan({ version: 5, makes: 'stock' })
     const origin = step({ used: 'accepted' }, pages)
-    const stock = Array.from({ length: 200 }, (_, index) => ({
-      ...large.operations[0]!,
-      operationKey: id(2000 + index),
-      details: { batch: '1', packaging: 'Tube', status: '10', notes: 'n' },
-    }))
-    const basis = basisOf(
-      { ...large, effects: [], operations: stock },
-      stock.map(({ operationKey }) =>
-        record(`stock_item:${operationKey}`, {
-          batch: origin,
-          packaging: origin,
-          condition: origin,
-          stock_notes: origin,
-        }),
-      ),
-    )
-    const value = valueOf(basis, id(2000), 'batch')
+    /** As many lines as the plan needs to be too large, each credited to one long source. */
+    const read = (lines: number) => {
+      const operations = Array.from({ length: lines }, (_, index) => ({
+        ...large.operations[0]!,
+        operationKey: id(2000 + index),
+        contributionKey: id(9000 + index),
+        details: { batch: '1', packaging: 'Tube', status: '10', notes: 'n' },
+      }))
+      const [first] = planRecords(
+        { ...large, operations: operations.slice(0, 1) },
+        {
+          [`stock_item:${id(2000)}`]: { batch: origin, packaging: origin, condition: origin },
+        },
+      ).records.filter(({ type }) => type === 'stock_item')
+      return basisOf(
+        { ...large, effects: [], operations },
+        {
+          ...NOTHING,
+          records: operations.map(({ operationKey }) => ({
+            ...first!,
+            key: `stock_item:${operationKey}`,
+          })),
+        },
+      )
+    }
+    const value = valueOf(read(200), id(2000), 'batch')
 
     assert(value?.given_by === 'agent')
     assert.isBelow(value.sources.length, 8)
     assert.strictEqual(Number(value.sources_left_out) + value.sources.length, 8)
+    // With no room even for who gave each value, it says so.
+    assert.deepEqual(valueOf(read(1800), id(2000), 'batch'), {
+      field: 'batch',
+      given_by: 'left_out',
+    })
   })
 })

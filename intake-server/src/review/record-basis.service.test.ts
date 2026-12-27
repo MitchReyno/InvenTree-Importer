@@ -54,9 +54,9 @@ describe('record-basis.service', () => {
     assert.deepEqual(named.plan.recordFiles, { basisDigest: digest })
     const basis = decodeRecordBasis(named.basis!.bytes, digest)
     assert.deepEqual(basis.batch, { id: BATCH, name: snapshot.title })
-    assert.deepInclude(
+    assert.deepEqual(
       basis.values[LOTS[0]!]!.find((value) => value.field === 'quantity'),
-      { given_by: 'operator', agrees_with: [] },
+      { field: 'quantity', given_by: 'operator' },
     )
   })
 

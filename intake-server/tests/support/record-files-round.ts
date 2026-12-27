@@ -1,3 +1,4 @@
+import { testId } from '@invimport/contracts/testing'
 import type { RecordFileRound } from '#/review/record-file-rounds.repository.ts'
 import type { FilesChild, RecordFilesPass } from '#/review/runner/record-files-pass.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
@@ -121,7 +122,16 @@ export async function recordFilesRound({
     requests: () => run.tables.executor_record_file_request!,
     /** Queues the round's next dispatch, as a recovery leaves it. */
     queueNext() {
-      const next = dispatchRow({ sequence: 2 })
+      const sequence = run.dispatches().length + 1
+      const recoveryId = testId('9', 90 + sequence)
+      run.tables.executor_supported_recovery!.push({
+        id: recoveryId,
+        run_id: RUN.runId,
+        operation_key: files.plan.operations[0]!.operationKey,
+        kind: 'verify_effect',
+        cancel_version: String(run.tables.executor_cancel!.length),
+      })
+      const next = dispatchRow({ sequence, recoveryIds: [recoveryId] })
       run.dispatches().push(next)
       run.tables.outbox!.push({ ...run.tables.outbox![0], command_id: next.command_id })
       return next

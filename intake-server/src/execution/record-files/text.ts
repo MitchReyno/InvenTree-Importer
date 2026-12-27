@@ -28,7 +28,7 @@ export function boundedName(value: string) {
 }
 
 const CREDENTIAL_NAME =
-  /(^|[-_.])(sig|signature|token|key|apikey|secret|password|passwd|pwd|auth|authorization|credential|credentials|session|sid|jwt|code|policy|expires)([-_.]|$)|^x-(amz|goog|ms)-|token$|apikey$|sessionid$/i
+  /(^|[-_.])(sig|signature|hmac|access|token|key|apikey|secret|password|passwd|pwd|auth|authorization|credential|credentials|session|sid|jwt|code|policy|expires)([-_.]|$)|^x-(amz|goog|ms)-|token$|apikey$|sessionid$/i
 /** Long enough to be a credential, with no spaces a search or title would have. */
 const OPAQUE_VALUE = /^[A-Za-z0-9_\-+/=.~%]{24,}$/
 
@@ -54,7 +54,9 @@ export function safeUrl(value: string): SafeUrl | null {
   url.password = ''
   url.hash = ''
   const secret = [...url.searchParams].some(
-    ([name, item]) => CREDENTIAL_NAME.test(name) || OPAQUE_VALUE.test(item),
+    ([name, item]) =>
+      // One with no `=` is a name and no value.
+      CREDENTIAL_NAME.test(name) || OPAQUE_VALUE.test(name) || OPAQUE_VALUE.test(item),
   )
   if (secret) {
     url.search = ''

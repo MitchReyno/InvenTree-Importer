@@ -109,9 +109,14 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
     case 'manufacturer_datasheet':
       return { sent: { ...plain, ...file(plan, input) } }
     case 'create_part': {
-      const spec = plan.parts.find((item) => item.subjectId === partSubjectId)?.spec
+      const tags = plan.parts.find((item) => item.subjectId === partSubjectId)?.spec.tags ?? []
       return {
-        sent: { ...plain, ...Object.fromEntries(references(input)), tags: spec?.tags ?? [] },
+        sent: {
+          ...plain,
+          ...Object.fromEntries(references(input)),
+          // The create always sends its tags; none is nothing anyone gave.
+          ...(tags.length ? { tags } : {}),
+        },
       }
     }
     case 'create_company': {

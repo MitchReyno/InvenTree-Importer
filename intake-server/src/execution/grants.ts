@@ -210,7 +210,7 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
   return plan
 }
 
-/** The operator makes and stops requests; only the apply child writes files and their journal. */
+/** The operator makes, stops and takes on requests; only the apply child writes files and their journal. */
 function recordFileGrants(purpose: 'approval' | 'apply' | 'delivery'): GrantStatement[] {
   const ifRelation = 'executor_record_file_request'
   const request = ['executor_record_file_request']
@@ -239,7 +239,7 @@ function recordFileGrants(purpose: 'approval' | 'apply' | 'delivery'): GrantStat
       on: 'table',
       privileges: ['UPDATE'],
       objects: request,
-      columns: ['stop_requested'],
+      columns: ['stop_requested', 'actor_id'],
       ifRelation,
     },
   ]
