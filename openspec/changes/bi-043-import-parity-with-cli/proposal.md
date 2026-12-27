@@ -133,7 +133,7 @@ The relevant code already exists:
 
 **Recommendation.** Extend the effects plan as `/3` did; it is the only option that keeps one approval and one journal.
 
-- **Page extraction:** adopt `pdf-lib` in the media decoder, because `pdfjs-dist` can't write. It copies pages into a new document without rendering or running scripts, and the decoder's existing `pdfjs-dist` then checks that the result opens with the expected page count. Before adoption, task 6 confirms its license, release activity and behaviour on an encrypted PDF. If `pdf-lib` fails those checks, use the `qpdf` binary in the decoder image.
+- **Page extraction:** the `qpdf` binary in the decoder image, because `pdfjs-dist` can't write. It copies pages into a new document without rendering or running scripts, and the decoder's existing `pdfjs-dist` then checks that the result opens with the expected page count. `pdf-lib` was the first choice, but task 6 found its last release was in 2021 (`notes.md`, PR-F).
 - **Archive:** a store-only zip with fixed timestamps. The files are already compressed images and PDFs, so compression gains little, and a small writer guarantees byte determinism. Adopt `yazl` only if the custom writer would exceed a short, testable module.
 
 Record the versions at adoption time.
@@ -164,6 +164,7 @@ None.
   - catalogue creates;
   - expected-value parameter changes.
 - `capture-media`: datasheet page extracts and fetched datasheet copies.
+- `processing-lot-forming`: a fetched datasheet doesn't wake the lead session.
 - `inventory-target-protection`:
   - capability gating for the new kinds;
   - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on manufacturer parts, supplier parts and companies).

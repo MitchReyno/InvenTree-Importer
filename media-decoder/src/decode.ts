@@ -74,7 +74,7 @@ async function raster(bytes: Buffer): Promise<DecodedPage> {
   return { page: 1, width: info.width, height: info.height, bytes: data }
 }
 
-async function pdfPages(bytes: Buffer): Promise<DecodedPage[]> {
+export async function pdfPages(bytes: Buffer): Promise<DecodedPage[]> {
   const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const require = createRequire(import.meta.url)
   const root = dirname(require.resolve('pdfjs-dist/package.json'))

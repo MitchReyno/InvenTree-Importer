@@ -1129,7 +1129,9 @@ function parameterFillState(context: LotContext, template: string | undefined) {
     () => currentOutput<ResearchV1Dto>(context.part, 'research/1'),
     {
       imageVersions: [],
-      datasheetSubjects: new Set(),
+      datasheets: new Map(),
+      large: new Map(),
+      found: undefined,
       fills: context.input.fillConfirmations ?? [],
       // Whether this deployment can apply a fill doesn't change who gave its value.
       stageEffects: true,

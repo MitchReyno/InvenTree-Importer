@@ -27,7 +27,9 @@ import { catalogueBatch, catalogueIssues } from '#/components/changes/fixtures/c
 import { ManualWorkspace } from './ManualWorkspace'
 import { Added } from '#/components/changes/Added'
 import { batchCommands } from '#/test/batch-commands'
-import { BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
+import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
+import type { MediaClient } from '#/media/types'
+import { photoEvidence } from '#/test/media-evidence'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const partId = '20000000-0000-4000-8000-000000000002'
@@ -1127,6 +1129,59 @@ test('a cached preparation remains visible but cannot be approved before the mou
     ).toBeEnabled(),
   )
   expect(client.approve).not.toHaveBeenCalled()
+})
+
+test('Added names a sent file from the batch’s files, which Ready to add doesn’t read', async () => {
+  const file = photoEvidence(2, 'timers.pdf')
+  const media = {
+    snapshot: vi.fn(async () => ({
+      batch_id: batchId,
+      revision: '1',
+      evidence: [file],
+      attachments: [],
+      groups: [],
+      derivations: [],
+    })),
+  } as unknown as MediaClient
+
+  const client = fakeClient()
+  const workspace = await client.workspace(batchId)
+  client.workspace = async () => ({
+    ...workspace,
+    runs: [
+      {
+        ...run,
+        supported_effects: [
+          {
+            operation_key: partId,
+            part_subject_id: partId,
+            kind: 'part_attachment',
+            label: 'Attach “Datasheet” to the Part',
+            dependencies: [],
+            inputs: { version_id: file.versions[0].id, destination_key: 'existing:29' },
+            certainty: 'none',
+            remote_pks: [],
+            verification: null,
+            recovery_action: null,
+          },
+        ],
+      },
+    ],
+  })
+
+  const at = (stage: 'approve' | 'results') => (
+    <ApiClientsProvider value={{ media }}>
+      <ManualWorkspace batch={batch} client={client} stage={stage} navigate={vi.fn()} />
+    </ApiClientsProvider>
+  )
+
+  const { rerender } = render(at('approve'))
+  await screen.findByRole('heading', { name: 'Ready to add' })
+  expect(media.snapshot).not.toHaveBeenCalled()
+
+  rerender(at('results'))
+  expect(await screen.findByText('Attach “Datasheet” to the Part: timers.pdf')).toBeInTheDocument()
+  expect(screen.getByText('Part 100 Ω resistor', { exact: false })).toBeInTheDocument()
 })
 
 test('an unavailable pinned approval round never substitutes another retained round', () => {

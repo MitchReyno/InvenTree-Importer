@@ -9,8 +9,10 @@ import {
   Revision,
   schemas,
   validInt64,
+  type MediaDatasheetFetchDto,
   type MediaEditDto,
 } from '@invimport/contracts'
+import { holdConnection } from '#/api/hold-connection.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
@@ -18,6 +20,11 @@ import { BlobStore, MAX_UPLOAD_BYTES } from './blobs/blob-store.service.ts'
 import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
 import { editMedia } from './edit.service.ts'
+import {
+  FETCH_CONNECTION_MS,
+  fetchDatasheet,
+  type DatasheetSources,
+} from './fetch/datasheet-fetch.service.ts'
 import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
 
 function identifier(value: unknown) {
@@ -68,6 +75,12 @@ function parameters(request: FastifyRequest) {
   return { batchId: identifier(values.batchId), resourceId: values.resourceId }
 }
 
+function refusalMessage(code: string) {
+  return code === 'lot_retired'
+    ? 'This lot was split or merged. Select an active successor lot for evidence changes.'
+    : 'The evidence request could not be accepted.'
+}
+
 /** Explicit private media registration. API retains originals but never launches decoders. */
 export function registerMediaRoutes(
   app: FastifyInstance,
@@ -76,6 +89,8 @@ export function registerMediaRoutes(
   store: BlobStore,
   /** Private region-crop cache, outside the blob store; tests use a per-process temp one. */
   cropCacheDir = join(tmpdir(), `intake-region-crops-${process.pid}`),
+  /** Absent without Processing: Fetch PDF then has no address to read. */
+  datasheets?: DatasheetSources,
 ) {
   const repository = mediaService(pool, config, store)
   const content = mediaContent(pool, config, store)
@@ -94,10 +109,7 @@ export function registerMediaRoutes(
       const code = error instanceof CommandPayloadConflict ? 'payload_conflict' : error.code
       reply.code(statusCode).send({
         code,
-        message:
-          code === 'lot_retired'
-            ? 'This lot was split or merged. Select an active successor lot for evidence changes.'
-            : 'The evidence request could not be accepted.',
+        message: refusalMessage(code),
         recovery: code === 'revision_conflict' ? 'refresh' : 'none',
         correlation_id: request.id,
       })
@@ -157,6 +169,21 @@ export function registerMediaRoutes(
           fail('invalid_upload_label', 400)
         }
         return repository.upload(parameters(request).batchId, key, revision, label, request.body)
+      },
+    )
+
+    scope.post(
+      '/api/v1/batches/:batchId/media/datasheets',
+      { schema: { body: schemas.MediaDatasheetFetch, response: { 200: schemas.MediaReceipt } } },
+      (request, reply) => {
+        const key = identifier(request.headers['idempotency-key'])
+        if (!datasheets) {
+          fail('processing_unavailable', 503)
+        }
+        const { batchId } = parameters(request)
+        const body = request.body as MediaDatasheetFetchDto
+        holdConnection(request, reply, FETCH_CONNECTION_MS)
+        return fetchDatasheet(pool, config, store, datasheets, batchId, key, body)
       },
     )
 

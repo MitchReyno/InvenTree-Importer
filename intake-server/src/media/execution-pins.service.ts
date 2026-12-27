@@ -9,7 +9,7 @@ import {
   selectApprovalPinVersions,
   type RetainedVersion,
 } from './pins.repository.ts'
-import { selectReadyVersions } from './evidence.repository.ts'
+import { selectUsableVersions } from './evidence.repository.ts'
 import type { MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { removedVersionIds } from './removal/removal.service.ts'
 import { sourceBatch } from '#/capture/reads.service.ts'
@@ -50,7 +50,7 @@ export async function lockApprovedMedia(
   for (const digest of [...new Set(plan.evidence.map((version) => version.blobDigest))].sort()) {
     await lockBlob(client, digest)
   }
-  const versions = await selectReadyVersions(
+  const versions = await selectUsableVersions(
     client,
     batchId,
     plan.evidence.map((version) => version.versionId),

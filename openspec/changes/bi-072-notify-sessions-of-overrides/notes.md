@@ -1134,7 +1134,7 @@ The deep profile ran 40 sequences from seed 387126717 and found no defect in the
 
 ### The packs
 
-Migration `0100_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
+Migration `0101_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
 
 ### Coordinator's adversarial pass before review (PR-D)
 
@@ -1164,7 +1164,7 @@ Held up:
 
 **Waking:** 1 blocking, 3 non-blocking.
 
-- **B1:** `main` took migration 0099. This one is now 0100.
+- **B1:** `main` took migration 0099. This one moved to 0100, and to 0101 when `main` took that too.
 - Non-blocking: a group settles each lot separately, so edits across its lots wake it more often than the spec says (N1); the quiet period runs from the writing transaction's start (N2); an interrupted session loses Start fresh in the chat panel while notices settle (N3).
 
 **The rule the four share:** what a session is told must be what it published for that lot, and what the operator sent. The lot's field model answers another question, what stands for the lot, and falls back to other lots and to resolved or derived values. Every override now passes one gate, `overridesOf` with `publishedValue` (design D1).
@@ -1181,7 +1181,7 @@ Held up:
 | N3        | An edit compares part numbers by `mpnKey`, as a decision does                                                                                                     |
 | N4        | Reading 13 and task 5 corrected. A Part found by its IPN in a batch answer does replace the lead's MPN, and has a case                                            |
 | Waking N1 | `wakingInboxItem` takes every lineage the session reads                                                                                                           |
-| Waking N2 | Migration `0101_inbox_written_at.sql` dates an item by `clock_timestamp()`. It is a default because the roles that write system notices may not name `created_at` |
+| Waking N2 | Migration `0102_inbox_written_at.sql` dates an item by `clock_timestamp()`. It is a default because the roles that write system notices may not name `created_at` |
 | Waking N3 | A session interrupted while only its notices settle keeps Start fresh and the word interrupted                                                                    |
 
 Decisions, each the closest reading of the finding:
@@ -1246,6 +1246,8 @@ The deep profile then passed 40 runs from seed 1286080958 in 19 minutes. No run 
 ### Review round 3 (the same two on `73e83bd07`)
 
 Nothing blocking. Waking: no findings. Rule and writers: two non-blocking, both fixed. `design.md` still described the removed selector, and one MPN spelled two ways on a Part could be told again when InvenTree listed them in another order, so the spelling told no longer depends on order.
+
+**First full CI run (`7a985e2f9`):** one failure. `handlers.service.asks.integration.test.ts` still expected a lead to be told nothing when an answer replaces its quantity, which is what this PR changes. It now expects that one `override`.
 
 ## Open items
 

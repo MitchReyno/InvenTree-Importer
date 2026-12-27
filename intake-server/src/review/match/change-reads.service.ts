@@ -5,6 +5,8 @@ import {
   partPurchaseableFinding,
 } from '#/execution/effects/company-part-target.ts'
 import { valueRefusal } from '#/inventory/parameter-values.ts'
+import { datasheetFinding } from '#/inventory/datasheet.ts'
+import { MANUFACTURER_PART_ATTACHMENT_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchListResult,
   MatchPartFlags,
@@ -33,6 +35,8 @@ export interface ChangeReads {
     /** The name it was chosen by; null for one an earlier run made, which may be renamed. */
     name: string | null
     number: string
+    /** Whether to read the datasheet of the manufacturer part InvenTree has, since one is chosen. */
+    datasheet?: true
   }[]
 }
 
@@ -143,7 +147,7 @@ async function companyFact(
   reader: MatchReader,
   flags: MatchPartFlags | null,
   part: string,
-  { role, pk, name, number }: CompanyRead,
+  { role, pk, name, number, datasheet }: CompanyRead,
   timeoutMs: number,
 ): Promise<CompanyFact> {
   const none = { role, row: null, number: null }
@@ -179,7 +183,29 @@ async function companyFact(
   }
   const same = found.rows.find((row) => row.number === number)
   const row = same ?? found.rows[0]!
-  return { role, state: same ? 'held' : 'other', row: row.pk, number: row.number }
+  const fact = { role, row: row.pk, number: row.number }
+  if (!same) {
+    return { ...fact, state: 'other' }
+  }
+  return {
+    ...fact,
+    state: 'held',
+    ...(datasheet ? { datasheet: await datasheetFact(reader, row.pk, timeoutMs) } : {}),
+  }
+}
+
+async function datasheetFact(reader: MatchReader, manufacturerPart: string, timeoutMs: number) {
+  const listed = await reader.list(
+    {
+      kind: 'list_manufacturer_part_attachments',
+      manufacturer_part: manufacturerPart,
+      ...PAGE,
+    },
+    timeoutMs,
+  )
+  return listed.kind === 'found'
+    ? datasheetFinding(listed, { model: MANUFACTURER_PART_ATTACHMENT_MODEL, id: manufacturerPart })
+    : 'unknown'
 }
 
 async function companyParts(

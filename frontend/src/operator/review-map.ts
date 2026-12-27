@@ -52,6 +52,7 @@ export type MapFile = {
   /** Regions observations record on this file; empty before observations exist. */
   regions: MapRegion[]
   edges: MapEdge[]
+  /** In no lot. A datasheet fetched for a lot is there to be attached, so it never counts. */
   unused: boolean
 }
 export type MapLot = {
@@ -143,7 +144,7 @@ export function reviewMap(
       links,
       regions,
       edges: lotIds.map((lotId) => ({ lotId, style: shows(lotId) ? 'solid' : 'dotted' })),
-      unused: lotIds.length === 0,
+      unused: lotIds.length === 0 && !file.fetched_from,
     }
   })
   const mapLots: MapLot[] = lots.map((lot) => {

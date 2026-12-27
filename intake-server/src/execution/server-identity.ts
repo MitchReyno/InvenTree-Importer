@@ -1,6 +1,7 @@
 import { inventoryBody, responseObject } from './response.ts'
 import type { TargetBinding, inventoryTransport } from '#/inventory/transport.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { InventreeVersion } from '@invimport/contracts'
 
 /** The identity reads designation and the runner make; nothing here can write. */
 type IdentityReads = Pick<
@@ -23,16 +24,19 @@ const MAX_PK = 9223372036854775807n
 
 export class IdentityReadError extends IntakeError {
   readonly code = 'server_identity_unreadable'
+  /** InvenTree refuses a token it doesn't know on every path, the API root included. */
+  readonly tokenRefused: boolean
 
-  constructor() {
+  constructor(status?: number) {
     super('server_identity_unreadable')
+    this.tokenRefused = status === 401
   }
 }
 
 async function okObject(response: Response) {
   const body = await inventoryBody(response)
   if (response.status !== 200) {
-    throw new IdentityReadError()
+    throw new IdentityReadError(response.status)
   }
   try {
     return responseObject(body)
@@ -41,14 +45,19 @@ async function okObject(response: Response) {
   }
 }
 
-/** The `apiVersion` the API root reports. */
-export async function readApiVersion(reads: IdentityReads, binding: TargetBinding) {
-  const root = await okObject(await reads.serverVersion(binding))
-  const version = root.apiVersion
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
+/** The API version and release the API root reports. */
+export async function readServerVersion(
+  reads: Pick<IdentityReads, 'serverVersion'>,
+  binding: TargetBinding,
+): Promise<InventreeVersion> {
+  const { apiVersion, version } = await okObject(await reads.serverVersion(binding))
+  if (typeof apiVersion !== 'number' || !Number.isSafeInteger(apiVersion) || apiVersion < 1) {
     throw new IdentityReadError()
   }
-  return version
+  if (typeof version !== 'string' || version === '') {
+    throw new IdentityReadError()
+  }
+  return { apiVersion, version }
 }
 
 export async function readCurrentUser(

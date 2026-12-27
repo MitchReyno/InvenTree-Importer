@@ -415,6 +415,12 @@ A change to an existing Part's parameter value, a new manufacturer part or suppl
 - **WHEN** the step applies
 - **THEN** no create is sent and the step settles as a conflict naming the existing supplier part.
 
+#### Scenario: Datasheet whose manufacturer part was never made
+
+- **GIVEN** an approved new manufacturer part with pages of a data book and the whole book to attach, and InvenTree refuses the manufacturer part
+- **WHEN** the run applies
+- **THEN** neither file is sent, each result says the record it needs was never made, and the lot's stock is still added.
+
 #### Scenario: Supplier part InvenTree would no longer take
 
 - **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and since then Mouser is no longer a supplier in InvenTree, or the Part is no longer purchaseable

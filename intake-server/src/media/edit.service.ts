@@ -1,14 +1,31 @@
 import { withdrawGroupInstructions } from '#/agents/instructions.service.ts'
 import { activeMediaGroups, retainGroupHistory, retainEvidenceNote } from './context.service.ts'
-import { requireMediaRecipeBounds, MediaEvidence, MediaSnapshot } from '@invimport/contracts/media'
+import {
+  isUsableVersion,
+  MediaEvidence,
+  MediaSnapshot,
+  pdfExtractRangeRefusal,
+  requireMediaRecipeBounds,
+  type MediaRecipeDto,
+  type PdfExtractRecipeDto,
+} from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { validate, type CaptureSnapshotDto, type MediaEditDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type MediaEditDto,
+  type MediaVersionDto,
+} from '@invimport/contracts'
 import { canonicalMedia, idempotentMedia } from './encoding.service.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { selectEvidenceId } from './evidence.repository.ts'
-import { insertDecodeCommand, insertDerivationIfAbsent } from './decode.repository.ts'
+import {
+  insertDecodeCommand,
+  insertDerivationIfAbsent,
+  selectReusableDerivations,
+} from './decode.repository.ts'
 import {
   countGroups,
   insertAttachmentSelection,
@@ -99,6 +116,39 @@ async function linkEvidence(
   })
 }
 
+/** A crop is cut from a decoded page of the original its recipe names. */
+function requireCropSource(source: MediaVersionDto, recipe: MediaRecipeDto) {
+  const page = source.pages.find((item) => item.page === recipe.page)
+  if (
+    source.state !== 'ready' ||
+    !page ||
+    page.width !== recipe.source_width ||
+    page.height !== recipe.source_height
+  ) {
+    fail('invalid_recipe_source', 409)
+  }
+  try {
+    requireMediaRecipeBounds(recipe)
+  } catch {
+    fail('invalid_recipe_source', 409)
+  }
+}
+
+/** Pages are cut from a PDF the decoder opened, also one too long for it to preview. */
+function requireExtractSource(source: MediaVersionDto, recipe: PdfExtractRecipeDto) {
+  if (source.media_type !== 'application/pdf' || !isUsableVersion(source)) {
+    fail('invalid_recipe_source', 409)
+  }
+  const refusal = pdfExtractRangeRefusal(recipe)
+  if (refusal) {
+    fail(refusal, 409)
+  }
+  // The decoder finds this for a document it didn't preview, whose length isn't known yet.
+  if (source.pages.length && recipe.last_page > source.pages.length) {
+    fail('page_range_out_of_bounds', 409)
+  }
+}
+
 async function requestDerivation(
   client: PoolClient,
   binding: CaptureBinding,
@@ -111,23 +161,20 @@ async function requestDerivation(
   const source = evidence?.versions.find(
     (version) => version.id === change.recipe.source_version_id,
   )
-  const page = source?.pages.find((item) => item.page === change.recipe.page)
   const recipe = change.recipe
-  if (
-    !source ||
-    source.kind !== 'original' ||
-    source.state !== 'ready' ||
-    source.digest !== recipe.source_digest ||
-    !page ||
-    page.width !== recipe.source_width ||
-    page.height !== recipe.source_height
-  ) {
+  if (!source || source.kind !== 'original' || source.digest !== recipe.source_digest) {
     fail('invalid_recipe_source', 409)
   }
-  try {
-    requireMediaRecipeBounds(recipe)
-  } catch {
-    fail('invalid_recipe_source', 409)
+  const bytes = Buffer.from(canonicalMedia(recipe))
+  if (recipe.version === 'pdf-page-extract/1') {
+    requireExtractSource(source, recipe)
+    // The same pages of the same file are the same extract, queued or made.
+    const reusable = await selectReusableDerivations(client, batchId, [sha256(bytes)])
+    if (reusable.rows.length) {
+      return
+    }
+  } else {
+    requireCropSource(source, recipe)
   }
   if (
     snapshot.derivations.length >= MediaSnapshot.properties.derivations.maxItems! ||
@@ -136,7 +183,6 @@ async function requestDerivation(
     fail('media_capacity', 409)
   }
   const derivationId = change.derivation_id ?? randomUUID()
-  const bytes = Buffer.from(canonicalMedia(recipe))
   const inserted = await insertDerivationIfAbsent(client, {
     id: derivationId,
     batchId,
@@ -182,7 +228,7 @@ async function selectAttachment(
     const version = snapshot.evidence
       .flatMap((item) => item.versions)
       .find((item) => item.id === change.version_id)
-    if (!version || version.state !== 'ready') {
+    if (!version || !isUsableVersion(version)) {
       fail('media_not_ready', 409)
     }
   }

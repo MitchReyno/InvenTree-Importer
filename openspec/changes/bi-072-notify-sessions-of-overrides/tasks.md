@@ -87,7 +87,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "A corrected count reaches the facts, not the identity"; "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
 
-- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`match-identity-parts.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
+- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`identity-work.service.stale-outputs.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
 
 - Verification: the new cases and `intake-server/src/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
 
@@ -407,9 +407,9 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Acceptance: "A stale match note leaves the lot in Match", "What a lot is doesn't rely on its quantity" and "A stale amendment holds the lot" in the `processing-match` delta.
 
-- TDD approach: RED integration cases in `intake-server/src/processing/match-identity-parts.integration.test.ts`: a noted `research/1` naming the quantity, then a quantity edit, an answered quantity question, and an edit while the match question its key found is open; an amendment naming the quantity. They fail because Match holds the lot and the amendment is taken. A stale amendment still holding is the control.
+- TDD approach: RED integration cases in `intake-server/src/processing/match/identity-work.service.stale-outputs.integration.test.ts`: a noted `research/1` naming the quantity, then a quantity edit, an answered quantity question, and an edit while the match question its key found is open; an amendment naming the quantity. They fail because Match holds the lot and the amendment is taken. A stale amendment still holding is the control.
 
-- Verification: that file, `identify.integration.test.ts` and the Match, stage output and records files that read the gate, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-rework`.
+- Verification: that file, `identity-work.service.identify.integration.test.ts` and the Match, stage output and records files that read the gate, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-rework`.
 
 - Risks and decisions: NS-9, decided. Republishing is task 16.
 
@@ -461,7 +461,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Acceptance: "No outcome carries across identities" (modified) and "An operator's identifiers stay their own" in the `processing-match` delta.
 
-- TDD approach: RED through the answer route in `intake-server/src/processing/match-identity-parts.integration.test.ts` and `match.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
+- TDD approach: RED through the answer route in `intake-server/src/processing/match/identity-work.service.stale-outputs.integration.test.ts` and `match/identity-work.service.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
 
 - Verification: those files and the files that read the gate or Match's identity work, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework`.
 

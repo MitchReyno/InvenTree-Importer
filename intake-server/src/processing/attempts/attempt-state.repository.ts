@@ -46,6 +46,20 @@ export const processingAttemptColumns = {
   last_sequence: sql<string>`${processingAttempts.lastSequence}::text`,
 }
 
+/**
+ * Whether the lead job `lead` has version `v`: in its current attempt's opening manifest, which is
+ * what that attempt pinned, or in a notice, which every attempt of the job can read. An earlier
+ * attempt's pins don't count: Start fresh seals the evidence that is the lead's then, so a file
+ * unlinked at the time isn't in the new manifest.
+ */
+function leadHasVersionSql(lead: string) {
+  return `(EXISTS (SELECT 1 FROM public.agent_session_inbox i
+      WHERE i.session_lineage_id=${lead}.id AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
+    OR EXISTS (SELECT 1 FROM public.media_command_pin p
+      JOIN public.processing_attempt a ON a.command_id=p.command_id
+      WHERE a.id=${lead}.current_attempt_id AND p.version_id=v.id))`
+}
+
 export function selectExamineCandidates(
   pool: Pool,
   configActorId: string,
@@ -72,13 +86,8 @@ export function selectExamineCandidates(
      FROM public.capture_batch b
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
        AND EXISTS (SELECT 1 ${readyUnobservedOriginals} AND v.batch_id=b.id
-           AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
-             JOIN public.processing_job lj ON lj.id=i.session_lineage_id AND lj.stage='examine'
-             WHERE lj.batch_id=b.id AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
-           AND NOT EXISTS (SELECT 1 FROM public.media_command_pin p
-             JOIN public.processing_attempt a ON a.command_id=p.command_id
-             JOIN public.processing_job lj ON lj.id=a.job_id AND lj.stage='examine'
-             WHERE lj.batch_id=b.id AND p.version_id=v.id))
+           AND NOT EXISTS (SELECT 1 FROM public.processing_job lj
+             WHERE lj.batch_id=b.id AND lj.stage='examine' AND ${leadHasVersionSql('lj')}))
        AND (SELECT max(r.created_at) FROM public.media_version v
          JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
          JOIN public.media_decode_result r ON r.command_id=c.id
@@ -98,14 +107,32 @@ export function selectUncoveredVersions(
 ) {
   return client.query<{ evidence_id: string; version_id: string }>(
     `SELECT v.evidence_id, v.id AS version_id ${readyUnobservedOriginals} AND v.batch_id=$1
-       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
-         WHERE i.session_lineage_id=$2 AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
-       -- Evidence pinned for any of the lead job's attempts was in its opening manifest.
-       AND NOT EXISTS (SELECT 1 FROM public.media_command_pin p
-         JOIN public.processing_attempt a ON a.command_id=p.command_id
-         WHERE a.job_id=$2 AND p.version_id=v.id)
+       AND NOT EXISTS (SELECT 1 FROM public.processing_job lj
+         WHERE lj.id=$2 AND ${leadHasVersionSql('lj')})
      ORDER BY v.created_at, v.id`,
     [batchId, leadJobId],
+  )
+}
+
+/**
+ * Of a batch's `evidenceIds`, those the lead job knows of: it has the original, or a notice told it
+ * the item was deleted. Start fresh can seal such a file with that notice still unread.
+ */
+export function selectEvidenceLeadKnows(
+  client: PoolClient,
+  batchId: string,
+  leadJobId: string,
+  evidenceIds: readonly string[],
+) {
+  return client.query<{ evidence_id: string }>(
+    `SELECT DISTINCT v.evidence_id FROM public.media_version v
+     JOIN public.processing_job lj ON lj.id=$2
+     WHERE v.batch_id=$1 AND v.kind='original' AND v.evidence_id = ANY($3::uuid[])
+       AND (${leadHasVersionSql('lj')} OR EXISTS (SELECT 1 FROM public.agent_session_inbox i
+         WHERE i.session_lineage_id=lj.id AND i.kind='revision'
+           AND i.payload->'changes' @> jsonb_build_array(jsonb_build_object(
+             'kind','evidence','evidence_id',v.evidence_id::text,'removed',true))))`,
+    [batchId, leadJobId, [...evidenceIds]],
   )
 }
 

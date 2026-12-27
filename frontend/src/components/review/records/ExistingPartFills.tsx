@@ -50,6 +50,7 @@ const NO_LONGER_LISTED =
   'Records no longer lists this value to fill for the Part it was typed for. It is kept here until you discard it.'
 
 const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], string> = {
+  // TODO(#1438): also shown for a Part InvenTree no longer has, which Prepare refuses.
   ready: 'One approval applies it',
   confirmed_unavailable: 'Confirmed; not applicable here yet',
   needs_confirmation: 'Waits for you',
