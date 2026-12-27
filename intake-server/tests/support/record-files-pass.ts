@@ -5,6 +5,7 @@ import {
 import { applyInProcess, sendFilesInProcess } from './in-process-apply.ts'
 import {
   attemptDispatch,
+  readRun,
   startedDispatch,
   writer,
   type Fixture,
@@ -58,4 +59,16 @@ export async function appliedRound(
   const dispatch = await startedDispatch(fixture, approved)
   await applyDispatched(fixture, dispatch)
   return dispatch
+}
+
+/** One of a round's two commands for its files, as its button sends it. */
+export async function pressFiles(
+  fixture: Fixture,
+  runId: string,
+  action: 'attach' | 'stop',
+  revision?: string,
+) {
+  return fixture.http(`/runs/${runId}/${action}-record-files`, {
+    expected_run_revision: revision ?? (await readRun(fixture, runId)).revision,
+  })
 }

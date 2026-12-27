@@ -1,10 +1,12 @@
 import { assert, describe, test } from 'vitest'
+import { PROVENANCE_FILE_FACTS } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { everyEffectPlan, EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { FIELD_FACTS, fieldPaths } from '#test/support/record-file-facts.ts'
 import {
   basisFile,
   documentInput,
@@ -38,7 +40,10 @@ describe('document', () => {
       item.steps.some((step) => step.operationKey === key),
     )!
     const file = recordFileDocument(input, record, follows)
-    return { ...file, doc: strictJson(file.bytes.toString('utf8')) as Doc }
+    const doc = strictJson(file.bytes.toString('utf8')) as Doc
+    const untold = fieldPaths(doc).filter((path) => !(path in FIELD_FACTS))
+    assert.isEmpty(untold, 'Ready to add says what a file holds, so give each field its fact')
+    return { ...file, doc }
   }
 
   const given = (
@@ -232,6 +237,79 @@ describe('document', () => {
     assert.deepEqual(doc.changes.find((change) => change.step === keys.stockAttachment)!.values, {
       photo: { sha256: attached.blobDigest, name: file.name },
     })
+  })
+
+  test('every fact Ready to add tells of a file is in one, and no field is listed for nothing', () => {
+    const web: BasisSource = {
+      kind: 'web_page',
+      url: 'https://example.com/p',
+      cut: true,
+      query_left_out: true,
+      title: 'A page',
+    }
+    const sources: BasisSource[] = [
+      web,
+      { kind: 'photo', version_id: id(701) },
+      { kind: 'note', id: id(8) },
+    ]
+    const said = { proposal_id: id(9), confidence: 'high', sources_left_out: '1' } as const
+    const values: BasisValue[] = [
+      {
+        field: 'name',
+        given_by: 'agent',
+        stage: 'research',
+        estimate: true,
+        sources,
+        ...said,
+      },
+      {
+        field: 'data',
+        given_by: 'operator',
+        agrees_with: [{ stage: 'examine', sources, ...said }],
+      },
+    ]
+    const fetched = { url: 'https://example.com/d', cut: true, query_left_out: true } as const
+    const files = [basisFile(701, { fetched_from: { ...fetched, at: '2026-12-01T00:00:00.000Z' } })]
+    const names = { 'category:81': 'Resistors' }
+    const part = given(
+      { [keys.createPart]: values },
+      { files, names },
+      {
+        [keys.parameter]: { certainty: 'none', rejected: true, refusedFields: ['data'] },
+        [keys.createdAttachment]: { conflict: 'create_not_made', remotePks: [] },
+        [keys.createdImage]: { conflict: 'image_present', createIntentId: id(7) },
+      },
+    )
+    const prior = { runId: id(951), intentId: id(952), pk: '611' }
+    const stock = newRecordsPlan({
+      version: 5,
+      details: { notes: 'n'.repeat(5000) },
+      earlier: {
+        part: { ...prior, pk: '612' },
+        location: prior,
+        company: null,
+        file: { ...prior, operationKey: id(953), artifactKey: id(954) },
+      },
+    }).plan
+    const many = Array.from({ length: 9000 }, () => ({ ...values[0]!, sources: [] }))
+    const docs = [
+      fileOf(
+        {
+          ...part,
+          sentAt: new Map([[keys.createPart, new Date('2026-12-02T01:02:03Z')]]),
+          named: new Set([keys.createPart]),
+        },
+        keys.createPart,
+        'e'.repeat(64),
+      ),
+      fileOf(documentInput(plan), keys.parameterFill),
+      fileOf(documentInput(stock), stock.operations[0]!.operationKey),
+      fileOf(given({ [keys.createPart]: many }), keys.createPart),
+    ]
+
+    const told = new Set(docs.flatMap(({ doc }) => fieldPaths(doc)))
+    assert.sameMembers([...told], Object.keys(FIELD_FACTS))
+    assert.sameMembers([...new Set(Object.values(FIELD_FACTS))], Object.keys(PROVENANCE_FILE_FACTS))
   })
 
   test('the same round gives the same bytes, and a later one names the file it follows', () => {

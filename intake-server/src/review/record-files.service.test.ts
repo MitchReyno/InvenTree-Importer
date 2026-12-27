@@ -1,4 +1,6 @@
+import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { cancelRun } from '#/execution/authority.service.ts'
 import { requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
@@ -130,6 +132,35 @@ describe('record-files.service', () => {
 
     assert.lengthOf(round.requests(), 1)
     assert.strictEqual(round.requests()[0]!.actor_id, RUN.actorId)
+  })
+
+  test('a cancelled round’s files are asked for before the runner has looked at it', async () => {
+    const round = await recordFilesRound()
+    await cancelRun(round.client, RUN.runId, RUN.actorId)
+    const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)
+    const command = { runId: RUN.runId, input: { expected_run_revision: revision } }
+
+    await stopRecordFiles(round.pool, round.config, { ...command, key: 'stop' })
+    assert.lengthOf(round.requests(), 0, 'nothing is to be sent, so nothing is stopped')
+
+    await attachRecordFiles(round.pool, round.config, { ...command, key: 'attach' })
+    await sendNextRecordFiles(round.pass, new AbortController().signal)
+    assert.strictEqual(round.requests()[0]!.end_code, 'done')
+    assert.lengthOf(round.uploads(), 2)
+  })
+
+  test('a request left by another deployment takes neither command', async () => {
+    const { attach, command, config, pool, requests } = await refused()
+    await attach()
+    const elsewhere = { ...config, deploymentId: testId('b', 9) }
+
+    await expect(attachRecordFiles(pool, elsewhere, await command('again'))).rejects.toMatchObject({
+      code: 'record_files_not_offered',
+    })
+    await stopRecordFiles(pool, elsewhere, await command('stop'))
+
+    assert.lengthOf(requests(), 2)
+    assert.deepInclude(requests()[1], { state: 'queued', stop_requested: false })
   })
 
   test('a stop reaches files the runner has not asked for yet', async () => {
