@@ -1897,3 +1897,9 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 | The page saying where an item is after a check found it moved to another Part, changed or deleted | Says nothing of its location                                                                                              |
 | The Part's own page and preview for such a lot                                                    | The preview still says "No location": pre-existing, [#1449](https://github.com/MitchReyno/InvenTree-Importer/issues/1449) |
 | `TimeoutOverflowWarning` in the page tests                                                        | In runs before this change too. It counts down to a fixed date in test data                                               |
+
+### Review round 2 (2026-12-27)
+
+On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted.
+
+**Impact check.** `recordDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) all ask it already. `placedStock` was the one that didn't, and `runs.service.ts` is its only caller.
