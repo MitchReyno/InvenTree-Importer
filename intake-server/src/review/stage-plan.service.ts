@@ -1,9 +1,9 @@
 import {
   datasheetAdvice,
-  datasheetFetch,
   fetchedCopiesOf,
   foundDatasheet,
   largeVersionsOf,
+  mediaKindsOf,
   partImageChoice,
   validParameterFillValue,
   WITHOUT_DATASHEET,
@@ -266,6 +266,7 @@ export async function stageScope(
   const nameOf = templateNames(snapshot.observations)
   const media = config.mediaEnabled ? await mediaSnapshot(client, config, batchId) : undefined
   const selections = media ? await currentImageSelections(client, batchId) : []
+  const nameDatasheet = datasheetNamer(client, snapshot, media)
   const images: PlannedImage[] = []
   const attachments: AttachmentOperation[] = []
   const versions: MediaInputVersion[] = []
@@ -402,12 +403,10 @@ export async function stageScope(
 
     // Research's datasheet waits for the operator only until they choose the Part's attachment.
     const awaitedDatasheet = async (partId: string) => {
-      const found = material.partAttachments?.has(partId)
+      const own = material.partAttachments?.has(partId)
         ? undefined
         : await researchDatasheet(client, lotId, facts)
-      return found
-        ? [datasheetFileRequired(lotId, await whatWasFound(client, snapshot, media, partId, found))]
-        : []
+      return own ? [datasheetFileRequired(lotId, await nameDatasheet(partId, lotId, own))] : []
     }
 
     const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
@@ -689,26 +688,36 @@ function factUnknown(code: string, what: string, lotId: string) {
   )
 }
 
-/** What this lot's Research found, with the copy the Part's record offers in place of an address. */
-async function whatWasFound(
+/** Names the datasheet a Part's record does, from all its lots' current Research, read once. */
+function datasheetNamer(
   client: PoolClient,
   snapshot: CaptureSnapshotDto,
   media: MediaSnapshotDto | undefined,
-  partId: string,
-  datasheet: ResearchDatasheet,
 ) {
-  const files = media ?? { evidence: [] }
-  const found = new Map<string, ResearchDatasheet | undefined>()
-  if (!datasheet.version) {
-    const lots = snapshot.lots.filter(
-      (lot) => lot.part_subject_id === partId && !lot.retired && !lot.excluded,
-    )
-    for (const lot of lots) {
-      found.set(lot.id, await currentDatasheet(client, lot.id))
-    }
+  const evidence = media ?? { evidence: [] }
+  const files = {
+    copies: fetchedCopiesOf(evidence),
+    large: largeVersionsOf(evidence),
+    kinds: mediaKindsOf(evidence),
   }
-  const offer = datasheetFetch([...found.keys()], (lot) => found.get(lot), fetchedCopiesOf(files))
-  return foundDatasheet(datasheet, offer, largeVersionsOf(files))
+  const named = new Map<string, FoundDatasheet | undefined>()
+
+  return async (partId: string, lotId: string, own: ResearchDatasheet) => {
+    if (!named.has(partId)) {
+      const given = new Map<string, ResearchDatasheet | undefined>()
+      for (const lot of snapshot.lots) {
+        if (lot.part_subject_id === partId && !lot.retired && !lot.excluded) {
+          given.set(lot.id, await currentDatasheet(client, lot.id))
+        }
+      }
+      named.set(
+        partId,
+        foundDatasheet([...given.keys()], (id) => given.get(id), files),
+      )
+    }
+    // Match may have moved on since the lot was validated, leaving nothing current to name.
+    return named.get(partId) ?? foundDatasheet([lotId], () => own, files)!
+  }
 }
 
 function datasheetFileRequired(lotId: string, found: FoundDatasheet) {

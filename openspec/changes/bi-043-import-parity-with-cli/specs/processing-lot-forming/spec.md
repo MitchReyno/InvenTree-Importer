@@ -6,6 +6,8 @@ When evidence becomes ready in a batch that already has a lead session, the syst
 
 A PDF fetched from a lot's datasheet address SHALL NOT be the lead's evidence, nor hold up Start, until the operator links it to a lot or puts it in a group.
 
+After each check for new evidence, every ready file that is the lead's and that nobody has observed SHALL be in the lead's current opening manifest or in a notice sent to it, never told twice by the check. What an earlier attempt's manifest held SHALL NOT count.
+
 #### Scenario: Back of an existing tape
 
 - **GIVEN** an AI-proposed LED lot whose Research has finished
@@ -24,3 +26,9 @@ A PDF fetched from a lot's datasheet address SHALL NOT be the lead's evidence, n
 - **WHEN** the operator fetches the PDF, and it becomes ready
 - **THEN** the lead isn't resumed, and Capture's Map doesn't count the file as one no lot uses
 - **AND** when the operator then links it to a lot, the lead is told of it as of an upload.
+
+#### Scenario: Started fresh while a file was unlinked
+
+- **GIVEN** a lead that started with a linked datasheet, which the operator unlinked before pressing Start fresh
+- **WHEN** the operator links it again
+- **THEN** the new session is told of it once.

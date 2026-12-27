@@ -1026,6 +1026,37 @@ test('a datasheet that is only an address needs a file until the Part’s attach
   assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'declined']]) }), [])
 })
 
+test('a fill names the datasheet another lot of its Part found, as its record offers it', () => {
+  const stockLot = id(115)
+  const mcu = { pk: '12', name: 'MCU-0012' }
+  const part = { ...mcu, has_image: true }
+  const url = 'https://example.com/mcu.pdf'
+  // Decided or not, the other lot is the Part's, as preparation's block takes it.
+  for (const other of [decided(stockLot, 'add_stock', mcu, { part }), matchLot(stockLot)]) {
+    const record = byKey(
+      project({
+        capture: captureWith(capture.parts as unknown as object[], [
+          agentLot(fillLot, fillPart, 'MCU tube'),
+          agentLot(stockLot, fillPart, 'MCU reel'),
+        ]),
+        processing: processing([
+          job(702, stockLot, 'research', [
+            proposal(703, research(stockLot, { datasheet: { url, sources: [note] } })),
+          ]),
+        ]),
+        match: match([
+          decided(fillLot, 'fill_gaps', mcu, { part, missing: [{ kind: 'datasheet' }] }),
+          other,
+        ]),
+        fetchedCopies: new Map(),
+      }),
+      `part:${fillPart}`,
+    )
+    assert.deepEqual(record.datasheet_fetch, { lot_id: stockLot, url })
+    assert.match(record.fills?.[0]?.detail ?? '', /Use Fetch PDF/)
+  }
+})
+
 test('two lots filling one shared Part each show their own confirmed parameter, in either order', () => {
   const secondLot = id(115)
   const mcu = { pk: '12', name: 'MCU-0012' }

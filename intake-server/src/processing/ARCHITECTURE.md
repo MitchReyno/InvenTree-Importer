@@ -122,7 +122,7 @@ Before changing search, decisions or approval validation, read [Match ordering a
 
 - **Job:** the batch-level `examine` job has no subject (`ProcessingJobRow.subject_id` is null). Paths that predate it call `requireLotJob` and refuse it.
 - **Reads:** its proposals and questions bind to the batch rather than the job's subject. `processingSnapshot`, `processingActivity` and the inbox projection treat its media as batch-scoped.
-- **Creation:** `processing/examine-trigger.service.ts` creates it, or sends evidence notices to it, from the session worker loop on the `agent_writer` pool.
+- **Creation:** `processing/examine-trigger.service.ts` creates it, or sends evidence notices to it, from the session worker loop on the `agent_writer` pool. A file is due a notice when it is in neither the current attempt's pins nor an earlier notice of the job; an earlier attempt's pins don't count, as Start fresh seals a new manifest.
 - **Inputs:** `sessionLeadInputManifest` seals all notes, evidence and group notes as hints, and `lockBatchMediaInputs` pins every ready original that is the lead's (`isLeadEvidence`: not a fetched datasheet nobody linked or grouped).
 - **Evidence:** the lead session's `fetch_evidence` reaches its pinned media and evidence notices. It returns 768 px previews or region crops, plus each page's preview size, the evidence label and the operator's note.
 - **Turns:** the opening message carries the lead instructions, and the lead's turns also allow `record_observation`, `propose_lot` and `regroup`.

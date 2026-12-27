@@ -1131,7 +1131,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
       imageVersions: [],
       datasheets: new Map(),
       large: new Map(),
-      fetch: undefined,
+      found: undefined,
       fills: context.input.fillConfirmations ?? [],
       // Whether this deployment can apply a fill doesn't change who gave its value.
       stageEffects: true,

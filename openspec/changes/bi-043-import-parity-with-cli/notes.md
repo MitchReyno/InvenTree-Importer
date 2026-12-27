@@ -2345,3 +2345,79 @@ On `e7da4bca8`. All `Introduced`, all fixed here. The rule behind 1, 2 and 4: ad
 | `main`'s #1463, which gives a batch with no lead its Research values   | Meets none of these rules: Records and preparation both gain the values      |
 
 **Guards proved by removing each.** The copy's and the chosen file's size, "confirm the Part", the block's file text, the newest failure, the page limit, Capture's and the picker's size text, the version names, our own host's code, the whole document's outcome, the Map, the lead's manifest, the trigger's SQL, restore, and both halves of removal. Each failed a test named for it; the size in preparation's block failed only the combination test.
+
+### Review round 2 of the datasheets PR and its fixes (2026-12-27)
+
+On `9f5ff1c41`. All `Introduced`, all fixed here.
+
+| Finding                                                                        | Fix                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1. A datasheet with neither an address nor a file was described as an address | Confirmed it can be stored: `ResearchV1.datasheet` requires only `sources`, in the published schema too, and the handlers refuse only an address in a session without web access and sources that weren't delivered. `FoundDatasheet` has a third kind, `neither`, with its own advice. The advice is a `switch` and the fill's state a `Record`, so a new kind fails to compile |
+| N1. "Only a web address" when another lot's Research named the batch's file    | One order for all of a Part's lots: a file, else the first address, else neither. `foundDatasheet` alone decides it, and gives the record's `datasheet_fetch`, the fill and the block                                                                                                                                                                                            |
+| M2. A fetched PDF linked again after Start fresh never reached the lead        | `leadHasVersionSql`, used by both queries: the current attempt's pins, or a notice to the job                                                                                                                                                                                                                                                                                    |
+
+**Decisions.**
+
+- **A file ends the offer to fetch.** A record offered Fetch PDF while another lot had the file, so its text would have contradicted the fill. One lot with both a file and an address already offered no fetch. Now a Part's lots are treated as one.
+- **Among files,** one InvenTree takes is named before one it refuses for its size.
+- **A photo named as the datasheet counts as neither.** The schema and the handlers let `version` be a photo, and the advice then said to cut pages from it. With an address beside it, the address is named and offered.
+- **An existing Part's fill and offer look at all its active lots,** as the block does. Before, the fill looked only at the lots filling it, and the offer only at the lots deciding for it.
+
+**Impact check: "pinned once" taken as "the lead has it".** Searched `media_command_pin`, `mediaCommandPins`, `lockBatchMediaInputs`, `kind='evidence'`, `selectEvidenceItems`, `selectDeliveredVersions`, `evidenceRestored` and "opening manifest" in the server.
+
+| Match                                                                                                                            | Result                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                                                             | Both took any attempt's pins. **Fixed**                                                                             |
+| `pins.repository.ts`, `locked-inputs.service.ts`                                                                                 | One command's own pins                                                                                              |
+| `blobs.repository.ts`                                                                                                            | Keeps bytes any command pinned, which is right                                                                      |
+| `selectAwaitingFirstExamine`                                                                                                     | Asks only what is observed                                                                                          |
+| `evidence-scope.service.ts`, `brief-read.service.ts`, `selectEvidenceItems`, `selectEvidenceVersions`, `selectDeliveredVersions` | Read the current attempt's manifest, and the job's notices                                                          |
+| `evidenceRestored`                                                                                                               | Tells the lead whatever it had before, since it was told of the removal. Its comment said "pinned" and is corrected |
+| `releasedPages`, `deliveredPages`                                                                                                | By attempt already                                                                                                  |
+
+**Attempts and notices.**
+
+- A lead gets a new attempt only through Start fresh. A resumed session or a restarted worker keeps its attempt, so its pins still count. A superseded attempt is never the current one, and the lead's job always has a current one.
+- A notice belongs to the job. A later attempt that isn't given it again, because an earlier one acknowledged it, still has the file: its brief lists it and `fetch_evidence` allows it. So notices of any attempt count, and nothing is told twice.
+- The trigger holds the batch's lock and the job's row before it reads the current attempt, and Start fresh takes the same lock, so neither can land between the other's read and write.
+
+**Impact check: callers of the datasheet's rule.** Searched `foundDatasheet`, `datasheetFetch`, `datasheetAdvice`, `existingPartFills`, `datasheet_fetch` and `LargeVersions`.
+
+| Match                                                             | Result                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `records-projection.ts` (new, unset, existing and proposed Parts) | All through `foundFor`                                                    |
+| `records-proposed.ts`                                             | Given what was found, and no longer picks                                 |
+| `lot-fields.ts`                                                   | Reads only parameter fills, so it passes none. The type named this caller |
+| `stage-plan.service.ts`                                           | Names each Part's once, over all its lots, and reads their Research once  |
+| `DatasheetFetch.tsx`                                              | Shows the advice for the address it offers                                |
+| `SubjectAttachmentChoice.tsx`                                     | Uses only `smallerFileAdvice`                                             |
+| `datasheet-fetch.service.ts`                                      | Checks the lot's own address, which the offer still names                 |
+
+**Tests.**
+
+- `stage-plan.datasheet.test.ts` runs the whole product for two lots of one Part, 1,080 cases: what each lot's Research gave (nothing, neither, address, file, both, a photo), five states of the first lot's copy with another for the second's, three pairs of sizes, and a new or existing Part. Records and preparation run on the same inputs. For each case the block, the fill and the record's own text must be the same words, and name only what the app offers. A second test runs the same 540 inputs for lots with no Part.
+- `stage-preparation.integration.test.ts` gains neither, and another lot's file.
+- `examine-trigger.sequence.integration.test.ts` has the finding's sequence, and 4 seeds of link, unlink, group, ungroup, remove, restore, observe, read, Start fresh and sweep over three fetched files and an upload.
+  - **At the start and at Start fresh:** the manifest is exactly the ready evidence that is the lead's.
+  - **After each sweep:** the lead was told of exactly the files that are its own, unobserved and in neither its manifest nor a notice. The notices held are exactly those and one for each restore.
+  - Without the fix, seed 3 fails.
+
+**Adversarial pass over the fixes.**
+
+| Tried                                                                                     | Result                                                                                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A Part with many lots, each blocked                                                       | The first draft read every lot's Research for every block. **Fixed:** once for a Part              |
+| A lot adding stock whose Research found the only datasheet, beside a lot filling the Part | The record offered the fetch while the fill named none. **Fixed:** the fill names it               |
+| Match moving on after validation, so no lot's current Research has one                    | The block names the lot's own                                                                      |
+| Another lot retired or excluded                                                           | Left out by Records and preparation alike                                                          |
+| The two lots' addresses in different copy states                                          | The text follows the first address, which is the one offered                                       |
+| A file removed after Research named it                                                    | Its proposal goes stale, so it is no longer named                                                  |
+| A notice unread when the file is unlinked and the lead started fresh                      | The new session still reads it, though the file isn't its to examine then. Told once, and harmless |
+| Linked again before any sweep                                                             | Same as a sweep after both: told once if the new manifest lacks it                                 |
+| Start fresh between the trigger's candidate read and its transaction                      | The files are chosen again inside the transaction                                                  |
+
+**Between calls.** Nothing here adds a call between a read and a write.
+
+**Limit.** With media turned off, the texts still name Capture and Fetch PDF, as they did. No attachment can be chosen there at all.
+
+**Guards proved by removing each.** Neither's words, its place after an address, a file before an address, the photo, "any file InvenTree takes", the block's look at all lots, neither's fill state, the end of the offer, the fill's look at all lots, the current attempt in each query, the earlier notice, and the manifest. Each failed a test. The candidate query's own guard failed only the finding's sequence, since a batch usually has another file due.

@@ -820,7 +820,7 @@ export async function observationCorrected(
 
 /**
  * Restored items reach the Examine lead as new evidence, keyed by the restore revision: the
- * Examine trigger skips versions the lead has already seen, observed or pinned.
+ * Examine trigger doesn't repeat a version in the lead's manifest or an earlier notice.
  */
 export async function evidenceRestored(
   client: PoolClient,

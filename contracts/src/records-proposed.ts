@@ -16,10 +16,10 @@ import type {
 import { assessCatalogue } from './catalogue-assessment.ts'
 import {
   datasheetAdvice,
-  foundDatasheet,
   smallerFileAdvice,
   TOO_LARGE_FOR_INVENTREE,
   WITHOUT_DATASHEET,
+  type FoundDatasheet,
   type LargeVersions,
 } from './datasheet-advice.ts'
 import { companiesAgree, partNumber } from './identifiers.ts'
@@ -1134,6 +1134,13 @@ const UNAVAILABLE =
 /** Research's current research/1 for a lot: about the lot itself, else about its Part. */
 type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
 
+/** Whether the operator has a file to confirm, or must get one first. */
+const FOUND_FILL_STATE = {
+  file: 'needs_confirmation',
+  address: 'needs_file',
+  neither: 'needs_file',
+} as const satisfies Record<FoundDatasheet['kind'], Fill['state']>
+
 /** Each Part's chosen attachment: a file, or none at all. One not chosen yet has no entry. */
 export type PartAttachments = ReadonlyMap<string, 'selected' | 'declined'>
 
@@ -1155,8 +1162,8 @@ export function existingPartFills(
     datasheets: ReadonlyMap<string, string>
     /** Versions InvenTree would refuse for their size. */
     large: LargeVersions
-    /** The Part's Fetch PDF, if its record has one. */
-    fetch: BatchRecordDto['datasheet_fetch']
+    /** What Research found for the Part's datasheet, over all its lots. */
+    found: FoundDatasheet | undefined
     /** The Part's own attachment choice. Declined, it gets no datasheet, so none is shown. */
     attachment?: 'selected' | 'declined'
     fills: readonly FillConfirmation[]
@@ -1213,19 +1220,16 @@ export function existingPartFills(
         detail: clip(`One approval adds the confirmed datasheet to ${name}.`),
       }
     }
-    const research = lacking.flatMap((item) => researchOf(item.lot.lot_id)?.value.datasheet ?? [])
-    // The address comes first, since the record offers to fetch it.
-    const given = research.find(({ version }) => version === undefined) ?? research[0]
     // A chosen file that isn't a datasheet leaves this optional, so nothing waits for one.
-    if (confirmed.attachment !== undefined || !given) {
+    if (confirmed.attachment !== undefined || !confirmed.found) {
       return {
         state: 'needs_confirmation',
         detail: 'Choose the datasheet PDF as the Part’s attachment in Lots to confirm it.',
       }
     }
     return {
-      state: given.version ? 'needs_confirmation' : 'needs_file',
-      detail: `${datasheetAdvice(foundDatasheet(given, confirmed.fetch, confirmed.large), true)} ${WITHOUT_DATASHEET}`,
+      state: FOUND_FILL_STATE[confirmed.found.kind],
+      detail: `${datasheetAdvice(confirmed.found, true)} ${WITHOUT_DATASHEET}`,
     }
   }
 

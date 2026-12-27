@@ -704,7 +704,7 @@ describe('stage-preparation', () => {
     const [a] = lots
     await confirmImages(stage, batchId, a, null, await crops(stage, batchId, a, 1))
     await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf', sources: [] })
-    return { stage, batchId, a }
+    return { stage, batchId, a, b: lots[1] }
   }
 
   test('a /5 new Part sends pages without a book over 10 MiB, and never such a book itself', async (t) => {
@@ -786,7 +786,7 @@ describe('stage-preparation', () => {
   })
 
   test('what a Part is told of its datasheet is what preparing then does, whatever was found and its size', async (t) => {
-    const { stage, batchId, a } = await newPartLot(t)
+    const { stage, batchId, a, b } = await newPartLot(t)
     const url = 'https://example.com/book.pdf'
     const sizes = { small: 2048, large: 12 * 1024 * 1024 }
     const pdf = (size: keyof typeof sizes, fill: number) =>
@@ -807,6 +807,7 @@ describe('stage-preparation', () => {
       ['file', 'large'],
       ['both', 'small'],
       ['both', 'large'],
+      ['neither', undefined],
       ['address', undefined],
       ['address', 'small'],
       ['address', 'large'],
@@ -816,7 +817,7 @@ describe('stage-preparation', () => {
       const file = size && (found === 'address' ? await fetched(size) : files[size])
       await selectDatasheet(stage, batchId, a, 'unset')
       await researchDatasheet(stage, batchId, a, {
-        ...(found === 'file' ? {} : { url }),
+        ...(found === 'address' || found === 'both' ? { url } : {}),
         ...(found !== 'address' && file ? { version: { version_id: file.version } } : {}),
         sources: [],
       })
@@ -837,6 +838,17 @@ describe('stage-preparation', () => {
       }
       await selectDatasheet(stage, batchId, a, 'declined')
       assert.deepEqual(await asked(), [], name)
+    }
+
+    // A file the Part's other lot found is named before this lot's address, and neither after it.
+    await selectDatasheet(stage, batchId, a, 'unset')
+    const inFiles = { version: { version_id: files.small.version }, sources: [] }
+    for (const [other, says] of [
+      [inFiles, /in this batch’s files\. Choose it/],
+      [{ sources: [] }, /was fetched, but it is over 10 MiB/],
+    ] as const) {
+      await researchDatasheet(stage, batchId, b, other)
+      assert.match((await asked())[0]![1], says)
     }
   })
 

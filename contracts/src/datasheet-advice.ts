@@ -6,8 +6,9 @@ import {
   type MediaVersionDto,
 } from './media.ts'
 import type { BatchRecordDto } from './records.ts'
+import type { MediaKinds } from './records-sources.ts'
 
-/** What Research gave as a lot's datasheet: a web address, a file of the batch, or both. */
+/** What Research gave as a lot's datasheet: a web address, a file of the batch, both or neither. */
 export interface ResearchDatasheet {
   url?: string
   version?: { version_id: string }
@@ -18,10 +19,14 @@ type FetchedCopy = NonNullable<DatasheetFetch['copy']>
 /** The newest copy fetched from each address. */
 export type FetchedCopies = ReadonlyMap<string, FetchedCopy>
 
-/** What there is to choose as a Part's datasheet: a file of the batch, or an address and its copy. */
+/**
+ * What Research found for a Part's datasheet: a PDF of the batch, a web address the operator can
+ * fetch, or a datasheet with neither.
+ */
 export type FoundDatasheet =
   | { kind: 'file'; tooLarge: boolean }
-  | { kind: 'address'; copy?: Pick<FetchedCopy, 'state' | 'too_large'> }
+  | { kind: 'address'; fetch: DatasheetFetch }
+  | { kind: 'neither' }
 
 export const TOO_LARGE_FOR_INVENTREE = `over ${INVENTREE_UPLOAD_LIMIT}, the most InvenTree takes`
 
@@ -62,38 +67,41 @@ export function largeVersionsOf(media: Pick<MediaSnapshotDto, 'evidence'>): Larg
   )
 }
 
-/**
- * The address to fetch a Part's datasheet from: the first of its lots whose own Research names one
- * without a file. The server fetches only a lot's own address.
- */
-export function datasheetFetch(
-  lotIds: readonly string[],
-  datasheetOf: (lotId: string) => ResearchDatasheet | undefined,
-  copies: FetchedCopies,
-): DatasheetFetch | undefined {
-  for (const lotId of lotIds) {
-    const datasheet = datasheetOf(lotId)
-    if (datasheet?.url !== undefined && datasheet.version === undefined) {
-      const copy = copies.get(datasheet.url)
-      return { lot_id: lotId, url: datasheet.url, ...(copy ? { copy } : {}) }
-    }
-  }
-  return undefined
+/** The batch's files, as naming a Part's datasheet needs them. */
+export interface DatasheetFiles {
+  copies: FetchedCopies
+  large: LargeVersions
+  kinds: MediaKinds
 }
 
 /**
- * What one lot's Research found, as its Part's record shows it: a file beats an address beside it,
- * and an address stands for the one the record offers to fetch, which may be another lot's.
+ * The one datasheet to name for a Part, whichever of its lots' Research found it: a file, the
+ * first InvenTree takes if any; else the first address; else neither. Records' offer and texts and
+ * preparation's block all ask this, so they name the same one. Undefined when no lot has any.
  */
 export function foundDatasheet(
-  { version }: ResearchDatasheet,
-  offer: DatasheetFetch | undefined,
-  large: LargeVersions,
-): FoundDatasheet {
-  if (version) {
-    return { kind: 'file', tooLarge: large.has(version.version_id) }
+  lotIds: readonly string[],
+  datasheetOf: (lotId: string) => ResearchDatasheet | undefined,
+  { copies, large, kinds }: DatasheetFiles,
+): FoundDatasheet | undefined {
+  const given = lotIds.flatMap((lotId) => {
+    const datasheet = datasheetOf(lotId)
+    return datasheet ? [{ lotId, ...datasheet }] : []
+  })
+  // Research may cite a photo of a page, which is no datasheet to attach or cut.
+  const files = given.flatMap(({ version }) =>
+    version && kinds.get(version.version_id) !== 'photo' ? [version.version_id] : [],
+  )
+  if (files.length) {
+    return { kind: 'file', tooLarge: files.every((version) => large.has(version)) }
   }
-  return { kind: 'address', ...(offer?.copy ? { copy: offer.copy } : {}) }
+  for (const { lotId, url } of given) {
+    if (url !== undefined) {
+      const copy = copies.get(url)
+      return { kind: 'address', fetch: { lot_id: lotId, url, ...(copy ? { copy } : {}) } }
+    }
+  }
+  return given.length ? { kind: 'neither' } : undefined
 }
 
 const FOUND_FILE = 'Research found the datasheet in this batch’s files'
@@ -121,21 +129,26 @@ export function datasheetAdvice(found: FoundDatasheet, hasPart: boolean): string
   const place = 'as the Part’s attachment in Lots.'
   const cut = `Cut out the pages you need in Capture, then ${pick} them ${place}`
   const choose = `${hasPart ? 'Choose' : 'Confirm the Part, then choose'} it, or pages cut from it in Capture, ${place}`
-  if (found.kind === 'file') {
-    return found.tooLarge
-      ? `${FOUND_FILE}, but it is ${TOO_LARGE_FOR_INVENTREE}. ${cut}`
-      : `${FOUND_FILE}. ${choose}`
+  switch (found.kind) {
+    case 'file':
+      return found.tooLarge
+        ? `${FOUND_FILE}, but it is ${TOO_LARGE_FOR_INVENTREE}. ${cut}`
+        : `${FOUND_FILE}. ${choose}`
+    case 'neither':
+      return `Research found a datasheet but gave no PDF or web address for it. Add the PDF in Capture, then ${pick} it ${place}`
+    case 'address':
+      break
   }
-  if (!found.copy) {
+  const { copy } = found.fetch
+  if (!copy) {
     return `Research found only a web address for the datasheet. Use Fetch PDF on the Part’s record or add the PDF in Capture, then ${pick} it ${place}`
   }
-  const { state, too_large: tooLarge } = found.copy
-  if (state === 'usable') {
-    return tooLarge
+  if (copy.state === 'usable') {
+    return copy.too_large
       ? `${FETCHED}, but it is ${TOO_LARGE_FOR_INVENTREE}. ${cut}`
       : `${FETCHED}. ${choose}`
   }
-  return state === 'preparing'
+  return copy.state === 'preparing'
     ? `${FETCHED}, and the copy is still being checked. Once it is ready, ${pick} it ${place}`
     : `${FETCHED}, but the copy can’t be opened as a PDF. Fetch it again or add another PDF in Capture, then ${pick} it ${place}`
 }

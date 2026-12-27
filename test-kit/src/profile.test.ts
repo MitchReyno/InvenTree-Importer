@@ -61,6 +61,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/dispatch-wait': 10,
     'intake/lot-claim': 4,
     'intake/chat-handover': 6,
+    'intake/examine-lead-evidence': 4,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,

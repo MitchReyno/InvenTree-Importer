@@ -25,7 +25,7 @@ import {
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
-import { datasheetFetch, type FetchedCopies, type LargeVersions } from './datasheet-advice.ts'
+import { foundDatasheet, type FetchedCopies, type LargeVersions } from './datasheet-advice.ts'
 import {
   type PartAttachments,
   existingPartFills,
@@ -956,7 +956,15 @@ export function projectRecords({
       : undefined
   }
 
-  /** Fetch PDF for a Part record whose lots have a datasheet address, until one is chosen or declined. */
+  /** What these lots' own Research found for their Part's datasheet. The server fetches only a lot's own address. */
+  const foundFor = (lotIds: readonly string[]) =>
+    foundDatasheet(
+      lotIds,
+      (lotId) => (currentOf([lotId])?.proposal.value as ResearchV1Dto | undefined)?.datasheet,
+      { copies: fetchedCopies ?? new Map(), large: largeVersions, kinds: mediaKinds },
+    )
+
+  /** Fetch PDF for a Part record whose lots have only a datasheet address, until one is chosen or declined. */
   const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
     const chosen = [partId, ...lotIds].some(
       (subject) => subject !== null && datasheets.has(subject),
@@ -965,11 +973,8 @@ export function projectRecords({
       return {}
     }
 
-    const own = (lotId: string) =>
-      (currentOf([lotId])?.proposal.value as ResearchV1Dto | undefined)?.datasheet
-
-    const offer = datasheetFetch(lotIds, own, fetchedCopies)
-    return offer ? { datasheet_fetch: offer } : {}
+    const found = foundFor(lotIds)
+    return found?.kind === 'address' ? { datasheet_fetch: found.fetch } : {}
   }
 
   const outcomeCache = new Map<string, FieldOutcome[]>()
@@ -1077,7 +1082,7 @@ export function projectRecords({
         imageVersions: imageVersions.get(mappedPk) ?? [],
         datasheets,
         large: largeVersions,
-        fetch: fetchOf(part.id, targetLots).datasheet_fetch,
+        found: foundFor(lotsOf([part.id])),
         attachment: partAttachments.get(part.id),
         fills: fillConfirmations,
         stageEffects,
@@ -1107,16 +1112,16 @@ export function projectRecords({
       ...unchanged,
     ].slice(0, 40)
     // A chosen manufacturer part takes the datasheet too, whatever the Part itself lacks.
-    const datasheetLots = targetLots.filter(
-      (lotId) =>
-        fills.some((fill) => fill.kind === 'datasheet') ||
-        companyParts.some(
-          (choice) =>
-            choice.lot_id === lotId &&
-            choice.role === 'manufacturer' &&
-            choice.part_pk === found.target.part_pk,
-        ),
-    )
+    const datasheetLots = fills.some((fill) => fill.kind === 'datasheet')
+      ? lotsOf([part.id])
+      : targetLots.filter((lotId) =>
+          companyParts.some(
+            (choice) =>
+              choice.lot_id === lotId &&
+              choice.role === 'manufacturer' &&
+              choice.part_pk === found.target.part_pk,
+          ),
+        )
     return {
       match_target: {
         decision: found.decision,

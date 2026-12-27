@@ -731,8 +731,8 @@ export const BatchRecord = object({
   /** This deployment can't change an existing Part yet, so nothing here can be confirmed. */
   part_changes_unapplied: Type.Optional(Type.Literal(true)),
   /**
-   * On a Part that still needs its datasheet: an address Research found without a file, which the
-   * operator can fetch, and the newest copy already fetched from it.
+   * On a Part that still needs its datasheet, when Research found no file for any of its lots: an
+   * address the operator can fetch, and the newest copy already fetched from it.
    */
   datasheet_fetch: Type.Optional(
     object({

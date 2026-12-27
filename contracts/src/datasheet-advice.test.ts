@@ -1,12 +1,12 @@
 import { assert, describe, test } from 'vitest'
 import {
   datasheetAdvice,
-  datasheetFetch,
   fetchedCopiesOf,
   foundDatasheet,
   largeVersionsOf,
   smallerFileAdvice,
   WITHOUT_DATASHEET,
+  type FetchedCopies,
   type FoundDatasheet,
   type ResearchDatasheet,
 } from './datasheet-advice.ts'
@@ -15,6 +15,8 @@ import {
   type MediaEvidenceDto,
   type MediaVersionDto,
 } from './media.ts'
+
+type FetchedCopy = FetchedCopies extends ReadonlyMap<string, infer Copy> ? Copy : never
 
 const url = 'https://example.com/mcu.pdf'
 const LIMIT = String(INVENTREE_UPLOAD_LIMIT_BYTES)
@@ -63,6 +65,12 @@ describe('fetchedCopiesOf', () => {
   })
 })
 
+/** An address to fetch, with its newest copy if there is one. */
+const address = (copy?: Pick<FetchedCopy, 'state' | 'too_large'>): FoundDatasheet => ({
+  kind: 'address',
+  fetch: { lot_id: 'lot', url, ...(copy ? { copy: { evidence_id: 'copy', ...copy } } : {}) },
+})
+
 describe('datasheetAdvice', () => {
   const PLACE = 'as the Part’s attachment in Lots.'
   const CUT = 'Cut out the pages you need in Capture, then'
@@ -81,31 +89,37 @@ describe('datasheetAdvice', () => {
     ],
     [
       'an address',
-      { kind: 'address' },
+      address(),
       `Use Fetch PDF on the Part’s record or add the PDF in Capture, then choose it ${PLACE}`,
       `Use Fetch PDF on the Part’s record or add the PDF in Capture, then confirm the Part and choose it ${PLACE}`,
     ],
     [
+      'a datasheet with neither',
+      { kind: 'neither' },
+      `gave no PDF or web address for it. Add the PDF in Capture, then choose it ${PLACE}`,
+      `gave no PDF or web address for it. Add the PDF in Capture, then confirm the Part and choose it ${PLACE}`,
+    ],
+    [
       'a copy being checked',
-      { kind: 'address', copy: { state: 'preparing' } },
+      address({ state: 'preparing' }),
       `Once it is ready, choose it ${PLACE}`,
       `Once it is ready, confirm the Part and choose it ${PLACE}`,
     ],
     [
       'a copy InvenTree takes',
-      { kind: 'address', copy: { state: 'usable' } },
+      address({ state: 'usable' }),
       `. Choose it, or pages cut from it in Capture, ${PLACE}`,
       `. Confirm the Part, then choose it, or pages cut from it in Capture, ${PLACE}`,
     ],
     [
       'a copy it refuses',
-      { kind: 'address', copy: { state: 'usable', too_large: true } },
+      address({ state: 'usable', too_large: true }),
       `over 10 MiB, the most InvenTree takes. ${CUT} choose them ${PLACE}`,
       `over 10 MiB, the most InvenTree takes. ${CUT} confirm the Part and choose them ${PLACE}`,
     ],
     [
       'a copy nothing can open',
-      { kind: 'address', copy: { state: 'unusable' } },
+      address({ state: 'unusable' }),
       `Fetch it again or add another PDF in Capture, then choose it ${PLACE}`,
       `Fetch it again or add another PDF in Capture, then confirm the Part and choose it ${PLACE}`,
     ],
@@ -120,36 +134,68 @@ describe('datasheetAdvice', () => {
     }
   })
 
-  test('a file beats an address beside it, and an address follows the copy the record offers', () => {
-    const file = { version: { version_id: 'large-v' } }
-    const large = largeVersionsOf({
-      evidence: [fetched('large', '', 'ready', { byte_size: OVER }), fetched('fits', '', 'ready')],
-    })
-    assert.deepEqual([...large], [['large-v', 'original']])
-    assert.deepEqual(foundDatasheet({ url, ...file }, undefined, large), {
-      kind: 'file',
-      tooLarge: true,
-    })
-    assert.deepEqual(foundDatasheet({ version: { version_id: 'fits-v' } }, undefined, large), {
-      kind: 'file',
-      tooLarge: false,
-    })
-
-    const copy = { evidence_id: 'new', state: 'usable' as const }
-    const given: Record<string, ResearchDatasheet> = { b: { url, ...file }, c: { url } }
-    const datasheetOf = (lot: string) => given[lot]
-    const offer = datasheetFetch(['a', 'b', 'c'], datasheetOf, new Map([[url, copy]]))
-    assert.deepEqual(offer, { lot_id: 'c', url, copy })
-    assert.deepEqual(foundDatasheet({ url }, offer, large), { kind: 'address', copy })
-    assert.deepEqual(foundDatasheet({ url }, { lot_id: 'c', url }, large), { kind: 'address' })
-    assert.isUndefined(datasheetFetch(['a', 'b'], datasheetOf, new Map()))
-  })
-
   test('only a PDF is cut, and pages already cut are cut shorter', () => {
     const advice = (kind: MediaVersionDto['kind'], media_type: MediaVersionDto['media_type']) =>
       smallerFileAdvice({ kind, media_type })
     assert.match(advice('original', 'application/pdf'), /^Cut out the pages/)
     assert.match(advice('derived', 'application/pdf'), /^Cut fewer pages/)
     assert.strictEqual(advice('derived', 'image/png'), 'Choose a smaller file.')
+  })
+})
+
+describe('foundDatasheet', () => {
+  const evidence = [
+    fetched('large', '', 'ready', { byte_size: OVER }),
+    fetched('other', '', 'ready', { byte_size: OVER }),
+    fetched('fits', '', 'ready'),
+  ]
+  const large = largeVersionsOf({ evidence })
+  const copy = { evidence_id: 'new', state: 'usable' as const }
+  const files = {
+    copies: new Map([[url, copy]]),
+    large,
+    kinds: new Map([['photo-v', 'photo' as const]]),
+  }
+  const file = (name: string) => ({ version: { version_id: `${name}-v` } })
+  const other = 'https://example.com/other.pdf'
+  /** Lots `0`, `1` and so on, each with what its Research gave. */
+  const found = (...given: (ResearchDatasheet | undefined)[]) =>
+    foundDatasheet([...given.keys()].map(String), (lot) => given[Number(lot)], files)
+
+  test('names a file before an address and an address before neither, in any order of the lots', () => {
+    assert.deepEqual([...large.keys()], ['large-v', 'other-v'])
+    const orders: [FoundDatasheet['kind'], ResearchDatasheet[]][] = [
+      ['file', [{ url: other }, {}, { url, ...file('fits') }]],
+      ['address', [{}, { url }]],
+      ['neither', [{}, {}]],
+    ]
+    for (const [kind, given] of orders) {
+      for (const order of [given, given.toReversed()]) {
+        assert.strictEqual(found(undefined, ...order)?.kind, kind)
+      }
+    }
+    assert.isUndefined(found(undefined, undefined))
+    assert.isUndefined(found())
+  })
+
+  test('takes the first address, with its own copy', () => {
+    assert.deepEqual(found({}, { url }, { url: other }), {
+      kind: 'address',
+      fetch: { lot_id: '1', url, copy },
+    })
+    assert.deepEqual(found({ url: other }, { url }), {
+      kind: 'address',
+      fetch: { lot_id: '0', url: other },
+    })
+  })
+
+  test('calls a file too large only when no lot has one InvenTree takes', () => {
+    assert.deepEqual(found(file('large'), file('other')), { kind: 'file', tooLarge: true })
+    assert.deepEqual(found(file('large'), file('fits')), { kind: 'file', tooLarge: false })
+  })
+
+  test('a photo of a page is no datasheet file', () => {
+    assert.deepEqual(found(file('photo')), { kind: 'neither' })
+    assert.strictEqual(found({ url, ...file('photo') })?.kind, 'address')
   })
 })

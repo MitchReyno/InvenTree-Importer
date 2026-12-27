@@ -88,7 +88,7 @@ export function DatasheetFetch({ batchId, offer, hasPart, disabled, report }: Pr
       </Address>
       {(copy || !hasPart) && (
         <Small role="status">
-          {datasheetAdvice({ kind: 'address', ...(copy ? { copy } : {}) }, hasPart)}{' '}
+          {datasheetAdvice({ kind: 'address', fetch: offer }, hasPart)}{' '}
           {copy && (
             <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
               Open the copy
