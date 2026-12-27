@@ -94,4 +94,4 @@ Adversarial pass: a server upgraded between two attempts, a version with no text
 
 **Round 1 (PR-B, `c5940af75`).** Nothing blocking. Fixed: the runner's wait-then-apply test and its seeded sequence now include the version reasons; the page's text speaks of the round rather than of Bench Intake, and names the API version; each reason names its check in an exhaustive table; the redaction test plants the 1.7 form. The plan now names the tests that cover the check, since the core flows' own fixtures have no designated server. Filed as Low, both pre-existing: #1480 (a wait logs no cause) and #1481 (a token after a percent escape).
 
-**Before the merge (PR-B).** The fixes change wording, comments and tests only. The page's text is read by its own tests and by the demo, which was recorded again.
+**Before the merge (PR-B).** The fixes change wording, comments and tests only. The page's text is read by its own tests and by the demo, which was recorded again. The runner's sequence passed at the `ci` count. At the deep count it can't finish within its own time limit, which was so before (#1489).
