@@ -1,0 +1,94 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_part_tag_writes",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/part/",
+        "token": "writer",
+        "body": {
+          "name": "bi085-recording-tagged-a",
+          "category": "1",
+          "component": true,
+          "copy_category_parameters": false,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 3,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/3/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 3,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/part/?tags=true",
+        "token": "writer",
+        "body": {
+          "name": "bi085-recording-tagged-b",
+          "category": "1",
+          "component": true,
+          "copy_category_parameters": false,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 4,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/4/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 4,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "location_list_search_path",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/location/?limit=50&offset=0&ordering=name&search=store",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 3,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 5,
+          "barcode_hash": "",
+          "name": "drawer 1",
+          "level": 1,
+          "description": "",
+          "parent": 3,
+          "pathstring": "Store/drawer 1",
+          "items": 0,
+          "sublocations": 0,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        },
+        {
+          "pk": 4,
+          "barcode_hash": "",
+          "name": "Drawer 2",
+          "level": 1,
+          "description": "",
+          "parent": 3,
+          "pathstring": "Store/Drawer 2",
+          "items": 0,
+          "sublocations": 0,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        },
+        {
+          "pk": 3,
+          "barcode_hash": "",
+          "name": "Store",
+          "level": 0,
+          "description": "",
+          "parent": null,
+          "pathstring": "Store",
+          "items": 0,
+          "sublocations": 2,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        }
+      ]
+    }
+  }
+}

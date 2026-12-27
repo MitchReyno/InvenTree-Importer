@@ -1,0 +1,21 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "barcode_link_item_missing",
+  "request": {
+    "method": "POST",
+    "path": "/api/barcode/link/",
+    "token": "writer",
+    "body": {
+      "barcode": "bi1:bi085-recording:none",
+      "stockitem": 99999
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "stockitem": [
+        "Invalid pk \"99999\" - object does not exist."
+      ]
+    }
+  }
+}

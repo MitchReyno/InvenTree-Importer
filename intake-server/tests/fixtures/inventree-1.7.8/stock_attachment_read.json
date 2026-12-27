@@ -1,0 +1,33 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "stock_attachment_read",
+  "request": {
+    "method": "GET",
+    "path": "/api/attachment/1/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "pk": 1,
+      "attachment": "/media/attachments/stockitem/25/evidence.png",
+      "thumbnail": "/media/attachments/stockitem/25/thumb_evidence.png",
+      "filename": "evidence.png",
+      "link": null,
+      "comment": "Bench Intake artifact recording",
+      "is_image": true,
+      "upload_date": "2026-12-27",
+      "upload_user": 3,
+      "user_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      },
+      "file_size": 74,
+      "model_type": "stockitem",
+      "model_id": 25
+    }
+  }
+}
