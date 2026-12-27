@@ -61,11 +61,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change share-media-test-world`, strict validation, no unchecked box outside this task, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 2.2 Run `pnpm openspec:overlap --change share-media-test-world`. This change has no delta specs to sync.
+- [x] 2.2 Run `pnpm openspec:overlap --change share-media-test-world`. This change has no delta specs to sync.
 
-- [ ] 2.3 Record final open items in `notes.md` and archive the change.
+- [x] 2.3 Record final open items in `notes.md` and archive the change.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
