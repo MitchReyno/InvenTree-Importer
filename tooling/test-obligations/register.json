@@ -192,6 +192,11 @@
       "test": "intake-server/src/access/access.integration.test.ts"
     },
     {
+      "file": "intake-server/src/review/record-files.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/runner/record-files-pass.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/review/run-commands.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/access/access.integration.test.ts"

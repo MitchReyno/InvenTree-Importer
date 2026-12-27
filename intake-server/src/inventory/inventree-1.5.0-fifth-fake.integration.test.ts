@@ -2739,6 +2739,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get(`/api/attachment/?model_type=part&${attached}&${page}`),
       get(`/api/attachment/?model_type=manufacturerpart&${attached}&${page}`),
       get(`/api/attachment/?model_type=stockitem&${attached}&${page}`, ['ordering']),
+      ...['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map((model) =>
+        get(`/api/attachment/?model_type=${model}&model_id=1&ordering=-upload_date&${page}`, [
+          ...(model === 'stockitem' ? ['ordering'] : []),
+        ]),
+      ),
       get('/api/attachment/1/'),
       { method: 'POST', path: '/api/attachment/', optional: [], ...attachment },
       {
@@ -2771,6 +2776,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       return ['0', '-1', 'x', '1,2', '9223372036854775808', '']
     }
     const free = ['name', 'search', 'MPN', 'SKU', 'batch', 'tags__name'].includes(name)
+    if (value.endsWith('upload_date')) {
+      // Either direction is read.
+      return ['date', `${value}x`, '']
+    }
     return free ? ['', '\u0000'] : [`-${value}`, `${value}x`, '']
   }
 

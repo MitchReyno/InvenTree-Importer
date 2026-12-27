@@ -10,6 +10,11 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
+import {
+  MAX_RECORD_FILE_BYTES,
+  RECORD_FILE_MODELS,
+  type RecordFileModel,
+} from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
 import { approvedTagNamesValid } from './tags.ts'
@@ -160,6 +165,25 @@ interface NewestStockRead {
   /** `YYYY-MM-DD`, whose midnight is the server's own (`InvenTreeDateFilter`). */
   createdAfter: string
   offset: number
+}
+
+/**
+ * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
+ * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
+ * unless a hundred others were too.
+ */
+function newestAttachmentsPath(model: RecordFileModel, pk: string) {
+  if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    model_type: model,
+    model_id: pk,
+    ordering: '-upload_date',
+    limit: String(LIST_MAX_PAGE_SIZE),
+    offset: '0',
+  })
+  return `/api/attachment/?${query.toString()}`
 }
 
 interface MatchPage {
@@ -871,6 +895,11 @@ export function inventoryTransport(
       const path = newestStockPath(input)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
+    async listNewestAttachments(binding: TargetBinding, model: RecordFileModel, pk: string) {
+      assertBinding(binding)
+      const path = newestAttachmentsPath(model, pk)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
+    },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)
       requireOwnedTarget()
@@ -996,6 +1025,20 @@ export function inventoryTransport(
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
         throw new Error('manufacturer_datasheet_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A provenance file: one multipart create naming its record's model. */
+    async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MAX_RECORD_FILE_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('record_file_send_refused')
       }
       return request('/api/attachment/', 'POST', new Uint8Array(body), {
         'content-type': contentType,

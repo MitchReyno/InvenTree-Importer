@@ -114,6 +114,22 @@ A create with no retained record SHALL take an InvenTree ID or link, or "Nothing
 - **WHEN** Added renders
 - **THEN** it names the field that differs, and offers another ID, "Nothing was made" and "Keep it as it is".
 
+### Requirement: Provenance files in Changes
+
+Ready to add SHALL say in one line how many records can get a provenance file, and what a file holds and leaves out. Added SHALL show each round's files as one line apart from its lots' steps, with how many are attached, why any isn't, and one action that tries them all again. Files SHALL NOT count as uncertain, refused or needing attention, or change what the round says.
+
+#### Scenario: Two files not attached
+
+- **GIVEN** a complete round of ten lots with 38 of its 40 provenance files attached
+- **WHEN** Added renders
+- **THEN** the round reads as complete with ten stock items added, and one line says 38 of 40 files are attached and offers to try again.
+
+#### Scenario: Before approval
+
+- **GIVEN** a preparation of ten lots with new Parts
+- **WHEN** Ready to add renders
+- **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that photos and lot notes aren't in them.
+
 ### Requirement: Preparing again what a round never made
 
 Added, Records, the lot page and Ready to add SHALL say, from one claim, what a round did with a lot and its changes, name that round, and give the same way on. A lot whose claim was released SHALL be listed as ready to add, marked with the round and the reason. A lot whose claim is live SHALL NOT be.

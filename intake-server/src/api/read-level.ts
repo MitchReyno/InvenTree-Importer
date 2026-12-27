@@ -17,7 +17,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
  * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
- * lot to the operator review and the records read, and what can be prepared again to the run reads.
+ * lot to the operator review and the records read, and what can be prepared again to the run reads;
+ * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
+ * the preparation and run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -54,6 +56,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   claimed_by: 13,
   may_prepare_again: 13,
   prepared_again: 13,
+  record_file_counts: 14,
+  record_files: 14,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -94,7 +98,7 @@ const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_descript
  * The read level that added each later field of an InvenTree record read into a batch. A stock
  * location has fields of the same names, one of which it can't go without, so these go by holder.
  */
-const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 14, structural: 14 }
+const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 15, structural: 15 }
 
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),

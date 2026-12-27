@@ -5,6 +5,10 @@ import { once } from 'node:events'
 import { ExternalGate } from './ownership.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import type { StockSnapshot } from './authority.service.ts'
+import type {
+  RecordFilesInput,
+  RecordFilesResult,
+} from './record-files/record-files-apply.service.ts'
 import type { Level } from '#/events/log.ts'
 import { parseLogLevel, writeWhole } from '#/events/log.ts'
 
@@ -16,6 +20,8 @@ export interface WorkerInput {
   profile: TargetProfile
   mediaBlobRoot?: string
   recoveryIds: string[]
+  /** Set to send the settled round's provenance files instead of its effects. */
+  recordFiles?: RecordFilesInput
   /** The supervisor's validated level: the child's environment holds only `PATH`. */
   logLevel: Level
 }
@@ -26,7 +32,15 @@ export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds' | '
 /** Scheduler handlers call this seam; only the child receives mutation credentials.
  * The claim survives parent death. No second supervisor may steal it.
  */
-export async function startApply(input: SupervisorInput) {
+export const startApply = (input: Omit<SupervisorInput, 'recordFiles'>) =>
+  startChild<StockSnapshot>(input)
+
+/** The same child and claim, sending only a settled round's provenance files. */
+export const startRecordFiles = (
+  input: Omit<SupervisorInput, 'recoveryIds'> & { recordFiles: RecordFilesInput },
+) => startChild<RecordFilesResult>(input)
+
+async function startChild<Result>(input: SupervisorInput) {
   const logLevel = parseLogLevel(process.env.INTAKE_LOG_LEVEL)
   const gate = new ExternalGate(input.gateRoot)
   const claim = await gate.claim()
@@ -48,8 +62,8 @@ export async function startApply(input: SupervisorInput) {
       relaying = false
     }
   })
-  let result: StockSnapshot | undefined
-  child.on('message', (message: { kind?: string; result?: StockSnapshot }) => {
+  let result: Result | undefined
+  child.on('message', (message: { kind?: string; result?: Result }) => {
     if (message.kind === 'result') {
       result = message.result
     }
@@ -75,7 +89,10 @@ export async function startApply(input: SupervisorInput) {
     child,
     completed,
     async stop() {
-      child.send({ kind: 'stop' })
+      // One that has just ended has no channel left.
+      if (child.connected) {
+        child.send({ kind: 'stop' }, () => undefined)
+      }
       return completed
     },
   }

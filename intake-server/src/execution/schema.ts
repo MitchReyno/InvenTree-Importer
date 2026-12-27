@@ -4,11 +4,13 @@ import {
   text,
   integer,
   bigint,
+  boolean,
   timestamp,
   customType,
   primaryKey,
 } from 'drizzle-orm/pg-core'
 import type { CatalogueDraftKind } from '@invimport/contracts'
+import type { RecordFileModel } from './record-files/model.ts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -212,6 +214,69 @@ export const supportedConflicts = pgTable('executor_supported_conflict', {
   operationKey: uuid('operation_key').notNull(),
   reason: text().$type<SupportedConflictReason>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export type RecordFileEnd =
+  'done' | 'failed' | 'stopped' | 'cancelled' | 'not_settled' | 'unavailable' | 'interrupted'
+
+/** A request to send a round's provenance files; at most one is open. */
+export const recordFileRequests = pgTable('executor_record_file_request', {
+  id: uuid().primaryKey(),
+  sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
+  runId: uuid('run_id').notNull(),
+  actorId: uuid('actor_id'),
+  dispatchSequence: bigint('dispatch_sequence', { mode: 'bigint' }).notNull(),
+  state: text().$type<'queued' | 'sending' | 'ended'>().notNull().default('queued'),
+  endCode: text('end_code').$type<RecordFileEnd>(),
+  stopRequested: boolean('stop_requested').notNull().default(false),
+  waitCode: text('wait_code'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+})
+
+export const recordFiles = pgTable('executor_record_file', {
+  id: uuid().primaryKey(),
+  sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
+  runId: uuid('run_id').notNull(),
+  requestId: uuid('request_id').notNull(),
+  recordModel: text('record_model').$type<RecordFileModel>().notNull(),
+  recordPk: text('record_pk').notNull(),
+  outcomesDigest: bytea('outcomes_digest').notNull(),
+  followsId: uuid('follows_id'),
+  name: text().notNull(),
+  comment: text().notNull(),
+  fileBytes: bytea('file_bytes').notNull(),
+  fileDigest: bytea('file_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export type RecordFileRequestKind = 'read' | 'list' | 'upload' | 'read_back' | 'download'
+
+export const recordFileIntents = pgTable('executor_record_file_intent', {
+  id: uuid().primaryKey(),
+  sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
+  fileId: uuid('file_id').notNull(),
+  runId: uuid('run_id').notNull(),
+  kind: text().$type<RecordFileRequestKind>().notNull(),
+  requestBytes: bytea('request_bytes').notNull(),
+  requestDigest: bytea('request_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const recordFileResults = pgTable('executor_record_file_result', {
+  intentId: uuid('intent_id').primaryKey(),
+  outcome: text().$type<'response' | 'transport_loss' | 'proven_not_sent'>().notNull(),
+  status: integer(),
+  responseBytes: bytea('response_bytes'),
+  responseDigest: bytea('response_digest'),
+  responseSize: bigint('response_size', { mode: 'bigint' }),
+})
+
+export const recordFileChecks = pgTable('executor_record_file_check', {
+  intentId: uuid('intent_id').primaryKey(),
+  fileId: uuid('file_id').notNull(),
+  outcome: text().$type<'attached' | 'changed' | 'record_deleted'>().notNull(),
+  remotePk: text('remote_pk'),
 })
 
 export const executorDeployments = pgTable('executor_deployment', {

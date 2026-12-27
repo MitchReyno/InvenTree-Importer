@@ -3,6 +3,7 @@ import {
   insertStartDispatch,
   lockRunDispatchDecision,
   selectCommandDispatch,
+  selectLatestDispatchState,
 } from './dispatches.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
@@ -25,6 +26,7 @@ import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
+import { stopFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { cancelRun, loadRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
 import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
@@ -94,6 +96,10 @@ export async function runCommand(
             return accepted
           }
           await cancelRun(client, runId, config.actorId)
+          const [latest] = await selectLatestDispatchState(client, runId)
+          if (latest) {
+            await stopFiles(client, runId, latest.sequence)
+          }
           await publishManualRun(client, runId)
           return accepted
         }

@@ -40,6 +40,13 @@ export const manualPreparations = pgTable('manual_preparation', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const manualPreparationRecordBases = pgTable('manual_preparation_record_basis', {
+  preparationId: uuid('preparation_id').primaryKey(),
+  basisBytes: bytea('basis_bytes').notNull(),
+  basisDigest: bytea('basis_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const manualApprovals = pgTable('manual_approval', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
