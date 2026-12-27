@@ -19,6 +19,7 @@ import { SaveRow, useRecordSave, type Save } from './draft'
 import { FieldQuestionFigures } from './FieldQuestionFigures'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
 import { QuestionOption } from './QuestionOption'
+import { ReadCategory } from './ReadCategory'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -284,12 +285,7 @@ export function useIdentityAnswer({
                 disabled={off}
                 onChange={(categoryId) => edit({ categoryId })}
               />
-              {categories.length === 0 && (
-                <Small>
-                  This batch has read no categories from InvenTree yet. In Review, open “Read
-                  another existing record” and read one by its InvenTree ID. It then appears here.
-                </Small>
-              )}
+              {!draft.categoryId && <ReadCategory disabled={off} />}
             </>
           )}
           <Small>

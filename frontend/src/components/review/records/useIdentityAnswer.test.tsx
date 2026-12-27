@@ -1,8 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { BatchCommandsProvider } from '#/context'
+import { batchCommands } from '#/test/batch-commands'
 import { render } from '#/test/render'
 import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
 import { pickOption } from '#/test/picker'
@@ -73,17 +75,19 @@ describe('useIdentityAnswer', () => {
       after ? save(change, basis, after) : basis ? save(change, basis) : save(change)
 
     const at = (next: CaptureSnapshotDto, asking = shown) => (
-      <Answer
-        batch={next}
-        lotId={lotId}
-        questions={asking}
-        proposedCategoryId={category}
-        save={sent}
-        disabled={false}
-        report={report}
-        onUnsaved={onUnsaved}
-        onAnswered={onAnswered}
-      />
+      <BatchCommandsProvider value={batchCommands()}>
+        <Answer
+          batch={next}
+          lotId={lotId}
+          questions={asking}
+          proposedCategoryId={category}
+          save={sent}
+          disabled={false}
+          report={report}
+          onUnsaved={onUnsaved}
+          onAnswered={onAnswered}
+        />
+      </BatchCommandsProvider>
     )
 
     const view = render(at(batch))
@@ -206,26 +210,55 @@ describe('useIdentityAnswer', () => {
     expect(maker()).toHaveValue('Osram')
   })
 
-  it('says where to read a category while the batch has none', async () => {
+  it('reads a category into a batch with none, keeping the answer, and starts the Part with it', async () => {
     const user = userEvent.setup()
-    const hint = /read no categories from InvenTree yet.*“Read another existing record”/
     const read = identityBatch()
-    const unread = {
-      ...read,
-      observations: read.observations.filter((item) => item.model !== 'category'),
-    }
-    const { lines, rerender } = show(unread)
-    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
-    expect(within(lines).getByText(hint)).toBeVisible()
+    const without = read.observations.filter((item) => item.model !== 'category')
+    const category = read.observations.find((item) => item.model === 'category')!
+    const save = vi.fn<Save>(async () => true)
 
-    // Once one is read the hint goes, and the answer is still open to use it.
-    rerender(read)
-    expect(within(lines).queryByText(hint)).toBeNull()
-    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveProperty(
-      'value',
-      'LTST-C190KRKT',
-    )
+    /** `Batch` adds what is read to the batch it shows, without a new revision. */
+    function Open() {
+      const [batch, setBatch] = useState({ ...read, observations: without })
+
+      const observe = async () => {
+        setBatch(read)
+        return category
+      }
+
+      return (
+        <BatchCommandsProvider value={batchCommands({ observe })}>
+          <Answer
+            batch={batch}
+            lotId={lotId}
+            questions={questions}
+            save={save}
+            disabled={false}
+            report={() => {}}
+            onUnsaved={() => {}}
+            onAnswered={() => {}}
+          />
+        </BatchCommandsProvider>
+      )
+    }
+
+    render(<Open />)
+    const lines = screen.getByRole('group', { name: 'Answer: identity' })
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.type(within(lines).getByRole('textbox', { name: /InvenTree ID/ }), '81')
+    await user.click(within(lines).getByRole('button', { name: 'Read category' }))
     await pickOption(user, 'Category', 'LEDs', lines)
+    expect(within(lines).queryByRole('button', { name: 'Read category' })).toBeNull()
+
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.calls[0][0]).toMatchObject({
+      kind: 'start_part',
+      spec: {
+        category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+        manufacturer: { mpn: 'LTST-C191KRKT' },
+      },
+    })
   })
 
   it('starts from the category Research proposes', async () => {
