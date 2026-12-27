@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import styled from 'styled-components'
 import {
   FilterChips,
@@ -17,7 +17,13 @@ import {
 } from '#/components/ui'
 import { leftOutLots, readyLotIds } from '#/changes/model'
 import { notMade } from '@invimport/contracts'
-import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+import { fileNames } from '#/changes/file-effects'
+import type {
+  CaptureSnapshotDto,
+  ManualRunDto,
+  ManualWorkspaceDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
@@ -36,6 +42,8 @@ import type { ApprovalTarget } from '#/header/approval-target'
 interface Props {
   batch: CaptureSnapshotDto
   workspace: ManualWorkspaceDto
+  /** The batch's files, which name what each round sent; absent until they are read. */
+  media?: MediaSnapshotDto
   focusedRunId?: string
   busy: boolean
   command: (
@@ -75,6 +83,7 @@ function roundsActivity(runs: ManualRunDto[]) {
 export function Added({
   batch,
   workspace,
+  media: files,
   focusedRunId,
   busy,
   command,
@@ -82,6 +91,7 @@ export function Added({
   writesTo,
 }: Props) {
   const [filter, setFilter] = useState<'all' | 'attention'>('all')
+  const names = useMemo(() => fileNames(files ?? { evidence: [] }), [files])
   const runs = workspace.runs
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
@@ -157,6 +167,7 @@ export function Added({
               batch={batch}
               run={run}
               runs={runs}
+              files={names}
               busy={busy}
               command={command}
               targetUrl={targetUrl}

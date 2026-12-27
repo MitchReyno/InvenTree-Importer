@@ -244,7 +244,9 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
  * has the record. `part`, `manufacturer` and `supplier` are the company part lists' foreign keys
  * (`Meta.fields`, company/api.py), whose choices are limited to the role (`limit_choices_to`,
  * company/models.py): a Part must be purchaseable, a company have the role. The stock list's `part`
- * is any Part (stock/api.py), and `parent` any category (part/api.py).
+ * is any Part (stock/api.py), and `parent` any category (part/api.py). An attachment list's
+ * `model_id` is a plain number (`AttachmentFilter`, common/api.py), so a deleted record's list
+ * answers 200, with whatever files a cascade left.
  */
 const CHOICES: Record<string, (client: Client, pk: string) => Promise<boolean>> = {
   part: partChoice,

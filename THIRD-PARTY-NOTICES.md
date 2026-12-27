@@ -68,3 +68,5 @@ Installed from PyPI, not vendored here. Licences as published by each project:
 | pandas            | BSD-3-Clause |
 | python-dotenv     | BSD-3-Clause |
 | pytest (dev only) | MIT          |
+
+The media decoder's container image downloads qpdf's official release when it is built, by digest. qpdf is Apache-2.0 and isn't vendored here.

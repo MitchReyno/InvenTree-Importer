@@ -9,6 +9,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
+import { photoVersion } from '#/test/media-evidence'
 import { MediaWorkspace } from './MediaWorkspace'
 import type { MediaClient } from '#/media/types'
 import type { OperatorReviewClient } from '#/operator/types'
@@ -1367,4 +1368,86 @@ test('lays each file’s tile at its page’s shape, and a pending file at 4:3',
   expect(await screen.findByRole('button', { name: 'Open Front label' })).toBeVisible()
   expect(card('Front label')).toHaveStyle({ '--tile-ratio': '0.75' })
   expect(card('Back marking')).toHaveStyle({ '--tile-ratio': String(4 / 3) })
+})
+
+test('cutting pages asks for that range of the opened PDF, and a refusal is said in its viewer', async () => {
+  const user = userEvent.setup()
+  const book = photoVersion(0x61, 0x60, {
+    evidence_id: front,
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  })
+  const evidence = initial.evidence.map((item) =>
+    item.id === front ? { ...item, versions: [book] } : item,
+  )
+  const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValue({ ...initial, evidence })
+  vi.mocked(client.edit).mockRejectedValue(new IntakeRequestError(409, 'media_capacity'))
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Open Front label' }))
+  const viewer = within(screen.getByRole('dialog'))
+  await user.type(viewer.getByRole('textbox', { name: 'First page' }), '140')
+  await user.type(viewer.getByRole('textbox', { name: 'Last page' }), '142')
+  await user.click(viewer.getByRole('button', { name: 'Cut pages' }))
+
+  expect(vi.mocked(client.edit).mock.calls[0][1]).toEqual({
+    expected_revision: '1',
+    change: {
+      kind: 'derive',
+      evidence_id: front,
+      derivation_id: expect.any(String),
+      recipe: {
+        version: 'pdf-page-extract/1',
+        source_version_id: book.id,
+        source_digest: book.digest,
+        first_page: 140,
+        last_page: 142,
+      },
+    },
+  })
+  expect(await viewer.findByRole('alert')).toHaveTextContent('holds as many versions as it can')
+  expect(viewer.getByRole('textbox', { name: 'First page' })).toHaveValue('140')
+})
+
+test('a crop or cut that failed names its file, until its file is cut again', async () => {
+  const recipe = {
+    version: 'pdf-page-extract/1' as const,
+    source_version_id: '90000000-0000-4000-8000-000000000009',
+    source_digest: 'a'.repeat(64),
+    first_page: 3,
+    last_page: 5,
+  }
+
+  const cut = (n: number, state: 'interrupted' | 'ready', first_page = 3) => ({
+    id: `80000000-0000-4000-8000-00000000000${n}`,
+    evidence_id: front,
+    recipe: { ...recipe, first_page },
+    state,
+    version_id: null,
+  })
+
+  const client = mediaClient()
+  const derivations = [cut(1, 'interrupted'), cut(2, 'ready'), cut(3, 'interrupted', 4)]
+  vi.mocked(client.snapshot).mockResolvedValue({ ...initial, derivations })
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  expect(await screen.findByText(/Couldn’t cut/)).toHaveTextContent(
+    'Front label: Couldn’t cut pages 4–5. Try again.',
+  )
 })

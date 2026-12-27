@@ -1,10 +1,11 @@
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { testId } from '@invimport/contracts/testing'
+import { PDF_EXTRACT_TOOLCHAIN } from '@invimport/contracts/media'
 import { sha256Hex, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { decodedPage, decoderReply, fakePng } from '#test/support/decoder-images.ts'
+import { decodedPage, decoderReply, extractedPage, fakePng } from '#test/support/decoder-images.ts'
 import {
   fakeBlobStore,
   fakeMediaBatch,
@@ -80,8 +81,13 @@ function worker(waiting: Waiting | null = {}) {
     blobs.sizes,
   ]
   const db = fakeMediaBatch({ routes })
-  const { store } = blobs
-  return { ...db, run: () => runMediaCommand(db.pool, store, db.binding, DECODER_IMAGE, {}), store }
+  const { store, published } = blobs
+  return {
+    ...db,
+    published,
+    run: () => runMediaCommand(db.pool, store, db.binding, DECODER_IMAGE, {}),
+    store,
+  }
 }
 const decoding = (t: TestHooks, reply = decodedPage(1000, 500)) => scriptedDecoder(t, () => reply)
 
@@ -121,6 +127,65 @@ describe('worker.service', () => {
       blob_digest: Buffer.from(sha256Hex(fakePng(50, 50)), 'hex'),
     })
     assert.strictEqual(written('media_preview')[0]!.version_id, crop.versionId)
+  })
+
+  describe('page extracts', () => {
+    const PDF = Buffer.from('%PDF-1.7 three pages')
+    const CUT = Buffer.from('%PDF-1.7 one page')
+    const pages = Buffer.from(
+      canonicalMedia({
+        version: 'pdf-page-extract/1',
+        source_version_id: original,
+        source_digest: sha256Hex(PDF),
+        first_page: 2,
+        last_page: 2,
+      }),
+    )
+    const waiting = { derivation: crop.versionId, recipe: pages, upload: PDF }
+
+    test('a cut becomes a PDF version of its own, with its page rendered', async (t) => {
+      const { packets } = await decoding(t, extractedPage(CUT, 100, 50))
+      const { run, written, published } = worker(waiting)
+
+      await run()
+
+      const { version, first_page, last_page } = packetHeader(packets[0]!) as Record<
+        string,
+        unknown
+      >
+      assert.deepEqual([version, first_page, last_page], ['media-extract/1', 2, 2])
+      assert.deepInclude(written('media_version')[0], {
+        id: crop.versionId,
+        kind: 'derived',
+        media_type: 'application/pdf',
+        source_version_id: original,
+        blob_digest: Buffer.from(sha256Hex(CUT), 'hex'),
+      })
+      assert.isTrue(published.some((bytes) => bytes.equals(CUT)))
+      assert.strictEqual(written('media_preview')[0]!.version_id, crop.versionId)
+      const [result] = written('media_decode_result')
+      assert.include(String(result!.decoder_build), PDF_EXTRACT_TOOLCHAIN)
+    })
+
+    test('a refused cut keeps its reason and makes no version', async (t) => {
+      for (const [reason, state] of [
+        ['page_range_out_of_bounds', 'unsupported'],
+        ['pdf_encrypted', 'encrypted'],
+        ['pdf_malformed', 'malformed'],
+        ['pdf_too_many_pages', 'limit_exceeded'],
+      ]) {
+        await decoding(
+          t,
+          decoderReply({ state: 'refused', toolchain: PDF_EXTRACT_TOOLCHAIN, reason }),
+        )
+        const { run, written } = worker(waiting)
+
+        await run()
+
+        assert.deepInclude(written('media_decode_result')[0], { state, reason })
+        assert.lengthOf(written('media_version'), 0)
+      }
+    })
   })
 
   test('a file the decoder rejects is settled with its reason and no page', async (t) => {

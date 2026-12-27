@@ -19,7 +19,6 @@ import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from './manual.ts'
 import { seedStoredPhoto } from './media-removal.ts'
-import type { Original } from './stage-images.ts'
 
 export type StageFixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -192,7 +191,9 @@ export async function plan(fixture: StageFixture, preview: ManualPreviewDto) {
     version: string
     effects: { kind: string; input: Record<string, string> }[]
     attachments: { stockOperationKey: string; versionId: string }[]
+    manufacturerDatasheets?: { version: { versionId: string } }[]
     partAttachments: {
+      comment?: string | null
       version: { versionId: string }
       prior: { artifactKey: string; runId: string; operationKey: string; pk: string } | null
     }[]
@@ -273,15 +274,16 @@ export async function selectDatasheet(
   fixture: StageFixture,
   batchId: string,
   lotId: string,
-  pdf: Original,
+  choice: { version: string } | 'declined' | 'unset',
 ) {
+  const [mode, version] = typeof choice === 'string' ? [choice, null] : ['selected', choice.version]
   const partSubjectId = (await snapshot(fixture, batchId)).lots.find(
     (lot) => lot.id === lotId,
   )!.part_subject_id!
   await fixture.db.pool.query(
     `INSERT INTO media_attachment_selection(id,batch_id,subject_id,subject_kind,mode,version_id,destination,revision,actor_id)
-   VALUES($1,$2,$3,'part','selected',$4,'part_attachment',
+   VALUES($1,$2,$3,'part',$6,$4,'part_attachment',
      (SELECT coalesce(max(revision),0)+1 FROM media_attachment_selection WHERE subject_id=$3),$5)`,
-    [randomUUID(), batchId, partSubjectId, pdf.version, fixture.identity.actor],
+    [randomUUID(), batchId, partSubjectId, version, fixture.identity.actor, mode],
   )
 }

@@ -1,4 +1,5 @@
 import type { MediaEvidenceDto, MediaRemovedEvidenceDto } from '@invimport/contracts'
+import { extractedPages } from '@invimport/contracts/media'
 
 export interface MediaIdentityLabels {
   evidence: ReadonlyMap<string, string>
@@ -41,7 +42,8 @@ export function mediaIdentityLabels(evidence: readonly MediaEvidenceDto[]): Medi
     const evidenceLabel = `${item.label} · evidence ${shortIds.get(item.id)}`
     evidenceLabels.set(item.id, evidenceLabel)
     for (const version of item.versions) {
-      const kind = version.kind === 'original' ? 'original' : 'crop'
+      const derived = extractedPages(version) ?? 'crop'
+      const kind = version.kind === 'original' ? 'original' : derived
       versionLabels.set(version.id, `${evidenceLabel} · ${kind} ${shortIds.get(version.id)}`)
     }
   }
@@ -68,6 +70,10 @@ export function mediaDisplayLabels(
     for (const version of item.versions) {
       if (version.kind === 'original') {
         versionLabels.set(version.id, `${name} · original`)
+      } else if (version.media_type === 'application/pdf') {
+        // A deleted file's versions carry no recipe, so its pages aren't known.
+        const pages = 'recipe' in version ? extractedPages(version) : null
+        versionLabels.set(version.id, `${name} · ${pages ?? 'cut pages'}`)
       } else {
         crops += 1
         versionLabels.set(version.id, `${name} · crop ${crops}`)

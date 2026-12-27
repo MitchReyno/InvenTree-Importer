@@ -161,7 +161,7 @@ Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each o
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
-Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md) have their own guide.
+Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md) and [datasheets](datasheets.md) have their own guides.
 
 ## Qualification on a real server
 
@@ -181,7 +181,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a new Part's tags; recorded: a Part create stores its tags;
 - a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;
 - a new Part's manufacturer and supplier records (`manufacturer`, `supplier`); recorded: their Part lists, not their creates;
-- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload;
+- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload. A manufacturer part's (`manufacturer_datasheet`) is `/5` only; recorded: its upload and its list;
 - new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
 - a key already taken; recorded: the link refused for a key another item holds;
 - `link_item_missing`, `attachment_parent_missing`, `part_missing` and `own_record_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not another record's;

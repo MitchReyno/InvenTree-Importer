@@ -29,6 +29,17 @@ describe('when to read a run again for its answer', () => {
     expect(answerReadIn([catalogueRun({}), waiting()], now)).toBe(delay)
   })
 
+  it('is the same for a file sent to a manufacturer part', () => {
+    const file = catalogueRun({
+      [KEYS.memory]: {
+        ...LOST,
+        kind: 'manufacturer_datasheet',
+        effect_answers: lostAnswers({ not_made_from: FROM, not_made_ready: false }),
+      },
+    })
+    expect(answerReadIn([file], NOW - 20_000)).toBe(21_000)
+  })
+
   it('is the soonest of several', () => {
     const later = waiting('2026-12-20T11:06:00.000Z')
     expect(answerReadIn([later, waiting()], NOW - 5_000)).toBe(6_000)

@@ -49,5 +49,10 @@ export interface ChangeFacts {
     /** The company part InvenTree has, when it has one. */
     row: string | null
     number: string | null
+    /**
+     * Whether the manufacturer part InvenTree has already has a datasheet; read only when the lot
+     * has one to add, and never taken as absent when it couldn't be read.
+     */
+    datasheet?: 'present' | 'absent' | 'unknown'
   }[]
 }

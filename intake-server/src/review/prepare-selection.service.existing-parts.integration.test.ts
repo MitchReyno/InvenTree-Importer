@@ -4,6 +4,8 @@ import type { MatchReader } from '#/inventory/match-reads.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
 import { observe } from '#test/support/stage-preparation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
+import { seedOriginal, seedPages } from '#test/support/stage-images.ts'
+import { selectDatasheet } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -164,6 +166,62 @@ describe('changes to an existing Part through review, preparation and apply', ()
     assert.include(named[1]!.message, 'Mark the Part purchaseable')
     await fake.setPurchaseable('144', true)
     await prepared()
+  })
+
+  test('pages cut from a data book go on the manufacturer part with the book, unless it has one', async (t) => {
+    let refuseFiles = false
+    const reader = (inner: MatchReader): MatchReader => ({
+      ...inner,
+      list: ((operation, timeoutMs) =>
+        refuseFiles && operation.kind === 'list_manufacturer_part_attachments'
+          ? Promise.resolve({ kind: 'unavailable', reason: 'status' })
+          : inner.list(operation, timeoutMs)) as MatchReader['list'],
+    })
+    const batch = await existingPartBatch(t, { reader })
+    const { fixture, batchId, a, b, accepted, companyPart, company, prepared, plan, codes } = batch
+    const book = await seedOriginal(fixture, batchId, 'application/pdf')
+    const pages = await seedPages(fixture, batchId, book)
+    await selectDatasheet(fixture, batchId, a, pages)
+    const yageo = { company: await company(maker), number: 'MPN-1' }
+    await accepted(companyPart('manufacturer', yageo))
+
+    const preview = await prepared()
+    const stored = await plan(preview)
+    assert.deepEqual(
+      stored.manufacturerDatasheets!.map(({ document, version }) => [document, version.versionId]),
+      [
+        ['datasheet', pages.version],
+        ['full_document', book.version],
+      ],
+    )
+    // Stock is added to a Part someone already keeps, so its own file is only an attachment.
+    assert.deepEqual(
+      stored.partAttachments.map(({ comment, version }) => [comment, version.versionId]),
+      [[null, pages.version]],
+    )
+    const { value: shown } = await fixture.http(`/preparations/${preview.id}/tree`)
+    assert.isTrue(shown.complete)
+    const { result } = await batch.apply(preview)
+    assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+    const files = async () =>
+      (
+        await fixture.db.pool.query(
+          "SELECT comment FROM fake_part_attachment WHERE model_type = 'manufacturerpart' ORDER BY pk",
+        )
+      ).rows.map(({ comment }) => comment)
+    assert.deepEqual(await files(), ['Datasheet', 'Datasheet (full document)'])
+
+    // The other lot's same choice now finds that manufacturer part, and its datasheet.
+    await batch.decide(b)
+    await accepted(companyPart('manufacturer', yageo, { lot_id: b }))
+    const later = await plan(await prepared([b]))
+    assert.deepEqual(later.manufacturerDatasheets, [])
+    await fixture.db.pool.query(
+      "UPDATE fake_part_attachment SET comment = 'Drawing' WHERE model_type = 'manufacturerpart'",
+    )
+    assert.lengthOf((await plan(await prepared([b]))).manufacturerDatasheets!, 2)
+    refuseFiles = true
+    assert.include(await codes([b]), 'datasheet_unknown')
   })
 
   test('a list InvenTree doesn’t answer never reads as nothing there', async (t) => {

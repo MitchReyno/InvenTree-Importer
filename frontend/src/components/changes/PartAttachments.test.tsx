@@ -44,19 +44,27 @@ const attachments: ManualPartAttachmentDto[] = [
   },
 ]
 
-test('each file says its Part, what it is, and whether it is uploaded', () => {
-  const { container } = render(<PartAttachments attachments={attachments} />)
+test('only a file already on its Part is listed, by name; each one sent has its own row', () => {
+  const files = new Map([[H.version2, 'chip.jpg · crop 1']])
+  const { container } = render(<PartAttachments attachments={attachments} files={files} />)
 
-  expect(container).toHaveTextContent('Selected Part file attachments · 2')
-  expect(container).toHaveTextContent('New shared Part output · Original retained evidence')
-  expect(container).toHaveTextContent('Create a generic file attachment')
-  expect(container).toHaveTextContent('Part #29 · Selected retained derivative')
-  expect(container).toHaveTextContent('Reuse original attachment #7; no upload is authorized')
+  expect(container).toHaveTextContent(
+    /^Files already on their Part · 1chip.jpg · crop 1On Part LM358N as attachment #7. It isn’t sent again.$/,
+  )
   setDebugMode(true)
   expect(container.textContent.match(/Original run/g)).toHaveLength(1)
   expect(container).toHaveTextContent(H.job)
 })
 
-test('a plan without files says nothing of them', () => {
-  expect(render(<PartAttachments attachments={[]} />).container).toBeEmptyDOMElement()
+test('a file the batch’s files don’t name is still listed', () => {
+  const { container } = render(<PartAttachments attachments={attachments} files={new Map()} />)
+  expect(container).toHaveTextContent('Selected fileOn Part LM358N')
+})
+
+test('nothing is said when every file is sent, or there is none', () => {
+  const sent = attachments.slice(0, 1)
+  for (const given of [[], sent]) {
+    const { container } = render(<PartAttachments attachments={given} files={new Map()} />)
+    expect(container).toBeEmptyDOMElement()
+  }
 })

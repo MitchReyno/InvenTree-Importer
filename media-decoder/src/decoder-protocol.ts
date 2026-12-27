@@ -3,6 +3,7 @@ import {
   assertMediaDecoderInputHeader,
   assertMediaLitViewRecipe,
   assertMediaRecipe,
+  pdfExtractRangeRefusal,
   MEDIA_PREVIEW_MAX_BYTES,
   MEDIA_SOURCE_MAX_BYTES,
   type MediaGridOutputHeaderDto,
@@ -14,6 +15,7 @@ import {
   type MediaViewGeometryDto,
   type MediaViewMarkDto,
   type MediaViewRecipeDto,
+  type PdfExtractFailureDto,
 } from '@invimport/contracts/media'
 
 export const MEDIA_LIMITS = Object.freeze({
@@ -29,7 +31,7 @@ export const MEDIA_LIMITS = Object.freeze({
   // libvips spills rotated full-size images to /tmp; a 50 MP photo needs ~150 MiB. Counts against memoryMiB.
   scratchMiB: 256,
 })
-export { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
+export { MEDIA_TOOLCHAIN, PDF_EXTRACT_TOOLCHAIN } from '@invimport/contracts/media'
 export type DecodeFailure = 'unsupported' | 'encrypted' | 'malformed' | 'limit_exceeded'
 export interface DecodeInput {
   version: 'media-decode/1'
@@ -56,6 +58,19 @@ export interface RenderedPage extends DecodedPage {
 export type DecodedMedia =
   | { state: 'ready'; toolchain: string; pages: RenderedPage[] }
   | { state: DecodeFailure; toolchain: string; pages: [] }
+
+/** A PDF original and the run of its pages to copy, first and last included. */
+export interface ExtractInput {
+  version: 'media-extract/1'
+  digest: string
+  bytes: Buffer
+  first_page: number
+  last_page: number
+}
+/** The extract and its pages rendered as any PDF's are, or why there is none. */
+export type ExtractResult =
+  | { state: 'ready'; toolchain: string; extract: Buffer; pages: RenderedPage[] }
+  | { state: 'refused'; toolchain: string; reason: PdfExtractFailureDto }
 
 /** One retained page PNG; bounded by the preview size, not the upload size. */
 export interface RenditionInput {
@@ -166,6 +181,24 @@ export function checkedInput(input: DecodeInput) {
     if (input.recipe.source_digest !== input.digest) {
       throw new Error('invalid_decode_recipe')
     }
+  }
+}
+
+/** Refuses input the server should never send; what is wrong with the PDF itself is a result. */
+export function checkedExtractInput(input: ExtractInput) {
+  assertMediaDecoderInputHeader({
+    version: input.version,
+    digest: input.digest,
+    first_page: input.first_page,
+    last_page: input.last_page,
+  })
+  if (
+    pdfExtractRangeRefusal(input) !== null ||
+    input.bytes.length === 0 ||
+    input.bytes.length > MEDIA_LIMITS.sourceBytes ||
+    createHash('sha256').update(input.bytes).digest('hex') !== input.digest
+  ) {
+    throw new Error('invalid_decode_input')
   }
 }
 

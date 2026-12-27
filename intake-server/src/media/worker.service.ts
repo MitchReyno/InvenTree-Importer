@@ -2,7 +2,11 @@ import { withDecoderAdmission } from './decoder-admission.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import type { MediaDerivedRecipeDto } from '@invimport/contracts'
+import type {
+  MediaDerivedRecipeDto,
+  MediaVersionDto,
+  PdfExtractFailureDto,
+} from '@invimport/contracts'
 import {
   deleteDeferral,
   insertClaim,
@@ -20,12 +24,43 @@ import { BlobStore } from './blobs/blob-store.service.ts'
 import { lockBlob } from './blobs/blob-locks.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { retainBlob } from './blobs/blob-reference.service.ts'
-import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
+import { decodeIsolated, extractIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
 import { log, withLogContext } from '#/events/log.ts'
-import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
+import {
+  MEDIA_TOOLCHAIN,
+  type ExtractResult,
+  type RenderedPage,
+} from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from './media.service.ts'
 import { retainedDerivedRecipe } from './projection.ts'
+
+/** What a command settles as: its pages, and the PDF they were cut into when it made an extract. */
+interface Settlement {
+  state: Exclude<MediaVersionDto['state'], 'queued'>
+  toolchain: string
+  pages: RenderedPage[]
+  extract?: Buffer
+  reason?: PdfExtractFailureDto
+}
+
+/** The state each refusal of an extract is retained as, beside its reason. */
+const REFUSED_STATES = {
+  // The document is sound; it just doesn't have those pages.
+  page_range_out_of_bounds: 'unsupported',
+  pdf_encrypted: 'encrypted',
+  pdf_malformed: 'malformed',
+  pdf_too_many_pages: 'limit_exceeded',
+  extract_too_large: 'limit_exceeded',
+} as const satisfies Record<PdfExtractFailureDto, Settlement['state']>
+
+function extractSettlement(result: ExtractResult): Settlement {
+  if (result.state === 'ready') {
+    return result
+  }
+  const { toolchain, reason } = result
+  return { state: REFUSED_STATES[reason], toolchain, reason, pages: [] }
+}
 
 interface MediaCommand {
   id: string
@@ -71,7 +106,7 @@ async function deferCommand(pool: Pool, command: MediaCommand) {
   })
 }
 
-/** Capture's crops and the lit crops Images confirms derive through the same decode. */
+/** The recipe of a derived version, or none for an original. */
 function retainedRecipe(command: MediaCommand): MediaDerivedRecipeDto | undefined {
   if (!command.derivation_id) {
     if (command.recipe_bytes || command.recipe_digest) {
@@ -89,15 +124,15 @@ async function publishDerivedVersion(
   client: PoolClient,
   store: BlobStore,
   command: MediaCommand,
-  decoded: Extract<DecodedMedia, { state: 'ready' }>,
+  decoded: Settlement,
 ) {
   if (!command.derivation_id) {
     return command.version_id
   }
-  if (decoded.pages.length !== 1) {
+  if (!decoded.extract && decoded.pages.length !== 1) {
     throw new Error('invalid_derived_page_count')
   }
-  const blob = await store.publish(client, decoded.pages[0].bytes)
+  const blob = await store.publish(client, decoded.extract ?? decoded.pages[0].bytes)
   await retainBlob(client, blob)
   await insertVersion(client, {
     id: command.derivation_id,
@@ -105,7 +140,7 @@ async function publishDerivedVersion(
     evidenceId: command.evidence_id,
     kind: 'derived',
     blobDigest: Buffer.from(blob.digest, 'hex'),
-    mediaType: 'image/png',
+    mediaType: decoded.extract ? 'application/pdf' : 'image/png',
     sourceVersionId: command.version_id,
     recipeBytes: command.recipe_bytes,
     recipeDigest: command.recipe_digest,
@@ -120,16 +155,18 @@ async function publishDecoded(
   binding: CaptureBinding,
   command: MediaCommand,
   image: string,
-  decoded: DecodedMedia | { state: 'interrupted'; toolchain: string; pages: [] },
+  decoded: Settlement,
 ) {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
     const capture = await captureInTransaction(client, binding, command.batch_id)
     await lockMediaRevision(client, command.batch_id)
-    const digests = decoded.pages.flatMap((page) =>
-      [page.bytes, ...page.renditions.map((item) => item.bytes)].map((bytes) =>
-        sha256(bytes).toString('hex'),
-      ),
+    const outputs = decoded.pages.flatMap((page) => [
+      page.bytes,
+      ...page.renditions.map((item) => item.bytes),
+    ])
+    const digests = [...outputs, ...(decoded.extract ? [decoded.extract] : [])].map((bytes) =>
+      sha256(bytes).toString('hex'),
     )
     for (const digest of [...new Set(digests)].sort()) {
       await lockBlob(client, digest)
@@ -138,7 +175,8 @@ async function publishDecoded(
     await insertDecodeResult(client, {
       commandId: command.id,
       state: decoded.state,
-      decoderBuild: `${DECODER_BUILD};${MEDIA_TOOLCHAIN};${image}`,
+      decoderBuild: `${DECODER_BUILD};${decoded.toolchain};${image}`,
+      ...(decoded.reason ? { reason: decoded.reason } : {}),
     })
     if (decoded.state === 'ready') {
       const versionId = await publishDerivedVersion(client, store, command, decoded)
@@ -226,19 +264,19 @@ async function processClaimedCommand(
   dispatch: DispatchOptions,
   command: MediaCommand,
 ): Promise<MediaCommandOutcome> {
-  let decoded: DecodedMedia | { state: 'interrupted'; toolchain: string; pages: [] }
+  let decoded: Settlement
   try {
     const bytes = await store.read(command.blob_digest.toString('hex'))
-    decoded = await decodeIsolated(
-      image,
-      {
-        version: 'media-decode/1',
-        digest: command.blob_digest.toString('hex'),
-        bytes,
-        recipe: retainedRecipe(command),
-      },
-      dispatch,
-    )
+    const recipe = retainedRecipe(command)
+    const source = { digest: command.blob_digest.toString('hex'), bytes }
+    if (recipe?.version === 'pdf-page-extract/1') {
+      const { first_page, last_page } = recipe
+      const input = { version: 'media-extract/1' as const, ...source, first_page, last_page }
+      decoded = extractSettlement(await extractIsolated(image, input, dispatch))
+    } else {
+      const input = { version: 'media-decode/1' as const, ...source, recipe }
+      decoded = await decodeIsolated(image, input, dispatch)
+    }
   } catch (error) {
     if (error instanceof DecoderDispatcherBusyError) {
       await deferCommand(pool, command)

@@ -385,12 +385,20 @@
       "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
     },
     {
+      "id": "capture-fetch-datasheet",
+      "name": "Fetch the datasheet Research found by its web address and keep it as the batch's PDF",
+      "specs": ["capture-media", "review-records"],
+      "process": false,
+      "server": ["intake-server/src/media/fetch/datasheet-fetch.service.integration.test.ts"]
+    },
+    {
       "id": "capture-media-pipeline",
-      "name": "A retained original is decoded and its previews and crops are made, with a busy decoder waited for",
+      "name": "A retained original is decoded and its previews, crops and page extracts are made, with a busy decoder waited for",
       "specs": ["capture-media"],
       "process": true,
       "server": [
         "e2e/journeys/media.spec.ts",
+        "intake-server/src/media/decoder-runner.functional.test.ts",
         "intake-server/src/media/media-busy-decoder.functional.test.ts",
         "intake-server/src/media/media-renditions.functional.test.ts",
         "intake-server/src/media/media.functional.test.ts"
