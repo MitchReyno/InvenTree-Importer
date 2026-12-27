@@ -4149,6 +4149,15 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 
 BI-085's branch was merged at `0f127f34c`, then at its head `d02da84b8`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Main and the provenance files' pages came in at `cd197f7e4`, with a conflict in these notes only.
 
+### Merge of the category pickers (2026-12-28)
+
+Main at `4d7dea09f` (#1512). The only conflict was the guide's sentence on what the mock supports, which this change had cut: the list was out of date, and the fixtures' README has it. Main's read level 16 and migration 0107 follow this branch's 15 and 0106.
+
+- **The pickers now ask InvenTree** for its whole category tree, a search of it, and one category with its path. The mock's fifth version answers each under the mock's own role with nothing to fix.
+- **A category a round made** is offered next, found by a search in another case under its parent's path, and taken into a new batch. `src/dev/mock-catalogue.integration.test.ts` checks this with the mock's role and seeds.
+- **On 1.7.8** no parent filter still means the whole tree: `CategoryFilter`'s methods (part/api.py) run only for a filter that is sent. Read from the source, not recorded.
+- **Tried:** the program's own category read sends `top_level=true`, which the mock's new whole-tree list leaves alone. The added path and kind are optional in a batch's reads, and the program reads neither.
+
 ### Open items
 
 - Task 8.3's run, and designating the local stack (8.2).

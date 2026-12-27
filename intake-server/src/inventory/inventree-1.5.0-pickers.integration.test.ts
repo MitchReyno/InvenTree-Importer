@@ -215,6 +215,45 @@ describe('inventree-1.5.0-pickers', () => {
       assert.deepEqual(await send('GET', `/api/stock/location/${inside}/`), NOT_FOUND.location)
     })
 
+    test('the category picker searches the whole tree, by name, path or typed PK', async () => {
+      await fake.seedMatch({
+        categories: [
+          { pk: 91, name: 'ICs' },
+          { pk: 92, name: 'Memory', parent: 91 },
+          { pk: 93, name: 'Modules' },
+          { pk: 94, name: 'Memory', parent: 93 },
+        ],
+      })
+      const paths = async (query: string) =>
+        (await reader().search('category', query)).results.map((row) => [
+          row.pk,
+          row.kind === 'category' && row.path,
+        ])
+      assert.deepEqual(await paths('memory'), [
+        ['92', 'ICs/Memory'],
+        ['94', 'Modules/Memory'],
+      ])
+      assert.deepEqual(await paths('modules memory'), [['94', 'Modules/Memory']])
+      const typed = await reader().search('category', '94')
+      assert.deepEqual(typed.exact_id, {
+        status: 'found',
+        record: {
+          kind: 'category',
+          pk: '94',
+          name: 'Memory',
+          description: '',
+          path: 'Modules/Memory',
+          parent_pk: '93',
+          structural: false,
+        },
+      })
+      assert.strictEqual((await reader().candidates('category')).coverage.total, 4)
+      for (const query of ['cascade=false&', 'ordering=level&']) {
+        const path = `/api/part/category/?${query}limit=50&offset=0`
+        assert.strictEqual((await send('GET', path)).status, 501, path)
+      }
+    })
+
     test('the location lists replay once only the recorded locations are left', async () => {
       for (const pk of ['43', '48']) {
         await fake.deleteOwnRecord('location', pk)
@@ -250,6 +289,7 @@ describe('inventree-1.5.0-pickers', () => {
       for (const path of [
         `/api/stock/location/?${page}`,
         `/api/company/?is_supplier=true&${page}`,
+        `/api/part/category/?${page}`,
         '/api/stock/location/77/',
       ]) {
         assert.strictEqual((await send('GET', path)).status, 503, path)

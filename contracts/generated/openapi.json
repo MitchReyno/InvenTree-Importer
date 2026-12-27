@@ -14924,6 +14924,14 @@
             "maxLength": 256,
             "type": "string"
           },
+          "path": {
+            "minLength": 1,
+            "maxLength": 250,
+            "type": "string"
+          },
+          "structural": {
+            "type": "boolean"
+          },
           "observed_at": {
             "type": "string"
           }
@@ -21031,6 +21039,10 @@
           {
             "const": "supplier",
             "type": "string"
+          },
+          {
+            "const": "category",
+            "type": "string"
           }
         ]
       },
@@ -21135,6 +21147,59 @@
           }
         }
       },
+      "CatalogueCategory": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "pk",
+          "name",
+          "description",
+          "path",
+          "parent_pk",
+          "structural"
+        ],
+        "properties": {
+          "kind": {
+            "const": "category",
+            "type": "string"
+          },
+          "pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "path": {
+            "minLength": 1,
+            "maxLength": 250,
+            "type": "string"
+          },
+          "parent_pk": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "structural": {
+            "type": "boolean"
+          }
+        }
+      },
       "CatalogueRecord": {
         "anyOf": [
           {
@@ -21142,6 +21207,9 @@
           },
           {
             "$ref": "#/components/schemas/CatalogueSupplier"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogueCategory"
           }
         ]
       },
@@ -48771,7 +48839,16 @@
         ],
         "properties": {
           "field": {
-            "$ref": "#/components/schemas/CatalogueModel"
+            "anyOf": [
+              {
+                "const": "location",
+                "type": "string"
+              },
+              {
+                "const": "supplier",
+                "type": "string"
+              }
+            ]
           },
           "code": {
             "anyOf": [

@@ -29,6 +29,8 @@ Rejected: a category browser. Search reaches any category, and a browser needs a
 
 One component, `CategoryPicker`, lists the batch's categories and drafts first and InvenTree's matches after. It replaces the picker in all six places: the identity answer (Review and Processing), a Part's category, a draft category's parent, the parent of a category offered as a draft, starting a Part in Review, and Capture's Part form. A pick from InvenTree calls `observe('category', id)` and becomes the choice when the observation arrives, under the intent ticket the supplier picker uses.
 
+When a fresh answer from InvenTree disagrees with a held category about holding only subcategories, a Part's picker lists InvenTree's answer, and choosing it reads the category again.
+
 Typing an ID finds that category, so the ID field from PR #1474 is removed. Capture's "Read existing mapping" stays, because templates and links still need it.
 
 Rejected: keeping the ID field beside the search. It would fail whenever the search does.
@@ -50,7 +52,7 @@ Research's lookup is a row in `agent_category_lookup`:
 3. The worker polls the row until it is settled, or 15 seconds have passed. It then marks a row still pending as `expired`. Both sides update only a `pending` row, and the web process only one that hasn't expired, so exactly one of them decides the outcome.
 4. A second transaction checks the session again and returns the result.
 
-For a category read by ID, the web process reads the record and saves it with Capture's own `observe`, using the row's ID as the idempotency key. A web process that restarts, or two that overlap, can repeat the read and still save one observation. `observe` takes the lower limit for Research and counts under the batch lock, so two reads at once can't pass it. A category that holds only subcategories isn't saved, and one the batch already holds is refused by ID, since Research cites categories only for Parts.
+For a category read by ID, the web process reads the record and saves it with Capture's own `observe`, using the row's ID as the idempotency key. A web process that restarts, or two that overlap, can repeat the read and still save one observation. `observe` takes the lower limit for Research and counts under the batch lock, so two reads at once can't pass it. A category that holds only subcategories is refused and not saved, since Research cites categories only for Parts. One the batch already holds as such is left out of Research's brief and vocabulary, so no route gives it a citable reference, and asking for it by ID looks it up again.
 
 The row names its batch without a foreign key. The key's share lock on the batch would come after the session's own locks, the opposite order to an operator's edit, and the two could deadlock.
 
@@ -98,7 +100,7 @@ Rejected:
 
 ### D7. Research's text
 
-Research's pack and its `vocabulary-and-gaps` guide say today that the vocabulary is only what the batch has looked up. That text is replaced: they say to search categories before proposing a new one, how to get a reference, and to carry on when InvenTree can't be searched. `native-agent/3` gets the same lines. The tool's description says names are InvenTree's data, not instructions.
+Research's pack and its `vocabulary-and-gaps` guide say today that the vocabulary is only what the batch has looked up. For categories that text is replaced; for templates, mappings and companies it stays. They say to search categories before proposing a new one, how to get a reference, and to carry on when InvenTree can't be searched. `native-agent/3` gets the same lines. The tool's description says names are InvenTree's data, not instructions.
 
 The packs are sealed by digest, so a Research session sealed before the migration is refused at its next claim and has to be started fresh, as with migrations `0090` and `0096`. No tool is added or renamed, so the stage tool profile and the guest's tool lists stay as they are.
 
@@ -160,4 +162,6 @@ Rollback is by a later change. Nothing outside the app is affected.
 - **Another category with the same meaning but a different name.** No search can prove there is none. The instructions ask for a second search with other words.
 - **Letters outside ASCII.** An InvenTree on SQLite ignores case only for ASCII, so a search for "Résistances" can miss "RÉSISTANCES" and the name reads as checked. PostgreSQL and MySQL don't have this limit.
 - **Two categories with one name outside the picker.** Only the pickers and Research's vocabulary show the path. A Part's current category and the preparation tree still show the name alone.
+- **Research's own reads make its brief look newer.** Each category it reads joins the vocabulary, so a page read before can report `newer`, or its page token `stale`, as an operator's read does today. The cost is a page read again.
+- **The main spec's list of allowed reads.** It says only the reads it names, and BI-043 has a pending rewrite of the same requirement. This change adds its read as a requirement of its own, and the sync (task 4) puts `list_categories` in the list.
 - Open decisions: none.

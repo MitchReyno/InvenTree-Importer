@@ -144,6 +144,7 @@ const RECORDED_ROUTES: Route[] = [
 /** What Capture's pickers read, recorded too. `/5` answers these from its own table. */
 const PICKER_ROUTES: Route[] = [
   { method: 'GET', path: /^\/api\/(stock\/location|company)\/([1-9][0-9]*\/)?$/ },
+  { method: 'GET', path: /^\/api\/part\/category\/$/ },
 ]
 
 /**

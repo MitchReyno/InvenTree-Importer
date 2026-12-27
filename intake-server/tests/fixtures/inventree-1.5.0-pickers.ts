@@ -1,4 +1,5 @@
 import {
+  categoryList,
   COMPANY_LISTED,
   COMPANY_SEARCHED,
   companyFields,
@@ -21,12 +22,14 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// Capture's location and supplier pickers: the list each searches, and the detail read a typed PK
-// and a saved default use. `/4` and `/5` answer alike, except which companies InvenTree holds.
+// The location, supplier and category pickers: the list each searches, and the location and company
+// detail reads a typed PK and a saved default use. `/4` and `/5` answer alike, except which
+// companies InvenTree holds.
 
 /** The lists' queries (`listPath`, src/inventory/transport.ts). */
 const SEARCHED = { ordering: is('name') }
 export const LOCATIONS = paged(SEARCHED, { search: text })
+export const CATEGORIES = paged(SEARCHED, { search: text })
 export const SUPPLIERS = paged({ ...SEARCHED, is_supplier: is('true') }, { search: text })
 
 /** `location_list.json`'s row, without the counts of its stock and sub-locations. */
@@ -175,8 +178,21 @@ async function companyDetail({ client, pk }: Pick<Turn, 'client' | 'pk'>): Promi
 
 type PickerRequest = Pick<Turn, 'client' | 'request' | 'query' | 'fault'>
 
+async function categoryPicker(asked: PickerRequest): Promise<Answer> {
+  if (!queryTaken(CATEGORIES, asked.query)) {
+    return unmodelledAnswer('picker_read_query')
+  }
+  if (asked.fault === 'read_unavailable') {
+    return { status: 503, body: {} }
+  }
+  return categoryList({ ...asked, pk: '', body: {}, image: null, requestId: '' })
+}
+
 /** `/4`'s answer to a picker's read, or null for any other path. */
 export async function pickerRead(path: string, asked: PickerRequest): Promise<Answer | null> {
+  if (path === '/api/part/category/') {
+    return categoryPicker(asked)
+  }
   const [, model, pk] = /^\/api\/(stock\/location|company)\/(?:([1-9][0-9]*)\/)?$/.exec(path) ?? []
   if (!model) {
     return null

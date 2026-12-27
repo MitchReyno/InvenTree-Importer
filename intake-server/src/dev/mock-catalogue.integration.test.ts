@@ -142,10 +142,12 @@ describe('mock-catalogue', () => {
 
   test('a lot that needs new records is added with them, its details and its record of the round', async (t) => {
     const { fixture, catalogue } = await devMock(t)
-    const offered = async (model: 'supplier' | 'location') =>
+    const offered = async (model: 'supplier' | 'location' | 'category') =>
       (await catalogue.candidates(model)).candidates.map(({ name }) => name).sort()
     assert.deepEqual(await offered('supplier'), ['Company 602', 'Company 603'])
     assert.deepEqual(await offered('location'), ['Location 43', 'Location 48'])
+    const before = await offered('category')
+    assert.lengthOf(before, 2)
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
 
@@ -259,6 +261,20 @@ describe('mock-catalogue', () => {
         ['supplier', 'confirmed'],
       ],
     )
+
+    // The next batch's pickers offer the new category, and the batch takes it.
+    assert.deepEqual(await offered('category'), [...before, 'Memory'].sort())
+    const found = await catalogue.search('category', 'memory')
+    assert.lengthOf(found.results, 1)
+    const placed = { name: 'Memory', path: 'Resistors/Memory', parent_pk: '81', structural: false }
+    assert.deepInclude(found.results[0], placed)
+    const next = await fixture.seedCapture()
+    const picked = await fixture.http(`/batches/${next.batch.id}/observations`, {
+      model: 'category',
+      pk: found.results[0]!.pk,
+    })
+    assert.strictEqual(picked.status, 201, JSON.stringify(picked.value))
+    assert.deepInclude(picked.value, { label: 'Memory', path: 'Resistors/Memory' })
 
     assert.isTrue(await sendFiles(fixture))
     const files = (await readRun(fixture, runId)).record_files!

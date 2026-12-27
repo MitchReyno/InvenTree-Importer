@@ -98,12 +98,19 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
  */
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
+/**
+ * The read level that added each later field of an InvenTree record read into a batch. A stock
+ * location has fields of the same names, one of which it can't go without, so these go by holder.
+ */
+const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 16, structural: 16 }
+
 /** The read level that gave the step that ruled another out a deleted record as its reason. */
 const RULED_OUT_BY_DELETION = 15
 
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
+  ...Object.values(OBSERVATION_LEVEL),
   ...Object.values(RECIPE_LEVEL),
   RULED_OUT_BY_DELETION,
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
@@ -115,6 +122,9 @@ const LATEST = Math.max(
 function levelOf(holder: object, key: string, value: unknown) {
   if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
     return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
+  if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
+    return OBSERVATION_LEVEL[key]
   }
   if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
     return RULED_OUT_BY_DELETION

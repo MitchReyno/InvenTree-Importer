@@ -47,15 +47,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: other open PRs add migrations, so take the next number at merge.
 
-- [ ] 1.1 Confirm the current picker call sites, and every reader of `CatalogueModel`, `CatalogueRecord` and the observation's row.
+- [x] 1.1 Confirm the current picker call sites, and every reader of `CatalogueModel`, `CatalogueRecord` and the observation's row.
 
-- [ ] 1.2 RED: add the cases above and see them fail.
+- [x] 1.2 RED: add the cases above and see them fail.
 
-- [ ] 1.3 GREEN: add the category model, the list read, the path and the fakes' tree-wide list.
+- [x] 1.3 GREEN: add the category model, the list read, the path and the fakes' tree-wide list.
 
-- [ ] 1.4 GREEN: add `CategoryPicker`, use it in all six places, and remove `ReadCategory`.
+- [x] 1.4 GREEN: add `CategoryPicker`, use it in all six places, and remove `ReadCategory`.
 
-- [ ] 1.5 Update the documents that describe the pickers and the observation, record the demo, and run the checks above.
+- [x] 1.5 Update the documents that describe the pickers and the observation, record the demo, and run the checks above.
 
 ## 2. Research searches InvenTree's categories
 
@@ -69,7 +69,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the deltas for `processing-agent-sessions` and `review-records`.
 
-- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching the four places D6 names, a parent-only category refused by ID when already held, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
+- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching the four places D6 names, a held parent-only category absent from Research's brief and vocabulary and looked up again by ID, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
 
 - Verification: as task 1, with the exchange, grants, stage tool, stage policy and Processing read files, and the sequence test at `TEST_PROFILE=deep`. Flow test: `processing-stages` gains the exchange test in `tooling/test-obligations/register.json`.
 
@@ -121,7 +121,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 4.2 Run `pnpm openspec:overlap --change bi-087-search-inventree-categories`, then sync the delta specs into the main specs.
+- [ ] 4.2 Run `pnpm openspec:overlap --change bi-087-search-inventree-categories`, then sync the delta specs into the main specs, and add `list_categories` to the read allowlist requirement.
 
 - [ ] 4.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 

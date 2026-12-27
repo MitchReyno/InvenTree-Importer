@@ -67,14 +67,12 @@ test('human explicitly chooses one shared new Part with an observed category and
   await waitFor(() => expect(category).toHaveFocus())
   expect(category).toHaveAttribute('aria-required', 'true')
   expect(category).toHaveAttribute('aria-invalid', 'true')
-  expect(category).toHaveAccessibleDescription(/Choose an observed category\./)
+  expect(category).toHaveAccessibleDescription(/Choose a category\./)
   expect(edit).not.toHaveBeenCalled()
   onDirty.mockClear()
   await user.type(category, 'resis')
   expect(onDirty).not.toHaveBeenCalled()
-  await user.click(
-    within(screen.getByRole('listbox')).getByRole('option', { name: 'Resistors (#81)' }),
-  )
+  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Resistors' }))
   expect(onDirty).toHaveBeenCalledExactlyOnceWith(true)
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
   await waitFor(() => expect(edit).toHaveBeenCalledOnce())
