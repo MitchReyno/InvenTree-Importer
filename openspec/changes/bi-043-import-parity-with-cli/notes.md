@@ -2866,3 +2866,38 @@ The plan is in D12, [what the operator sees](design.md#what-the-operator-sees-ta
 
 - **Display:** the workspace and command replies, the header's imports, the batch list's latest round, and attention.
 - **Deciders:** `run-commands.service.ts` reads it for start and cancel, and neither changes for a running dispatch. The rest use the journal's state.
+
+### Building the pages (2026-12-27)
+
+On `4b0e7f2c9`. D12 has the final texts. These differ from the approved plan, each because the advice named a control that was off or a page that had none:
+
+- A lost, waiting or unfinished round says what is known and links to the round. It no longer says to settle or continue it there.
+- A change whose parameter is gone can only be cleared, so it no longer says to confirm it again.
+- A refusal says to confirm another value only while the field for it is on.
+- Excluded lots and archived batches get the reason without the advice. `may_prepare_again` doesn't count either.
+- A value InvenTree has already says so, even for an added lot, in place of "Can’t be sent from this lot".
+- The mark in Ready to add isn't a link, since the row is a checkbox's label.
+
+**Searches.**
+
+- "sent again", "never sent", "never will" and "never creates" over `frontend/src`: the sentences of a step that was never made leave the claim out or limit it to the round. Those of a record that was made, or may have been, stay, since no round makes it again. "This step is then never sent again" beside the answers for a lost create was untrue, and now speaks of the round.
+- "Confirm it again" over `frontend/src` and `intake-server/src`: each names a button that is on.
+- `approved` over `frontend/src`: the lot page's button and its stock item's mark said a lot was added while its round still had it. The Map joined the newest review with an older one, so it now takes the newest alone.
+
+**Adversarial pass.**
+
+| Tried                                             | Result                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| A value cleared or changed after the round        | The round says nothing of it                                              |
+| A read that fails after one that worked           | "Confirmed; not checked here", and nothing can be confirmed               |
+| A Part locked since a value was refused           | It said to confirm another value with the field off. **Fixed**            |
+| A company that has another number by now          | Names it, and offers only Clear                                           |
+| A draft typed before a round took the lot         | Kept, and can only be discarded                                           |
+| An added lot with no confirmed change             | Its picker still took one. The page now has the round from the lot review |
+| A round the reader can't open                     | Named, not linked                                                         |
+| A cancellation older than the check now running   | Reads as running                                                          |
+| A dispatch that ended with a result still unknown | Still needs checking                                                      |
+
+**Closed by this.** [#1482](https://github.com/MitchReyno/InvenTree-Importer/issues/1482), [#1211](https://github.com/MitchReyno/InvenTree-Importer/issues/1211), and the Records half of [#1432](https://github.com/MitchReyno/InvenTree-Importer/issues/1432). Its count in Ready to add stays open, with its `TODO`.
+
+**A confirmation for an added lot** is Pre-existing on the server: `confirmFill` and `confirmCompanyPart` record it and nothing sends it. A lot whose round never makes it is freed later, when the confirmation counts, so refusing it would need the claim's state and not only that there is one. The page stops it.

@@ -513,13 +513,13 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks: two pages could word one state differently. One module gives the words for all of them.
 
-- [ ] 16.1 A running round reads as running: server state, attention, header and Added.
+- [x] 16.1 A running round reads as running: server state, attention, header and Added.
 
-- [ ] 16.2 The words module, then Added.
+- [x] 16.2 The words module, then Added.
 
-- [ ] 16.3 Records' states, while reading and after a failed read too, and confirming an undone value again.
+- [x] 16.3 Records' states, while reading and after a failed read too, and confirming an undone value again.
 
-- [ ] 16.4 The lot page, Ready to add and Match.
+- [x] 16.4 The lot page, Ready to add and Match.
 
 - [ ] 16.5 Demo recording, spec deltas and docs, and independent review of the exact head until clear; CI green; merge with Mitch's authorization.
 

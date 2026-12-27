@@ -130,6 +130,18 @@ Added, Records, the lot page and Ready to add SHALL say, from one claim, what a 
 - **WHEN** the operator opens round 2 in Added
 - **THEN** the refused line says it was prepared again in round 3, links to it, and gives no other way on.
 
+#### Scenario: Round still running its other lots
+
+- **GIVEN** round 2 never added a lot and still has other lots to settle
+- **WHEN** the operator opens the lot
+- **THEN** it says round 2 didn't add it but isn't finished, and doesn't say it can be prepared again now.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a refused lot the operator has since excluded
+- **WHEN** Added renders
+- **THEN** its refused line says the lot is excluded, and not to prepare it again.
+
 #### Scenario: InvenTree can't be read
 
 - **GIVEN** a confirmed change in Records
