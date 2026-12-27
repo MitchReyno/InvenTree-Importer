@@ -9336,6 +9336,7 @@ export interface components {
                 pk: string;
             };
             number?: string;
+            category_check?: "checked" | "name_exists" | "unchecked";
         };
         BatchRecord: {
             key: string;
@@ -9376,6 +9377,7 @@ export interface components {
                 why: string;
                 reason: string | null;
                 nearest?: string;
+                category_check?: "checked" | "name_exists" | "unchecked";
             }[];
             draft_offers?: components["schemas"]["RecordDraftOffer"][];
             catalogue_draft?: {
@@ -13075,6 +13077,7 @@ export interface components {
                 id: string;
                 message_id: string;
                 value: components["schemas"]["RetainedSessionProposal"];
+                category_check?: "checked" | "name_exists" | "unchecked";
                 currentness?: {
                     /** @constant */
                     state: "current";
@@ -14499,6 +14502,7 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                         proposal: components["schemas"]["RetainedSessionProposal"];
+                        category_check?: "checked" | "name_exists" | "unchecked";
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14727,6 +14731,7 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                         proposal: components["schemas"]["RetainedSessionProposal"];
+                        category_check?: "checked" | "name_exists" | "unchecked";
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -15052,6 +15057,7 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                     proposal: components["schemas"]["RetainedSessionProposal"];
+                    category_check?: "checked" | "name_exists" | "unchecked";
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -15280,6 +15286,7 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                     proposal: components["schemas"]["RetainedSessionProposal"];
+                    category_check?: "checked" | "name_exists" | "unchecked";
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -16091,10 +16098,12 @@ export interface components {
                     };
                     label: string;
                     mapping?: components["schemas"]["InventoryMapping"];
+                    path?: string;
                 }[];
                 total: number;
                 next_page_token?: string;
             };
+            categories?: components["schemas"]["CategoryLookup"];
         } | {
             /** @constant */
             ok: false;
@@ -16960,6 +16969,7 @@ export interface components {
                 };
                 label: string;
                 mapping?: components["schemas"]["InventoryMapping"];
+                path?: string;
             } | {
                 /** @constant */
                 kind: "keep_out";
@@ -17401,6 +17411,7 @@ export interface components {
                     };
                     label: string;
                     mapping?: components["schemas"]["InventoryMapping"];
+                    path?: string;
                 } | {
                     /** @constant */
                     kind: "keep_out";
@@ -17831,6 +17842,7 @@ export interface components {
                 };
                 label: string;
                 mapping?: components["schemas"]["InventoryMapping"];
+                path?: string;
             } | {
                 /** @constant */
                 kind: "keep_out";
@@ -18269,6 +18281,7 @@ export interface components {
                 };
                 label: string;
                 mapping?: components["schemas"]["InventoryMapping"];
+                path?: string;
             } | {
                 /** @constant */
                 kind: "keep_out";
@@ -18307,6 +18320,32 @@ export interface components {
             kind?: "category" | "parameter_template" | "category_parameter" | "company";
             search?: string;
             page_token?: string;
+            /** Format: int64 */
+            category?: string;
+        };
+        CategoryLookup: {
+            /** @constant */
+            state: "searched";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                path: string;
+                /** @constant */
+                parent_only?: true;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "not_searched";
+            reason: "unavailable" | "limit_reached";
         };
         ProcessingInputV7: {
             /** @constant */
@@ -19518,6 +19557,7 @@ export type SessionReadLotArgs = components['schemas']['SessionReadLotArgs']
 export type SessionReadBriefBatchArgs = components['schemas']['SessionReadBriefBatchArgs']
 export type SessionReadGuideArgs = components['schemas']['SessionReadGuideArgs']
 export type SessionReadVocabularyArgs = components['schemas']['SessionReadVocabularyArgs']
+export type CategoryLookup = components['schemas']['CategoryLookup']
 export type ProcessingInputV7 = components['schemas']['ProcessingInputV7']
 export type StageMode = components['schemas']['StageMode']
 export type MatchOutcome = components['schemas']['MatchOutcome']

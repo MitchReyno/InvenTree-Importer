@@ -62,6 +62,24 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Impact of that fix.** `known` replaces `name` and `path` and is read by `closeness` alone. What is shown and what is stored are unchanged.
 
+**Code review, round 5**, at `3afc2ff40`: nothing blocks. One smaller finding is filed as #1516.
+
+## Task 2
+
+**2.1, call sites.** `readVocabulary` has one caller, the tool; `catalogueVocabulary` three, the brief, the tool and its lookup. `addProposal` has one caller, `propose`. A pack change needs a migration for both profiles and the digests in `stage-policy.service.ts`. The host text parity test passed without an edit, because no changed line is one the host text rewrites.
+
+**Departures.**
+
+- The mark shows in three places, not four. A lot's category field holds existing categories only, so a new one never reaches it. D6 is corrected.
+- The runner's insert is written as SQL. Drizzle names every column, which the runner's column grant refuses, and that grant keeps it from storing an outcome.
+- `category_check`, and the path on a brief's category, need read level 16, because an older tab's schemas refuse an unknown field.
+- `deep.yml` gains the sequence test's file.
+
+**Impact check before review.** Every reader of a proposal row was followed: the Processing read, the session's history, and Review's records, which share one projection. The operator review and preparation don't read the check. Leaving a parent-only category out of `catalogueVocabulary` also leaves it out of the brief, as D4 asks. The session page's brief read returns the vocabulary, so its new `path` has a read level too.
+
+**Adversarial pass.** The deep run of the sequence test (60 seeds of 30 steps) passes. Its first run filled the test database's disk at seed 54, because every seed kept its database until the test ended, so each seed now drops its own. Eleven mutants of the lookup, the tool, the check and the projection were tried. Two survived, and a test was added for each: a held category that InvenTree has since made parent-only gets no reference, and a later page never searches InvenTree.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
+- \#1516 (Medium, introduced): a category that moved after the batch read it ties with one created since at its old path, and the batch's is chosen first. It needs both changes in InvenTree while the batch is open.

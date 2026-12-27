@@ -19,7 +19,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
  * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
- * the preparation and run reads.
+ * the preparation and run reads; level 16 added what was established about a new category's name to
+ * the Processing, session history and records reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -58,6 +59,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   prepared_again: 13,
   record_file_counts: 14,
   record_files: 14,
+  category_check: 16,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -100,7 +102,11 @@ const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_descript
  */
 const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 15, structural: 15 }
 
+/** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
+const VOCABULARY_PATH_LEVEL = 16
+
 const LATEST = Math.max(
+  VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
   ...Object.values(OBSERVATION_LEVEL),
@@ -117,6 +123,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
     return OBSERVATION_LEVEL[key]
+  }
+  if (key === 'path' && 'kind' in holder && holder.kind === 'vocabulary') {
+    return VOCABULARY_PATH_LEVEL
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

@@ -25,6 +25,7 @@ import {
 import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
 import { LotFlags } from '#/components/operator/LotFlags'
+import { CategoryCheckNote } from './CategoryCheckNote'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
 import { FIELD_LABELS } from '#/records/field-rows'
 import { proposedStart, startCategory } from '#/records/start-category'
@@ -360,6 +361,7 @@ export function RecordDetail({
               <Small>{item.why}</Small>
               {item.nearest && <Small>Instead: {item.nearest}</Small>}
               {item.reason && <Small>Proposed because: {item.reason}</Small>}
+              <CategoryCheckNote check={item.category_check} />
             </div>
           ))}
         </Unsupported>

@@ -13,6 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
+import type { CategoryLookupState, FoundCategory } from './category-lookup/lookup-model.ts'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
@@ -193,6 +194,29 @@ export const agentSlots = pgTable(
   },
   (table) => [primaryKey({ columns: [table.actorId, table.slotIndex] })],
 )
+
+/**
+ * A Research session's request to look InvenTree's categories up, which the web process answers:
+ * a search (`query`) or a read of one category (`categoryPk`). It leaves `pending` once.
+ */
+export const agentCategoryLookups = pgTable('agent_category_lookup', {
+  id: uuid().primaryKey(),
+  attemptId: uuid('attempt_id').notNull(),
+  /** No foreign key: its share lock would follow the session's, against the global lock order. */
+  batchId: uuid('batch_id').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+  targetContextId: uuid('target_context_id').notNull(),
+  query: text(),
+  categoryPk: text('category_pk'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  state: text().$type<CategoryLookupState>().notNull().default('pending'),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
+  matches: jsonb().$type<FoundCategory[]>(),
+  total: integer(),
+  observationId: uuid('observation_id'),
+})
 
 /** A batch whose agent sessions start no new work until resumed. */
 export const agentBatchPauses = pgTable('agent_batch_pause', {

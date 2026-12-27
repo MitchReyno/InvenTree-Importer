@@ -24,7 +24,6 @@ import {
   type SessionReadLotArgsDto,
   type SessionReadInboxArgsDto,
   type SessionReadGuideArgsDto,
-  type SessionReadVocabularyArgsDto,
   type SessionProposeImagesArgsDto,
   type ProcessingInputV7Dto,
   type SessionToolErrorDto,
@@ -76,7 +75,9 @@ import {
   type QuestionBasis,
 } from './question-dedupe.service.ts'
 import { readBriefPage, requireEstimateEvidenceRead, stagePrincipal } from './brief-read.service.ts'
-import { readGuide, readVocabulary } from './stage-reads.service.ts'
+import { readGuide } from './stage-reads.service.ts'
+import { readVocabularyTool } from './vocabulary-tool.service.ts'
+import { checkNewCategory } from '#/agents/category-lookup/ask.service.ts'
 import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
@@ -1661,6 +1662,10 @@ export function sessionTools(context: SessionToolContext) {
       valueBytes: value.bytes,
       valueDigest: value.digest,
       reliesOn: proposal.relies_on,
+      categoryCheck:
+        proposal.schema_version === 'research/1' && proposal.category?.choice === 'proposed_new'
+          ? await checkNewCategory(client, principal.attemptId, proposal.category.name)
+          : null,
     })
     await appendSessionOutbox(client, principal.attemptId, {
       kind: 'proposal',
@@ -1794,16 +1799,7 @@ export function sessionTools(context: SessionToolContext) {
         return ok(client, principal, await readGuide(client, stage.manifest, input))
       }),
 
-    read_vocabulary: (token: string, args: unknown) =>
-      withSession(context, token, { capture: false }, async (client, principal) => {
-        const input = validated<SessionReadVocabularyArgsDto>('SessionReadVocabularyArgs', args)
-        const stage = stagePrincipal(principal)
-        if (stage.manifest.stage !== 'research') {
-          refuse('tool_not_allowed', 'Only Research sessions look up the catalogue vocabulary.')
-        }
-        const vocabulary = await readVocabulary(client, context.config, principal.batchId, input)
-        return ok(client, principal, vocabulary)
-      }),
+    read_vocabulary: (token: string, args: unknown) => readVocabularyTool(context, token, args),
 
     record_observation: (token: string, args: unknown) =>
       withLeadSession(context, token, async (client, principal) => {

@@ -26,7 +26,7 @@ export type CatalogueRecordLookup =
   | { status: 'unavailable' }
 
 export interface CatalogueReader {
-  search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto>
+  search(model: CatalogueModelDto, query: string, limit?: number): Promise<CatalogueSearchDto>
   candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto>
   /** One record by PK, for saved defaults: a missing or unreachable record is a status, not an error. */
   record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup>
@@ -280,12 +280,16 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     }
   }
 
-  async function search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto> {
+  async function search(
+    model: CatalogueModelDto,
+    query: string,
+    limit = CATALOGUE_SEARCH_PAGE_SIZE,
+  ): Promise<CatalogueSearchDto> {
     requireQuery(query)
     const result = await bounded(async () => {
       const operation = {
         kind: LIST_KINDS[model],
-        limit: CATALOGUE_SEARCH_PAGE_SIZE,
+        limit,
         offset: 0,
         search: query,
       }

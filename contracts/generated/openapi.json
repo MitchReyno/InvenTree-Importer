@@ -18430,6 +18430,22 @@
             "minLength": 1,
             "maxLength": 256,
             "type": "string"
+          },
+          "category_check": {
+            "anyOf": [
+              {
+                "const": "checked",
+                "type": "string"
+              },
+              {
+                "const": "name_exists",
+                "type": "string"
+              },
+              {
+                "const": "unchecked",
+                "type": "string"
+              }
+            ]
           }
         }
       },
@@ -18718,6 +18734,22 @@
                   "minLength": 1,
                   "maxLength": 512,
                   "type": "string"
+                },
+                "category_check": {
+                  "anyOf": [
+                    {
+                      "const": "checked",
+                      "type": "string"
+                    },
+                    {
+                      "const": "name_exists",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unchecked",
+                      "type": "string"
+                    }
+                  ]
                 }
               }
             }
@@ -40762,6 +40794,22 @@
                 "value": {
                   "$ref": "#/components/schemas/RetainedSessionProposal"
                 },
+                "category_check": {
+                  "anyOf": [
+                    {
+                      "const": "checked",
+                      "type": "string"
+                    },
+                    {
+                      "const": "name_exists",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unchecked",
+                      "type": "string"
+                    }
+                  ]
+                },
                 "currentness": {
                   "anyOf": [
                     {
@@ -49615,6 +49663,22 @@
                                 "proposal": {
                                   "$ref": "#/components/schemas/RetainedSessionProposal"
                                 },
+                                "category_check": {
+                                  "anyOf": [
+                                    {
+                                      "const": "checked",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "name_exists",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "unchecked",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "currentness": {
                                   "anyOf": [
                                     {
@@ -51018,6 +51082,22 @@
                                 },
                                 "proposal": {
                                   "$ref": "#/components/schemas/RetainedSessionProposal"
+                                },
+                                "category_check": {
+                                  "anyOf": [
+                                    {
+                                      "const": "checked",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "name_exists",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "unchecked",
+                                      "type": "string"
+                                    }
+                                  ]
                                 },
                                 "currentness": {
                                   "anyOf": [
@@ -53349,6 +53429,22 @@
                             "proposal": {
                               "$ref": "#/components/schemas/RetainedSessionProposal"
                             },
+                            "category_check": {
+                              "anyOf": [
+                                {
+                                  "const": "checked",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "name_exists",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unchecked",
+                                  "type": "string"
+                                }
+                              ]
+                            },
                             "currentness": {
                               "anyOf": [
                                 {
@@ -54752,6 +54848,22 @@
                             },
                             "proposal": {
                               "$ref": "#/components/schemas/RetainedSessionProposal"
+                            },
+                            "category_check": {
+                              "anyOf": [
+                                {
+                                  "const": "checked",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "name_exists",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unchecked",
+                                  "type": "string"
+                                }
+                              ]
                             },
                             "currentness": {
                               "anyOf": [
@@ -59567,6 +59679,11 @@
                         },
                         "mapping": {
                           "$ref": "#/components/schemas/InventoryMapping"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "maxLength": 250,
+                          "type": "string"
                         }
                       }
                     }
@@ -59583,6 +59700,9 @@
                     "type": "string"
                   }
                 }
+              },
+              "categories": {
+                "$ref": "#/components/schemas/CategoryLookup"
               }
             }
           },
@@ -64921,6 +65041,11 @@
                     },
                     "mapping": {
                       "$ref": "#/components/schemas/InventoryMapping"
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
                     }
                   }
                 },
@@ -67306,6 +67431,11 @@
                           },
                           "mapping": {
                             "$ref": "#/components/schemas/InventoryMapping"
+                          },
+                          "path": {
+                            "minLength": 1,
+                            "maxLength": 250,
+                            "type": "string"
                           }
                         }
                       },
@@ -69564,6 +69694,11 @@
                     },
                     "mapping": {
                       "$ref": "#/components/schemas/InventoryMapping"
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
                     }
                   }
                 },
@@ -71944,6 +72079,11 @@
                     },
                     "mapping": {
                       "$ref": "#/components/schemas/InventoryMapping"
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
                     }
                   }
                 },
@@ -72143,8 +72283,141 @@
             "maxLength": 512,
             "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
+          },
+          "category": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
           }
         }
+      },
+      "CategoryLookup": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "results",
+              "total"
+            ],
+            "properties": {
+              "state": {
+                "const": "searched",
+                "type": "string"
+              },
+              "results": {
+                "maxItems": 25,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "pk",
+                    "name",
+                    "path"
+                  ],
+                  "properties": {
+                    "pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
+                    },
+                    "parent_only": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "reference": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "observation_id",
+                        "target_context_id",
+                        "model",
+                        "pk"
+                      ],
+                      "properties": {
+                        "observation_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "target_context_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "const": "category",
+                              "type": "string"
+                            },
+                            {
+                              "const": "parameter_template",
+                              "type": "string"
+                            },
+                            {
+                              "const": "category_parameter",
+                              "type": "string"
+                            },
+                            {
+                              "const": "company",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "reason"
+            ],
+            "properties": {
+              "state": {
+                "const": "not_searched",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "const": "unavailable",
+                    "type": "string"
+                  },
+                  {
+                    "const": "limit_reached",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "ProcessingInputV7": {
         "anyOf": [

@@ -88,7 +88,7 @@ A category the batch already holds is returned without a lookup, and doesn't cou
 
 A search covers a name when each of its words, split on spaces and commas, is part of the name in any case. InvenTree requires every word, and looks for each in the name, the path and the description, so a full answer holds any category with that name. A search with a quote or backslash covers nothing, because InvenTree reads a quoted phrase as one word.
 
-The mark shows wherever a proposed new category does: the draft offer, the unsupported value a Part without a spec shows, the lot's category field, and Processing's Research card. It goes with the offer once the operator drafts the category.
+The mark shows wherever a proposed new category does: Review's draft offer and its unsupported values, and the proposal in the session's history in Processing. It goes with the offer once the operator drafts the category.
 
 Storing the mark is right because it is a fact about the moment of publishing, and the row never changes. Later categories in InvenTree are found by the picker and by preparation.
 
