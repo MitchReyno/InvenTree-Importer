@@ -749,11 +749,13 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 7** (`19cdd96aa`, one fresh Opus 5.6 reviewer). No runtime fault and the merge is sound. One blocking finding: two test fakes still described how a batch's version used to be chosen. One is reworded and the other's route, which nothing used, is gone. A comment #1463 left out of date is corrected too.
 
-- **Before round 8.** Merged `main` again for #1399, without conflicts. It moves session tests into the integration tier and removes nothing this change relies on. The removed fake route had no reader: the three unit files that use the two fakes pass without it.
+- **Before round 8.** Merged `main` again for #1399, without conflicts. It moves session tests into the integration tier and removes nothing this change relies on. The removed fake route had no reader: the two unit files that use that fake pass without it.
 
 - **Round 8** (`b97ca16f8`, round 7's reviewer again, for the small difference). No runtime fault and the merge is sound. Three blocking findings, all text: the round 7 entry was in PR-B's list, the comment on `effectiveJobStates` claimed states for a batch that has none, and the PR text misdescribed the reviewers and which commit some tests ran on. All fixed, in a commit that changes only that comment and these notes.
 
 - **Before round 9.** Merged `main` for #1468. It merged without conflicts but would not have compiled: its new `startup-timeouts` test used `lotSession`, which this change had replaced throughout that file. The test now uses `leadSession`, as its siblings do. Searched the rest of what #1468 adds for names and versions this change removed: none.
+
+- **Round 9** (`d20dad02f`, the same reviewer, for this merge). No runtime fault and the merge is sound. One blocking finding, a wrong count of test files in the round 8 entry above, now corrected. Only these notes changed afterwards.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 
