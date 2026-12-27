@@ -2954,3 +2954,16 @@ On `095599eba`, Codex's findings on [#1500](https://github.com/MitchReyno/InvenT
 | A Part whose lock the page couldn't read                           | Still says to unlock it                                     |
 | A deleted datasheet whose PDF was since cleared                    | Its choice is newer than the round, which then says nothing |
 | A step row without a stock line                                    | Keeps its own way on                                        |
+
+### Coordinator's pass before round 2 on the pages (2026-12-27)
+
+On `1549aa907`, then merged with main at `d5e044296`, which holds released claims and the change to refused answers. The merge had no conflict, and the branch differs from main in this change's files only.
+
+| Tried                                                                      | Result                                                                                   |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A lot ruled out by a step with a reason that stops the next round too      | The lot page and Ready to add give that reason's advice, not "Correct it if you need to" |
+| "Nothing was made" on a stock line                                         | One reason, then one way on, on the line only                                            |
+| A released lot added again by a later round                                | Left out of "Not included", since the later round claims it                              |
+| A Part-level image whose lots are in two rounds, one added and one waiting | The waiting one speaks, so nothing says to change it in InvenTree                        |
+| A filled value of a lot its round may still give back                      | The pill stands alone                                                                    |
+| A shared step whose lots are all added, retired or claimed                 | Keeps the server's way on. `may_prepare_again` is false there, so nothing is shown       |
