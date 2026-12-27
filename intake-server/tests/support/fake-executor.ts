@@ -169,6 +169,7 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
         contribution_key: operation.contributionKey,
         request_bytes: request,
         request_digest: sha256(request),
+        replaces_run_id: null,
       }
     }),
     executor_attachment: attachmentOperations(plan).map((attachment) => {
@@ -202,8 +203,8 @@ const PRIMARY_KEYS = {
   executor_supported_result: ['intent_id'],
   executor_supported_effect: ['intent_id'],
   executor_supported_conflict: ['intent_id'],
-  executor_part_identity: ['target_id', 'original_key', 'part_subject_id'],
-  executor_record_identity: ['target_id', 'original_key', 'draft_id'],
+  executor_part_identity: ['target_id', 'original_key', 'part_subject_id', 'run_id'],
+  executor_record_identity: ['target_id', 'original_key', 'draft_id', 'run_id'],
   executor_part_transfer: [
     'target_id',
     'original_key',
@@ -211,6 +212,7 @@ const PRIMARY_KEYS = {
     'destination_key',
     'version_id',
     'blob_digest',
+    'run_id',
   ],
 }
 
@@ -478,11 +480,11 @@ export function fakeExecutor({
     },
     // `selectSentCreateIntent`
     {
-      match: 'SELECT request_bytes,request_digest FROM executor_supported_intent',
+      match: 'SELECT request_bytes,request_digest,created_at FROM executor_supported_intent',
       reply: ([id, runId]) =>
-        find('executor_supported_intent', 'id', id).filter(
-          (row) => row.run_id === runId && row.kind === 'create',
-        ),
+        find('executor_supported_intent', 'id', id)
+          .filter((row) => row.run_id === runId && row.kind === 'create')
+          .map((row) => ({ ...row, created_at: new Date(row.created_at as string) })),
     },
     // `selectPreparationReads`: a run of these tables approved a preparation that kept `heldStock`.
     {

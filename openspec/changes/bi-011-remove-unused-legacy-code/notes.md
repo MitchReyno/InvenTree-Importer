@@ -687,7 +687,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
 
-- **Migration `0102`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+- **Migration `0103`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
 
 - **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
 
@@ -774,6 +774,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 - **Before round 14.** Merged `main` for #1467, #1498 and #1499. #1467 took migration `0101`, so this change's is now `0102`; `0101` only adds a column to `agent_session`. #1498 splits the stage brief, output and profile test files, so each case this change edits, renames or removes was matched by name where it went. Every test title and every line was then counted across the old base, both sides and the result. On `260e4568b` the speed check failed for `start-fresh-eligibility.service.test.ts`: the first of its cases to read eligibility compiles the contract schemas, as in the files listed under #1101, so it is listed there too. #1471, frontend only, merged with no conflict.
 
 - **Round 14** (`9ea36312c`, the same reviewer, on the merges only). No fault in code, tests or the migration, and nothing lost in the split. The note above named the wrong slow case and left out #1471. Both are put right.
+
+- **Before round 15.** Merged `main` for #1485 (releasing claims). It took migration `0102`, so this change's is now `0103`; the two alter different tables. The only conflict was a comment in `approve-preparation.service.ts`. In each of the 19 files both sides changed, this change's edits are line for line what they were before the merge. This change moves the client level to 7 and #1485 the read level to 13, so neither replaces the other. #1485 names no input, profile or stage this change removes.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

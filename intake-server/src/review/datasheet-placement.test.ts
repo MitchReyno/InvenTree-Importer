@@ -30,8 +30,13 @@ const held = (index: number, fields: Partial<PlacedMaker> = {}): PlacedMaker => 
 function scope(
   makers: PlacedMaker[],
   chosen: ({ version: MediaInputVersion; document: MediaInputVersion } | undefined)[],
+  madeBefore?: Parameters<typeof manufacturerDatasheetScope>[2],
 ) {
-  const placed = manufacturerDatasheetScope(makers, (subject) => chosen[PARTS.indexOf(subject)])
+  const placed = manufacturerDatasheetScope(
+    makers,
+    (subject) => chosen[PARTS.indexOf(subject)],
+    madeBefore,
+  )
   return {
     ...placed,
     files: placed.manufacturerDatasheets.map((item) => [item.document, item.version.versionId]),
@@ -81,6 +86,21 @@ describe('datasheet-placement', () => {
     const unread = scope([held(0, { datasheet: 'unknown' })], [whole(book)])
     assert.isEmpty(unread.files)
     assert.deepEqual(unread.codes, [['datasheet_unknown', LOTS[0]]])
+  })
+
+  test('one an earlier round of a lot gave this datasheet gets it no more, read or not', () => {
+    const madeBefore = (lotId: string) => ({
+      makerDatasheet: (manufacturerPart: string, digest: string) =>
+        lotId === LOTS[0] && manufacturerPart === '88' && digest === book.digest,
+    })
+    for (const datasheet of ['absent', 'unknown'] as const) {
+      const both = [held(0, { datasheet }), held(1, { datasheet })]
+      const given = scope(both, [whole(book), whole(book)], madeBefore)
+      assert.isEmpty([...given.files, ...given.versions, ...given.codes])
+    }
+    assert.lengthOf(scope([held(0)], [whole(other)], madeBefore).files, 1)
+    const another = { manufacturerPart: { pk: '89' } }
+    assert.lengthOf(scope([held(0, another)], [whole(book)], madeBefore).files, 1)
   })
 
   test('two lots of one manufacturer part give it one datasheet, and must agree on it', () => {

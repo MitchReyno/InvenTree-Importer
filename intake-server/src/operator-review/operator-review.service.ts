@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { saidNotMade } from '#/execution/claims.service.ts'
 import {
   validate,
   type BulkEditDto,
@@ -84,13 +85,17 @@ async function dependencyState(
   return batchDependencies(client, config, snapshot, context)
 }
 
-/** Restructuring keeps contribution identity for anything an approval already includes. */
+/**
+ * A lot a run claims can't be restructured. One an operator said made nothing can't be split or
+ * merged either: its new lots would lose the link to what was sent, which may still turn up.
+ */
 async function requireUnapproved(
   client: PoolClient,
   config: ManualConfig,
   scope: OperatorCommandScope,
-  lotIds: readonly string[],
+  { change }: RestructureDto,
 ) {
+  const lotIds = change.kind === 'split_lot' ? [change.lot_id] : change.lot_ids
   const keys = scope.snapshot.lots
     .filter((lot) => lotIds.includes(lot.id))
     .map((lot) => lot.contribution_key)
@@ -100,18 +105,12 @@ async function requireUnapproved(
     { sourceId: scope.sourceId, originalSourceKey: scope.sourceId },
     keys,
   )
-  if (history.approvedContributionKeys.size) {
+  const claims = [...history.claims.values()]
+  if (claims.some((chain) => chain.live)) {
     fail('lot_already_approved', 409)
   }
-}
-
-function restructuredLotIds(input: RestructureDto): string[] {
-  switch (input.change.kind) {
-    case 'split_lot':
-      return [input.change.lot_id]
-    case 'merge_lots':
-    case 'move_lots':
-      return input.change.lot_ids
+  if (change.kind !== 'move_lots' && claims.some((chain) => saidNotMade(chain).length)) {
+    fail('lot_said_not_made', 409)
   }
 }
 
@@ -276,7 +275,7 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
 
     restructure(batchId: string, key: string, input: RestructureDto) {
       return measured('operator_restructure', batchId, key, input, async (client, scope) => {
-        await requireUnapproved(client, config, scope, restructuredLotIds(input))
+        await requireUnapproved(client, config, scope, input)
         return applyRestructure(client, scope, input)
       })
     },

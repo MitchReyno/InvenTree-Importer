@@ -9,7 +9,7 @@ import { seedJobRows } from '#test/support/job-rows.ts'
 useSystemClock()
 
 describe('earlier-inputs-migration', () => {
-  const MIGRATION = '0102_drop_earlier_inputs.sql'
+  const MIGRATION = '0103_drop_earlier_inputs.sql'
   const RETIRED = ['native-agent/2', 'shared-vm-agent/1']
   const KEPT = ['native-agent/3', 'shared-vm-agent/4', 'synthetic-session/1']
   const CURRENT = { schema_version: 'bench-intake-input/7' }

@@ -9264,6 +9264,64 @@ export interface components {
                         kind: "operator";
                     };
                 };
+                last_planned?: {
+                    /** Format: int64 */
+                    round_number: string;
+                    run_id: string | null;
+                    outcome: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                    /** @constant */
+                    rejected?: true;
+                    refused_fields?: string[];
+                    conflict?: components["schemas"]["SupportedEffectConflict"];
+                    /** @constant */
+                    target_deleted?: true;
+                    ruled_out_by?: {
+                        kind: components["schemas"]["SupportedEffectKind"];
+                        /** @constant */
+                        rejected?: true;
+                        refused_fields?: string[];
+                        conflict?: components["schemas"]["SupportedEffectConflict"];
+                    };
+                    /** Format: int64 */
+                    key_owner?: string;
+                    existing_record?: {
+                        /** Format: int64 */
+                        pk: string;
+                        value: string | null;
+                    };
+                    planned?: string;
+                    /** @constant */
+                    confirmed_since?: true;
+                };
+                claimed_by?: {
+                    /** Format: int64 */
+                    round_number: string;
+                    run_id: string | null;
+                    outcome: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                    /** @constant */
+                    rejected?: true;
+                    refused_fields?: string[];
+                    conflict?: components["schemas"]["SupportedEffectConflict"];
+                    /** @constant */
+                    target_deleted?: true;
+                    ruled_out_by?: {
+                        kind: components["schemas"]["SupportedEffectKind"];
+                        /** @constant */
+                        rejected?: true;
+                        refused_fields?: string[];
+                        conflict?: components["schemas"]["SupportedEffectConflict"];
+                    };
+                    /** Format: int64 */
+                    key_owner?: string;
+                    existing_record?: {
+                        /** Format: int64 */
+                        pk: string;
+                        value: string | null;
+                    };
+                    live: boolean;
+                    /** Format: int64 */
+                    stock_item?: string;
+                };
             }[];
             part_changes?: {
                 kind: "parameter" | "manufacturer_part" | "supplier_part";
@@ -9316,6 +9374,64 @@ export interface components {
                         kind: "manufacturer";
                     };
                     number: string;
+                };
+                last_planned?: {
+                    /** Format: int64 */
+                    round_number: string;
+                    run_id: string | null;
+                    outcome: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                    /** @constant */
+                    rejected?: true;
+                    refused_fields?: string[];
+                    conflict?: components["schemas"]["SupportedEffectConflict"];
+                    /** @constant */
+                    target_deleted?: true;
+                    ruled_out_by?: {
+                        kind: components["schemas"]["SupportedEffectKind"];
+                        /** @constant */
+                        rejected?: true;
+                        refused_fields?: string[];
+                        conflict?: components["schemas"]["SupportedEffectConflict"];
+                    };
+                    /** Format: int64 */
+                    key_owner?: string;
+                    existing_record?: {
+                        /** Format: int64 */
+                        pk: string;
+                        value: string | null;
+                    };
+                    planned?: string;
+                    /** @constant */
+                    confirmed_since?: true;
+                };
+                claimed_by?: {
+                    /** Format: int64 */
+                    round_number: string;
+                    run_id: string | null;
+                    outcome: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                    /** @constant */
+                    rejected?: true;
+                    refused_fields?: string[];
+                    conflict?: components["schemas"]["SupportedEffectConflict"];
+                    /** @constant */
+                    target_deleted?: true;
+                    ruled_out_by?: {
+                        kind: components["schemas"]["SupportedEffectKind"];
+                        /** @constant */
+                        rejected?: true;
+                        refused_fields?: string[];
+                        conflict?: components["schemas"]["SupportedEffectConflict"];
+                    };
+                    /** Format: int64 */
+                    key_owner?: string;
+                    existing_record?: {
+                        /** Format: int64 */
+                        pk: string;
+                        value: string | null;
+                    };
+                    live: boolean;
+                    /** Format: int64 */
+                    stock_item?: string;
                 };
             }[];
             /** @constant */
@@ -9793,7 +9909,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -9877,6 +9993,13 @@ export interface components {
             parent_deleted?: true;
             /** Format: int64 */
             stock_item?: string;
+            /** @constant */
+            may_prepare_again?: true;
+            prepared_again?: {
+                /** Format: int64 */
+                round_number: string;
+                run_id: string | null;
+            };
         };
         ManualScope: {
             /** Format: int64 */
@@ -12444,6 +12567,35 @@ export interface components {
             shared_lot_ids: string[];
             review_state: components["schemas"]["OperatorReviewState"];
             approved: boolean;
+            last_round?: {
+                /** Format: int64 */
+                round_number: string;
+                run_id: string | null;
+                outcome: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                /** @constant */
+                rejected?: true;
+                refused_fields?: string[];
+                conflict?: components["schemas"]["SupportedEffectConflict"];
+                /** @constant */
+                target_deleted?: true;
+                ruled_out_by?: {
+                    kind: components["schemas"]["SupportedEffectKind"];
+                    /** @constant */
+                    rejected?: true;
+                    refused_fields?: string[];
+                    conflict?: components["schemas"]["SupportedEffectConflict"];
+                };
+                /** Format: int64 */
+                key_owner?: string;
+                existing_record?: {
+                    /** Format: int64 */
+                    pk: string;
+                    value: string | null;
+                };
+                live: boolean;
+                /** Format: int64 */
+                stock_item?: string;
+            };
             issues: components["schemas"]["OperatorIssue"][];
             predecessor_lot_ids: string[];
             excluded?: {

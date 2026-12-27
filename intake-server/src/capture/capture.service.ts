@@ -763,7 +763,7 @@ async function applyLockedCaptureEdit(
       break
     case 'lot_exclusion':
       subject(change.lot_id, 'lot')
-      // An approval may already be importing the lot, so it can no longer be excluded.
+      // A run may be importing the lot, or have imported it, so it can no longer be excluded.
       if (change.reason !== null) {
         const [lot] = await selectContributionKey(c, change.lot_id)
         // A deployment that cannot read the executor's history has no executor, so no approvals.
@@ -777,7 +777,7 @@ async function applyLockedCaptureEdit(
             { targetId: b.target_id, sourceId: b.source_id, originalSourceKey: b.source_id },
             [lot.key],
           )
-          if (history.contributions.length) {
+          if (history.lots.get(lot.key)?.live) {
             fail('lot_already_approved', 409)
           }
         }

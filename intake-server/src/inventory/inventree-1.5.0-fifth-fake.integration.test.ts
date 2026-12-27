@@ -924,10 +924,18 @@ describe('inventree-1.5.0-fifth-fake', () => {
     // The seeded name is free on another record, and a comment may be 250 characters.
     const longest = 'c'.repeat(250)
     assert.strictEqual((await attach('part', '3311', 'seeded.pdf', 'x', longest)).status, 201)
+    // A name the record already has is stored under another.
+    for (const [modelType, modelId, filename, stored] of [
+      ['manufacturerpart', '3307', 'datasheet.pdf', 'datasheet_copy001.pdf'],
+      ['manufacturerpart', '3307', 'seeded.pdf', 'seeded_copy001.pdf'],
+      ['part', '3310', 'seeded.pdf', 'seeded_copy001.pdf'],
+      ['part', '3310', 'seeded.pdf', 'seeded_copy002.pdf'],
+    ] as const) {
+      const reply = await attach(modelType, modelId, filename)
+      assert.strictEqual(reply.status, 201)
+      assert.strictEqual((reply.body as Json).filename, stored)
+    }
     for (const [modelType, modelId, filename, file, comment] of [
-      ['manufacturerpart', '3307', 'datasheet.pdf'],
-      ['manufacturerpart', '3307', 'seeded.pdf'],
-      ['part', '3310', 'seeded.pdf'],
       ['part', '3310', 'comment.pdf', 'x', 'c'.repeat(251)],
       ['part', '3310', 'comment.pdf', 'x', ''],
       ['part', '0', 'other.pdf'],
@@ -1230,7 +1238,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
         '/api/part/?search=Lost%20made&ordering=name',
         { name: 'Lost made', category: 81, tags: [], copy_category_parameters: false },
         { name: 'Lost Part', category: 81, tags: [], copy_category_parameters: false },
-        501,
+        400,
       ),
       part_image_drop: {
         write: () => sendForm('PATCH', '/api/part/3700/', imageForm(PNG)),
@@ -1554,7 +1562,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await refuses([['GET', `/api/company/part/manufacturer/?${MAKER_LIST}&part=3962&limit=100`]])
   })
 
-  test('two requests for one unique record store it once', async () => {
+  test('two requests for one unique record store it once, and two uploads both', async () => {
     await fake.seedMatch({ parts: [{ pk: 3970, name: 'Raced' }] })
     await fake.seedCatalogue({
       companies: [{ pk: 3971, name: 'Raced', is_manufacturer: true, is_supplier: true }],
@@ -1588,7 +1596,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
         [twice(post('/api/company/part/manufacturer/', part)), 501],
         [twice(post('/api/company/part/', { part: 3970, supplier: 3971, SKU: code })), 501],
         [twice(post('/api/parameter/', parameter)), 501],
-        ...(round === 0 ? [[twice(upload), 501] as const] : []),
+        // Both are stored, the second under another name.
+        ...(round === 0 ? [[twice(upload), 201] as const] : []),
       ] as const) {
         const replies = await Promise.all(requests.map((request) => request()))
         const statuses = replies.map((reply) => reply.status).sort()

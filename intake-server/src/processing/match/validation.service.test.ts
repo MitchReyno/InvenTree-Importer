@@ -22,6 +22,7 @@ function standing(
   return {
     outcome: outcomeRecord(LOT, 1n, basis, modes),
     targetPartPk: decision === 'add_stock' ? PK : null,
+    madePartPk: null,
     covered: new Map(
       Object.entries(covered).map(([pk, items]) => [pk, { stock: new Map(Object.entries(items)) }]),
     ),
@@ -85,6 +86,19 @@ describe('validation.service', () => {
     ])
   })
 
+  test('the Part an earlier round made for the lot is covered, and nothing else is', () => {
+    const made = { ...standing('clear'), madePartPk: PK }
+    const other = partCandidate({ part: { pk: '200', name: 'Other', has_image: false } })
+
+    assert.deepEqual(kinds(made, { candidates: [partCandidate()] }), [])
+    // Another lot's stock with the same batch code is for the operator to look at.
+    const candidates = [partCandidate({ stock: [stock('9001', '500')] }), other]
+    assert.deepEqual(kinds(made, { candidates }), [
+      { kind: 'stock_not_covered', part_pk: PK, stock_pk: '9001' },
+      { kind: 'part_not_covered', part_pk: '200', name: 'Other' },
+    ])
+  })
+
   test('a Part stock was to be added to that is not found again blocks', () => {
     assert.deepEqual(kinds(standing('add_stock', { [PK]: {} }), { candidates: [] }), [
       { kind: 'target_not_found', part_pk: PK },
@@ -142,10 +156,16 @@ describe('validation.service', () => {
   test('a declined earlier draft is named, and any other disagreement says what to do', () => {
     const prior = { kind: 'prior', pk: '77' } as const
 
-    assert.include(targetDisagreement({ kind: 'new_part' }, prior), 'InvenTree Part 77')
+    assert.include(
+      targetDisagreement({ kind: 'new_part', declined: ['77'] }, prior),
+      'InvenTree Part 77',
+    )
     for (const [decided, resolved] of [
       [{ kind: 'existing', pk: PK }, prior],
-      [{ kind: 'new_part' }, { kind: 'existing', pk: PK }],
+      [
+        { kind: 'new_part', declined: [] },
+        { kind: 'existing', pk: PK },
+      ],
       [
         { kind: 'existing', pk: PK },
         { kind: 'existing', pk: '200' },

@@ -28,7 +28,7 @@ Just before each write the executor checks what the change expects. Preparation 
 | The Part, before a company part   | `part_not_purchaseable`: InvenTree refuses its company parts                  |
 | The Part's parts from the company | `manufacturer_part_present` or `supplier_part_present`, whatever its number   |
 
-A conflict is final and sends nothing; the run goes on. The result's `existing_record` names what InvenTree holds instead, unless that read was over the 64 KiB the journal keeps. A supplier part whose manufacturer part conflicted is ruled out with it (`not_sent_because`).
+A conflict is final for its run and sends nothing; the run goes on. The result's `existing_record` names what InvenTree holds instead, unless that read was over the 64 KiB the journal keeps. A supplier part whose manufacturer part conflicted is ruled out with it (`not_sent_because`).
 A lock doesn't stop company parts, which InvenTree lets a locked Part have. `/5` gaps fills make the lock and template checks too.
 
 A list is read up to 512 KiB, as in preparation (`performListRead`), so a Part that passed there can be read again. It proves something is there from any page, and that nothing is there only when it is complete. InvenTree answers 400, not an empty list, for a deleted Part, a company without the role or a Part that isn't purchaseable. The company and the Part are read first, so the last two are named. Any reply but a 200 stops the run and leaves the step to resume.
@@ -36,5 +36,7 @@ A list is read up to 512 KiB, as in preparation (`performListRead`), so a Part t
 ## Settling
 
 All three follow [the rules every effect does](effects.md#a-refused-write-and-a-create-with-no-retained-record). A refused change is over, and the stock is still added. A lost parameter change is checked by its row, and a value that differs can be kept. A lost company part takes the operator's answer, and naming a lost manufacturer part lets its supplier part go on.
+
+What a round changed counts as done in the lot's next one ([claims](claims.md#what-an-earlier-round-changed-on-an-existing-part)).
 
 InvenTree has no conditional update, so an edit or addition made between the re-read and the write is overwritten, or added beside. The window is one request long.

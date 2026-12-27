@@ -19178,6 +19178,291 @@
                       ]
                     }
                   }
+                },
+                "last_planned": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "round_number",
+                    "run_id",
+                    "outcome"
+                  ],
+                  "properties": {
+                    "round_number": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outcome": {
+                      "anyOf": [
+                        {
+                          "const": "made",
+                          "type": "string"
+                        },
+                        {
+                          "const": "gone",
+                          "type": "string"
+                        },
+                        {
+                          "const": "kept",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unknown",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_made",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "rejected": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "refused_fields": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "pattern": "^[a-z_]{1,64}$",
+                        "type": "string"
+                      }
+                    },
+                    "conflict": {
+                      "$ref": "#/components/schemas/SupportedEffectConflict"
+                    },
+                    "target_deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "ruled_out_by": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "$ref": "#/components/schemas/SupportedEffectKind"
+                        },
+                        "rejected": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "refused_fields": {
+                          "minItems": 1,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z_]{1,64}$",
+                            "type": "string"
+                          }
+                        },
+                        "conflict": {
+                          "$ref": "#/components/schemas/SupportedEffectConflict"
+                        }
+                      }
+                    },
+                    "key_owner": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "existing_record": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "pk",
+                        "value"
+                      ],
+                      "properties": {
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "planned": {
+                      "maxLength": 500,
+                      "type": "string"
+                    },
+                    "confirmed_since": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "claimed_by": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "round_number",
+                    "run_id",
+                    "outcome",
+                    "live"
+                  ],
+                  "properties": {
+                    "round_number": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outcome": {
+                      "anyOf": [
+                        {
+                          "const": "made",
+                          "type": "string"
+                        },
+                        {
+                          "const": "gone",
+                          "type": "string"
+                        },
+                        {
+                          "const": "kept",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unknown",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_made",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "rejected": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "refused_fields": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "pattern": "^[a-z_]{1,64}$",
+                        "type": "string"
+                      }
+                    },
+                    "conflict": {
+                      "$ref": "#/components/schemas/SupportedEffectConflict"
+                    },
+                    "target_deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "ruled_out_by": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "$ref": "#/components/schemas/SupportedEffectKind"
+                        },
+                        "rejected": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "refused_fields": {
+                          "minItems": 1,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z_]{1,64}$",
+                            "type": "string"
+                          }
+                        },
+                        "conflict": {
+                          "$ref": "#/components/schemas/SupportedEffectConflict"
+                        }
+                      }
+                    },
+                    "key_owner": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "existing_record": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "pk",
+                        "value"
+                      ],
+                      "properties": {
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "live": {
+                      "type": "boolean"
+                    },
+                    "stock_item": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -19465,6 +19750,291 @@
                     "number": {
                       "minLength": 1,
                       "maxLength": 100,
+                      "type": "string"
+                    }
+                  }
+                },
+                "last_planned": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "round_number",
+                    "run_id",
+                    "outcome"
+                  ],
+                  "properties": {
+                    "round_number": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outcome": {
+                      "anyOf": [
+                        {
+                          "const": "made",
+                          "type": "string"
+                        },
+                        {
+                          "const": "gone",
+                          "type": "string"
+                        },
+                        {
+                          "const": "kept",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unknown",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_made",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "rejected": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "refused_fields": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "pattern": "^[a-z_]{1,64}$",
+                        "type": "string"
+                      }
+                    },
+                    "conflict": {
+                      "$ref": "#/components/schemas/SupportedEffectConflict"
+                    },
+                    "target_deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "ruled_out_by": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "$ref": "#/components/schemas/SupportedEffectKind"
+                        },
+                        "rejected": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "refused_fields": {
+                          "minItems": 1,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z_]{1,64}$",
+                            "type": "string"
+                          }
+                        },
+                        "conflict": {
+                          "$ref": "#/components/schemas/SupportedEffectConflict"
+                        }
+                      }
+                    },
+                    "key_owner": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "existing_record": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "pk",
+                        "value"
+                      ],
+                      "properties": {
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "planned": {
+                      "maxLength": 500,
+                      "type": "string"
+                    },
+                    "confirmed_since": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "claimed_by": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "round_number",
+                    "run_id",
+                    "outcome",
+                    "live"
+                  ],
+                  "properties": {
+                    "round_number": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outcome": {
+                      "anyOf": [
+                        {
+                          "const": "made",
+                          "type": "string"
+                        },
+                        {
+                          "const": "gone",
+                          "type": "string"
+                        },
+                        {
+                          "const": "kept",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unknown",
+                          "type": "string"
+                        },
+                        {
+                          "const": "waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_made",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "rejected": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "refused_fields": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "pattern": "^[a-z_]{1,64}$",
+                        "type": "string"
+                      }
+                    },
+                    "conflict": {
+                      "$ref": "#/components/schemas/SupportedEffectConflict"
+                    },
+                    "target_deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "ruled_out_by": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "$ref": "#/components/schemas/SupportedEffectKind"
+                        },
+                        "rejected": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "refused_fields": {
+                          "minItems": 1,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z_]{1,64}$",
+                            "type": "string"
+                          }
+                        },
+                        "conflict": {
+                          "$ref": "#/components/schemas/SupportedEffectConflict"
+                        }
+                      }
+                    },
+                    "key_owner": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "existing_record": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "pk",
+                        "value"
+                      ],
+                      "properties": {
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "live": {
+                      "type": "boolean"
+                    },
+                    "stock_item": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
                       "type": "string"
                     }
                   }
@@ -22418,6 +22988,10 @@
           {
             "const": "record_kept_as_found",
             "type": "string"
+          },
+          {
+            "const": "earlier_stock_found",
+            "type": "string"
           }
         ]
       },
@@ -22930,6 +23504,36 @@
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
             "format": "int64",
             "type": "string"
+          },
+          "may_prepare_again": {
+            "const": true,
+            "type": "boolean"
+          },
+          "prepared_again": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "round_number",
+              "run_id"
+            ],
+            "properties": {
+              "round_number": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -38558,6 +39162,149 @@
           },
           "approved": {
             "type": "boolean"
+          },
+          "last_round": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "round_number",
+              "run_id",
+              "outcome",
+              "live"
+            ],
+            "properties": {
+              "round_number": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "const": "made",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gone",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kept",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unknown",
+                    "type": "string"
+                  },
+                  {
+                    "const": "waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "not_made",
+                    "type": "string"
+                  }
+                ]
+              },
+              "rejected": {
+                "const": true,
+                "type": "boolean"
+              },
+              "refused_fields": {
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "pattern": "^[a-z_]{1,64}$",
+                  "type": "string"
+                }
+              },
+              "conflict": {
+                "$ref": "#/components/schemas/SupportedEffectConflict"
+              },
+              "target_deleted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "ruled_out_by": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/SupportedEffectKind"
+                  },
+                  "rejected": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "refused_fields": {
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "pattern": "^[a-z_]{1,64}$",
+                      "type": "string"
+                    }
+                  },
+                  "conflict": {
+                    "$ref": "#/components/schemas/SupportedEffectConflict"
+                  }
+                }
+              },
+              "key_owner": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "existing_record": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "pk",
+                  "value"
+                ],
+                "properties": {
+                  "pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "maxLength": 500,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "live": {
+                "type": "boolean"
+              },
+              "stock_item": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
           },
           "issues": {
             "maxItems": 100,
