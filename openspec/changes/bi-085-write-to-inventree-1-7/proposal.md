@@ -24,20 +24,22 @@ Checked on 2026-12-27 by reading this repository and InvenTree's source at tags 
 **Bench Intake**
 
 - `CAPABILITY_GATES` (`intake-server/src/execution/effects/effects-capability.ts`) lists API version 530 only, for both designated capabilities.
-- The version is read once, by `checkServer` in `intake-server/src/operations/designate.service.ts`. Nothing reads it again. The runner checks only whose token it holds before each dispatch. A server upgraded after designation keeps getting writes.
+- The version is read once, by `checkServer` in `intake-server/src/operations/designate.service.ts`. Nothing that writes reads it again. The runner checks only whose token it holds before each dispatch. A server upgraded after designation keeps getting writes.
 - The local InvenTree is pinned to the 1.5.0 image in `tooling/inventree-dev/`.
 
 **InvenTree**
 
 - 1.7.8 (2026-12-24) is the newest release. API version 570 covers 1.7.0 to 1.7.8, although patches changed behaviour. For example, a stock item's quantity and location could be changed directly in 1.7.0 and can't be in 1.7.8. The API version alone doesn't identify what was tested.
-- 1.7.1, 1.7.4, 1.7.5, 1.7.6 and 1.7.7 each fixed further security holes.
+- 1.7.1 and 1.7.4 to 1.7.8 each fixed further security holes.
 
 | What changed between 1.5.0 and 1.7.8                                                                                | Effect on Bench Intake                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stock, Part and company records lost their `notes` field. Notes are now separate records at `/api/note/` (API 537). | `/5` sends stock notes in the create. InvenTree would ignore the field, so the notes would be lost and the create's reply wouldn't match. They also carry "Quantity is approximate." `/4` sends no notes. |
-| Creating a parameter template needs a staff user. It used to need only a signed-in user.                            | `/5` creates templates with a writer that isn't staff, so InvenTree would refuse them.                                                                                                                    |
+| Creating a parameter template needs a staff user. It used to need only a signed-in user.                            | `/5` creates templates. A writer with only the required roles would be refused. The local writer is staff, which would hide this.                                                                         |
 | Attachments and parameters are listed only for record types the user may view.                                      | A role missing a view permission makes a list look empty instead of failing. The writer's required roles already include view on every type it reads.                                                     |
-| New API tokens are stored as a digest, in a new format.                                                             | `tooling/inventree-dev/scripts/bootstrap.py` reads a new token's text from its `key`, which no longer holds all of it.                                                                                    |
+| New API tokens have a new format, and InvenTree stores only a digest of them.                                       | The local setup, `pnpm dev` and the log redaction pattern expect the old format (design V6). A real server's token would work, but would no longer be recognised by its shape in logs.                    |
+| Notes are HTML, need a title, and are cleaned on save.                                                              | Plain text would be changed on save and shown on one line (design V4).                                                                                                                                    |
+| Part prices need the new `pricing` role.                                                                            | None. The app doesn't read them.                                                                                                                                                                          |
 | OAuth tokens are limited to their scopes.                                                                           | Sign-in asks for `openid g:read` and reads the user and their roles. The source suggests this still works; it is unproven.                                                                                |
 | The stock tracking API is gone, and the `tags` filter is now `tag_name`.                                            | None found. The app uses neither: its stock tag filter is `tags__name`, which remains.                                                                                                                    |
 | The barcode link and unlink code is the same.                                                                       | Stock attribution should work unchanged.                                                                                                                                                                  |
@@ -88,8 +90,9 @@ None.
 ## Impact and dependencies
 
 - **Intake server:** effects capabilities, designation, the runner's check, the effects plan, preparation and the fake.
-- **Frontend:** the wording of a run that waits for its server's version.
+- **Frontend:** the wording of a run that waits for its server's version, and the note's row in Review and Changes.
 - **Tooling:** the local InvenTree's image, seed and sign-in check.
+- **Python backend:** one token pattern, to keep a parity test passing.
 - **Docs:** `docs/sign-in.md`, `docs/development.md`, `tooling/deployment/release.md`, the execution architecture guide and `docs/InvenTree API.yaml`.
 - **Order with BI-043:** see WM-4.
 

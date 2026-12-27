@@ -54,7 +54,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 Record every existing 1.5.0 case again, and list each difference.
 
-- [ ] 1.3 Record the new cases: note create, list, lost reply, Markdown and longest text, by a writer with only the required roles; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
+- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(` and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
 
 - [ ] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
 
@@ -62,7 +62,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.6 Record what a server answers while it is being upgraded, to check the design's V2 claim that a run in progress stops.
 
-- [ ] 1.7 Correct the proposal, design and specs where the recordings differ, and set the oldest supported patch.
+- [ ] 1.7 From 1.7's source and the recordings, check for each effect kind, notes included, that a 400 stored nothing, and what InvenTree changes in a value. BI-043's D11 rests on both.
+
+- [ ] 1.8 Correct the proposal, design and specs where the recordings differ, and set the oldest supported patch.
 
 ## 2. Check the server's version before every dispatch
 
@@ -70,7 +72,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a run on a designated server waits, with nothing sent, while the server's version isn't supported or can't be read.
 
-- Scope and approach: design V1 and V2. `effects-capability.ts`, `server-identity.ts`, `designation.service.ts`, `designate.service.ts`, `dispatch-wait.ts`, the run state contract and the round's wording.
+- Scope and approach: design V1 and V2. `effects-capability.ts`, `server-identity.ts`, `designation.service.ts`, `designate.service.ts`, `dispatch-wait.ts`, the run state contract and the round's wording. Also `redaction/log-redaction.ts` (design V6).
 
 - Prerequisites: task 1.
 
@@ -90,7 +92,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.4 Check every reader of `WriterWait` and of the capability's versions, including recovery and cancellation while waiting.
 
-- [ ] 2.5 Update the execution architecture guide.
+- [ ] 2.5 Recognise the 1.7 token format in log redaction, beside the old one, with a RED test first.
+
+- [ ] 2.6 Update the execution architecture guide.
 
 ## 3. Follow InvenTree 1.7 in plan 5
 
@@ -104,7 +108,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "Apply stock notes as their own record" and "New parameter templates on a designated server".
 
-- TDD approach: RED with a plan whose stock line has notes, run against the 1.7 fake; it fails because the create's notes are ignored. Then the lost reply and the template issue.
+- TDD approach: RED with a plan whose stock line has notes, run against the 1.7 fake; it fails because the create's notes are ignored. Then a refused note, a lost reply with each operator answer, and the template issue.
 
 - Verification: effects unit and integration tests, the `/5` seeded sequence test (at `TEST_PROFILE=deep` before the PR is ready), the parity test, and the `apply-cancel-recover` and `approval-prepare` flow tests.
 
@@ -112,15 +116,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.1 Baseline: run the `/5` and preparation tests.
 
-- [ ] 3.2 RED: add the note, lost reply, deleted item, template and parity tests. Extend the sequence test with the note create, a lost reply and a note added by hand between requests.
+- [ ] 3.2 RED: add the encoding, note, refusal, operator answer, deleted item, template and parity tests. Extend the sequence test with the note create, a refusal, a lost reply and each answer.
 
-- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then implement the note effect and the template issue.
+- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then add the operation kind's migration, the note effect with its entries in BI-043's D11 records, and the template issue.
 
 - [ ] 3.4 Name 1.7 in the `/5` manifests, and check that no retained approval holds the old ones.
 
 - [ ] 3.5 Check every reader of a stock line's notes: the plan, preview, digest, limits, Changes and recovery.
 
-- [ ] 3.6 Update the effects guide.
+- [ ] 3.6 Agree with BI-043 which change's delta updates "Apply supported capability scope", which names only the writer's identity read as sent before a refusal.
+
+- [ ] 3.7 Update the effects guide.
 
 ## 4. Move the local InvenTree to 1.7
 
@@ -128,7 +134,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `pnpm inventree:dev up` runs the recorded 1.7 release, seeded, and sign-in works on it. The guides say which versions are supported and why.
 
-- Scope and approach: design V6. `tooling/inventree-dev/`, its tests, `docs/development.md`, `docs/sign-in.md` and `tooling/deployment/release.md`. `inventree-effects/1` stops being offered for designation.
+- Scope and approach: design V6. `tooling/inventree-dev/` and its tests, `intake-server/src/dev/local-inventree.ts`, the matching pattern in `backend/`, `docs/development.md`, `docs/sign-in.md` and `tooling/deployment/release.md`. Which capability designation offers stays with BI-043's PR-H.
 
 - Prerequisites: tasks 2 and 3. BI-043's PR-H is ready to follow. Mitch's yes to wiping the local InvenTree and the intake development databases, asked at the time with what they hold.
 
@@ -136,13 +142,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED with the pinned image's tests and a bootstrap test for the new token format.
 
-- Verification: `pnpm test:tooling`, the sign-in check against the running stack, and `pnpm lint:markdown`.
+- Verification: `pnpm test:tooling`, `pnpm lint:backend`, the sign-in check against the running stack, and `pnpm lint:markdown`.
 
-- Risks and decisions: WM-5. Local writes are off from this merge until BI-043's PR-H.
+- Risks and decisions: WM-5. From this merge until BI-043's PR-H, a writable local InvenTree refuses to start.
 
-- [ ] 4.1 RED: add the image, bootstrap and designation tests.
+- [ ] 4.1 RED: add the image, token format and bootstrap tests, including that a second `up` keeps its tokens.
 
-- [ ] 4.2 GREEN: move the image, token handling, seed and proxy, and stop offering `inventree-effects/1`.
+- [ ] 4.2 GREEN: move the image, token handling, seed and proxy, and make the writer non-staff.
 
 - [ ] 4.3 Ask Mitch, listing what the wipe deletes. Then reset the stack and seed it.
 
@@ -150,7 +156,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.5 Update the guides. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
 
-- [ ] 4.6 Update BI-043's task 8 to prove `/5` on the new version, including notes and a run held back by an unsupported version.
+- [ ] 4.6 Update BI-043's task 8 to prove `/5` on the new version. It adds notes and a run held back by an unsupported version, and replaces creating a template with showing that one is blocked.
 
 ## 5. Sync specs and archive
 

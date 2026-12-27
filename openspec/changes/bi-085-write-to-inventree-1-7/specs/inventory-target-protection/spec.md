@@ -22,9 +22,9 @@ A capability that writes to a designated server SHALL name the InvenTree version
 - **WHEN** the server reports `1.8.0 dev`, or no version text
 - **THEN** it is unsupported.
 
-### Requirement: Stock item notes are read and created by item
+### Requirement: Stock item notes are created and read back only
 
-The transport SHALL accept one read that lists the notes of one stock item, bounded like the other list reads, and one send that creates a note on one stock item. The send SHALL need a capability that admits it: `owned-fake-effects/5` or `inventree-effects/2`. No other note request SHALL be accepted, including one that changes or deletes a note.
+The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item. The send SHALL need a capability that admits it: `owned-fake-effects/5` or `inventree-effects/2`. No other note request SHALL be accepted, including one that changes or deletes a note.
 
 #### Scenario: Note create under the fourth version
 
@@ -88,13 +88,13 @@ A designated server's writer token SHALL be used only by the designation command
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner sends nothing but its identity check, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+- **THEN** the runner sends nothing but its version and identity checks, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
 
 #### Scenario: Writer identity unconfirmed
 
 - **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
 - **WHEN** a run starts
-- **THEN** the runner sends nothing but its identity check, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
+- **THEN** the runner sends nothing but its version and identity checks, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
 - **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
 
 #### Scenario: Cancelled while waiting for the writer
@@ -128,7 +128,7 @@ A designated server's writer token SHALL be used only by the designation command
 
 - **GIVEN** a designated deployment, and a server that has since been upgraded to a version Bench Intake doesn't support
 - **WHEN** a run starts
-- **THEN** the runner sends nothing but its checks, and the run stays queued and names the version found and the versions supported
+- **THEN** the runner sends nothing but its checks, and the run stays queued and shows that the server's version isn't supported, naming the versions that are
 - **AND** once the server reports a supported version, the run starts by itself and is applied once.
 
 #### Scenario: Server version unreadable

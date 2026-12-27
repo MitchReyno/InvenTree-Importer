@@ -16,14 +16,14 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 ### V1. A supported version is an API version plus a release floor
 
-**Decision.** Each designated capability in `CAPABILITY_GATES` lists `{ apiVersion, series, minPatch }` in place of its API version numbers. `inventree-effects/2` lists API 570, series 1.7 and the patch task 1 records against. `inventree-effects/1` lists API 530 and series 1.5 until task 4. `readApiVersion` becomes a read of both `apiVersion` and `version`, which `GET /api/` returns to any caller.
+**Decision.** Each designated capability in `CAPABILITY_GATES` lists `{ apiVersion, series, minPatch }` in place of its API version numbers. `inventree-effects/2` lists API 570, series 1.7 and the patch task 1 records against. `inventree-effects/1` lists API 530 and series 1.5. `readApiVersion` becomes a read of both `apiVersion` and `version`, which `GET /api/` returns to any caller.
 
 **Why.** API 570 covers nine releases that don't behave alike, so the API version alone can't say what was tested.
 
 **Rejected:**
 
 - *Only exact tested releases.* InvenTree has been releasing about weekly, so most upgrades would stop writes.
-- *API version only.* It would accept 1.7.0 to 1.7.6, which have known holes and different stock rules.
+- *API version only.* It would accept every earlier 1.7 release. They have known holes, and some have different stock rules.
 
 **Accepted.** A later 1.7 patch can change behaviour before anyone tests it. The reply checks turn most of that into a run that stops and asks, not a wrong record. WM-1 asks Mitch to accept this.
 
@@ -35,12 +35,14 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 - The designation row keeps the API version seen at designation, as history. The check doesn't compare with it, so a supported upgrade needs no new designation.
 - An upgrade in the middle of a run isn't caught until the next dispatch. The InvenTree server restarts during an upgrade, so the run's next request fails and stops it, and its recovery is a new dispatch.
+- A run stopped that way can't be checked or resumed until Bench Intake supports the new version, because InvenTree can't be downgraded. It keeps its lots, and the round says why. That is the safe side of the choice, and this plan accepts it.
+- The round names the supported versions, not the one it found. A wait is stored as a code of lower-case letters, and Settings already shows the server's version.
 
 **Rejected.** *Check before every request.* It doubles the requests to close a gap that an upgrade's restart already closes in practice.
 
 ### V3. `/5` moves to 1.7.x in place, and `/4` stays on 1.5.0 until it is retired
 
-**Decision.** No deployment holds a `/5` capability until BI-043's task 8. Until then the `/5` manifests, plan shape and fake change in place: `sourceVersion`, `replyDecoding` and `stockDetails` name 1.7 behaviour. `inventree-effects/1` keeps API 530 so that local work continues, and stops being offered for designation when the local InvenTree moves (task 4). The `/4` fake keeps answering as 1.5.0. BI-011 already plans to remove old effects versions.
+**Decision.** No deployment holds a `/5` capability until BI-043's task 8. Until then the `/5` manifests, plan shape and fake change in place: `sourceVersion`, `replyDecoding` and `stockDetails` name 1.7 behaviour. `inventree-effects/1` keeps API 530 so that local work continues. Once the local InvenTree moves, the version rule refuses it there. BI-043's PR-H then offers `inventree-effects/2` for designation, as it already plans. The `/4` fake keeps answering as 1.5.0. BI-011 already plans to remove old effects versions.
 
 **Why.** One wipe moves the local stack to both 1.7.x and `/5`.
 
@@ -50,23 +52,28 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 ### V4. Stock notes are an effect of their own
 
-**Decision.** `/5` drops `notes` from the stock create body and adds a `stock_note` effect after the item is confirmed. It sends one `POST /api/note/` with the item's model type and ID and the approved text.
+**Decision.** `/5` drops `notes` from the stock create body and adds a `stock_note` effect after the item is confirmed. It sends one `POST /api/note/` with the item's model type and ID, a fixed title and the approved text as HTML.
 
-- **Before sending:** it reads the item's notes, so a later read can tell this note from one that was already there.
-- **Confirming:** the reply, or a read of the item's notes, must show the exact text on that item.
-- **Lost reply:** the note stays unknown and is settled by a read, following the rule `/5` uses for its other lost creates (BI-043's `settle` recovery, in progress as #1434). Not finding the note doesn't prove it was never saved, so it is never resent by itself.
+- **Title:** `Import notes`. InvenTree requires one of at most 100 characters.
+- **Content:** 1.7 stores a note as HTML, cleans it on save and shows it as HTML. The operator's text is plain, so one pure function encodes it: `&`, `<` and `>` are escaped, a blank line starts a new `<p>` and a single line break becomes `<br>`. The plan holds both the text Review showed and the HTML it sends. BI-043 joins several notes as Markdown bullets, which 1.7 then shows as lines starting with `-`. Turning them into HTML lists isn't worth a Markdown converter in the write path.
+- **What can't be sent:** text InvenTree's cleaning would still change, such as `expression(`, is blocked in preparation with the existing `stock_text_unsupported`, beside the text BI-043 already blocks as HTML. Task 1 records which text that is.
+- **Confirming:** the reply must name one note on that item, with the title and HTML that were sent. The encoding is chosen so that cleaning leaves it unchanged, which makes an exact comparison safe.
+- **Refused or lost:** BI-043's D11 applies unchanged. A 400 settles the note as refused once its entry in the "what a 400 means" record is proven. A lost reply takes the operator's answer: "I found it", checked by reading that note, or "Nothing was made". No search adopts a note.
 - **Item deleted:** it settles as the other effects on a deleted record do.
+- **Database:** the operation kind is limited by a CHECK, so a migration adds `stock_note`, after BI-043's 0099.
 
 InvenTree marks an item's first note as its primary one, so the note shows on the item's Notes tab without the app choosing.
 
 **Why.** InvenTree 1.7 has no `notes` field on stock and ignores unknown fields, so a create that sent them would succeed and lose them. BI-043 also records an approximate quantity there.
 
-The transport's list of allowed reads and sends gains the two note requests. They are a requirement of their own, because BI-043 has pending edits to the requirements that list the others.
+The transport's list of allowed reads and sends gains the note create and a read of one note by its ID. They are a requirement of their own, because BI-043 has pending edits to the requirements that list the others.
 
 **Rejected:**
 
 - *Put the notes in the packaging or batch field.* That puts text where nobody looks for it, under shorter limits.
 - *Attach them as a file.* Searching InvenTree wouldn't find them.
+- *Send the plain text.* InvenTree rewrites `&` and `<`, so the reply wouldn't match, and it would show several lines as one paragraph.
+- *Settle a lost note by listing the item's notes.* It is a second rule for lost creates, and it can't settle a note that never arrived.
 
 ### V5. Drafted templates block approval on a designated server
 
@@ -81,17 +88,26 @@ The transport's list of allowed reads and sends gains the two note requests. The
 
 ### V6. The local InvenTree moves to 1.7.x
 
-**Decision.** The pinned image moves to the recorded release. `bootstrap.py` takes a new token's text from where 1.7 provides it once, when it is created. `sign-in-check.cjs` runs against the new image, and its note that scopes are ignored becomes a check that a request outside the token's scopes is refused. The stack is wiped, not migrated (WM-5).
+**Decision.** The pinned image moves to the recorded release, and the stack is wiped, not migrated (WM-5).
+
+- **Token format.** A 1.7 token looks like `inv-2-<identifier>.<secret>-<date>`, and InvenTree stores only the identifier and a digest. These places expect the old form and change with it:
+  - `tooling/inventree-dev/lib.cjs`: the token pattern and `tokensStillValid`;
+  - `tooling/inventree-dev/scripts/bootstrap.py`: it takes a new token's text at the moment of creation and checks a stored one the way InvenTree does;
+  - `intake-server/src/dev/local-inventree.ts`;
+  - `backend/src/invimport/inventree/local_dev.py`, only because `tooling/tests/inventree-dev-contract.test.cjs` keeps the patterns equal.
+- **Log redaction.** `intake-server/src/redaction/log-redaction.ts` recognises only the old form, so a 1.7 token would no longer be caught by its shape. Task 2 fixes this, before any 1.7 token is used by the app.
+- **Writer.** `bootstrap.py` makes `intake-writer` a staff user, which would hide a staff-only refusal. It stops being staff, and seeding uses the admin account for what needs it.
+- **Sign-in.** `sign-in-check.cjs` runs against the new image. Its note that scopes are ignored becomes a check that a request outside the token's scopes is refused.
 
 ## State, authority and failure behavior
 
-No new table or column. One existing field gains values:
+No new table or column, apart from the operation kind V4 adds. One existing field gains values:
 
 | Field                                    | Meaning                          | Set by                                   | Cleared by                                        | Read by                         | Invariant                                                   |
 | ---------------------------------------- | -------------------------------- | ---------------------------------------- | ------------------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
 | `manual_dispatch.safe_code` while queued | Why the runner hasn't claimed it | The runner, when a pre-claim check fails | The runner's claim, or the dispatch being settled | Run state, and the round's text | A dispatch with a wait reason has sent none of its requests |
 
-The column is unconstrained text, so the new reasons need no migration.
+Its CHECK allows only lower-case letters and underscores, which both new reasons satisfy. The operation kinds do need a migration (V4).
 
 - **Authority:** unchanged. The version read uses the runner's read-only profile and needs no gate or intent.
 - **Permissions:** the writer's required roles are unchanged by this change. BI-043's task 8 adds add on part categories. Task 1 checks that the note create needs only change on stock.
@@ -99,22 +115,22 @@ The column is unconstrained text, so the new reasons need no migration.
 
 ## Verification strategy
 
-| Outcome or risk                                         | Evidence                                                                                                                               |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.7.x answers as the plan assumes                       | Recorded fixtures under `intake-server/tests/fixtures/`, checked by the existing recordings test                                       |
-| The fake behaves as 1.7.x does                          | The existing parity test, run against the new recordings; each modelled behaviour cites its recording                                  |
-| Version rule                                            | Unit table: supported, older patch, later patch, other series, development build, missing and malformed                                |
-| No request but the checks reaches an unsupported server | Runner integration test, with the server upgraded between two dispatches; the designation functional test                              |
-| Notes are saved once and survive a lost reply           | Effects integration tests; the `/5` seeded sequence test gains the note create, a lost reply and a note added by hand between requests |
-| Drafted template blocked                                | Preparation integration test and a component test of the issue                                                                         |
-| Sign-in works, and its token is limited, on 1.7.x       | `sign-in-check.cjs` against the local stack                                                                                            |
-| Approved runs write to 1.7.x                            | BI-043's task 8 on the upgraded local stack. The fake can't establish this                                                             |
-| A real external server                                  | Not verified by this change                                                                                                            |
+| Outcome or risk                                                   | Evidence                                                                                                                                                            |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.7.x answers as the plan assumes                                 | Recorded fixtures under `intake-server/tests/fixtures/`, checked by the existing recordings test                                                                    |
+| The fake behaves as 1.7.x does                                    | The existing parity test, run against the new recordings; each modelled behaviour cites its recording                                                               |
+| Version rule                                                      | Unit table: supported, older patch, later patch, other series, development build, missing and malformed                                                             |
+| No request but the checks reaches an unsupported server           | Runner integration test, with the server upgraded between two dispatches; the designation functional test                                                           |
+| Notes are saved once, shown as approved, and survive a lost reply | Effects integration tests; a table test of the HTML encoding; the `/5` seeded sequence test gains the note create, a refusal, a lost reply and each operator answer |
+| Drafted template blocked                                          | Preparation integration test and a component test of the issue                                                                                                      |
+| Sign-in works, and its token is limited, on 1.7.x                 | `sign-in-check.cjs` against the local stack                                                                                                                         |
+| Approved runs write to 1.7.x                                      | BI-043's task 8 on the upgraded local stack. The fake can't establish this                                                                                          |
+| A real external server                                            | Not verified by this change                                                                                                                                         |
 
 Core flows touched:
 
 - `apply-run`: gains the version check and the note effect. Its functional test is extended.
-- `apply-cancel-recover`: a lost note is settled by a read. Its flow test is extended.
+- `apply-cancel-recover`: a lost note takes the operator's answer. Its flow test is extended.
 - `approval-prepare`: gains the template issue. Its flow test covers the blocked path.
 - `target-protection`: gains the version rule. Its flow test is extended.
 - `access-sign-in`: unchanged in code, and proven on 1.7.x by the sign-in check.
@@ -122,7 +138,7 @@ Core flows touched:
 ## Migration, rollout and recovery
 
 1. Tasks 1 to 3 change nothing on the running local stack, except that task 2's check starts to apply. It passes on 1.5.0 under `/4`.
-2. Task 4 moves the local InvenTree. Its volumes and the intake development databases are wiped, with Mitch's yes. Local writes are then off until BI-043's task 8 designates the stack on `/5`, so the two PRs should merge close together. The mock inventory keeps working throughout.
+2. Task 4 moves the local InvenTree. Its volumes and the intake development databases are wiped, with Mitch's yes. `/1` isn't supported there, so `pnpm dev` with a writable local InvenTree refuses to start until BI-043's task 8 designates the stack on `/5`. The two PRs should merge close together. Read-only use and the mock keep working.
 3. Going back means the old image and another wipe, because InvenTree can't downgrade a database.
 
 A server that was designated on 1.5.0 can't be moved. It is upgraded first, and then designated in a fresh intake database, as BI-043 plans for `/5`. No external server is designated today.
@@ -130,7 +146,8 @@ A server that was designated on 1.5.0 can't be moved. It is upgraded first, and 
 ## Risks and open decisions
 
 - **Unproven facts.** Everything said here about 1.7.x comes from its source. If task 1 finds otherwise, the design and specs change before task 2 starts.
-- **Markdown in notes.** 1.5.0 refused some Markdown. 1.7 cleans notes in different code, so task 1 records what it changes or refuses, and BI-043's text rules follow it.
+- **The "what a 400 means" record.** BI-043 proves from 1.5.0's source that a 400 stored nothing, for each kind. 1.7 saves more alongside a record, such as audit events. A wrong entry would call a saved record "not made", so task 1 checks each kind again, and the rules for what InvenTree changes in a value.
+- **BI-043's later uploads.** Its PR-F and PR-G may merge after task 1. If so, they record their requests against 1.7.
 - **1.8.** It is in development. Supporting it is a new capability entry and new recordings, not a new design.
 - **The real server still needs a runner.** Outside `pnpm dev`, no packaged runner writes to an external InvenTree (`tooling/deployment/release.md`, "Designating a writable InvenTree"). No change owns that, and this one doesn't either.
 - **Decisions for Mitch:** WM-1 to WM-6 in the proposal.

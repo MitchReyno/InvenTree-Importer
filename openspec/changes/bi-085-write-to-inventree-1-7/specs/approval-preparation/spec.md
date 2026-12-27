@@ -15,3 +15,19 @@ Preparation for a designated server SHALL block a lot whose plan would create a 
 - **GIVEN** that lot, and a template of the same name since created in InvenTree
 - **WHEN** the operator chooses the existing template for it and prepares again
 - **THEN** the issue is gone and the lot's parameter value is unchanged.
+
+### Requirement: Stock notes InvenTree would change
+
+Preparation SHALL block a lot whose stock notes InvenTree would change or remove part of when saving, with `stock_text_unsupported` naming the lot and its notes. Text that InvenTree keeps once it is encoded SHALL NOT be blocked by this rule.
+
+#### Scenario: Ordinary comparison signs
+
+- **GIVEN** a lot whose stock notes are `Leads < 5 mm & bent`
+- **WHEN** the operator prepares it
+- **THEN** it isn't blocked for its notes.
+
+#### Scenario: Text InvenTree removes
+
+- **GIVEN** a lot whose stock notes hold text InvenTree removes when it saves a note
+- **WHEN** the operator prepares it
+- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock notes.
