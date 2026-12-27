@@ -24,13 +24,18 @@ export function PlannedProvenanceFiles({
           {planned.kinds && <Small>{planned.kinds}</Small>}
           <Small>
             It is a JSON file that says what the round did to the record: each step and how it
-            ended, and each value sent, stock notes included. Where they are known, it gives who set
-            each value (you, an agent or the app), its sources, and the names of the photos and
-            documents behind it.
+            ended, each value sent, stock notes included, and any value that one replaced. Where
+            they are known, it gives who set each value (you, an agent or the app), its sources, and
+            the names and web addresses of the photos and documents behind it.
           </Small>
           <Small>
-            It leaves out the photos and documents themselves, lot and evidence notes,
-            transcriptions and messages. Anyone who can open the record in InvenTree can read it.
+            It also gives the names of the batch and of the record’s lots, the round’s number and
+            times, the other records made or changed for those lots, and the app’s IDs for these.
+          </Small>
+          <Small>
+            It leaves out the photos and documents themselves. Notes, messages and transcribed
+            markings are in it only where a value or a name repeats them, as the stock item’s notes
+            often do. Anyone who can open the record in InvenTree can read it.
           </Small>
           <Small>{PROMISES.provenance_sent()}</Small>
         </Facts>

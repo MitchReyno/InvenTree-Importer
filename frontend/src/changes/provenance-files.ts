@@ -57,7 +57,8 @@ export function filesLine(files: RecordFiles) {
   const all = `${total} ${provenanceFiles(total)}`
   const counted = attached === total ? all : `${attached} of ${all}`
   if (state === 'waiting') {
-    return `${counted} attached so far.`
+    // More may still be due, so no total is given.
+    return attached ? `${attached} ${provenanceFiles(attached)} attached so far.` : null
   }
   if (unsent(files) === 0) {
     return `${counted} attached.`

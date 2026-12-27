@@ -141,7 +141,11 @@ const CASES: Record<ProvenancePromise, () => Promise<void>> = {
       assert.deepInclude(await read(runId), { ...DONE, attached: 1 })
       assert.strictEqual((await pressFiles(fixture, runId, 'attach')).status, 409)
     }
-    // One whose runner died, one of a cancelled round and one of an archived batch.
+    // One the app's setup refused, one whose runner died, one of a cancelled round and one of an
+    // archived batch.
+    const refused = await appliedRound(fixture)
+    await sendFiles(fixture, { profile: { effectsCapability: 'owned-fake-effects/4' } })
+    assert.deepInclude(await read(refused.runId), { ended: 'unavailable', can_attach: true })
     const interrupted = await appliedRound(fixture)
     await sendFiles(fixture, { start: () => Promise.reject(new Error('died')) })
     assert.strictEqual((await read(interrupted.runId)).ended, 'interrupted')
@@ -153,7 +157,7 @@ const CASES: Record<ProvenancePromise, () => Promise<void>> = {
     await setArchived(fixture, capture.batch.id, true)
     const cancelled = await cancelledRound(fixture)
     await sendFiles(fixture)
-    for (const runId of [interrupted.runId, archived.runId, cancelled]) {
+    for (const runId of [refused.runId, interrupted.runId, archived.runId, cancelled]) {
       await attach(runId)
       assert.strictEqual(await sentBy(() => sendFiles(fixture)), 1)
       assert.deepInclude(await read(runId), { ...DONE, attached: 1 })
@@ -184,13 +188,28 @@ const CASES: Record<ProvenancePromise, () => Promise<void>> = {
   async provenance_cancelled() {
     const { fixture, read, sentBy, attach } = await rounds()
     const runId = await cancelledRound(fixture)
+    const cancelled = { state: 'ended', ended: 'cancelled', total: 1, can_attach: true } as const
 
     assert.strictEqual(await sentBy(() => sendFiles(fixture)), 0)
-    assert.deepInclude(await read(runId), { state: 'ended', ended: 'cancelled', total: 1 })
+    assert.deepInclude(await read(runId), cancelled)
     assert.isFalse(await sendFiles(fixture))
 
     await attach(runId)
     assert.strictEqual(await sentBy(() => sendFiles(fixture)), 1)
+
+    // Behind another round whose check fails, so the runner doesn't come to it.
+    const ahead = await appliedRound(fixture)
+    const behind = await cancelledRound(fixture)
+    const waits = { checkWriter: writer('writer_identity_unreadable') }
+    await sendFiles(fixture, waits).catch(() => undefined)
+    assert.deepInclude(await read(ahead.runId), { state: 'queued' })
+    assert.deepInclude(await read(behind), cancelled)
+
+    await attach(behind)
+    assert.deepInclude(await read(behind), { state: 'queued', can_stop: true })
+    assert.strictEqual(await sentBy(() => sendFiles(fixture)), 1)
+    assert.strictEqual(await sentBy(() => sendFiles(fixture)), 1)
+    assert.deepInclude(await read(behind), { ...DONE, attached: 1 })
   },
 
   async provenance_deleted() {

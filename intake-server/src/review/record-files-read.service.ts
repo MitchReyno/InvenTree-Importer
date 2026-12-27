@@ -15,13 +15,14 @@ interface Round {
   states: readonly SupportedState[]
   /** The round's latest dispatch, if it was ever started. */
   dispatch: { state: string; sequence: bigint } | undefined
+  cancelled: boolean
 }
 
 /** What became of a round's provenance files; undefined for a plan without them. */
 export async function recordFilesRead(
   client: PoolClient,
   config: ManualConfig,
-  { runId, plan, states, dispatch }: Round,
+  { runId, plan, states, dispatch, cancelled }: Round,
 ): Promise<RecordFilesDto | undefined> {
   if (!plan.recordFiles) {
     return undefined
@@ -41,6 +42,10 @@ export async function recordFilesRead(
     if (!inactive || !settled) {
       return { state: 'waiting', ended: null }
     }
+    // Before an open request, which only the deployment that left it takes up.
+    if (config.deploymentId && owed && !here) {
+      return { state: 'ended', ended: 'unavailable' }
+    }
     if (open) {
       return {
         state: request.stopRequested
@@ -51,13 +56,11 @@ export async function recordFilesRead(
         ended: null,
       }
     }
-    if (config.deploymentId && owed && !here) {
-      return { state: 'ended', ended: 'unavailable' }
+    if (request && request.dispatchSequence >= dispatch.sequence) {
+      return { state: 'ended', ended: request.endCode }
     }
-    // The runner asks for the files itself, once for each dispatch that ends.
-    return request && request.dispatchSequence >= dispatch.sequence
-      ? { state: 'ended', ended: request.endCode }
-      : { state: 'queued', ended: null }
+    // The runner asks for the files itself after each dispatch, but never for a cancelled round.
+    return cancelled ? { state: 'ended', ended: 'cancelled' } : { state: 'queued', ended: null }
   }
 
   const { state, ended } = ends()
@@ -71,8 +74,10 @@ export async function recordFilesRead(
     unattached,
     can_attach: state === 'ended' && owed && here,
     // A stop doesn't cover a step resumed since, whose files can be stopped as well.
-    can_stop: open
-      ? !request.stopRequested || request.dispatchSequence < dispatch!.sequence
-      : state === 'queued',
+    can_stop:
+      state !== 'ended' &&
+      (open
+        ? !request.stopRequested || request.dispatchSequence < dispatch!.sequence
+        : state === 'queued'),
   }
 }

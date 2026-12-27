@@ -3849,23 +3849,23 @@ Task 17, on `7a0865277`. The frontend guide is updated (17.3); the demo is recor
 
 **Choices.**
 
-| State                                                            | What the page does, and why                                                                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| No file is due (`total` is 0), or the plan has none              | No line. A round cancelled before it wrote anything is one of these                                                            |
-| The round is queued, running or needs checking, and has files    | "… attached so far.", with no promise: whether more go depends on how it ends                                                  |
-| Queued behind another round                                      | "queued for the supervised runner", as a round says. The page can't tell which round is ahead, since it may be another batch's |
-| Stopping                                                         | No button. The server takes a stop back, but doesn't offer it (`can_attach`)                                                   |
-| A file not sent, while more are                                  | Left out of the list, since the count says it                                                                                  |
-| A deleted record                                                 | Counted as not attached and listed, with nothing to press when it is the only one                                              |
-| An archived batch                                                | As any other. The server takes both commands, and a round's other buttons stay too                                             |
-| Someone whose access InvenTree doesn't confirm, or no deployment | The refusal in the page's own words, as for other commands. No button is hidden, since the read doesn't say who may write      |
+| State                                                            | What the page does, and why                                                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No file is due (`total` is 0), or the plan has none              | No line. A round cancelled before it wrote anything is one of these                                                                              |
+| The round is queued, running or needs checking, and has files    | "2 … attached so far.", with no total and no promise: more may be due, and whether they go depends on how it ends. No line when none is attached |
+| Queued behind another round                                      | "queued for the supervised runner", as a round says. The page can't tell which round is ahead, since it may be another batch's                   |
+| Stopping                                                         | No button. The server takes a stop back, but doesn't offer it (`can_attach`)                                                                     |
+| A file not sent, while more are                                  | Left out of the list, since the count says it                                                                                                    |
+| A deleted record                                                 | Counted as not attached and listed, with nothing to press when it is the only one                                                                |
+| An archived batch                                                | As any other. The server takes both commands, and a round's other buttons stay too                                                               |
+| Someone whose access InvenTree doesn't confirm, or no deployment | The refusal in the page's own words, as for other commands. No button is hidden, since the read doesn't say who may write                        |
 
 **Stop while files are sent.** Each attached file moves the run's revision, so a Stop pressed just then is refused with 412. The page reads the round and asks once more. Stopping means the same however many are attached, so nothing the operator saw is overridden.
 
 **What the read doesn't say.** Neither is added here:
 
 - The records of the attached files. D7 had the list link to them. The round's own rows link its Parts and stock items, and D7 is changed.
-- Why an attempt ended when a file was never sent. With InvenTree down, every file reads "Not sent before the last attempt ended", and only the server's log has the cause.
+- Why an attempt ended when a file was never sent. With InvenTree down, every file reads "Not sent before the last attempt ended", and the page can't give the cause. The status of a failed reply is kept, in `executor_record_file_result`.
 
 **Own pass.** Each state was rendered as a whole round and read as text. Tried, and what came of it:
 
@@ -3873,8 +3873,7 @@ Task 17, on `7a0865277`. The frontend guide is updated (17.3); the demo is recor
 - **Unavailable with Try again** said that the app's setup doesn't let files be sent, beside a button to send them. It is in the past tense when the button is there.
 - **"The rest"** with none attached. The line says "them".
 - **"Who gave each value: you or an agent."** The app gives some, such as a barcode, and some aren't recorded. Both are said.
-- **"lot notes aren't in it"** could be read as stock notes, which are. The text says so.
-- **A cancelled round still queued** says that its files are queued, and makes no promise. The runner ends the request at its next look.
+- **"lot notes aren't in it"** could be read as stock notes, which are. The first text said so, and was still false: see the first review.
 - **A stopped round** sends its files after any later work on it, such as a check. The list says so, except for a cancelled round.
 - **In a browser,** at 1440 and 390 pixels, light and dark, with the lists shut and open. The fixture page `changes-existing-part` now has a round with its files attached, refused, stopped, being sent and held by the runner's check.
 - **The strip, state, filter and activity** are compared with and without files in four states. `needsSomebody` was already tested against them on PostgreSQL.
@@ -3887,8 +3886,76 @@ Task 17, on `7a0865277`. The frontend guide is updated (17.3); the demo is recor
 On the merge of `e452b4bb6` with `9078180c8`, before the first review. Read whole: the two new modules, both components, the commands and the words.
 
 - **Each state and end of the files** was followed through `filesLine`, `filesOffered` and `filesUnattached`: files with none due, every one attached, only a deleted record left, and each `ended` with and without Try again. No state gives a button without files to send, or two lines that disagree.
-- **A second Stop.** The page asks again only after a refused revision, of the round as it then is. If the files have ended by then, the server refuses and the page says so.
+- **A second Stop.** The page asks again only after a refused revision, of the round as it then is. If the files have ended by then, the server answers 200 with nothing changed, and the page shows the round as it is.
 - **A round's own state** isn't read from its files anywhere: not in the summary, the filter, the strip or the header.
 - **The merge** conflicted in these notes only, and both sections are kept. The files' words name no step, so the fourth review's changes to a step's words don't reach them.
 
 Nothing was found to change.
+
+### First review of the provenance files' pages (2026-12-28)
+
+On `288b12a3f`. Every finding is fixed in one commit.
+
+| Finding                                                                                                     | Origin                  | What changed                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Important: the text said lot notes and transcriptions are left out, and confirmed stock notes hold both     | Introduced              | The page, D7 and "Before approval" say where they can be                                                         |
+| Minor: the text left out the batch's and lots' names, and a value a change replaced                         | Introduced              | Both are said. Each field of a file has a fact, and tests join the field, the fact and the page's words          |
+| Minor: a cancelled round read as queued until the runner came to it, behind another round or a failed check | Pre-existing from #1496 | With no request since the latest dispatch, the read says `cancelled`, and **Try again** is there at once         |
+| Minor: a request left by a deployment the app no longer uses read as queued or stopping for good            | Pre-existing from #1496 | The read says `unavailable` before it looks at the request, with neither button and no reason to wait            |
+| Nitpick: no case for **Try again** after `unavailable`                                                      | Introduced              | Added to `provenance_again`                                                                                      |
+| Nitpick: two wrong statements in these notes                                                                | Introduced              | Corrected above: a late **Stop** answers 200, and `executor_record_file_result` has the status of a failed reply |
+| Nitpick: "0 of 2 … attached so far" for a round still at work, whose total can grow                         | Introduced              | No line until one is attached, and then no total                                                                 |
+
+**How something left out can still reach a file.** From `document.ts`, `sent-values.ts`, `record-basis.ts` and what proposes each value:
+
+| Said to be left out     | Where it can be                                                                                                                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lot and batch notes     | The stock item's notes: `notesCandidate` puts both in the proposed text, which **Confirm all** takes                                                                                                  |
+| Transcribed markings    | The same text (`renderStockNotes`). A part number, date code, tag or lot name can also be one                                                                                                         |
+| Evidence notes          | Not in the proposed notes. An agent reads them, so its description, note or other text can repeat one                                                                                                 |
+| Messages and answers    | Never as such: a source of kind `note` or `answer` has only its ID. A value can repeat what was said                                                                                                  |
+| The operator's own text | Every typed value that is sent, and the names of the batch, its lots, and each photo and document                                                                                                     |
+| Photos and documents    | Never their bytes. Their name, size, type, sha256 and, for one the app fetched, its web address without user, fragment or a query that may hold a credential. A web page's address and title likewise |
+| Reasons an agent gave   | Never: the basis takes its confidence and sources only                                                                                                                                                |
+
+**What a file holds, field by field.** `FIELD_FACTS` has every path. In short:
+
+| Field                                                                                                                            | Fact            | The page's words                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------- |
+| `format`, `note`, `claims_policy`, `record`                                                                                      | `record`        | "a JSON file that says what the round did to the record"            |
+| `changes`: kind, outcome, ID, refused fields, reason, who said so, when sent                                                     | `steps`         | "each step and how it ended"                                        |
+| `changes.values`, with the names of the records and photos a value names; `cut`                                                  | `values`        | "each value sent, stock notes included"                             |
+| `changes.replaced`                                                                                                               | `replaced`      | "any value that one replaced"                                       |
+| `values`: field, giver, stage, confidence, estimate, agreeing proposals; `values_left_out`                                       | `givers`        | "who set each value (you, an agent or the app)"                     |
+| `values.sources`, `sources_left_out`                                                                                             | `sources`       | "its sources"                                                       |
+| `files`: name, sha256, size, type, where and when the app fetched it                                                             | `files`         | "the names and web addresses of the photos and documents behind it" |
+| `import.batch_name`, `lots.name`                                                                                                 | `batch`, `lots` | "the names of the batch and of the record’s lots"                   |
+| `import.round`, `approved_at`, `values_read_at`                                                                                  | `round`         | "the round’s number and times"                                      |
+| `created_with`, `related`, `related_note`                                                                                        | `related`       | "the other records made or changed for those lots"                  |
+| The IDs of the batch, run, approval, lots, steps, proposals and notes; the digests of the plan and of an earlier file it follows | `ids`           | "the app’s IDs for these"                                           |
+
+**Can a new deployment leave a request behind?** Not by provisioning one:
+
+- **Designating a server** refuses a target that has any deployment (`requireDesignatable`), under the target's lock, and running it again only finishes the same one. Only a designated deployment or a test's own takes `/5` plans.
+- **`apply:activate-effects`** moves a target from the `/1` or `/2` deployment to `/3`. Neither has provenance files.
+- **The local stack** stops with `local_writer_deployment_changed` if the deployment isn't the one it kept.
+
+That leaves an `INTAKE_DEPLOYMENT_ID` set to another deployment by hand. Nothing refuses it at startup, so the read is fixed all the same. If that deployment's old runner is still running, it goes on sending, and the page counts what it attaches under "The app’s setup doesn’t let …".
+
+**Searches.**
+
+- **Readers of `record_files`** (`git grep record_files`, `recordFilesRead`): `runs.service.ts` makes it, and now passes whether the run was cancelled. `record-files.service.ts` takes its state: **Try again** makes the operator's request for a cancelled round the runner hasn't looked at, and is refused for another deployment; **Stop** changes nothing for either, as the page offers none. `read-level.ts` drops the field below its level. `RoundOutcome.tsx` and `provenance-files.ts` show `ended` as before, and needed no change for either. No attention, header, filter or activity code reads it.
+- **What else waits for the runner to end an unsent request:** one asked to stop while still queued. It reads "Stopping." until the runner comes to it, so behind a round whose check fails there is no **Try again** for as long. The server would take one. A cancellation that finds a request open does the same. Not changed here, since it isn't among the findings: it is `Pre-existing` from #1496.
+- **"notes" and "transcri" in the change's documents** (`git grep`): D7 and "Before approval" were the only other places that said they are left out.
+
+**InvenTree's own routes.** In the 1.7.8 and 1.5.0 tags alike, `src/frontend/src/router.tsx` has `purchasing/manufacturer-part/:id/*`, `purchasing/supplier-part/:id/*` and `company/:id/*`, and `src/frontend/lib/enums/ModelInformation.tsx` gives the same three as `url_detail`. In 1.7.8 they are lines 203–210 and 93, 108 and 184. The links match.
+
+**Own pass before the commit.** Tried:
+
+- a cancelled round with an operator's request open, one ended, one from an earlier dispatch, and a dispatch still queued;
+- **Stop**, then **Try again**, on a cancelled round before the runner's look, and the runner's look at the same request;
+- another deployment with a request queued, held by the check, sending and stopping, and no deployment at all, which says nothing about the round's own;
+- a cancelled round behind one the check holds, on PostgreSQL;
+- a new top-level field, a new optional one and a new fact without words: each fails a test or the types.
+
+**Impact check.** `recordFilesRead` has one caller. No contract, read level, table, request or runner code changes: the runner still ends its own request for a cancelled round as `cancelled`, so what is read and what is stored agree once it has. `contracts` gains one list for the types and tests.

@@ -1,10 +1,15 @@
+import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
+import { transaction } from '#/db/database.ts'
+import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
+import { manualRunSnapshot } from '#/review/runs.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import {
   readRun,
   requestCancel,
   startedDispatch,
+  writer,
   type Fixture,
 } from '#test/support/manual-dispatch.ts'
 import {
@@ -184,5 +189,39 @@ describe('record-files-pass.service', () => {
     )
     assert.strictEqual(await uploads(fixture), sent)
     assert.strictEqual((await readRun(fixture, runId)).state, 'settled_complete')
+  })
+
+  test('a request left by a deployment the app no longer uses promises nothing', async () => {
+    const fixture = await fifth()
+    const { runId } = await appliedRound(fixture)
+    await sendFiles(fixture, { checkWriter: writer('writer_identity_unreadable') }).catch(
+      () => undefined,
+    )
+    assert.deepInclude(await read(fixture, runId), {
+      state: 'queued',
+      waiting_on: 'writer_identity_unreadable',
+    })
+    const pool = fixture.db.pool
+    const config = { ...fixture.config, deploymentId: randomUUID() }
+    const elsewhere = () => transaction(pool, (client) => manualRunSnapshot(client, config, runId))
+
+    const { record_files: files, revision } = await elsewhere()
+
+    assert.deepInclude(files, {
+      state: 'ended',
+      ended: 'unavailable',
+      can_attach: false,
+      can_stop: false,
+    })
+    assert.notProperty(files, 'waiting_on')
+    const command = { runId, key: randomUUID(), input: { expected_run_revision: revision } }
+    await stopRecordFiles(pool, config, command)
+    await expect(attachRecordFiles(pool, config, command)).rejects.toMatchObject({
+      code: 'record_files_not_offered',
+    })
+    assert.strictEqual((await elsewhere()).revision, revision, 'neither command changed it')
+    // The deployment that left it still can send them.
+    await sendFiles(fixture)
+    assert.deepInclude(await read(fixture, runId), { ended: 'done', attached: 1 })
   })
 })

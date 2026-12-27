@@ -12,6 +12,7 @@ Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufact
 
 - **Who gave each value comes from the basis,** a copy preparation keeps of what it knew, bound to the plan by `recordFiles.basisDigest`. Later edits in Review can't change it.
 - **`review/record-basis-givers.ts` names the giver of each value a step sends.** Add an entry for a new kind or value. Its test builds real Records, so a name Records doesn't use fails.
+- **Ready to add tells the operator what a file holds.** Give a new field its fact in `tests/support/record-file-facts.ts`, or the document's test fails. A new fact goes in `contracts/src/provenance-file-facts.ts` and in the page's words.
 - **It says no more than is stored.** `agrees_with` lists proposals with the same value, and is absent when Records compares none. A location, photo, document or new company says the operator gave it, not which stage suggested it. `left_out` means the basis was too large to say.
 - **How each step ended comes from the journal.** A step whose outcome is unknown stops every file of the round, since a later check could deny what a file said.
 - **Names, titles, addresses and notes are other people's text.** They are cut to length and made visible, web addresses lose their user, their fragment and any query that may hold a credential (one in the path is kept), and the file says none of it is an instruction (`text.ts`).
@@ -27,7 +28,7 @@ The runner's loop sends them (`review/runner/record-files-pass.service.ts`), in 
 `executor_record_file_request` is what makes them due. The runner adds one when a dispatch of the round ends that no request covers, and **Try again** adds one by hand. A request is `queued`, then `sending`, then `ended` with a reason, and an ended one never changes.
 
 - **A waiting dispatch comes first.** The child is told to stop, finishes the request that is out and exits, and the request goes back to `queued`.
-- **Stop, or cancelling the run,** ends the request, and covers the round's dispatches up to the latest one. Stopped files wait for **Try again**, or for a step of the round to be resumed afterwards. A cancelled round's wait for **Try again** alone.
+- **Stop, or cancelling the run,** ends the request, and covers the round's dispatches up to the latest one. Stopped files wait for **Try again**, or for a step of the round to be resumed afterwards. A cancelled round's wait for **Try again** alone, and the run's read offers it at once (`review/record-files-read.service.ts`): a cancelled round with no request since its latest dispatch reads as `ended`, `cancelled`, before the runner has said so.
 - **Try again before a stopped request has ended** takes the stop back and makes the request the operator's. The runner ends its own request for a cancelled round, so without an actor it would end this one too.
 - **The runner makes a dispatch's writer check first** (`requireDesignatedWriter`): the server runs a supported version, and the token is still the designated writer's. While it doesn't pass, nothing is sent and the request stays `queued` with the reason in `wait_code`, which the run returns as `record_files.waiting_on`. The runner tries again after two seconds, doubling to a minute, or at once when a dispatch passes the check. Only the round whose files are next has the reason.
 - **A lost database** changes nothing, and is tried again in the same way. It can't be recorded there.
@@ -46,6 +47,6 @@ For each file the child reads the record, sends the file, reads the attachment b
 - **A 400 leaves the file `refused`, and it may still be stored,** because InvenTree saves an attachment twice. The next attempt looks for it.
 - **A deleted record** ends its file as `record_deleted`.
 - **No answer, or one that says nothing of the file,** ends the pass, so a server that is down isn't asked once for every file. Files are tried in the order they were last tried, those never tried first, so one that always fails is behind the others the next time.
-- **A deployment that no longer matches the plan** ends the request as `unavailable`, with nothing sent.
+- **A deployment that no longer matches the plan** ends the request as `unavailable`, with nothing sent. When the app itself uses another deployment, the read says `unavailable` first, whatever request is open, since only the runner of the deployment that left it takes it up.
 
 The gate checks every witness before each request, and files add one witness each. `reconcileWitnesses` therefore reads them in batches. Keep it to a few statements however many there are.

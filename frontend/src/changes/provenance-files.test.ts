@@ -83,10 +83,11 @@ describe('the line on a round’s provenance files', () => {
       '1 of 2 provenance files attached. No more were sent while a result of the round wasn’t known.',
     ],
     [
-      'the round is being worked on again',
+      'the round is being worked on again, which may add more',
       files(3, missing(1), { state: 'waiting' }),
-      '2 of 3 provenance files attached so far.',
+      '2 provenance files attached so far.',
     ],
+    ['none is attached yet', files(2, missing(2), { state: 'waiting' }), null],
     [
       'they are queued',
       files(3, missing(3), { state: 'queued' }),
