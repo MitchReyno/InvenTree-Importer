@@ -3366,3 +3366,15 @@ A second spelling of one part number or company is no override to #1469. The bas
 **Migration numbers.** For one commit this branch held two migrations numbered `0103`, which `migration-files.policy.test.ts` refused. `main` at `cc570dc5a` renames the notes' one to `0105_stock_notes.sql`, and merging it settles that. This change's stays `0106_record_files.sql`. The other change that merge brings, BI-087's plan, is documents only.
 
 **Impact check.** Files both sides change: the contracts index, the read levels and their test, `approve-preparation.service.ts`, the table owners, the test profile and the obligations. The checks for types, ownership and obligations pass on them. In `approve-preparation.service.ts` the notices come before the basis and the evidence check, and take job locks, which nothing of this change takes. The runner's pass for files calls none of it.
+
+### Coordinator's pass on the merges (2026-12-27)
+
+On `fce3fb582`, before its review:
+
+- **The change itself.** Five product files differ from the reviewed head besides what `main` brings: the note's target, its sent values, its givers, and two comments that now cite 1.7.8.
+- **Kinds.** Every product file that names `stock_tags` and not `stock_note` was listed. All but one page fixture are in `execution/effects`, where tags are the exception to a rule a note follows, such as a reply that confirms the write.
+- **An approximate lot with no note of its own.** Preparation writes the approximate sentence into `details.notes`, which is what the file shows. Records credits it to the approximate mark, so it isn't shown as text the operator typed.
+- **A plan with a note step and no text.** `sentValues` throws. The step is only planned from that text, so no plan the server makes reaches it.
+- **`main`.** It holds all of `cc570dc5a`, and no two new migrations share a number. That is checked again just before merging, as CI doesn't rerun when `main` moves.
+
+Nothing was found to change.
