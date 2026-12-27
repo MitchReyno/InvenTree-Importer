@@ -3276,3 +3276,7 @@ Read on `28382ea88`: each resolved conflict against both parents, the `created_w
 | A Part an earlier round made, whose stock this round makes               | The stock's file names only its location. The Part's own file is the earlier round's                        |
 | One test changing rows that another starts from                          | Each run starts from copies of the rows and records, and bytes are never changed in place                   |
 | The PostgreSQL files not repeated after the fix, with the rest like them | All nine files on released claims and the fake's own file pass, 99 tests. So do 226 unit tests and the lint |
+
+**Reviewer's look at the merge**, on `167c3ce19`: nothing blocking. One nitpick, Introduced and fixed: D7 said `created_with` comes from the journal only, though an earlier round's record comes from the plan. It read each way two rounds can share a lot, a Part or a draft and found no untrue file, no second file for the same facts and no round held up by another's files.
+
+**CI on `167c3ce19`:** every required job passes, functional tests included. Test speed names one file, `record-basis.test.ts`, at 3.01 s against 2.78 s. Its own work takes about 0.3 s. The rest is building the contract check its fixtures use, once for the file, so it stays as it is.
