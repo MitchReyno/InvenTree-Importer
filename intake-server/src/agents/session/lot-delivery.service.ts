@@ -82,9 +82,9 @@ export async function groupPendingInbox(
     const [row] = await selectLanePendingCount(
       client,
       await laneFilter(client, group, lane),
-      waking ? lineages : undefined,
+      lineages,
     )
-    pending += row.total
+    pending += waking ? row.waking : row.pending
   }
   return pending
 }

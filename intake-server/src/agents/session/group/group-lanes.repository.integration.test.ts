@@ -53,8 +53,7 @@ describe('group-lanes.repository', () => {
       )
     const read = () =>
       transaction(batch.fixture.runner.pool, async (client) => ({
-        all: (await selectLanePendingCount(client, lane))[0].total,
-        waking: (await selectLanePendingCount(client, lane, [batch.leadJob]))[0].total,
+        ...(await selectLanePendingCount(client, lane, [batch.leadJob]))[0],
         items: (await selectLaneItems(client, lane, 10)).length,
         withdrawn:
           (await selectWithdrawnOnly(client, batch.leadJob, batch.leadAttempt)).rows[0]
@@ -62,20 +61,20 @@ describe('group-lanes.repository', () => {
       }))
 
     await notify(`value:${randomUUID()}`)
-    assert.deepEqual(await read(), { all: 1, waking: 0, items: 1, withdrawn: false })
+    assert.deepEqual(await read(), { pending: 1, waking: 0, items: 1, withdrawn: false })
 
     // An item taken back leaves nothing to wake for, whatever is still settling beside it.
     const key = `other:${randomUUID()}`
     await notify(key)
-    assert.deepEqual(await read(), { all: 2, waking: 1, items: 2, withdrawn: false })
+    assert.deepEqual(await read(), { pending: 2, waking: 1, items: 2, withdrawn: false })
     await pool.query(
       `INSERT INTO agent_session_inbox_withdrawal(item_id)
        SELECT id FROM agent_session_inbox WHERE idempotency_key=$1`,
       [key],
     )
-    assert.deepEqual(await read(), { all: 1, waking: 0, items: 1, withdrawn: true })
+    assert.deepEqual(await read(), { pending: 1, waking: 0, items: 1, withdrawn: true })
 
     await ageNotices(batch, batch.leadJob, 61)
-    assert.deepEqual(await read(), { all: 1, waking: 1, items: 1, withdrawn: false })
+    assert.deepEqual(await read(), { pending: 1, waking: 1, items: 1, withdrawn: false })
   })
 })

@@ -294,8 +294,8 @@ export async function pendingSessionInbox(client: PoolClient, lineageId: string,
 /** Those of its pending items that may wake the session now (`wakingInboxItem`). */
 export async function wakingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
   const acked = await ackedSeq(client, lineageId)
-  const rows = await selectPendingCount(client, lineageId, reader, acked, true)
-  return Number(rows[0]?.pending ?? 0)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return rows[0]?.waking ?? 0
 }
 
 /**

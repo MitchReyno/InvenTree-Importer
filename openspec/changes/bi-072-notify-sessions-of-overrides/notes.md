@@ -1235,6 +1235,7 @@ The deep profile then passed 40 runs from seed 1286080958 in 19 minutes. No run 
 **Rule and writers:** 1 blocking, 2 non-blocking.
 
 - **R2-1 (blocking), what was left of B1.** The search reduced a Part to one MPN and maker by its own keys, and a later write judged against that. A lead that corrected itself to another manufacturer Part the same Part lists was told it was replaced, and so was a maker the Part lists under another MPN. The result now keeps every one listed, and `overridesOf` compares with all of them at each write. The key-based selector is gone. Both routes have cases that failed first.
+- **Found in my own pass on that fix:** a Part whose one row has an MPN and another has none was read as sharing it. The Part now gives an MPN only when every row lists it.
 - **R2-N1:** the sequence test's check accepted both routes. It now fails any told MPN or maker that the Part lists.
 - **R2-N2:** a conflict with `main`, resolved in the merge.
 

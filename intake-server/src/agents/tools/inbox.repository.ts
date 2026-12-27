@@ -151,24 +151,32 @@ export function selectCursor(client: PoolClient, sessionLineageId: string) {
   )
 }
 
+/**
+ * How many items a query's rows hold, and how many of them may wake an idle session now. Asked in
+ * one statement, so a browser's read that needs both asks once (`readTransaction`).
+ */
+export function pendingCounts(lineages?: readonly string[]) {
+  return {
+    pending: count(),
+    waking: sql`count(*) FILTER (WHERE ${wakingInboxItem(undefined, lineages)})`.mapWith(Number),
+  }
+}
+
 export function selectPendingCount(
   client: PoolClient,
   sessionLineageId: string,
   reader: string,
   ackedSeq: bigint,
-  /** Counts only the items that may wake the session now. */
-  waking = false,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ pending: count() })
+      .select(pendingCounts())
       .from(agentSessionInbox)
       .where(
         and(
           eq(agentSessionInbox.sessionLineageId, sessionLineageId),
           gt(agentSessionInbox.seq, ackedSeq),
           deliverableInboxItem(reader),
-          waking ? wakingInboxItem() : undefined,
         ),
       ),
   )

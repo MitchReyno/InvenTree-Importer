@@ -43,8 +43,8 @@ export interface OperatorIdentity {
   kind: 'edit' | 'match'
   mpns: readonly string[]
   makers: readonly OperatorMaker[]
-  /** Whether these are all of them. */
-  complete: boolean
+  /** The value every one of them gives: a Part that lists several doesn't say which the lot is. */
+  shared: { mpn?: string; maker?: OperatorMaker }
 }
 
 /** The lot's Match decision in force, and what the search it rests on said of its Part. */
@@ -69,7 +69,13 @@ export function operatorIdentityOf(
   if (maker) {
     const name = (specReferenceLabel(capture, maker.company) ?? '').replace(/ \(new\)$/, '')
     const value = 'pk' in maker.company ? { company_pk: maker.company.pk } : { name }
-    return { kind: 'edit', mpns: [maker.mpn], makers: [{ value, name }], complete: true }
+    const company = { value, name }
+    return {
+      kind: 'edit',
+      mpns: [maker.mpn],
+      makers: [company],
+      shared: { mpn: maker.mpn, maker: company },
+    }
   }
   const linked = choice?.mode === 'set' && choice.value.pk === decided?.targetPartPk
   const adds = decided?.decision === 'add_stock' || decided?.decision === 'fill_gaps'
@@ -77,16 +83,22 @@ export function operatorIdentityOf(
     return undefined
   }
   const { makers, complete } = decided.identity
-  const mpns = new Map(makers.flatMap(({ mpn }) => (mpn ? [[mpnKey(mpn), mpn]] : [])))
-  const companies = new Map(
-    makers.map(({ manufacturer: { pk, name } }) => [pk, { value: { company_pk: pk }, name }]),
-  )
-  return { kind: 'match', mpns: [...mpns.values()], makers: [...companies.values()], complete }
-}
-
-/** The identity's one value for the field: a Part that lists several doesn't say which it is. */
-function onlyValue<T>(identity: OperatorIdentity | undefined, values: readonly T[] = []) {
-  return identity?.complete && values.length === 1 ? values[0] : undefined
+  const mpns = makers.flatMap(({ mpn }) => mpn ?? [])
+  const companies = makers.map(({ manufacturer: { pk, name } }) => ({
+    value: { company_pk: pk },
+    name,
+  }))
+  const oneMpn = mpns.length === makers.length && new Set(mpns.map(mpnKey)).size === 1
+  const oneMaker = new Set(companies.map(({ value }) => value.company_pk)).size === 1
+  return {
+    kind: 'match',
+    mpns,
+    makers: companies,
+    shared: {
+      ...(complete && oneMpn ? { mpn: mpns[0] } : {}),
+      ...(complete && oneMaker ? { maker: companies[0] } : {}),
+    },
+  }
 }
 
 /** What the lots' fields are read from. */
@@ -240,14 +252,14 @@ export function overridesOf(
 ): FoundOverride[] {
   const viaOf = (field: ValueField) => (answered.includes(field) ? 'answer' : 'edit')
 
-  const maker = onlyValue(identity, identity?.makers)
+  const { mpn, maker } = identity?.shared ?? {}
 
   /** The operator's value for the field, when they gave one. */
   const operatorOf = (field: ValueField): OperatorValue | undefined => {
     if (field !== 'mpn' && field !== 'manufacturer') {
       return operatorFactValue(capture, lotId, field, viaOf(field))
     }
-    const value = field === 'mpn' ? onlyValue(identity, identity?.mpns) : maker?.value
+    const value = field === 'mpn' ? mpn : maker?.value
     const via = identity?.kind === 'match' ? 'match' : viaOf(field)
     return value === undefined ? undefined : { via, value }
   }

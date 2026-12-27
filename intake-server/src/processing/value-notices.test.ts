@@ -200,11 +200,12 @@ describe('value-notices', () => {
     test('the operator’s own Part gives its MPN and maker', () => {
       const read = captured({}, { choice: created('LTST-C190'), observations: [company] })
       const identity = operatorIdentityOf(read, LOT, undefined)
+      const company61 = { value: { company_pk: '61' }, name: 'Lite-On' }
       assert.deepEqual(identity, {
         kind: 'edit',
         mpns: ['LTST-C190'],
-        makers: [{ value: { company_pk: '61' }, name: 'Lite-On' }],
-        complete: true,
+        makers: [company61],
+        shared: { mpn: 'LTST-C190', maker: company61 },
       })
       assert.deepEqual(shown(overrides(read, { candidate }, identity)), [
         ['mpn', 'LTST-C191KRKT', 'LTST-C190', 'edit'],
@@ -306,7 +307,7 @@ describe('value-notices', () => {
           ['LTST-C190', ...liteOn],
           ['ltst-c190', ...kingbright],
         ]),
-        [['mpn', 'ltst-c190']],
+        [['mpn', 'LTST-C190']],
       )
       assert.deepEqual(
         against([
@@ -314,6 +315,14 @@ describe('value-notices', () => {
           ['LTST-C150', ...liteOn],
         ]),
         [['manufacturer', 'Lite-On']],
+      )
+      // A row with no MPN doesn't share the other's.
+      assert.deepEqual(
+        against([
+          ['LTST-C190', ...liteOn],
+          [undefined, ...kingbright],
+        ]),
+        [],
       )
       // One of more than were read says nothing of the rest.
       assert.deepEqual(against([['LTST-C190', ...liteOn]], false), [])

@@ -1,5 +1,9 @@
-import { and, asc, count, eq, gt, not, sql } from 'drizzle-orm'
-import { deliverableInboxItem, wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
+import { and, asc, eq, gt, not, sql } from 'drizzle-orm'
+import {
+  deliverableInboxItem,
+  pendingCounts,
+  wakingInboxItem,
+} from '#/agents/tools/inbox.repository.ts'
 import type { PoolClient } from 'pg'
 import { agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -35,17 +39,17 @@ function laneConditions(lane: LaneFilter) {
   )
 }
 
-/** `wakes` counts only the items that may wake an idle session reading those lineages now. */
+/** The lane's items, and those that may wake an idle session reading all these lineages now. */
 export function selectLanePendingCount(
   client: PoolClient,
   lane: LaneFilter,
-  wakes?: readonly string[],
+  lineages: readonly string[],
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ total: count() })
+      .select(pendingCounts(lineages))
       .from(agentSessionInbox)
-      .where(and(laneConditions(lane), wakes ? wakingInboxItem(undefined, wakes) : undefined)),
+      .where(laneConditions(lane)),
   )
 }
 
