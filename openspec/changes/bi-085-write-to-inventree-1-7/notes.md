@@ -149,6 +149,8 @@ Merging main brought BI-043's datasheets, which add a step kind of their own at 
 - The note's migration is now `0103`, after main's `0100` to `0102`. Its list of kinds holds both, since each migration replaces the whole list.
 - A datasheet has its own step function. A note still takes the plain create path, so it is left out of `OWN_STEPS`.
 - The plan limit stays 420: main's 410 plus one note for each of the ten lines. Datasheets count among the 300 catalogue effects.
-- BI-043's "prepare again" (#1485) came with a second merge, and replaced the rule for which refused fields are named. Its rule already covers a note. The table of every step kind now holds the note, so its test follows one through a refused, a lost and a later round.
+- BI-043's "prepare again" (#1485) came with a second merge, and replaced the rule for which refused fields are named. Its rule already covers a note. The table of every step kind now holds the note, so its test checks that a note ruled out by its lost stock is planned again in the next round.
 - The search for stock an earlier round may have made compares the request that round sent, which never holds the notes.
 - A refused note on stock that was made can't be prepared again, since its line stays claimed. The page still says to add it in InvenTree.
+
+**Rounds 3 and 4 (PR-C, `75199305a` and `1dbfe6865`, Opus).** Both merges are clean. Round 4 asked for a test of a refused note on stock that was made, as the next round sees it, and corrected one sentence above.
