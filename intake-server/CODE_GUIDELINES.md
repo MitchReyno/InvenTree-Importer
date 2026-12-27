@@ -53,7 +53,7 @@ Put new or changed SQL where the rules above place it:
 - A fragment producer sits in its owner's repository with a `fragments` entry, and needs no `joined` entry, even when it names other owners' tables.
   A statement that splices a fragment keeps its `fragments` edge. A changed consumer or producer replaces the old edge. A new consumer the check can see, in an SQL literal or a Drizzle query chain, fails until its edge is listed.
 
-`tests/db/table-ownership.policy.test.ts` enforces the ownership rules. It also checks the written-values rule as far as it can: it refuses the common forms of a value a repository decided, and passes some it cannot read, which the [architecture](ARCHITECTURE.md#data-ownership) lists.
+`src/db/table-ownership.policy.test.ts` enforces the ownership rules. It also checks the written-values rule as far as it can: it refuses the common forms of a value a repository decided, and passes some it cannot read, which the [architecture](ARCHITECTURE.md#data-ownership) lists.
 A green check does not replace reading what a repository writes in review. `pnpm lint:readability` reports the layer import rules in the editor.
 `node tooling/data-layer/ownership.cjs check` lists the failures, `report <module>` lists the statements with no entry that sit in the module or name its tables, and `generate` rewrites the map's generated lists.
 

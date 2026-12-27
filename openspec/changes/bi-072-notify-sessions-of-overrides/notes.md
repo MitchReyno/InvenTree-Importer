@@ -1121,7 +1121,7 @@ Two asserted that the lead hears nothing when the operator replaces its quantity
 
 ### The sequence test
 
-`tests/processing/value-notices-sequence.integration.test.ts` (harness `intake/value-notices`, four runs in CI) opens each run with three or four short scripts in a random order, so every run replaces a count, matches a Part of another maker or marks a same item. It then takes 14 random steps, and may add a flag, question or answer after each. After every step it reads the batch as a browser does and works out again which overrides stand for the lots just written.
+`src/processing/value-notices-sequence.integration.test.ts` (harness `intake/value-notices`, four runs in CI) opens each run with three or four short scripts in a random order, so every run replaces a count, matches a Part of another maker or marks a same item. It then takes 14 random steps, and may add a flag, question or answer after each. After every step it reads the batch as a browser does and works out again which overrides stand for the lots just written.
 
 What the test itself got wrong while it was written, each fixed there:
 

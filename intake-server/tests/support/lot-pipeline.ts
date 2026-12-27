@@ -519,7 +519,8 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
   }
 }
 
-function batchReaders(fixture: Fixture, batchId: string) {
+/** A batch's lots, their stage jobs and identities, as tests read them, whatever formed it. */
+export function batchReaders(fixture: Fixture, batchId: string) {
   const read = async () => (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
